@@ -12,7 +12,7 @@
 services:
   middleware:
     environment:
-      # In-network DNS name — the middleware reaches Ollama over the shared
+      # In-network DNS name — the kernel reaches Ollama over the shared
       # `idaria` network, not the host's localhost.
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_EMBEDDING_MODEL: nomic-embed-text
@@ -22,7 +22,7 @@ services:
 
   # --- Ollama sidecar for in-tenant embeddings (topic-detection pipeline) ---
   # Serves `nomic-embed-text` (~270 MB) via the standard Ollama HTTP API.
-  # Middleware reaches it over the in-network DNS name `ollama:11434`.
+  # Kernel reaches it over the in-network DNS name `ollama:11434`.
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped

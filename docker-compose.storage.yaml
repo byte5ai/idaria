@@ -22,7 +22,7 @@
 services:
   middleware:
     environment:
-      # In-network wiring — the middleware container reaches the S3 server
+      # In-network wiring — the kernel container reaches the S3 server
       # over the shared `idaria` network's DNS name, never the host's
       # localhost.
       AWS_ENDPOINT_URL_S3: http://s3:9000

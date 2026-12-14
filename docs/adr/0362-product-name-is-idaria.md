@@ -22,7 +22,7 @@ How far does the rename go, and what happens to installations that already exist
 - **B — Compatibility window with dual names:** lost because it needs dual reading of env vars,
   cookies, headers, ids and schemas, each with its own removal date and test matrix; such windows
   outlive their date, and it protects consumers that do not exist.
-- **C — Rename only user-visible surfaces:** lost because operators and plugin authors keep
+- **C — Rename only user-visible surfaces:** lost because administrators and plugin authors keep
   meeting the old name in env vars, ids, images and schemas, and the rename is later done again at
   higher cost.
 - **D — Rename code and configuration, leave history (ADRs, changelog, specs) untouched:** lost
@@ -37,7 +37,7 @@ at once, and there is none.
 The product is `idaria`, lowercase in prose. Every technical name changes
 without a window, and the kernel reads no old name. Existing instances move over through a
 one-time migration, run once per instance, which is not kept as permanent compatibility code;
-already-applied migration files are never edited, and hash-chained, signed receipt rows keep the
+already-applied migration files are never edited, and hash-chained, signed evidence rows keep the
 old plugin ids as data. Names that are inputs to signatures, key derivation or idempotency keys of
 existing data keep the old brand on purpose, because renaming them changes no visible name and
 destroys stored state. Azure objects of existing agents' Teams identities are found by immutable
@@ -55,7 +55,7 @@ pull-request text, and the side repositories not yet renamed keep the old name.
   creeping back through copy-paste or old branches.
 - 🔴 **Bad (accepted residual):** Existing desktop installs must be reinstalled: the new app id has
   no auto-update bridge from the old one.
-- 🔴 **Bad (accepted residual):** Operators rename env vars on upgrade; an old name is silently
+- 🔴 **Bad (accepted residual):** Administrators rename env vars on upgrade; an old name is silently
   ignored. Sessions are invalidated once by the new cookie name.
 - 🔴 **Bad (accepted residual):** Registered OAuth and CIMD clients and webhook receivers must be
   re-registered or updated; receivers that check the old headers or well-known path break until

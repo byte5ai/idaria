@@ -6,7 +6,7 @@
 #     next to a product stack started from any checkout;
 #   - no web-ui container: the admin UI runs as `next dev` from any
 #     byte5ai/idaria-admin worktree against this kernel;
-#   - no env_file from the checkout: middleware/.env of a worktree may point at
+#   - no env_file from the checkout: kernel/.env of a worktree may point at
 #     a real database. Settings come from the dev-env config file only
 #     (IDARIA_DEV_HOME/dev.env, outside every repository).
 #

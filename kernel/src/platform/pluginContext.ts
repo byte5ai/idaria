@@ -1,0 +1,2594 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+
+import { readOnlyTurnContext, TURN_CONTEXT_SERVICE } from './readOnlyTurnContext.js';
+import { scopeAdminSessionToPlugin } from '../auth/adminSessionAccessor.js';
+
+import {
+  KgServiceUnavailableError,
+  LlmBudgetExceededError,
+  LlmModelNotAllowedError,
+  LlmServiceUnavailableError,
+  MissingConfigError,
+  MissingSecretError,
+  type ConfigAccessor,
+  type EntityIngest,
+  type EntityIngestResult,
+  type FactIngest,
+  type FactIngestResult,
+  type FlowsAccessor,
+  type HttpAccessor,
+  type JobsAccessor,
+  type KnowledgeGraph,
+  type KnowledgeGraphAccessor,
+  type LlmAccessor,
+  type LlmCompleteRequest,
+  type LlmCompleteResult,
+  type LlmProvider,
+  type McpAccessor,
+  type McpAccessorToolDescriptor,
+  type MemoryAccessor,
+  type MemoryStore,
+  type MigrationContext,
+  type NetAccessor,
+  type NotificationsAccessor,
+  type OAuthTokensAccessor,
+  OAuthTokenError,
+  type AdminSessionAccessor,
+  type PluginContext,
+  type RoutesAccessor,
+  type PluginActionStatus,
+  type ScratchDirAccessor,
+  type SecretsAccessor,
+  type SecretsReadWriteAccessor,
+  type ServicesAccessor,
+  type StatusAccessor,
+  type UiRoutesAccessor,
+  type ToolsAccessor,
+  type EventsAccessor,
+  type EmitResult,
+  EventNotDeclaredError,
+  ConductorUnavailableError,
+  type ServiceCaller,
+  type SqlAccessor,
+  type MigrationReport,
+  type LedgerSeedReport,
+  type SeedLedgerOptions,
+  SqlMigrationError,
+  ServiceNotDeclaredError,
+  SharedPoolRefusedError,
+  LlmScopeRequiredError,
+  RawModelServiceRefusedError,
+  GraphServiceRefusedError,
+} from '@idaria/plugin-api';
+import type { Pool } from 'pg';
+import type { DiscretionPort } from '@idaria/orchestrator';
+import {
+  MEMORY_TOOL_NAME,
+  kernelTurnIdentity,
+  today,
+  turnContext,
+} from '@idaria/orchestrator';
+import { MemoryToolHandler } from '@idaria/memory';
+import {
+  isClassRef,
+  modelForClass,
+  resolveLlmProvider,
+  resolveModelRef,
+  resolveModelRefStrict,
+  type ModelClass,
+  type ProviderId,
+} from '@idaria/llm-provider';
+
+import type { InstalledRegistry } from '../plugins/installedRegistry.js';
+import type { JobScheduler } from '../plugins/jobScheduler.js';
+import type { PluginCatalog } from '../plugins/manifestLoader.js';
+import type { SecretVault } from '../secrets/vault.js';
+import { refreshAccessToken } from '../plugins/oauth/engine.js';
+import {
+  OAuthBrokerError,
+  resolveOAuthProvider,
+} from '../plugins/oauth/providerResolve.js';
+import {
+  isTokenStillFresh,
+  readStoredTokens,
+  writeStoredTokens,
+} from '../plugins/oauth/tokenStore.js';
+import { normalizeTypedSetupValue } from '../plugins/setupFieldValue.js';
+import { createLlmProviderFromNeutral } from './anthropicLlmProvider.js';
+import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js';
+import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
+import { builtinClassDefault } from './builtinLlmProviders.js';
+import { guardScopeLabelsAtTool, type NativeToolRegistry } from '@idaria/orchestrator';
+import { declaredRegistrationScope } from './accessScopeRegistration.js';
+import { accessScopesFacadeFor } from '../accessScopes/facade.js';
+import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
+import type { NotificationRouter } from './notificationRouter.js';
+import type { ActivationLease } from '../plugins/activationLease.js';
+import type { UiRouteCatalog } from './uiRouteCatalog.js';
+import {
+  createHttpAccessor,
+  isAuditMode,
+  isNamedHttpHost,
+  namedHttpHosts,
+  type AuditMode,
+} from './httpAccessor.js';
+import { readStoredTlsTrust } from './pluginTlsTrust.js';
+import { audienceDeniesHost } from './audienceHostPolicy.js';
+import { createNetAccessor, type NetTarget } from './netAccessor.js';
+import { signFlowState, verifyFlowState } from './flowState.js';
+import type { PluginStatusRegistry } from './pluginStatusRegistry.js';
+import {
+  createMemoryAccessor,
+  createPluginMemoryToolStore,
+} from './memoryAccessor.js';
+import { SCRATCH_DIR } from './paths.js';
+import { assertMayRegisterToolName } from './reservedKernelToolNames.js';
+import { warnSystemFunctionTool } from './systemFunctionTools.js';
+import {
+  BOUNDED_GRAPH_SERVICE_NAMES,
+  boundGraphService,
+  entityWriteGuard,
+  boundedTurnReads,
+  holdsRawGraphServices,
+  labelledPluginMemory,
+  refusesLabelledReadsOutsideTurn,
+  type PluginMemoryLabels,
+} from './boundedGraphServices.js';
+import type { ServiceRegistry } from './serviceRegistry.js';
+import type { PlanAutoMemoryReader } from './planStepEvidence.js';
+import {
+  createServiceGrantGate,
+  isBundledOnlyServiceName,
+  isRetiredKernelServiceName,
+  serviceNameOf,
+  declaresServiceMajor,
+  legacyServiceGrantsFor,
+  isRawModelServiceName,
+  rawModelServiceAccess,
+  versionedServiceRef,
+} from './pluginServiceGrants.js';
+import { isKernelPublishedServiceName } from './kernelServiceNames.js';
+import { executionContextChain } from '@idaria/usage-telemetry';
+import { inboundProcessing, isInboundProcessingService } from './modelGatewayServices.js';
+import {
+  createSqlGate,
+  DEFAULT_MIGRATIONS_DIR,
+  POOL_SHAPED_CAPABILITIES,
+  sqlPermissionOf,
+} from './pluginSqlGrants.js';
+import { ownsItsDatabase, type BlueprintDatabaseHandle } from './blueprintDatabase.js';
+import { borrowPool } from './borrowedPool.js';
+import { runPluginMigrations } from './pluginMigrations.js';
+import {
+  CORE_MIGRATION_DONOR_LEDGER,
+  seedPluginLedgerFromDonor,
+} from './pluginMigrationHandoff.js';
+
+
+/**
+ * The plugin-facing types (PluginContext, SecretsAccessor, ConfigAccessor,
+ * MissingSecretError, MissingConfigError) live in @idaria/plugin-api so
+ * that every plugin package can import them without reaching back into the
+ * kernel. This file re-exports them so existing host-side imports
+ * keep working, and hosts the runtime implementation (createPluginContext)
+ * that wires them to the concrete Vault + Catalog + Registry.
+ */
+
+export {
+  MissingConfigError,
+  MissingSecretError,
+  type ConfigAccessor,
+  type JobsAccessor,
+  type MemoryAccessor,
+  type MigrationContext,
+  type NotificationsAccessor,
+  type PluginContext,
+  type RoutesAccessor,
+  type ScratchDirAccessor,
+  type SecretsAccessor,
+  type SecretsReadWriteAccessor,
+  type ServicesAccessor,
+  type ToolsAccessor,
+  type UiRoutesAccessor,
+} from '@idaria/plugin-api';
+import { CONDUCTOR_ONLY_REFUSAL_CODE, nativeToolResultText, readConductorOnlyDeclarations } from '@idaria/plugin-api';
+import { logConductorOnlyRefusal } from '@idaria/orchestrator';
+import {
+  ToolInvokePermissionError,
+  createToolInvokeGate,
+  type AgentGrantsRegistry,
+} from './toolInvokeGate.js';
+import type { PluginKernelCapabilityGrantStore } from './pluginKernelCapabilityGrantStore.js';
+import { readKernelCapabilityGrant } from './pluginKernelCapabilityGrants.js';
+
+import { installPluginSandbox } from '@idaria/orchestrator/dist/tools/pluginSandboxScope.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+
+/** #2716 / ADR 0442 — the plugin context's slot of the sandbox-scope opener, taken when this module loads. */
+/** ADR 0447 rule 3 — opens a sandbox only for the `ctx.tools.invoke` gate of a context the kernel built. */
+const pluginSandboxFor = installPluginSandbox('pluginContext');
+
+/**
+ * #2611 / ADR-0428 — the agents' automatic memory switch as the bounded
+ * `knowledgeGraph@1` reads it for plan step summaries: the agent runtime's
+ * `configStore` (`ConfigStore.readAutoMemory`), resolved at each read, since
+ * it appears only once the agent runtime is active. No store = `undefined`
+ * (not readable, so no result text). One reader per registry, so the bounded
+ * wrapper's cache keeps one wrapper per plugin.
+ */
+const planAutoMemoryReaders = new WeakMap<ServiceRegistry, PlanAutoMemoryReader>();
+function planAutoMemoryReader(serviceRegistry: ServiceRegistry): PlanAutoMemoryReader {
+  let reader = planAutoMemoryReaders.get(serviceRegistry);
+  if (reader === undefined) {
+    reader = async (slug) =>
+      serviceRegistry
+        .get<{ readAutoMemory?: (slug: string) => Promise<boolean | undefined> }>('configStore')
+        ?.readAutoMemory?.(slug);
+    planAutoMemoryReaders.set(serviceRegistry, reader);
+  }
+  return reader;
+}
+
+export interface CreatePluginContextOptions {
+  /**
+   * ADR 0447 rule 2 — the kernel's marker for the holders a context builds
+   * (its `ctx.tools.invoke` gate). Handed by the kernel's wiring only.
+   */
+  markKernelBuilt?: KernelBuiltMarker;
+  agentId: string;
+  vault: SecretVault;
+  registry: InstalledRegistry;
+  /** Needed to resolve the `depends_on` chain for inheritance. */
+  catalog: PluginCatalog;
+  /** Kernel-wide service registry. Plugin code reaches plugin-bereitgestellte
+   *  services (graph, bus, embeddings, ...) through `ctx.services.get(...)`
+   *  which delegates to this registry. Required — cannot be omitted even when
+   *  no providers are installed (the accessor just returns undefined). */
+  serviceRegistry: ServiceRegistry;
+  /** Kernel-wide native-tool registry. The `ctx.tools.register(...)` helper
+   *  funnels plugin-contributed tools here. Each registration captures a
+   *  dispose that the plugin's AgentHandle.close() must invoke to symmetric-
+   *  ally hot-unregister on deactivate. */
+  nativeToolRegistry: NativeToolRegistry;
+  /** ADR-0407 — administrator grants of kernel capabilities this plugin may run
+   *  without an agent. Read per call, only for a call that could need one;
+   *  absent = nothing is granted. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** Kernel-wide plugin-route registry. `ctx.routes.register(prefix, router)`
+   *  appends to this; the kernel mounts the queue onto the main app after all
+   *  activates have completed. */
+  routeRegistry: PluginRouteRegistry;
+  /** Kernel-wide background-job scheduler. `ctx.jobs.register(spec, handler)`
+   *  delegates here; the runtime additionally calls `stopForPlugin(agentId)`
+   *  on deactivate so a misbehaving plugin's jobs cannot outlive its
+   *  lifecycle. */
+  jobScheduler: JobScheduler;
+  /** Kernel-wide notification fan-out. `ctx.notifications.send(...)` and
+   *  `ctx.notifications.registerChannel(...)` both delegate here. */
+  notificationRouter: NotificationRouter;
+  /** Kernel-wide uiRoute descriptor catalogue. `ctx.uiRoutes.register(...)`
+   *  delegates here; consumers (channel-teams Hub + Tab-Config) query
+   *  it at request time via the `uiRouteCatalog` service. */
+  uiRouteCatalog: UiRouteCatalog;
+  /** Spec 004 (FR-B3) — symmetric key used to sign/verify `ctx.flows` state
+   *  tokens (the same `auth/sessionSigningKey`). Held by the kernel; the
+   *  `flows` accessor closes over it and never exposes it. Optional: when
+   *  absent, `ctx.flows` is not built even if the manifest declares
+   *  `permissions.flows` (migration/test contexts don't run flows). */
+  flowSigningKey?: Uint8Array;
+  /** Spec 004 (FR-B5) — browser-facing origin the flow callback URLs resolve
+   *  against (`FLOW_PUBLIC_BASE_URL`, defaulting to `PUBLIC_BASE_URL`). No
+   *  trailing slash. Required alongside `flowSigningKey` for `ctx.flows`. */
+  flowPublicBaseUrl?: string;
+  /** Spec 004 — kernel store backing `ctx.status`. Optional: when absent the
+   *  accessor is a no-op (test/migration contexts don't surface status). */
+  pluginStatusRegistry?: PluginStatusRegistry;
+  /** Issue #438 follow-up — kernel-published `ctx.adminSession`. Optional:
+   *  absent in narrow test/migration contexts, in which case `ctx.adminSession`
+   *  is `undefined` and any plugin admin-router relying on it MUST fail closed
+   *  (see the `PluginContext.adminSession` doc comment). */
+  adminSession?: AdminSessionAccessor;
+  /**
+   * Epic #470 C7 / G4 — whether the administrator has granted this plugin
+   * `permissions.sql`, resolved BEFORE the context is built.
+   *
+   * It is a boolean and not a store because `ctx.services.get` is synchronous
+   * and cannot await a database read. Doing the lookup here would force either
+   * an async accessor (a breaking change to every plugin) or a cached
+   * best-effort answer that is permissive while the cache is cold — and a
+   * permission that is permissive while cold is not a permission. So the read
+   * happens once, at activate, where awaiting is free, and the gate is a pure
+   * function of the answer.
+   *
+   * Absent → ungranted. Test and migration contexts that omit it get no
+   * database access, which is the correct default for a context that was never
+   * meant to have any.
+   *
+   * The corollary, stated plainly because it is security-relevant: since this
+   * is resolved ONCE, revoking the administrator's grant does not disarm a plugin
+   * that is already running. It stops the next activation. An administrator who
+   * needs the access gone immediately must deactivate/reactivate the plugin.
+   * See `PluginSqlGrantStore.revoke`.
+   */
+  sqlGranted?: boolean;
+  /**
+   * Absolute package root, used to resolve `permissions.sql.migrations` and to
+   * prove the resolved directory did not escape it. Absent → `ctx.sql` is not
+   * built even for a granted plugin: without a root there is nothing to
+   * contain a path against, and an uncontained path is how a manifest turns
+   * `../../` into arbitrary SQL at boot.
+   */
+  packageRoot?: string;
+  /**
+   * #2088 — the schema-limited database of a blueprint plugin that owns its
+   * database (`ownsItsDatabase`), set up before the context is built
+   * (`BlueprintDatabase.ensure`). With it, `ctx.sql` runs migrations as the
+   * plugin's migration role and carries `schema`, `query` and `transaction`.
+   * Without it such a plugin has no `ctx.sql`.
+   */
+  blueprintDatabase?: BlueprintDatabaseHandle;
+  logger?: (...args: unknown[]) => void;
+  /**
+   * ADR 0448 — the activation this context belongs to. Once the runtime
+   * revokes it (rollback, timeout, deactivate), every registering call below
+   * throws `ActivationRevokedError` instead of registering. Absent (preview,
+   * migration and test contexts): nothing is revoked.
+   */
+  activationLease?: ActivationLease;
+}
+
+/**
+ * Resolution chain: [agentId, ...ancestors in DFS order]. Secrets and config
+ * are searched in this order; the first hit wins. Cycles are broken defensively
+ * (a visited set). If the catalog is out of sync with the registry the chain
+ * may contain ids that aren't installed — that's fine, their vault/registry
+ * lookups just return undefined.
+ */
+export function buildResolutionChain(
+  agentId: string,
+  catalog: PluginCatalog,
+): string[] {
+  const chain: string[] = [];
+  const seen = new Set<string>();
+
+  const visit = (id: string): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    chain.push(id);
+    const entry = catalog.get(id);
+    if (!entry) return;
+    for (const parent of entry.plugin.depends_on) {
+      visit(parent);
+    }
+  };
+
+  visit(agentId);
+  return chain;
+}
+
+/**
+ * ADR 0430 — a copy of a tool's `nonPersonalFields`, frozen at
+ * registration: the plugin cannot change what the administrator reviews after
+ * the tool is registered. Anything that is not an array declares nothing.
+ */
+function frozenDeclaration(fields: unknown): readonly string[] {
+  return Object.freeze(Array.isArray(fields) ? fields.filter((f): f is string => typeof f === 'string') : []);
+}
+
+export function createPluginContext(
+  opts: CreatePluginContextOptions,
+): PluginContext {
+  const { agentId, vault, registry, catalog, serviceRegistry } = opts;
+  // ADR 0448 — a context of an ended activation registers nothing.
+  const assertLive = (what: string): void => opts.activationLease?.assertLive(what);
+  // ADR 0448 — a dispose handle belongs to the activation too. Once the lease
+  // is revoked the runtime has released everything by plugin id, so a late
+  // dispose has nothing of its own left to remove and is a no-op (it may run
+  // in a close(), so it does not throw).
+  const whileLive = (dispose: () => void): (() => void) => {
+    const lease = opts.activationLease;
+    if (!lease) return dispose;
+    return () => {
+      if (lease.isLive) dispose();
+    };
+  };
+  const log = opts.logger ?? ((...args) => console.log(`[${agentId}]`, ...args));
+  const chain = buildResolutionChain(agentId, catalog);
+
+  // OB-77 (Palaia Phase 8) — resolve plugin domain from the manifest. The
+  // loader has already validated/auto-fallbacked it; we just read it here.
+  // Plugins not in the catalog (boot-time smoke-mode probes, in-memory
+  // fixtures) get the same auto-fallback so the contract surface is total.
+  // Mirror the manifestLoader's regex-valid fallback so PLUGIN_DOMAIN_REGEX
+  // holds for every PluginContext we hand out.
+  const catalogEntry = catalog.get(agentId);
+  // #2637 — how this plugin's memory files are labelled: the kernel's label
+  // store (bundled-only in the registry) and the outside-a-turn policy.
+  const memoryLabels = (): PluginMemoryLabels | undefined => {
+    const port = serviceRegistry.get<DiscretionPort>('discretion');
+    return port ? { port, refuseOutsideTurn: refusesLabelledReadsOutsideTurn(catalogEntry?.origin) } : undefined;
+  };
+  let domain: string;
+  if (catalogEntry?.plugin.domain) {
+    domain = catalogEntry.plugin.domain;
+  } else {
+    const safeSegments = agentId
+      .toLowerCase()
+      .split(/[./]/)
+      .map((p) => p.replace(/[^a-z0-9]/g, ''))
+      .filter((p) => p.length > 0 && /^[a-z]/.test(p));
+    const safeId = safeSegments.length > 0 ? safeSegments.join('.') : 'plugin';
+    domain = `unknown.${safeId}`;
+  }
+
+  // Epic #470 (B1) — the consumer seam `serviceRegistry.ts` always said would
+  // exist. `get` resolves only capabilities this plugin's manifest declares;
+  // everything else throws `ServiceNotDeclaredError`. Built once per context:
+  // a manifest cannot change under a live plugin.
+  const assertServiceGranted = createServiceGrantGate({
+    agentId,
+    catalog,
+    // #788 — the registry, not the manifest, answers whether this plugin has
+    // actually provided the name. `agentId` is the kernel-known id, so the
+    // plugin cannot claim somebody else's registration; and the closure is
+    // evaluated per `get`, because at the moment this context is built the
+    // plugin's `activate()` has not run and it has provided nothing yet.
+    isRegisteredByPlugin: (name) => serviceRegistry.providedBy(agentId, name),
+    log,
+  });
+
+  // Epic #470 (C7 / G4) — the SECOND gate, for pool-shaped capabilities only.
+  // `assertServiceGranted` answers "did the author declare this?"; this answers
+  // "may this plugin touch the administrator's database?". A `requires:` line is the
+  // author's own say-so, and that is the wrong bar for handing over the pool
+  // core writes user data through — so `graphPool` additionally needs a
+  // `permissions.sql` declaration and an administrator grant.
+  const sqlPermission = sqlPermissionOf(agentId, catalog);
+  // #2088 — a blueprint plugin that does not ask for the shared pool has a
+  // database of its own (schema and login roles), or none.
+  const hasOwnDatabase = catalogEntry ? ownsItsDatabase(catalogEntry.plugin) : false;
+  const isBlueprintPlugin = catalogEntry?.plugin.kind === 'blueprint';
+  const assertSqlAccess = createSqlGate({
+    agentId,
+    catalog,
+    granted: opts.sqlGranted ?? false,
+    // One migration ramp, not two: the pool gate honours exactly the pairs
+    // C2b's dated allowlist already grandfathered, and retires with it.
+    // Read through the same origin-aware accessor (#789) — reaching for the
+    // raw table here would have handed an upload shadowing a bundled id the
+    // administrator's Postgres pool through the second gate after the first one
+    // stopped granting it.
+    legacyCapabilities: legacyServiceGrantsFor(agentId, catalog),
+    log,
+  });
+
+  // Caller identity handed to per-caller service factories. Built from the
+  // kernel-known `agentId`, never from an argument — that is the whole point
+  // (§2.2: a self-attributed accessor is not an accessor, it is a suggestion).
+  const serviceCaller: ServiceCaller = Object.freeze({
+    agentId,
+    pluginId: agentId,
+  });
+
+  const rawGraphServices = holdsRawGraphServices(agentId, catalog);
+
+  const services: ServicesAccessor = {
+    get<T>(requested: string): T | undefined {
+      // #2090 — `name@2` asks for that major, registered under that key. The
+      // gates below judge the capability by its name; this adds that the
+      // manifest must declare THIS major, so `foo@^1` does not buy `foo@2`.
+      const versioned = versionedServiceRef(requested);
+      const name = versioned ? versioned.name : requested;
+      assertServiceGranted(name);
+      if (versioned && !declaresServiceMajor(agentId, catalog, versioned)) {
+        throw new ServiceNotDeclaredError(agentId, requested);
+      }
+      // Order matters: declaration first, permission second. A plugin that
+      // declared neither should hear about the manifest line it is missing
+      // before it hears about a grant it could not have obtained anyway.
+      assertSqlAccess(name);
+      // #2088 — after the two gates, so a missing declaration or grant is
+      // still reported as what it is. A blueprint plugin with both still
+      // gets no pool: its database is its own schema, through `ctx.sql`.
+      if (isBlueprintPlugin && POOL_SHAPED_CAPABILITIES.has(name)) {
+        throw new SharedPoolRefusedError(agentId, name);
+      }
+      // Spec 2042 §5.10 — raw model clients and provider pools are never a
+      // plugin's: it reaches models through ctx.llm, in its caller's context.
+      const modelAccess = isRawModelServiceName(name)
+        ? rawModelServiceAccess({
+            name,
+            kind: catalogEntry?.plugin.kind,
+            bundled: catalogEntry?.origin === 'bundled' || catalog.isBundledId(agentId),
+          })
+        : 'allow';
+      if (modelAccess === 'refuse') throw new RawModelServiceRefusedError(agentId, name);
+      const found = serviceRegistry.get<T>(requested, serviceCaller);
+      // Spec 2042 §5.10 — what a channel does with a message before the turn
+      // (transcribe a voice message, detect a topic change) runs in an
+      // inbound-processing context (`inboundProcessing`).
+      const resolved =
+        found !== undefined && catalogEntry?.plugin.kind === 'channel' && isInboundProcessingService(name)
+          ? inboundProcessing(name, found, agentId)
+          : found;
+      // ADR 0446 rule 4 — only a channel opens a turn's outer scope; any other
+      // installed plugin reads the turn and never runs work in one it made.
+      // `kind` is the manifest's own statement (ADR-0411 trusts it); a bundled
+      // module is one by its origin, not by its id, so an upload that shadows
+      // a bundled id is judged as an upload.
+      if (
+        resolved !== undefined &&
+        name === TURN_CONTEXT_SERVICE &&
+        catalogEntry?.plugin.kind !== 'channel' &&
+        catalogEntry?.origin !== 'bundled'
+      ) {
+        return readOnlyTurnContext(resolved as object) as T;
+      }
+      // Epic #470 C7 / G4 — a pool-shaped capability is BORROWED, not handed
+      // over. Passing the raw `pg.Pool` would mean one `.end()` in one plugin
+      // tears down the connection pool core writes user data through. Applied
+      // here, at the plugin-facing seam, so core's own
+      // `serviceRegistry.get('graphPool')` keeps the real object.
+      // ADR-0255 — a plugin that is not bundled gets the table guard on top:
+      // its statements may not name the kernel's tables.
+      if (resolved !== undefined && POOL_SHAPED_CAPABILITIES.has(name)) {
+        return borrowPool(resolved as Pool, agentId, {
+          guardStatements: catalogEntry?.origin !== 'bundled',
+        }) as T;
+      }
+      // ADR-0044 — `knowledgeGraph`, `processMemory` and `memoryStore` come in
+      // their bounded form: turn reads within the turn's graph boundary, none
+      // outside a turn, no private memory tree. Only the providers and the
+      // modules that implement the boundary hold the raw services.
+      // A provider reading back its own registration holds the object anyway.
+      // #2637 — `memoryStore@1` files keep the turn's discretion labels; the
+      // kernel's label store comes from the registry, where only a bundled
+      // module may read or wrap it (`BUNDLED_ONLY_SERVICE_NAMES`).
+      const holdsRaw = rawGraphServices || serviceRegistry.providedBy(agentId, name);
+      return resolved !== undefined && !holdsRaw
+        ? boundGraphService(
+            name,
+            resolved,
+            agentId,
+            extractEntitySystems(agentId, catalog),
+            catalogEntry?.plugin.permissions_summary.memory_trees ?? [],
+            name === 'memoryStore' ? memoryLabels() : undefined,
+            name === 'knowledgeGraph' ? planAutoMemoryReader(serviceRegistry) : undefined,
+          )
+        : resolved;
+    },
+    // #795 — the accessor an `optional_requires:` entry is consumed
+    // through. Same gates in the same order as `get`: a name the manifest
+    // declares nowhere is still a manifest bug and still throws, because a
+    // typo that quietly became `undefined` is precisely the failure the
+    // declaration gate exists to prevent. What differs is the contract the
+    // caller signs up to — `undefined` is an answer here, not a symptom —
+    // and the fact that the kernel never held the plugin's activation back
+    // waiting for a provider.
+    getOptional<T>(name: string): T | undefined {
+      return services.get<T>(name);
+    },
+    has(name: string): boolean {
+      return serviceRegistry.has(name);
+    },
+    // Owner attribution comes from the kernel-known `agentId`, never from
+    // the caller — it is what lets `disposeBySource(agentId)` unregister a
+    // plugin's services on deactivate.
+    //
+    // `provide` is deliberately NOT gated on a declaration: it cannot take a
+    // name away from anyone. `ServiceRegistry.provide` throws
+    // duplicate-provider when the name is already live, so the worst a plugin
+    // can do is claim a name nobody holds — and claiming it is what
+    // `provides:` is for.
+    //
+    // The exception is a name the kernel itself decides by (ADR-0393): only a
+    // bundled module publishes those, also while the name is still free.
+    provide<T>(key: string, impl: T): () => void {
+      assertLive('ctx.services.provide');
+      // #2707 — judged by its capability name, as `get` judges it.
+      const name = serviceNameOf(key);
+      // #2508 — a retired kernel service stays unpublished for good.
+      if (isRetiredKernelServiceName(name)) {
+        throw new Error(
+          `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — it is a retired kernel service`,
+        );
+      }
+      if (isBundledOnlyServiceName(name) && catalogEntry?.origin !== 'bundled') {
+        throw new Error(
+          `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel decides by it, and only a bundled module provides it`,
+        );
+      }
+      // #2707 — a name the kernel publishes is the kernel's, also before the
+      // kernel has published it (many are published after plugins activate).
+      if (isKernelPublishedServiceName(name) && catalogEntry?.origin !== 'bundled') {
+        throw new Error(
+          `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel publishes it`,
+        );
+      }
+      return whileLive(serviceRegistry.provide(key, impl, agentId));
+    },
+    // #788 (follow-up) — `replace` IS gated, because it is the one verb that
+    // takes a live name away from its owner. It only works when a provider
+    // already exists, so an ungated `replace` let any activated plugin swap
+    // out core's `graphPool`/`anthropicClient` — or another plugin's service —
+    // for an implementation of its own, which every later consumer in the
+    // process then resolves. It also minted the very fact the #788 gate reads:
+    // `ServiceRegistry.track` counts a `replace` as a live registration, so an
+    // undeclared `replace` turned a bare `provides:` claim into a
+    // 'self-provided' grant.
+    //
+    // Same gate as `get` on purpose: a name a plugin may not read is a name it
+    // may not redefine. The legal wrapping pattern is unaffected — a decorator
+    // declares the name it wraps under `requires:`/`optional_requires:`
+    // (`@idaria/orchestrator-extras` declares `knowledgeGraph@^1`), and a
+    // plugin re-wrapping its OWN registration is already 'self-provided'.
+    replace<T>(key: string, impl: T): () => void {
+      assertLive('ctx.services.replace');
+      // #2707 — judged by its capability name, as `get` judges it.
+      const name = serviceNameOf(key);
+      assertServiceGranted(name, 'replace');
+      // #2090 — as for `get`: `foo@^1` does not buy a replace of `foo@2`.
+      const versioned = key === name ? undefined : versionedServiceRef(key);
+      if (versioned && !declaresServiceMajor(agentId, catalog, versioned)) {
+        throw new ServiceNotDeclaredError(agentId, key, 'undeclared', 'replace');
+      }
+      // #2707 — a service the kernel publishes is wrapped by a bundled module
+      // or by nobody: a wrapper answers every consumer, the kernel included.
+      if (isKernelPublishedServiceName(name) && catalogEntry?.origin !== 'bundled') {
+        throw new Error(
+          `ctx.services.replace('${name}'): plugin '${agentId}' may not replace this service — the kernel publishes it`,
+        );
+      }
+      // ADR-0044 — a decorator around a graph service sees every raw call
+      // (turn text, transcripts) and answers the kernel's own reads. Only the
+      // modules that hold the raw service may wrap it.
+      if (BOUNDED_GRAPH_SERVICE_NAMES.has(name) && !rawGraphServices) {
+        throw new GraphServiceRefusedError(agentId, name, 'replace', 'kernel-only');
+      }
+      return whileLive(serviceRegistry.replace(key, impl, agentId));
+    },
+  };
+
+  // Scratch-Dir accessor: gated on `permissions.filesystem.scratch: true`.
+  // Created lazily on first path() call. Not isolated across restarts —
+  // a plugin that needs durable state must use ctx.memory (Phase 0b/M4b)
+  // or its own vault entry. Scratch is purely ephemeral working space.
+  const scratch = scratchEnabled(catalogEntry?.manifest)
+    ? createScratchAccessor(agentId)
+    : undefined;
+
+  // (The HTTP accessor is built further down, AFTER `config` is defined, so its
+  // outbound allow-list can dereference `$config.*` entries — symmetric to the
+  // raw-TCP `outbound_tcp` path. See the `http`/`net` block below.)
+
+  // Memory accessor: present when the manifest declares memory permissions
+  // AND the memory provider plugin (`@idaria/memory`) has published its store
+  // into the service registry. The accessor is scoped per-plugin AND
+  // per-agent to /memories/private/<agentSlug>/plugins/<pluginId>/
+  // — the active Agent slug is resolved from the turn context at call time, so
+  // the same plugin invoked under two Agents writes to two disjoint trees.
+  // Plugins cannot see each other's — or another agent runtime's — memory.
+  // #2637 — what the plugin writes there keeps the turn's discretion labels,
+  // and what it reads adds them to the turn, as for `memoryStore@1`.
+  const rawMemoryStore = serviceRegistry.get<MemoryStore>(
+    'memoryStore',
+    serviceCaller,
+  );
+  const memoryStoreService = rawMemoryStore
+    ? labelledPluginMemory(rawMemoryStore, agentId, memoryLabels())
+    : undefined;
+  const memory: MemoryAccessor | undefined =
+    memoryStoreService && memoryDeclared(agentId, catalog)
+      ? createMemoryAccessor({
+          pluginId: agentId,
+          store: memoryStoreService,
+          // #2507 / ADR-0409 — the agent the kernel established for the
+          // work in progress, never the (plugin-writable) turn scope's slug.
+          resolveAgentSlug: () => kernelTurnIdentity()?.agentSlug,
+        })
+      : undefined;
+  // #909 — `ctx.tools.invoke('memory', …)` runs HERE, never through the
+  // registry's `memory` handler (which the memory provider bound to the root
+  // store). Same inputs and same gate as `memory` above, so the tool view and
+  // `ctx.memory` cannot disagree about scope or permission.
+  const memoryToolHandler: MemoryToolHandler | undefined =
+    memory && memoryStoreService
+      ? new MemoryToolHandler(
+          createPluginMemoryToolStore({
+            pluginId: agentId,
+            store: memoryStoreService,
+            resolveAgentSlug: () => kernelTurnIdentity()?.agentSlug,
+          }),
+        )
+      : undefined;
+
+  // Spec 004 — runtime credential write. When the manifest declares
+  // `permissions.secrets.runtime_write`, the plugin gets write methods on its
+  // OWN vault namespace + config (never the depends_on chain). Used by
+  // credential-acquisition flows (e.g. the GitHub App-Manifest conversion) to
+  // persist what they obtain. Absent otherwise, mirroring how ctx.http /
+  // ctx.memory are gated.
+  const runtimeWrite =
+    catalog.get(agentId)?.plugin.permissions_summary.secrets_runtime_write ===
+    true;
+
+  const secrets: SecretsAccessor = {
+    async get(key) {
+      for (const id of chain) {
+        const v = await vault.get(id, key);
+        if (v !== undefined && v !== '') return v;
+      }
+      return undefined;
+    },
+    async require(key) {
+      const v = await secrets.get(key);
+      if (v === undefined || v === '') {
+        throw new MissingSecretError(agentId, key);
+      }
+      return v;
+    },
+    async keys() {
+      // Union of keys over the chain, deduplicated. Own keys first.
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const id of chain) {
+        for (const k of await vault.listKeys(id)) {
+          if (!seen.has(k)) {
+            seen.add(k);
+            out.push(k);
+          }
+        }
+      }
+      return out;
+    },
+    ...(runtimeWrite
+      ? {
+          async set(key: string, value: string): Promise<void> {
+            log(`[secrets:write] ${agentId} set ${key}`);
+            await vault.set(agentId, key, value);
+          },
+          async delete(key: string): Promise<void> {
+            log(`[secrets:write] ${agentId} delete ${key}`);
+            await vault.deleteKey(agentId, key);
+          },
+        }
+      : {}),
+  };
+
+  const config: ConfigAccessor = {
+    get<T = unknown>(key: string): T | undefined {
+      for (const id of chain) {
+        const entry = registry.get(id);
+        if (!entry) continue;
+        const value = entry.config[key];
+        if (value !== undefined && value !== null) {
+          // #1958 — older builds stored a `boolean` / `integer` field edited
+          // after install as a string. Hand the plugin the declared type, so
+          // such a stored value works without the administrator re-saving it.
+          const field = catalog
+            .get(id)
+            ?.plugin.setup_fields?.find((f) => f.key === key);
+          return (field ? normalizeTypedSetupValue(field.type, value) : value) as T;
+        }
+      }
+      return undefined;
+    },
+    require<T = unknown>(key: string): T {
+      const v = config.get<T>(key);
+      if (v === undefined || v === null) {
+        throw new MissingConfigError(agentId, key);
+      }
+      return v;
+    },
+    ...(runtimeWrite
+      ? {
+          async set(key: string, value: unknown): Promise<void> {
+            // Only declared, non-secret setup fields may be written as config —
+            // secrets must go through secrets.set so they land in the vault.
+            const field = catalog
+              .get(agentId)
+              ?.plugin.setup_fields?.find((f) => f.key === key);
+            if (!field) {
+              throw new Error(
+                `config.set: "${key}" is not a declared setup field of ${agentId}`,
+              );
+            }
+            if (field.type === 'secret' || field.type === 'oauth') {
+              throw new Error(
+                `config.set: "${key}" is a ${field.type} field — use ctx.secrets.set`,
+              );
+            }
+            // Write to the plugin's OWN config (not the inherited chain).
+            const current = registry.get(agentId)?.config ?? {};
+            log(`[config:write] ${agentId} set ${key}`);
+            await registry.updateConfig(agentId, { ...current, [key]: value });
+          },
+        }
+      : {}),
+  };
+
+  // HTTP accessor: present when the manifest declares outbound hosts OR the
+  // plugin is a #91 web_scanner (audit/scanner plugins fetch user-supplied
+  // URLs and may declare no static hosts at all). The effective allow-list is
+  // resolved from the manifest (literal hosts AND `$config.*` references — so a
+  // plugin can let the ADMINISTRATOR configure an allowed host, e.g. an attachment
+  // source, rather than hard-coding it) plus the administrator-selected audit mode +
+  // host_list config. Today the global `fetch` is still reachable — a future
+  // hardening pass will sandbox it; plugins should use ctx.http exclusively.
+  const outboundHosts = extractOutboundAllowlist(agentId, catalog, (key) =>
+    config.get(key),
+  );
+  const webScanner =
+    catalog.get(agentId)?.plugin.permissions_summary.network_web_scanner ===
+    true;
+  const auditConfig = extractAuditConfig(agentId, catalog, registry);
+  // ADR-0395 — the declared, kernel-capped budget, and the administrator's TLS
+  // trust for the hosts this plugin names. Both are read here, at activation;
+  // a change re-activates the plugin (grants route).
+  const httpRateLimit =
+    catalog.get(agentId)?.plugin.permissions_summary.network_rate_limit_per_minute;
+  const tlsTrust = appliedTlsTrust(
+    agentId,
+    registry,
+    {
+      outbound: outboundHosts,
+      webScanner,
+      extraHosts: auditConfig.extraHosts,
+      ...(auditConfig.auditMode ? { auditMode: auditConfig.auditMode } : {}),
+    },
+    log,
+  );
+  const http: HttpAccessor | undefined =
+    outboundHosts.length > 0 || webScanner
+      ? createHttpAccessor({
+          agentId,
+          outbound: outboundHosts,
+          webScanner,
+          extraHosts: auditConfig.extraHosts,
+          ...(auditConfig.auditMode
+            ? { auditMode: auditConfig.auditMode }
+            : {}),
+          ...(httpRateLimit !== undefined ? { rateLimitPerMinute: httpRateLimit } : {}),
+          tlsTrust,
+          // #575 — the room's host prohibitions, asked per request rather than
+          // captured here: the accessor is built once at activation and the
+          // audience changes within a turn, so a value bound now would be a
+          // snapshot of a room that no longer exists.
+          audienceDeniesHost,
+        })
+      : undefined;
+
+  // Net accessor: raw-TCP egress for line protocols ctx.http cannot speak
+  // (SMTP/IMAP/…). Present only when the manifest declares
+  // `permissions.network.outbound_tcp` AND every referenced config field
+  // resolves to a concrete host:port — a generic mail plugin references the
+  // administrator-entered SMTP host/port (`$config.smtp_host`) rather than a static
+  // manifest hostname, so egress is pinned to exactly what the administrator chose.
+  // Resolved here (not in extractOutboundAllowlist) because it needs the
+  // already-built `config` accessor to dereference those refs.
+  const tcpTargets = resolveTcpTargets(agentId, catalog, (key) =>
+    config.get(key),
+  );
+  const net: NetAccessor | undefined =
+    tcpTargets.length > 0
+      ? createNetAccessor({ agentId, allowed: tcpTargets })
+      : undefined;
+
+  // ADR 0424 — the access scopes the installed manifest declares, read once
+  // like the public paths above.
+  const declaredAccessScopeIds: readonly string[] = (
+    catalog.get(agentId)?.plugin.permissions_summary?.access_scopes ?? []
+  ).map((scope) => scope.id);
+
+  // ADR-0393 — what `tools.invoke` may run. The manifest facts are read once,
+  // from the catalogue entry of the INSTALLED plugin: a changed manifest
+  // reaches a plugin only through a new activation, and nothing the plugin
+  // says at run time changes its kind.
+  const toolInvokeGate = createToolInvokeGate({
+    ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),
+    pluginId: agentId,
+    installedKind: catalogEntry?.plugin.kind,
+    dependsOn: chain.filter((id) => id !== agentId),
+    agentRegistry: () => serviceRegistry.get<AgentGrantsRegistry>(AGENT_RUNTIME_REGISTRY_SERVICE),
+    warn: (line) => console.warn(line),
+  });
+
+  // #2511 (ADR-0393) — a kernel tool name is the kernel's, also while it is
+  // still free (the kernel registers its own tools only when the first agent
+  // is built). Only a bundled module registers one, by design (`memory`).
+  const bundled = catalogEntry?.origin === 'bundled';
+  // ADR-0423 — the capabilities this plugin's INSTALLED manifest declares
+  // `conductor_only`. Read before `activate()`; the plugin cannot switch it.
+  // An invalid declaration refuses the context, for every runtime (tool,
+  // channel, …): dropping it would drop a restriction.
+  const conductorOnlyDeclarations = readConductorOnlyDeclarations(catalogEntry?.manifest);
+  if (conductorOnlyDeclarations.errors.length > 0) {
+    throw new Error(
+      `plugin '${agentId}' cannot start — ${conductorOnlyDeclarations.errors.join('; ')} (ADR-0423)`,
+    );
+  }
+  const conductorOnlyIds: ReadonlySet<string> = new Set(conductorOnlyDeclarations.ids);
+  const conductorOnlyFlag = (name: string): { conductorOnly?: true } =>
+    conductorOnlyIds.has(name) ? { conductorOnly: true } : {};
+
+  // Tools accessor: funnel plugin-contributed tool registrations into the
+  // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
+  // and calls it from its AgentHandle.close() for symmetric hot-unregister.
+  const tools: ToolsAccessor = {
+    register(spec, handler, options) {
+      assertLive('ctx.tools.register');
+      assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
+      // ADR 0424 — a tool scope must be one the installed manifest declares;
+      // the registry stores the checking wrapper, never this handler itself.
+      const accessScope = declaredRegistrationScope(agentId, 'tool', spec.name, options?.accessScope, declaredAccessScopeIds);
+      // OB-77 — domain priority: spec-level override (rare, plugins
+      // contributing tools across domains) > manifest-level (`ctx.domain`).
+      // Always defined here because `domain` is non-optional on PluginContext.
+      const resolvedDomain = spec.domain ?? domain;
+      const dispose = opts.nativeToolRegistry.register(spec.name, {
+        spec,
+        handler,
+        domain: resolvedDomain,
+        // Slice 2.5 — carry plugin ownership AND a config-reader closure
+        // into the registry so the agent runtime dispatch hook can resolve
+        // `_privacy_mode` / `_privacy_bypass_scopes` for this tool at
+        // dispatch time. `config.get(...)` resolves through the plugin's
+        // own ConfigAccessor chain, so an administrator setting saved via the
+        // install UI takes effect on the very next dispatch.
+        agentId,
+        readConfig: (key: string) => config.get(key),
+        ...(options?.promptDoc !== undefined
+          ? { promptDoc: options.promptDoc }
+          : {}),
+        ...(options?.attachmentSink
+          ? { attachmentSink: options.attachmentSink }
+          : {}),
+        // #542 — carry the plugin's declared write capabilities into the registry
+        // so `ToolDispatchService` can give this tool duplicate-write protection.
+        // Without this forward, only kernel-internal registrations could declare
+        // themselves and no real plugin (Odoo, M365) would ever be protected.
+        ...(options?.writeCapabilities !== undefined
+          ? { writeCapabilities: options.writeCapabilities }
+          : {}),
+        // Spec 2042 §5.10 — the tool's declared PII fields, handed to the
+        // Privacy Shield with every interned result of this tool.
+        ...(options?.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+        // ADR 0430 — columns the plugin declares not personal: shown on the
+        // field-classification page as a proposal, never applied by itself.
+        ...(options?.nonPersonalFields !== undefined
+          ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
+          : {}),
+        // #2338 / ADR-0299 — the effect decided at activation, for the
+        // discretion integration egress (`AgentRuntime.toolSystemOf`).
+        ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
+        // #1346 — per-turn availability; the agent runtime reads it when it
+        // builds the tool list and prompt docs (`isOfferedThisTurn`).
+        ...(options?.isAvailable !== undefined
+          ? { isAvailable: options.isAvailable }
+          : {}),
+        ...(accessScope !== undefined ? { accessScope } : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(spec.name),
+      });
+      // ADR 0413 — a system function's model-facing tool can be granted to no
+      // agent; name it once it is registered.
+      warnSystemFunctionTool(catalogEntry?.plugin.kind, agentId, spec.name);
+      return whileLive(dispose);
+    },
+    registerHandler(name, handler, options) {
+      // Issue #474 (round 8) — thread the calling plugin's agentId through
+      // this path exactly like `register()` above does, so a plugin that
+      // ships a handler-only tool (e.g. harness-memory's `memory` tool)
+      // flows through the same `isToolAvailable(agentId)` gate as every
+      // other plugin-contributed tool instead of defaulting to always
+      // -available. Kernel-internal callers never reach this shim (they
+      // call `nativeToolRegistry.registerHandler()` directly without an
+      // agentId), so this only ever attaches a real plugin's own id.
+      assertLive('ctx.tools.registerHandler');
+      assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
+      // ADR 0424 — same rule as `register()` above.
+      const accessScope = declaredRegistrationScope(agentId, 'tool', name, options?.accessScope, declaredAccessScopeIds);
+      return whileLive(opts.nativeToolRegistry.registerHandler(name, {
+        handler,
+        agentId,
+        ...(options?.promptDoc !== undefined
+          ? { promptDoc: options.promptDoc }
+          : {}),
+        ...(options?.attachmentSink
+          ? { attachmentSink: options.attachmentSink }
+          : {}),
+        // #542 — same forward as `register()` above; a handler-only tool is
+        // dispatchable by name, so it needs the same protection.
+        ...(options?.writeCapabilities !== undefined
+          ? { writeCapabilities: options.writeCapabilities }
+          : {}),
+        // Spec 2042 §5.10 — the tool's declared PII fields, handed to the
+        // Privacy Shield with every interned result of this tool.
+        ...(options?.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+        // ADR 0430 — columns the plugin declares not personal: shown on the
+        // field-classification page as a proposal, never applied by itself.
+        ...(options?.nonPersonalFields !== undefined
+          ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
+          : {}),
+        // #2338 / ADR-0299 — the effect decided at activation, for the
+        // discretion integration egress (`AgentRuntime.toolSystemOf`).
+        ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
+        // #1346 — per-turn availability; the agent runtime reads it when it
+        // builds the tool list and prompt docs (`isOfferedThisTurn`).
+        ...(options?.isAvailable !== undefined
+          ? { isAvailable: options.isAvailable }
+          : {}),
+        ...(accessScope !== undefined ? { accessScope } : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(name),
+      }));
+    },
+    async invoke(name, input, options) {
+      // ADR-0423 — a workflow step is never a `tools.invoke` target: ahead of
+      // the grant check, for the owning plugin too, inside an action step too.
+      if (isConductorOnlyTool(opts.nativeToolRegistry, name)) {
+        logConductorOnlyRefusal({
+          tool: name,
+          owner: opts.nativeToolRegistry.getAction?.(name)?.agentId,
+          route: 'tools_invoke',
+          caller: agentId,
+        });
+        throw new ToolInvokePermissionError(
+          `tools.invoke: plugin '${agentId}' may not invoke '${name}' — it runs only as a workflow action step`,
+          CONDUCTOR_ONLY_REFUSAL_CODE,
+        );
+      }
+      // ADR-0393 — who may name an agent is decided before any tool is looked
+      // at, `memory` included.
+      toolInvokeGate.assertMayNameAgent(name, options?.agentId);
+      // #909 — the registry's `memory` handler is the memory PROVIDER's,
+      // bound to the undecorated root store. Dispatching to it here would let
+      // any plugin read/write every Agent's tree, with or without
+      // `permissions.memory`. Route the call through the caller's own scope
+      // instead, and deny loudly (never widen, never an empty "success") when
+      // that scope does not exist — same stance as #908.
+      if (name === MEMORY_TOOL_NAME) {
+        if (!memoryDeclared(agentId, catalog)) {
+          throw new ToolInvokePermissionError(
+            `tools.invoke: plugin '${agentId}' may not invoke '${MEMORY_TOOL_NAME}' — it declares no permissions.memory; memory calls run only inside the plugin's own scope`,
+          );
+        }
+        if (!memoryToolHandler) {
+          throw new Error(
+            `tools.invoke: '${MEMORY_TOOL_NAME}' is unavailable — no memory store is published`,
+          );
+        }
+        return memoryToolHandler.handle(input);
+      }
+      const entry = opts.nativeToolRegistry.get(name);
+      if (!entry?.handler) {
+        throw new Error(`tools.invoke: '${name}' is unknown or handler-less`);
+      }
+      // #2319 — this path skips the Privacy Shield and the dispatch guards;
+      // a tool that acts for the turn's person (the credential broker) runs
+      // only from the model's own tool loop.
+      if (entry.modelDispatchOnly === true) {
+        throw new ToolInvokePermissionError(
+          `tools.invoke: plugin '${agentId}' may not invoke '${name}' — it runs only as the agent's own tool call`,
+        );
+      }
+      // ADR-0393 — a tool runs here only inside a grant: the grant of the
+      // agent the call runs for, or a dependency this plugin declares.
+      // ADR-0407 — the administrator's grant is read only for a call that runs for
+      // no agent and names a kernel tool of a capability, and per call, so a
+      // revoke counts at once.
+      const adminKernelCapabilities =
+        toolInvokeGate.adminGrantCandidate(name, entry, options?.agentId) !== undefined
+          ? await readKernelCapabilityGrant({
+              pluginId: agentId,
+              declared: catalog.get(agentId)?.plugin.permissions_summary.kernel_capabilities ?? [],
+              store: opts.kernelCapabilityGrantStore,
+            })
+          : undefined;
+      const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, adminKernelCapabilities);
+      // ADR 0424 §10 — a scope label in the running turn makes this call an
+      // egress like the model's own tool call: it passes only back into a tool
+      // of the declaring plugin registered with that same scope.
+      const scopeRefusal = entry.agentId
+        ? await guardScopeLabelsAtTool(serviceRegistry.get<DiscretionPort>('discretion'), name, {
+            system: entry.agentId,
+            effect: 'unknown',
+            ...(entry.accessScope !== undefined ? { scope: `scope:${entry.agentId}:${entry.accessScope}` } : {}),
+          })
+        : undefined;
+      if (scopeRefusal !== undefined) throw new ToolInvokePermissionError(scopeRefusal);
+      const handler = entry.handler;
+      // S3c — the caller gets the model-facing text of a structured result.
+      // #2507 / ADR-0409 — the handler runs for the agent the decision ran it
+      // for (the named agent, the acting agent, the agent turn, or none on
+      // the plugin's own account), in the kernel's record and in its turn
+      // scope, never with the identity of the scope the calling plugin runs in.
+      const run =
+        via === 'admin_grant'
+          ? // ADR-0407 — a call on the plugin's own account runs in its own
+            // sandbox, never in a turn's or a shared one.
+            () => pluginSandboxFor(toolInvokeGate)(agentId, () => Promise.resolve(handler(input)))
+          : () => Promise.resolve(handler(input));
+      return nativeToolResultText(await toolInvokeGate.runHandler(options?.agentId, via, run));
+    },
+  };
+
+  // `permissions.public_paths` as declared in THIS plugin's manifest. Read
+  // once, from the same catalogue entry `toolPluginRuntime` later claims
+  // against, so the register-time gate and the activation-time claim can never
+  // disagree about what was declared.
+  const declaredPublicPaths: readonly string[] =
+    catalog.get(agentId)?.plugin.permissions_summary?.public_paths ?? [];
+
+  // Routes accessor: append to the kernel's route queue. The kernel mounts
+  // after all plugins have activated.
+  //
+  // Epic #470 C6 / G2+G3 — this layer, and only this layer, decides whether a
+  // plugin is ALLOWED to ask for `auth: 'public' | 'custom' | 'teams-sso'` OR
+  // `body:'raw'`.
+  // The route registry is a generic Express concern that must not know about
+  // manifests; the grant registry cannot answer yet (claims happen AFTER
+  // activate(), by design — see toolPluginRuntime.activate). What exists at
+  // registration time is the manifest declaration, and it is the right gate:
+  // a plugin may only opt a prefix out of the kernel session gate, or ask for
+  // the global pre-auth raw-body slot, if it ASKED for that prefix in
+  // `permissions.public_paths`, which the administrator saw in the install dialog.
+  //
+  // Declaration is necessary, not sufficient. Being served without a session
+  // additionally needs exclusive ownership and administrator consent, both checked
+  // at request time by the C4 mount. And `body:'raw'` is just as administrator-
+  // visible a decision: the prefix is buffered by a GLOBAL mount that runs
+  // before authentication, for anonymous callers, and it changes what every
+  // request under that prefix looks like. So the failure modes stack the safe
+  // way: declared-but-unconsented is claimed and unreachable-without-a-
+  // session; undeclared is not registerable at all.
+  const routes: RoutesAccessor = {
+    register(prefix, router, options) {
+      assertLive('ctx.routes.register');
+      // ADR 0424 — a route scope must be one the installed manifest declares;
+      // the route registry then checks it per request, after authentication.
+      declaredRegistrationScope(agentId, 'route', prefix, options?.scope, declaredAccessScopeIds);
+      const auth = options?.auth ?? 'session';
+      const body = options?.body ?? 'json';
+      if (auth !== 'session' || body === 'raw') {
+        assertPrefixIsDeclared(
+          agentId,
+          prefix,
+          auth !== 'session' ? `auth:'${auth}'` : `body:'${body}'`,
+          declaredPublicPaths,
+        );
+      }
+      return whileLive(opts.routeRegistry.register(prefix, router, agentId, options));
+    },
+  };
+
+  // Spec 004 (FR-B2..B5) — flow toolkit. Present iff the manifest declares
+  // `permissions.flows` AND the kernel threaded both the signing key and the
+  // public base URL (production always does; migration/test contexts may not,
+  // so we degrade to `undefined` rather than throw). The plugin uses this to
+  // run a redirect/callback round-trip on its OWN route.
+  const flowsDeclared =
+    catalog.get(agentId)?.plugin.permissions_summary.flows === true;
+  const flowSigningKey = opts.flowSigningKey;
+  const flowPublicBaseUrl = opts.flowPublicBaseUrl;
+  const flows: FlowsAccessor | undefined =
+    flowsDeclared && flowSigningKey && flowPublicBaseUrl
+      ? {
+          publicUrl(relPath: string, urlOpts?: { prefix?: string }): string {
+            // Resolve which of the plugin's registered route prefixes to mount
+            // against. Explicit `opts.prefix` wins; otherwise the plugin's sole
+            // live registration is used. Ambiguity / absence is a loud error —
+            // a wrong redirect_url silently breaks the whole flow.
+            let prefix = urlOpts?.prefix;
+            if (!prefix) {
+              const own = opts.routeRegistry
+                .list()
+                .filter((e) => e.source === agentId && !e.disposed)
+                .map((e) => e.prefix);
+              const unique = Array.from(new Set(own));
+              if (unique.length === 0) {
+                throw new Error(
+                  `flows.publicUrl: ${agentId} has no registered route — call ctx.routes.register(...) first or pass opts.prefix`,
+                );
+              }
+              if (unique.length > 1) {
+                throw new Error(
+                  `flows.publicUrl: ${agentId} registered multiple routes (${unique.join(', ')}) — pass opts.prefix to disambiguate`,
+                );
+              }
+              prefix = unique[0]!;
+            }
+            if (!prefix.startsWith('/')) {
+              throw new Error(
+                `flows.publicUrl: prefix must start with '/' (got '${prefix}')`,
+              );
+            }
+            // The plugin route is mounted under `/api/<…>`; the browser reaches
+            // it through the `/bot-api/* → /api/*` proxy. Strip a leading `/api`
+            // segment exactly as the store-detail iframe does
+            // (web-ui store/[id]/page.tsx) so the two stay in lockstep.
+            const mountPath = prefix.replace(/^\/api(?=\/|$)/, '');
+            const base = flowPublicBaseUrl.replace(/\/+$/, '');
+            const rel = relPath.replace(/^\/+/, '');
+            return `${base}/bot-api${mountPath}/${rel}`;
+          },
+          async signState(
+            claims: Record<string, unknown>,
+            stateOpts?: { ttl?: string },
+          ): Promise<string> {
+            return await signFlowState(
+              agentId,
+              claims,
+              flowSigningKey,
+              stateOpts?.ttl,
+            );
+          },
+          async verifyState(token: string): Promise<Record<string, unknown>> {
+            return await verifyFlowState(agentId, token, flowSigningKey);
+          },
+        }
+      : undefined;
+
+  // Spec 005 (FR-H1) — ctx.oauthTokens. Present iff the manifest declares a
+  // `type:oauth` setup field. `.get(fieldKey)` returns a currently-valid
+  // access token, refreshing within a 5-minute expiry margin kernel-side and
+  // rotating the stored refresh token. The refresh token NEVER leaves this
+  // closure — only the access token is returned. Resolution shares
+  // `resolveOAuthProvider` with the broker so the two can't drift.
+  //
+  // Issue #474 (round 10) — the "still fresh" check is factored out to
+  // `tokenStore.ts`'s `isTokenStillFresh` so `OAuthReadinessTracker` can
+  // mirror this exact expiry rule instead of inventing its own.
+  const hasOAuthField =
+    catalog
+      .get(agentId)
+      ?.plugin.setup_fields.some((f) => f.type === 'oauth') === true;
+  const oauthTokens: OAuthTokensAccessor | undefined = hasOAuthField
+    ? {
+        async get(fieldKey: string): Promise<string> {
+          const stored = await readStoredTokens(vault, agentId, fieldKey);
+          if (!stored) {
+            throw new OAuthTokenError(
+              'not_connected',
+              `oauth field '${fieldKey}' is not connected — complete the Connect flow first`,
+            );
+          }
+          if (isTokenStillFresh(stored)) return stored.accessToken;
+
+          if (!stored.refreshToken) {
+            throw new OAuthTokenError(
+              'refresh_failed',
+              `oauth field '${fieldKey}' token expired and no refresh token is stored — re-connect`,
+            );
+          }
+
+          let resolved;
+          try {
+            const pluginConfig = registry.get(agentId)?.config ?? {};
+            const plugin = catalog.get(agentId)?.plugin;
+            if (!plugin) throw new Error('plugin not in catalog');
+            resolved = await resolveOAuthProvider({
+              plugin,
+              pluginId: agentId,
+              fieldKey,
+              config: pluginConfig,
+              vault,
+            });
+          } catch (err) {
+            const reason =
+              err instanceof OAuthBrokerError ? err.code : 'resolve';
+            throw new OAuthTokenError(
+              'refresh_failed',
+              `oauth field '${fieldKey}' refresh could not resolve provider (${reason}) — re-connect`,
+            );
+          }
+
+          let refreshed;
+          try {
+            refreshed = await refreshAccessToken({
+              descriptor: resolved.descriptor,
+              clientId: resolved.clientId,
+              clientSecret: resolved.clientSecret,
+              refreshToken: stored.refreshToken,
+              scopes: resolved.scopes,
+              configValues: resolved.configValues,
+            });
+          } catch {
+            throw new OAuthTokenError(
+              'refresh_failed',
+              `oauth field '${fieldKey}' token refresh was rejected — the credential may be revoked; re-connect`,
+            );
+          }
+
+          // Providers MAY rotate the refresh token; keep the previous one when
+          // the response omits it.
+          await writeStoredTokens(vault, agentId, fieldKey, {
+            accessToken: refreshed.accessToken,
+            refreshToken: refreshed.refreshToken || stored.refreshToken,
+            expiresAt: refreshed.expiresAt,
+            scope: refreshed.scope || stored.scope,
+          });
+          return refreshed.accessToken;
+        },
+      }
+    : undefined;
+
+  // Status accessor (spec 004): the plugin pushes its administrator-facing action
+  // status to the kernel registry. Self-scoped to this plugin id — a plugin
+  // cannot report another's status. No-op when no registry was threaded
+  // (migration/test contexts). `clear()` and a BARE `report({state:'ok'})`
+  // both leave no badge; an ok WITH a title renders as a positive
+  // "connection verified" badge. Values are normalized against malformed
+  // input and `checked_at` is kernel-stamped.
+  const statusRegistry = opts.pluginStatusRegistry;
+  const status: StatusAccessor = {
+    report(next) {
+      assertLive('ctx.status.report');
+      if (!statusRegistry) return;
+      const state =
+        next?.state === 'ok' || next?.state === 'needs_action' || next?.state === 'error'
+          ? next.state
+          : 'needs_action';
+      const normalized: PluginActionStatus = {
+        state,
+        ...(typeof next?.title === 'string' ? { title: next.title } : {}),
+        ...(typeof next?.detail === 'string' ? { detail: next.detail } : {}),
+        // Kernel-stamped, never taken from the caller: the time a status
+        // claims to have been checked must be the time it was reported.
+        checked_at: new Date().toISOString(),
+      };
+      if (state === 'ok' && normalized.title === undefined) {
+        // Bare ok stays the clear() synonym (previewRuntime's synthetic
+        // markers and every pre-existing caller rely on it). An ok WITH a
+        // title is a deliberate, renderable "connection verified" signal.
+        statusRegistry.clear(agentId);
+        return;
+      }
+      statusRegistry.set(agentId, normalized);
+    },
+    clear() {
+      // ADR 0448 — a late clear would wipe the status of the activation that
+      // followed. A no-op rather than a throw: a plugin's close() clears its
+      // status, and close() runs after the lease of a timed-out activation ended.
+      if (opts.activationLease?.isLive === false) return;
+      statusRegistry?.clear(agentId);
+    },
+  };
+
+  // Jobs accessor: hands programmatic registrations to the kernel scheduler,
+  // which keys them by (agentId, name). The runtime owns bulk teardown via
+  // scheduler.stopForPlugin(agentId) on deactivate, so a leaked dispose from
+  // the plugin still won't outlive its own lifecycle.
+  const jobs: JobsAccessor = {
+    register(spec, handler) {
+      assertLive('ctx.jobs.register');
+      return whileLive(opts.jobScheduler.register(agentId, spec, handler));
+    },
+  };
+
+  // Notifications accessor: outbound notifications fan out through the
+  // kernel router; channel plugins register inbound handlers via the same
+  // accessor. The pluginId carried into each handler is auto-injected
+  // from this context's agentId so plugins cannot spoof other plugins.
+  const notifications: NotificationsAccessor = {
+    send(payload) {
+      return opts.notificationRouter.dispatch(agentId, payload);
+    },
+    registerChannel(channelId, handler) {
+      assertLive('ctx.notifications.registerChannel');
+      // #2733 — the handler is recorded under this plugin, so a rollback or a
+      // deactivation releases it with the rest of the plugin's contributions.
+      return whileLive(opts.notificationRouter.registerChannel(channelId, handler, agentId));
+    },
+  };
+
+  // UiRoutes accessor: plugins publish discoverable uiRoute descriptors
+  // for the channel-teams Hub + Tab-Config (and any future surface that
+  // wants a live "what plugin UIs exist?" view). pluginId is injected
+  // from this context's agentId so plugins can't spoof each other.
+  const uiRoutes: UiRoutesAccessor = {
+    register(input) {
+      assertLive('ctx.uiRoutes.register');
+      return whileLive(opts.uiRouteCatalog.register(agentId, input));
+    },
+    registerNav(input) {
+      assertLive('ctx.uiRoutes.registerNav');
+      return whileLive(opts.uiRouteCatalog.registerNav(agentId, input));
+    },
+  };
+
+
+  // OB-29-2 — KnowledgeGraphAccessor: present iff the manifest declares
+  // permissions.graph.entity_systems with at least one namespace that is not
+  // a kernel node namespace (ADR-0167). The 'knowledgeGraph' provider is
+  // resolved lazily and is not required for presence.
+  const knowledgeGraph = createKnowledgeGraphAccessor({
+    callerAgentId: agentId,
+    entitySystems: extractEntitySystems(agentId, catalog),
+    serviceRegistry,
+    serviceCaller,
+  });
+
+  // OB-29-3 — LlmAccessor: present iff the manifest declares
+  // permissions.llm.models_allowed with at least one entry.
+  const llm = createLlmAccessor({
+    callerAgentId: agentId,
+    requiresScope: isBlueprintPlugin,
+    permissions: extractLlmPermissions(agentId, catalog),
+    serviceRegistry,
+    serviceCaller,
+    activeProvider: resolveActiveProvider(registry, agentId),
+    vault,
+  });
+
+  // US4 Conductor Surface — ctx.events.emit, gated on permissions.events.emit and deny-by-default
+  // against the plugin's declared { id, event_emit:true } capabilities. The Conductor event router
+  // is resolved lazily from the service registry (Conductor wires it after its own boot block, so
+  // it may not exist when this context is built — only when emit() is actually called).
+  interface ConductorEventRouterLike {
+    emit(eventId: string, payload: Record<string, unknown>, sourcePluginId?: string): Promise<EmitResult>;
+  }
+  interface EventCatalogAllows {
+    allows(pluginId: string, eventId: string): boolean;
+  }
+  // Epic #459 W5 (issue #458) — ctx.mcp: present iff the manifest declares
+  // permissions.mcp. The backing host service ('mcp') is resolved LAZILY per
+  // call, mirroring ctx.events' router resolution; grants are read live so a
+  // revoke applies without re-activation. Calls run with plugin attribution
+  // so the #462 audit log and the scan-policy dispatch guard see the plugin.
+  const mcpAllowed = catalog.get(agentId)?.plugin.permissions_summary.mcp === true;
+  const mcp: McpAccessor | undefined = mcpAllowed
+    ? createPluginMcpAccessor(agentId, serviceRegistry, serviceCaller)
+    : undefined;
+
+  const eventsAllowed = catalog.get(agentId)?.plugin.permissions_summary.events_emit === true;
+  const events: EventsAccessor | undefined = eventsAllowed
+    ? {
+        emit(id: string, payload: Record<string, unknown>) {
+          const router = serviceRegistry.get<ConductorEventRouterLike>(
+            'conductorEventRouter',
+            serviceCaller,
+          );
+          if (!router) throw new ConductorUnavailableError();
+          // Deny-by-default fails CLOSED: with no catalog we cannot prove the plugin declared
+          // this id, so we reject rather than allow an unverified emit.
+          const eventCatalog = serviceRegistry.get<EventCatalogAllows>(
+            'eventCatalogRegistry',
+            serviceCaller,
+          );
+          if (!eventCatalog || !eventCatalog.allows(agentId, id)) throw new EventNotDeclaredError(agentId, id);
+          return router.emit(id, payload, agentId);
+        },
+      }
+    : undefined;
+
+  // Epic #470 C7 / G4 — `ctx.sql` exists only for a plugin that declared
+  // `permissions.sql`, was granted it, and has a package root to resolve
+  // migration paths against. Any one missing and the accessor is simply
+  // absent, which is the shape every other gated accessor here uses: a plugin
+  // guards with `if (ctx.sql)` and an older core, an undeclared permission and
+  // a withheld grant are indistinguishable — all three meaning "do not touch
+  // the database".
+  const sql: SqlAccessor | undefined =
+    sqlPermission &&
+    (opts.sqlGranted ?? false) &&
+    opts.packageRoot &&
+    (isBlueprintPlugin ? hasOwnDatabase && opts.blueprintDatabase : true)
+      ? createSqlAccessor({
+          ...(hasOwnDatabase && opts.blueprintDatabase
+            ? { blueprintDatabase: opts.blueprintDatabase }
+            : {}),
+          agentId,
+          ledger: sqlPermission.ledger,
+          packageRoot: opts.packageRoot,
+          defaultDir: sqlPermission.migrations ?? DEFAULT_MIGRATIONS_DIR,
+          serviceRegistry,
+          serviceCaller,
+          log: (msg) => {
+            log(msg);
+          },
+        })
+      : undefined;
+
+  const accessScopes = accessScopesFacadeFor(agentId);
+  return {
+    agentId,
+    domain,
+    secrets,
+    config,
+    services,
+    ...(sql ? { sql } : {}),
+    tools,
+    routes,
+    jobs,
+    notifications,
+    uiRoutes,
+    smokeMode: false,
+    ...(scratch ? { scratch } : {}),
+    ...(http ? { http } : {}),
+    ...(net ? { net } : {}),
+    ...(memory ? { memory } : {}),
+    ...(knowledgeGraph ? { knowledgeGraph } : {}),
+    ...(llm ? { llm } : {}),
+    ...(mcp ? { mcp } : {}),
+    ...(flows ? { flows } : {}),
+    ...(oauthTokens ? { oauthTokens } : {}),
+    ...(events ? { events } : {}),
+    // #1329 — scoped per plugin so every audit row it writes names the plugin.
+    ...(opts.adminSession
+      ? { adminSession: scopeAdminSessionToPlugin(opts.adminSession, agentId) }
+      : {}),
+    // ADR 0424 — present iff this kernel enforces scopes and the plugin
+    // declares one: the one feature test.
+    ...(accessScopes ? { accessScopes } : {}),
+    status,
+    log,
+  };
+}
+
+interface SqlAccessorOptions {
+  readonly agentId: string;
+  readonly ledger: string;
+  readonly packageRoot: string;
+  readonly defaultDir: string;
+  readonly serviceRegistry: ServiceRegistry;
+  readonly serviceCaller: ServiceCaller;
+  readonly log: (msg: string) => void;
+  /** #2088 — set for a blueprint plugin: migrations run as its migration
+   *  role in its schema, and the accessor carries `query` / `transaction`. */
+  readonly blueprintDatabase?: BlueprintDatabaseHandle;
+}
+
+/**
+ * Build `ctx.sql` for a plugin that has cleared both halves of the gate.
+ *
+ * The pool is resolved per CALL, not captured at construction. `graphPool` is
+ * wired late in `index.ts` (long after the first contexts are built) and a
+ * pool captured at activate could be a stale handle to a torn-down module. A
+ * per-call lookup also keeps the kernel attribution honest — this resolution
+ * bypasses the plugin-facing gate deliberately, because the gate has already
+ * run to decide this accessor exists at all, and re-running it here would gate
+ * the kernel's own call on the plugin's manifest.
+ */
+function createSqlAccessor(opts: SqlAccessorOptions): SqlAccessor {
+  const { agentId, ledger, packageRoot, defaultDir, log } = opts;
+
+  // #2088 — a plugin with its own database: nothing here touches the kernel's pool. No
+  // `seedLedger` either: it reads the core ledger, a kernel table, which no
+  // plugin role can reach.
+  const database = opts.blueprintDatabase;
+  if (database) {
+    return {
+      ledger,
+      schema: database.sql.schema,
+      query: database.sql.query,
+      transaction: database.sql.transaction,
+      async runMigrations(runOpts): Promise<MigrationReport> {
+        const dir = resolveMigrationsDir(
+          agentId,
+          ledger,
+          packageRoot,
+          runOpts?.dir ?? defaultDir,
+        );
+        return database.withMigrationPool((pool) =>
+          runPluginMigrations({
+            pool,
+            pluginId: agentId,
+            ledger,
+            dir,
+            allowChecksumDrift: runOpts?.allowChecksumDrift ?? false,
+            searchPath: database.schema,
+            ledgerReadOnlyFor: database.runtimeRole,
+            log,
+          }),
+        );
+      },
+    };
+  }
+
+  return {
+    ledger,
+    async runMigrations(runOpts): Promise<MigrationReport> {
+      const pool = opts.serviceRegistry.get<Pool>(
+        'graphPool',
+        opts.serviceCaller,
+      );
+      if (!pool) {
+        throw new SqlMigrationError(
+          agentId,
+          ledger,
+          "no 'graphPool' is registered — the administrator granted permissions.sql but the kernel is running without a database",
+        );
+      }
+      return runPluginMigrations({
+        pool,
+        pluginId: agentId,
+        ledger,
+        dir: resolveMigrationsDir(
+          agentId,
+          ledger,
+          packageRoot,
+          runOpts?.dir ?? defaultDir,
+        ),
+        allowChecksumDrift: runOpts?.allowChecksumDrift ?? false,
+        log,
+      });
+    },
+
+    async seedLedger(seedOpts): Promise<LedgerSeedReport> {
+      const pool = opts.serviceRegistry.get<Pool>(
+        'graphPool',
+        opts.serviceCaller,
+      );
+      if (!pool) {
+        throw new SqlMigrationError(
+          agentId,
+          ledger,
+          "no 'graphPool' is registered - the administrator granted permissions.sql but the kernel is running without a database",
+        );
+      }
+      const entries = validateSeedEntries(agentId, ledger, seedOpts);
+      return seedPluginLedgerFromDonor({
+        pool,
+        pluginId: agentId,
+        ledger,
+        dir: resolveMigrationsDir(
+          agentId,
+          ledger,
+          packageRoot,
+          seedOpts.dir ?? defaultDir,
+        ),
+        // Core's ledger, named by CORE. The plugin supplies its filenames and
+        // its witnesses - the two things only the plugin knows - and never
+        // gets to say which table those rows are read from, which is what
+        // keeps one plugin out of another's migration history.
+        donor: {
+          ledgerTable: CORE_MIGRATION_DONOR_LEDGER,
+          filenames: entries.map((e) => e.filename),
+        },
+        witnesses: Object.fromEntries(entries.map((e) => [e.filename, e.witnessSql])),
+        dryRun: seedOpts.dryRun ?? false,
+        log,
+      });
+    },
+  };
+}
+
+/**
+ * Reject a malformed entry list before a connection is taken.
+ *
+ * `entries` crosses the plugin boundary as plain data, so none of its shape is
+ * guaranteed by the type system at runtime. Duplicates matter in particular: a
+ * filename listed twice with two different witnesses would make the outcome
+ * depend on iteration order, and `Object.fromEntries` would silently keep the
+ * last one.
+ */
+function validateSeedEntries(
+  agentId: string,
+  ledger: string,
+  seedOpts: SeedLedgerOptions,
+): readonly { filename: string; witnessSql: string }[] {
+  const entries = seedOpts.entries;
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new SqlMigrationError(
+      agentId,
+      ledger,
+      'seedLedger requires a non-empty `entries` list - a handoff that claims nothing is a caller bug, not a no-op',
+    );
+  }
+  const seen = new Set<string>();
+  return entries.map((entry) => {
+    const filename: unknown = entry?.filename;
+    const witnessSql: unknown = entry?.witnessSql;
+    if (typeof filename !== 'string' || filename.length === 0) {
+      throw new SqlMigrationError(
+        agentId,
+        ledger,
+        'every seedLedger entry needs a non-empty `filename`',
+      );
+    }
+    if (typeof witnessSql !== 'string' || witnessSql.trim().length === 0) {
+      throw new SqlMigrationError(
+        agentId,
+        ledger,
+        `seedLedger entry '${filename}' has no witnessSql - a file with no proof is never seeded, so an empty witness is a mistake rather than a way to force one`,
+      );
+    }
+    if (seen.has(filename)) {
+      throw new SqlMigrationError(
+        agentId,
+        ledger,
+        `seedLedger entry '${filename}' is listed twice - two witnesses for one file makes the outcome depend on iteration order`,
+      );
+    }
+    seen.add(filename);
+    return { filename, witnessSql };
+  });
+}
+
+
+/**
+ * Resolve a migrations directory inside the package root, and prove it stayed
+ * there.
+ *
+ * The manifest is plugin-supplied, so `migrations: ../../../etc` is a string a
+ * package can ship. `zipExtractor.ts` allows `.sql` in uploaded packages
+ * precisely because "every migrator resolves its directory from its own
+ * `import.meta.url`" — this runner takes a directory from a manifest instead,
+ * so it has to re-establish that containment itself rather than inherit it.
+ * The `+ path.sep` on the comparison is load-bearing: without it a sibling
+ * directory named `<root>-evil` passes a bare `startsWith`.
+ */
+function resolveMigrationsDir(
+  agentId: string,
+  ledger: string,
+  packageRoot: string,
+  relative: string,
+): string {
+  const root = path.resolve(packageRoot);
+  const resolved = path.resolve(root, relative);
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+    throw new SqlMigrationError(
+      agentId,
+      ledger,
+      `migrations directory '${relative}' escapes the package root`,
+    );
+  }
+  return resolved;
+}
+
+/** Minimal server row shape the host MCP service exposes. */
+interface McpHostServerRow {
+  readonly id: string;
+  readonly name: string;
+  readonly transport: 'stdio' | 'http' | 'sse';
+  readonly endpoint: string | null;
+  readonly headers: Record<string, unknown>;
+  readonly status: 'enabled' | 'disabled';
+  /** ADR-0418 — reserved for plugins with a granted tool list. */
+  readonly pluginOnly?: boolean;
+}
+
+interface McpHostServiceConfig {
+  readonly id: string;
+  readonly name: string;
+  readonly transport: 'stdio' | 'http' | 'sse';
+  readonly endpoint: string | null;
+  readonly headers?: Record<string, string>;
+}
+
+/** Host service registered by the kernel under 'mcp' (issue #458). */
+interface McpHostService {
+  listTools(cfg: McpHostServiceConfig): Promise<readonly McpAccessorToolDescriptor[]>;
+  callTool(
+    cfg: McpHostServiceConfig,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<string>;
+  listServers(): Promise<readonly McpHostServerRow[]>;
+  listGrantedServerIds(pluginId: string): Promise<readonly string[]>;
+  /** ADR-0418 — the tool list of the plugin's grant on the server; `null` for
+   *  a server-wide grant (or none). Absent on a host without tool lists, which
+   *  then refuses every `pluginOnly` server. */
+  grantedToolsFor?(pluginId: string, serverId: string): Promise<readonly string[] | null>;
+}
+
+/**
+ * The config handed to the host service. The kernel connects with the config
+ * it builds from the stored row by `id` (`pluginMcpConfig`, #2543): filled
+ * placeholders, stdio argv, no privacy bypass. The rest of this shape is
+ * informational and never dialled.
+ */
+function mcpHostRowToConfig(row: McpHostServerRow): McpHostServiceConfig {
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(row.headers)) {
+    if (typeof v === 'string') headers[k] = v;
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    transport: row.transport,
+    endpoint: row.endpoint,
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+  };
+}
+
+/** Exported for direct unit testing (issue #458). */
+export function createPluginMcpAccessor(
+  pluginId: string,
+  serviceRegistry: {
+    get<T>(name: string, caller?: ServiceCaller): T | undefined;
+  },
+  caller: ServiceCaller = Object.freeze({
+    agentId: pluginId,
+    pluginId,
+  }),
+): McpAccessor {
+  const host = (): McpHostService => {
+    const service = serviceRegistry.get<McpHostService>('mcp', caller);
+    if (!service) {
+      throw new Error('MCP host service unavailable — the core did not wire ctx.mcp');
+    }
+    return service;
+  };
+  const resolveGranted = async (
+    serverId: string,
+  ): Promise<{ cfg: McpHostServiceConfig; tools: ReadonlySet<string> | null }> => {
+    const service = host();
+    const granted = await service.listGrantedServerIds(pluginId);
+    if (!granted.includes(serverId)) {
+      // Deny-by-default fails CLOSED, and the message never reveals whether
+      // the server exists — only that this plugin has no grant for the id.
+      throw new Error(`MCP server "${serverId}" is not granted to plugin "${pluginId}"`);
+    }
+    const row = (await service.listServers()).find((s) => s.id === serverId);
+    if (!row || row.status === 'disabled') {
+      throw new Error(`MCP server "${serverId}" is not available (missing or disabled)`);
+    }
+    // ADR-0418 — a grant with a tool list admits exactly those tools. A
+    // server-wide grant (null) still opens an open server, never a reserved one.
+    const list = service.grantedToolsFor ? await service.grantedToolsFor(pluginId, serverId) : null;
+    if (row.pluginOnly === true && (list === null || list.length === 0)) {
+      throw new Error(
+        `MCP server "${serverId}" is reserved for plugins with a granted tool list; plugin "${pluginId}" holds none`,
+      );
+    }
+    return { cfg: mcpHostRowToConfig(row), tools: list === null ? null : new Set(list) };
+  };
+  return {
+    async listServers(): Promise<readonly string[]> {
+      return host().listGrantedServerIds(pluginId);
+    },
+    async listTools(serverId: string): Promise<readonly McpAccessorToolDescriptor[]> {
+      const { cfg, tools } = await resolveGranted(serverId);
+      const all = await host().listTools(cfg);
+      return tools === null ? all : all.filter((t) => tools.has(t.name));
+    },
+    async callTool(
+      serverId: string,
+      toolName: string,
+      args: Record<string, unknown>,
+    ): Promise<string> {
+      const { cfg, tools } = await resolveGranted(serverId);
+      if (tools !== null && !tools.has(toolName)) {
+        // Fail closed: a tool the administrator did not list is not callable, even
+        // when the server would offer it.
+        throw new Error(`MCP tool "${toolName}" is not on the tool list granted to plugin "${pluginId}"`);
+      }
+      const current = turnContext.current();
+      // #2507 / ADR-0409 — whose token and which agent: what the kernel
+      // established for the work in progress, never the plugin's scope.
+      const identity = kernelTurnIdentity();
+      // Plugin attribution for the audit log (#462) + the dispatch guard;
+      // inherits the active turn where one exists (tool-handler paths), and
+      // degrades to a turn-less scope for activate-time/job calls.
+      return turnContext.run(
+        {
+          turnId: current?.turnId ?? '',
+          // #2379 — a turn-less call (activate time, jobs) dates itself in
+          // the turn zone (`today()`), not in UTC.
+          turnDate: current?.turnDate ?? today(),
+          ...(current?.turnStartedAt ? { turnStartedAt: current.turnStartedAt } : {}),
+          ...(current?.turnTimeZone ? { turnTimeZone: current.turnTimeZone } : {}),
+          ...(identity?.agentSlug ? { agentSlug: identity.agentSlug } : {}),
+          ...(current?.privacyHandle ? { privacyHandle: current.privacyHandle } : {}),
+          // W3-A — the turn's MCP OAuth identity. Dropping it here made every
+          // plugin-attributed call resolve as an unknown caller: `unresolved` in
+          // the audit trail, no token, and a `per_user` server failing closed.
+          ...(identity?.mcpUserKey ? { mcpUserKey: identity.mcpUserKey } : {}),
+          // ADR-0206 — an unattended run stays unattended in `ctx.mcp`; the
+          // scope may only add the restriction, never lift it.
+          ...(current?.mcpUnattended || identity?.mcpUnattended ? { mcpUnattended: true } : {}),
+          mcpCallerKind: 'plugin',
+          mcpCallerId: pluginId,
+        },
+        () => host().callTool(cfg, toolName, args),
+      );
+    },
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// OB-29-2 — KnowledgeGraphAccessor wiring (namespace-validated KG access).
+// ---------------------------------------------------------------------------
+
+function extractEntitySystems(
+  agentId: string,
+  catalog: PluginCatalog,
+): readonly string[] {
+  const entry = catalog.get(agentId);
+  if (!entry) return [];
+  return entry.plugin.permissions_summary.graph_entity_systems ?? [];
+}
+
+interface KnowledgeGraphAccessorOptions {
+  callerAgentId: string;
+  entitySystems: readonly string[];
+  serviceRegistry: ServiceRegistry;
+  serviceCaller: ServiceCaller;
+}
+
+function createKnowledgeGraphAccessor(
+  opts: KnowledgeGraphAccessorOptions,
+): KnowledgeGraphAccessor | undefined {
+  const { callerAgentId, entitySystems, serviceRegistry, serviceCaller } = opts;
+  if (entitySystems.length === 0) return undefined;
+  // We don't pre-resolve the KG impl: doing it lazily lets the plugin
+  // boot even when the kg-provider activates later (provider-ordering is
+  // not deterministic across restarts). Each call that reaches the graph
+  // resolves it, throwing KgServiceUnavailableError if no provider is around.
+  const guard = entityWriteGuard(callerAgentId, entitySystems);
+  function resolveKg(): KnowledgeGraph {
+    const kg = serviceRegistry.get<KnowledgeGraph>(
+      'knowledgeGraph',
+      serviceCaller,
+    );
+    if (!kg) throw new KgServiceUnavailableError(callerAgentId);
+    return kg;
+  }
+  const reads = boundedTurnReads(resolveKg, callerAgentId, 'ctx.knowledgeGraph');
+  return {
+    entitySystems,
+    async ingestEntities(entities: EntityIngest[]): Promise<EntityIngestResult> {
+      guard.entities(entities);
+      return resolveKg().ingestEntities(entities);
+    },
+    async ingestFacts(facts: FactIngest[]): Promise<FactIngestResult> {
+      // ADR-0167 — a fact names its systems through `mentionedEntityIds`
+      // (`<system>:<model>:<id>`); each must be one of the plugin's own.
+      guard.facts(facts);
+      return resolveKg().ingestFacts(facts);
+    },
+    // ADR-0040 / ADR-0044 — a domain tool searches within the turn's graph
+    // boundary, never the tenant, and outside a turn not at all: otherwise it
+    // would be a side door past the recall legs (#2204, #2208).
+    searchTurns: reads.searchTurns,
+    findEntityCapturedTurns: reads.findEntityCapturedTurns,
+    getNeighbors: reads.getNeighbors,
+    stats: () => resolveKg().stats(),
+  };
+}
+
+export { boundTurnSearch } from './boundedGraphServices.js';
+
+// ---------------------------------------------------------------------------
+// OB-29-3 — LlmAccessor wiring (host-LLM with model whitelist + budget).
+// ---------------------------------------------------------------------------
+
+interface LlmPermissions {
+  readonly modelsAllowed: readonly string[];
+  readonly callsPerInvocation: number;
+  readonly maxTokensPerCall: number;
+}
+
+/**
+ * The LLM provider that serves THIS plugin's `ctx.llm`. Resolution order:
+ *  1. the plugin's OWN `llm_provider` config (per-plugin pinning, written by the
+ *     provider-admin `/assignment` endpoint),
+ *  2. the global default — the agent runtime's `llm_provider` config, exactly as
+ *     the kernel's dynamic helper wiring reads it (`hostProviderId()` in
+ *     src/index.ts),
+ *  3. `'anthropic'` when neither is set, so the default path is unchanged.
+ * This same provider drives BOTH the `class:*` whitelist resolution AND the
+ * provider the call is actually served on (see `createLlmAccessor`), so gate and
+ * execution can never disagree.
+ */
+function resolveActiveProvider(
+  registry: InstalledRegistry,
+  agentId: string,
+): ProviderId {
+  const pinned = registry.get(agentId)?.config?.['llm_provider'];
+  if (typeof pinned === 'string' && pinned.trim().length > 0) {
+    return pinned.trim();
+  }
+  const global = registry.get('@idaria/orchestrator')?.config?.['llm_provider'];
+  return typeof global === 'string' && global.trim().length > 0
+    ? global.trim()
+    : 'anthropic';
+}
+
+function extractLlmPermissions(
+  agentId: string,
+  catalog: PluginCatalog,
+): LlmPermissions | undefined {
+  const entry = catalog.get(agentId);
+  if (!entry) return undefined;
+  const summary = entry.plugin.permissions_summary;
+  const modelsAllowed = summary.llm_models_allowed ?? [];
+  if (modelsAllowed.length === 0) return undefined;
+  return {
+    modelsAllowed,
+    callsPerInvocation: summary.llm_calls_per_invocation ?? 5,
+    maxTokensPerCall: summary.llm_max_tokens_per_call ?? 4096,
+  };
+}
+
+/**
+ * Match a single whitelist entry against the requested model id, where
+ * `activeProvider` is the LLM provider the runtime is currently serving
+ * `ctx.llm` from (see `resolveActiveProvider`).
+ *
+ * Two entry shapes are supported:
+ *
+ * 1. Concrete / wildcard (back-compat, provider-agnostic strings) — unchanged
+ *    glob semantics, matched against the raw requested id:
+ *      - `'claude-haiku-4-5'`  → exact match only
+ *      - `'claude-haiku-4-5*'` → prefix match (`'claude-haiku-4-5-20251001'`)
+ *      - `'*'`                 → matches anything (sidesteps the whitelist)
+ *    Existing installed agents that lock to `['claude-haiku-4-5*']` keep
+ *    gating EXACTLY as before, on every provider.
+ *
+ * 2. Class ref (`class:fast|balanced|frontier`) — provider-agnostic. The class
+ *    is resolved against the ACTIVE provider via `modelForClass(cls,
+ *    activeProvider)`; the request is permitted ONLY when it denotes THAT model
+ *    on the active provider. We accept the resolved bare `modelId`, the
+ *    provider-qualified id (`<provider>:<modelId>`), and any registry ref that
+ *    resolves (with the active provider as default) to a model owned by the
+ *    active provider with the same `modelId` — e.g. the legacy alias `haiku`
+ *    under anthropic. A bare id that the registry attributes to a DIFFERENT
+ *    provider (e.g. `gpt-5.4-mini` while anthropic is active) does NOT match,
+ *    so a `class:fast` lock permits the active provider's fast model and
+ *    nothing else. On the Anthropic default this resolves to
+ *    `claude-haiku-4-5-20251001` (class `fast`), `claude-sonnet-5`
+ *    (`balanced`), `claude-opus-5` (`frontier`) — byte-identical gating to a
+ *    concrete Anthropic lock today.
+ */
+function modelMatch(
+  pattern: string,
+  candidate: string,
+  activeProvider: ProviderId,
+): boolean {
+  if (isClassRef(pattern)) {
+    const cls = pattern.slice('class:'.length) as ModelClass;
+    const target = modelForClass(cls, activeProvider);
+    // Unknown class on this provider → no match (fail closed, never throws).
+    if (target === undefined) return false;
+    if (candidate === target.modelId || candidate === target.id) return true;
+    // Accept registry refs (e.g. the legacy alias `haiku`) that resolve to the
+    // SAME active-provider model. Resolution is pinned to the active provider
+    // and must land on that provider — a cross-provider id never leaks through.
+    const resolved = resolveModelRef(candidate, {
+      defaultProvider: activeProvider,
+    });
+    return (
+      resolved !== undefined &&
+      resolved.provider === activeProvider &&
+      resolved.modelId === target.modelId
+    );
+  }
+  if (pattern === '*') return true;
+  if (pattern.endsWith('*')) {
+    const prefix = pattern.slice(0, -1);
+    return candidate.startsWith(prefix);
+  }
+  return pattern === candidate;
+}
+
+interface LlmAccessorOptions {
+  callerAgentId: string;
+  /** Spec 2042 §5.10 — a blueprint plugin's calls run only under an
+   *  execution scope. */
+  requiresScope: boolean;
+  permissions: LlmPermissions | undefined;
+  serviceRegistry: ServiceRegistry;
+  serviceCaller: ServiceCaller;
+  /** Provider that serves THIS plugin's `ctx.llm` (per-plugin pin → global →
+   *  anthropic). Drives both class-ref whitelist resolution AND which provider
+   *  the call is built on, so gate and execution stay in lockstep. */
+  activeProvider: ProviderId;
+  /** Vault for reading the active provider's API key when it is not the
+   *  Anthropic default (which keeps using the shared, env/vault-armed
+   *  `'llm'` service). */
+  vault: SecretVault;
+}
+
+function createLlmAccessor(
+  opts: LlmAccessorOptions,
+): LlmAccessor | undefined {
+  const {
+    callerAgentId,
+    requiresScope,
+    permissions,
+    serviceRegistry,
+    serviceCaller,
+    activeProvider,
+    vault,
+  } = opts;
+  if (!permissions) return undefined;
+
+  let callsUsed = 0;
+  const log = (...args: unknown[]): void =>
+    console.log(`[${callerAgentId}/llm]`, ...args);
+
+  // Non-Anthropic providers are built once from the plugin's vault key and
+  // cached for this context's lifetime (a re-assignment reactivates the plugin
+  // → fresh context → fresh accessor, so the cache never goes stale). The
+  // Anthropic default keeps using the shared `'llm'` service so the existing
+  // ENV-or-vault key path stays byte-identical. Cache the in-flight build
+  // promise so concurrent first callers await the same provider construction.
+  let buildPromise: Promise<LlmProvider | undefined> | undefined;
+  const resolveServingProvider = (): Promise<LlmProvider | undefined> => {
+    if (activeProvider === 'anthropic') {
+      return Promise.resolve(
+        serviceRegistry.get<LlmProvider>('llm', serviceCaller),
+      );
+    }
+    if (buildPromise === undefined) {
+      buildPromise = (async () => {
+        const neutral = await resolveLlmProvider({
+          providerId: activeProvider,
+          getSecret: (key) => vault.get(callerAgentId, key),
+          log,
+        });
+        // Bridge the neutral adapter to the narrow plugin-facing LlmProvider —
+        // the same translation the Anthropic 'llm' service uses.
+        return neutral !== undefined
+          ? createLlmProviderFromNeutral(neutral, log)
+          : undefined;
+      })();
+    }
+    return buildPromise;
+  };
+
+  return {
+    modelsAllowed: permissions.modelsAllowed,
+    async complete(req: LlmCompleteRequest): Promise<LlmCompleteResult> {
+      // Spec 2042 §5.10 — the call runs in its caller's execution context:
+      // the agent turn whose capability called it (charged to and limited by
+      // that agent's envelope, recorded under its turn), or for a blueprint
+      // plugin only the execution scope of its process.
+      // A scoped turn is an agent turn nested in the scope: the scope may sit
+      // anywhere along the chain.
+      if (requiresScope && !executionContextChain().some((c) => c.kind === 'execution_scope')) {
+        throw new LlmScopeRequiredError(callerAgentId);
+      }
+      if (callsUsed >= permissions.callsPerInvocation) {
+        throw new LlmBudgetExceededError(
+          callerAgentId,
+          permissions.callsPerInvocation,
+        );
+      }
+      const allowed = permissions.modelsAllowed.some((p) =>
+        modelMatch(p, req.model, activeProvider),
+      );
+      if (!allowed) {
+        throw new LlmModelNotAllowedError(callerAgentId, req.model);
+      }
+      // Fail loud if the pinned provider has no configured key — never silently
+      // serve a different provider than the one the gate authorised against.
+      const provider = await resolveServingProvider();
+      if (!provider) throw new LlmServiceUnavailableError(callerAgentId);
+
+      // Silent-clamp of maxTokens to manifest cap. Plugin-side larger
+      // values are not rejected — predictable plugin code beats throwing
+      // on a value that's „too big" but probably never hits.
+      const requestedMaxTokens = req.maxTokens ?? permissions.maxTokensPerCall;
+      const effectiveMaxTokens = Math.min(
+        requestedMaxTokens,
+        permissions.maxTokensPerCall,
+      );
+      if (effectiveMaxTokens < requestedMaxTokens) {
+        log(
+          `clamped maxTokens ${String(requestedMaxTokens)} → ${String(effectiveMaxTokens)} (manifest cap)`,
+        );
+      }
+
+      // Coerce the requested model to the serving provider: a cross-vendor id
+      // maps to that provider's same-class model; a concrete id the provider
+      // already owns is returned unchanged (Anthropic default is idempotent —
+      // byte-identical to before). Unknown/custom ids pass through. A `class:*`
+      // ref goes through the agent runtime's resolver (nearest class, then the
+      // pinned seed) and is NEVER delivered raw — it throws instead (#1079).
+      const model = resolveModelRefStrict(req.model, activeProvider, {
+        configKey: `model requested by plugin '${callerAgentId}'`,
+        pinnedClassDefault: builtinClassDefault,
+      });
+
+      // ADR-0017 — the privacy shield covers plugin model calls too: inside a
+      // shielded turn the prompt is masked before it leaves and the answer is
+      // restored before the plugin reads it (`pluginLlmPrivacy.ts`).
+      const shielded = await shieldPluginLlmCall(
+        turnContext.current()?.privacyHandle,
+        callerAgentId,
+        req,
+      );
+      callsUsed += 1;
+      const result = await provider.complete({
+        ...shielded.request,
+        model,
+        maxTokens: effectiveMaxTokens,
+      });
+      recordPluginLlmUsage(pluginLlmUsageSource(callerAgentId), activeProvider, result);
+      return shielded.restore(result);
+    },
+  };
+}
+
+export interface CreateMigrationContextOptions extends CreatePluginContextOptions {
+  fromVersion: string;
+  toVersion: string;
+  previousConfig: Record<string, unknown>;
+}
+
+/**
+ * Builds the context passed to a plugin's `onMigrate` hook. Structurally
+ * identical to `createPluginContext` except the secrets accessor is
+ * write-capable and the migration-specific fields (`fromVersion`, `toVersion`,
+ * `previousConfig`) are present.
+ *
+ * Writes to secrets go through the same vault namespace the plugin uses at
+ * runtime — they are visible to the v2 package immediately after migration
+ * completes. The hook runs BEFORE the catalog is swapped to v2, so
+ * `ctx.config.get(...)` returns the v1 manifest's config view (via
+ * `previousConfig` + resolution chain). Hook authors who need v2-manifest
+ * guarantees should rely on `previousConfig` and return the merged result —
+ * do not trust `ctx.config.get` to reflect v2 yet.
+ *
+ * #2524 (ADR-0407) — no administrator grant of a kernel capability here. The hook
+ * runs during install/update, before the administrator has confirmed or granted
+ * the new version's kernel capabilities, so the context is built without the
+ * grant store, whatever the caller passes: `ctx.tools.invoke` of a kernel
+ * capability tool is refused as for an ungranted plugin.
+ */
+export function createMigrationContext(
+  opts: CreateMigrationContextOptions,
+): MigrationContext {
+  const { kernelCapabilityGrantStore: _noGrantDuringMigration, ...contextOpts } = opts;
+  const base = createPluginContext(contextOpts);
+  const { agentId, vault } = opts;
+
+  const secrets: SecretsReadWriteAccessor = {
+    get: base.secrets.get.bind(base.secrets),
+    require: base.secrets.require.bind(base.secrets),
+    keys: base.secrets.keys.bind(base.secrets),
+    async set(key: string, value: string): Promise<void> {
+      await vault.set(agentId, key, value);
+    },
+    async delete(key: string): Promise<void> {
+      await vault.deleteKey(agentId, key);
+    },
+  };
+
+  return {
+    ...base,
+    secrets,
+    fromVersion: opts.fromVersion,
+    toVersion: opts.toVersion,
+    previousConfig: opts.previousConfig,
+  };
+}
+
+/**
+ * Epic #470 C6 / G2+G3 — a route may only opt out of the kernel session gate,
+ * or ask for the pre-auth global raw-body slot, beneath a prefix the plugin
+ * declared in `permissions.public_paths`.
+ *
+ * The direction of the containment check is the point. We require the
+ * REGISTERED PREFIX to lie inside a DECLARED PATH, not the other way round.
+ * The inverse — "a declaration anywhere under this router makes the router
+ * public" — is the bug: a plugin declaring `/api/plugins/acme/webhook` would
+ * be able to register an unauthenticated router at `/api/plugins/acme` and
+ * serve its whole admin surface without a session. Requiring the prefix to sit
+ * inside the declaration means every URL the router can possibly answer was
+ * declared, and therefore shown to the administrator.
+ *
+ * `body:'raw'` belongs behind the same gate for the same administrator-visibility
+ * reason. The raw parse is not a local router concern; it happens in a GLOBAL
+ * mount before authentication, buffers bytes for anonymous callers, and
+ * changes what every request under that prefix looks like. That is exactly the
+ * kind of boundary decision an administrator must have seen in the manifest.
+ *
+ * Throwing (rather than downgrading to `'session'`) is deliberate: a webhook
+ * receiver that silently acquires a session gate answers 401 to every delivery
+ * and looks like a broken integration. A plugin that mis-declares must fail to
+ * activate, loudly, at install time.
+ */
+function assertPrefixIsDeclared(
+  agentId: string,
+  prefix: string,
+  reason: string,
+  declared: readonly string[],
+): void {
+  const covered = declared.some((decl) => isPathUnderPrefix(prefix, decl));
+  if (covered) return;
+  throw new Error(
+    `routes.register: '${agentId}' asked for ${reason} at '${prefix}' but that prefix is not covered by any ` +
+      `permissions.public_paths declaration` +
+      (declared.length === 0
+        ? ' (the manifest declares none)'
+        : ` (declared: ${declared.join(', ')})`) +
+      ` — a plugin cannot change authentication or raw-body parsing at a prefix without an administrator-visible declaration`,
+  );
+}
+
+/** `child` is `parent`, or sits beneath it on a segment boundary. Mirrors
+ *  `publicPathGrants.isUnderPrefix`; kept local so this module does not take a
+ *  dependency on the grant machinery for one three-line predicate. */
+function isPathUnderPrefix(child: string, parent: string): boolean {
+  if (child === parent) return true;
+  const withSlash = parent.endsWith('/') ? parent : `${parent}/`;
+  return child.startsWith(withSlash);
+}
+
+/** The registry key of the `AgentRuntimeRegistry` (published in `index.ts`). */
+const AGENT_RUNTIME_REGISTRY_SERVICE = 'agentRuntimeRegistry';
+
+function memoryDeclared(agentId: string, catalog: PluginCatalog): boolean {
+  const entry = catalog.get(agentId);
+  if (!entry) return false;
+  const manifest = entry.manifest as Record<string, unknown> | undefined;
+  const permissions = manifest?.['permissions'] as
+    | Record<string, unknown>
+    | undefined;
+  const mem = permissions?.['memory'] as Record<string, unknown> | undefined;
+  if (!mem) return false;
+  const reads = Array.isArray(mem['reads']) ? mem['reads'] : [];
+  const writes = Array.isArray(mem['writes']) ? mem['writes'] : [];
+  return reads.length > 0 || writes.length > 0;
+}
+
+export function extractOutboundAllowlist(
+  agentId: string,
+  catalog: PluginCatalog,
+  configGet: (key: string) => unknown,
+): string[] {
+  const entry = catalog.get(agentId);
+  if (!entry) return [];
+  const manifest = entry.manifest as Record<string, unknown> | undefined;
+  const permissions = manifest?.['permissions'] as
+    | Record<string, unknown>
+    | undefined;
+  const network = permissions?.['network'] as Record<string, unknown> | undefined;
+  const outbound = network?.['outbound'];
+  if (!Array.isArray(outbound)) return [];
+
+  const out: string[] = [];
+  for (const item of outbound) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (trimmed.startsWith('$config.')) {
+      // Administrator-configured host(s): a `$config.<field>` entry resolves to the
+      // value the administrator saved at install. One field MAY hold several hosts
+      // (comma/whitespace/newline separated) so an administrator can allow more than
+      // one attachment source without the plugin author enumerating them. An
+      // unset field contributes nothing (fail closed — no ctx.http).
+      const key = trimmed.slice('$config.'.length);
+      const resolved = configGet(key);
+      if (typeof resolved === 'string') {
+        for (const host of resolved.split(/[\s,]+/)) {
+          const h = hostOfConfiguredTarget(host.trim());
+          if (h.length > 0) out.push(h);
+        }
+      }
+    } else if (trimmed.length > 0) {
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+/**
+ * A `$config.*` outbound value names a host; a field that holds a base URL
+ * (`https://api.example.com/v1`, the usual setup field of a provider or a
+ * gateway) allows that URL's host. Anything that does not parse as a URL is
+ * taken as the host it states, as before.
+ */
+function hostOfConfiguredTarget(value: string): string {
+  if (!value.includes('://')) return value;
+  try {
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Resolve the raw-TCP egress allow-list from `permissions.network.outbound_tcp`.
+ *
+ * Each entry is `{ host, port }` where either value is a literal OR a
+ * `"$config.<field>"` reference resolved against the plugin's OWN config (the
+ * administrator-entered install values). A reference shape is what makes a *generic*
+ * SMTP/IMAP plugin possible: the mail host is unknown at manifest-authoring
+ * time, so the manifest points at the config field and the kernel pins egress
+ * to whatever the administrator saved. Entries whose host or port fail to resolve to
+ * a concrete, valid value are dropped (an unconfigured plugin simply gets no
+ * `ctx.net`), so a half-filled install never yields a half-open allow-list.
+ */
+function resolveTcpTargets(
+  agentId: string,
+  catalog: PluginCatalog,
+  configGet: (key: string) => unknown,
+): NetTarget[] {
+  const entry = catalog.get(agentId);
+  if (!entry) return [];
+  const manifest = entry.manifest as Record<string, unknown> | undefined;
+  const permissions = manifest?.['permissions'] as
+    | Record<string, unknown>
+    | undefined;
+  const network = permissions?.['network'] as Record<string, unknown> | undefined;
+  const raw = network?.['outbound_tcp'];
+  if (!Array.isArray(raw)) return [];
+
+  const resolveRef = (value: unknown): string | undefined => {
+    if (typeof value === 'number') return String(value);
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    if (!trimmed.startsWith('$config.')) {
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    const key = trimmed.slice('$config.'.length);
+    const resolved = configGet(key);
+    if (typeof resolved === 'number') return String(resolved);
+    if (typeof resolved === 'string' && resolved.trim().length > 0) {
+      return resolved.trim();
+    }
+    return undefined;
+  };
+
+  const targets: NetTarget[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const rec = item as Record<string, unknown>;
+    const host = resolveRef(rec['host']);
+    const portStr = resolveRef(rec['port']);
+    if (host === undefined || portStr === undefined) continue;
+    const port = Number(portStr);
+    if (!Number.isInteger(port) || port < 1 || port > 65_535) continue;
+    targets.push({ host, port });
+  }
+  return targets;
+}
+
+/**
+ * #91 — resolve the administrator-set audit config for a plugin: the selected
+ * `audit_mode` and the union of every `host_list` setup field's value. Both
+ * live in the plugin's own InstalledRegistry config (written by the admin
+ * mode-switch UI); unset or malformed entries are simply ignored, so a
+ * fresh install defaults to `single-host` with no extra hosts.
+ */
+export function extractAuditConfig(
+  agentId: string,
+  catalog: PluginCatalog,
+  registry: InstalledRegistry,
+): { auditMode?: AuditMode; extraHosts: string[] } {
+  const config = registry.get(agentId)?.config ?? {};
+  const extraHosts: string[] = [];
+  const fields = catalog.get(agentId)?.plugin.setup_fields ?? [];
+  for (const field of fields) {
+    if (field.type !== 'host_list') continue;
+    const value = config[field.key];
+    if (!Array.isArray(value)) continue;
+    for (const host of value) {
+      if (typeof host === 'string' && host.length > 0) extraHosts.push(host);
+    }
+  }
+  // Administrator override (registry config) wins; otherwise fall back to the audit
+  // mode the plugin manifest declared as its intended default (#91). A
+  // non-web_scanner plugin is still forced to single-host in createHttpAccessor,
+  // so this default only takes effect for declared scanners.
+  const rawMode = config['audit_mode'];
+  const declaredDefault = catalog.get(agentId)?.plugin.permissions_summary.network_default_audit_mode;
+  const auditMode: AuditMode | undefined = isAuditMode(rawMode)
+    ? rawMode
+    : isAuditMode(declaredDefault)
+      ? declaredDefault
+      : undefined;
+  return {
+    ...(auditMode ? { auditMode } : {}),
+    extraHosts,
+  };
+}
+
+/**
+ * ADR-0395 — the hosts `ctx.http` names for an installed plugin, resolved the
+ * way its context resolves them: manifest hosts, `$config.*` hosts through
+ * the plugin's resolution chain, and the administrator's `host_list` hosts in
+ * `allowlist` mode. The TLS trust consent offers and accepts only these.
+ */
+export function namedHttpHostsOf(
+  agentId: string,
+  catalog: PluginCatalog,
+  registry: InstalledRegistry,
+): string[] {
+  const chain = buildResolutionChain(agentId, catalog);
+  const configGet = (key: string): unknown => {
+    for (const id of chain) {
+      const value = registry.get(id)?.config[key];
+      if (value !== undefined && value !== null) return value;
+    }
+    return undefined;
+  };
+  const audit = extractAuditConfig(agentId, catalog, registry);
+  return namedHttpHosts({
+    outbound: extractOutboundAllowlist(agentId, catalog, configGet),
+    webScanner: catalog.get(agentId)?.plugin.permissions_summary.network_web_scanner === true,
+    extraHosts: audit.extraHosts,
+    ...(audit.auditMode ? { auditMode: audit.auditMode } : {}),
+  }).hosts;
+}
+
+/**
+ * ADR-0395 — the stored TLS trust that applies to this activation: entries
+ * whose host the plugin names. An entry for any other host (the manifest or
+ * the configured host changed since the administrator set it) stays stored, shows
+ * as not applied in the grants view, and is said here once per activation.
+ */
+function appliedTlsTrust(
+  agentId: string,
+  registry: InstalledRegistry,
+  hostsOf: Parameters<typeof namedHttpHosts>[0],
+  log: (...args: unknown[]) => void,
+): Array<{ host: string; caPem: string }> {
+  const stored = readStoredTlsTrust(registry.get(agentId), (index) => {
+    log(
+      `[security-audit] ctx.http of ${agentId}: stored TLS trust entry ${String(index)} is not a well-formed entry and is ignored`,
+    );
+  });
+  if (stored.length === 0) return [];
+  const named = namedHttpHosts(hostsOf).hosts;
+  const applied = stored.filter((entry) => isNamedHttpHost(named, entry.host));
+  const ignored = stored.filter((entry) => !applied.includes(entry));
+  if (applied.length > 0) {
+    log(
+      `[security-audit] ctx.http of ${agentId} trusts an administrator-set certificate for: ${applied.map((e) => e.host).join(', ')}`,
+    );
+  }
+  if (ignored.length > 0) {
+    log(
+      `[security-audit] ctx.http of ${agentId}: stored TLS trust is not applied for ${ignored.map((e) => e.host).join(', ')} — the plugin does not name that host`,
+    );
+  }
+  return applied.map((entry) => ({ host: entry.host, caPem: entry.ca_pem }));
+}
+
+/**
+ * OM-89 — permissions.filesystem is canonical: the catalog retains the raw
+ * YAML root, not its permissions block. Reading only root.filesystem left
+ * every built-in declaration ineffective. Tolerate that top-level form for
+ * legacy third-party manifests, but only when the canonical block is absent;
+ * legacy tolerance must not turn a current denial or malformed block into a
+ * grant. Only the literal boolean true enables the accessor.
+ */
+function scratchEnabled(manifest: unknown): boolean {
+  const root = manifestRecord(manifest);
+  const permissions = manifestRecord(root?.['permissions']);
+  const filesystem = permissions && Object.hasOwn(permissions, 'filesystem')
+    ? permissions['filesystem']
+    : root?.['filesystem'];
+  return manifestRecord(filesystem)?.['scratch'] === true;
+}
+
+function manifestRecord(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Readonly<Record<string, unknown>>
+    : undefined;
+}
+
+function createScratchAccessor(agentId: string): ScratchDirAccessor {
+  // Sanitise the agentId for use as a directory name. Dot-separated ids
+  // (@idaria/agent-seo-analyst) are already safe on posix filesystems, but
+  // we paranoia-clamp anyway — a future upload validator that accepts
+  // looser ids should not turn into a path-traversal vector.
+  const safe = agentId.replace(/[^A-Za-z0-9._-]/g, '_');
+  const dir = path.join(SCRATCH_DIR, safe);
+  let ensured = false;
+  return {
+    async path() {
+      if (!ensured) {
+        await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+        ensured = true;
+      }
+      return dir;
+    },
+  };
+}
+
+/**
+ * ADR-0423 — is `name` a `conductor_only` tool? Asked of the kernel's registry;
+ * a registry without the question (a test double) has none.
+ */
+function isConductorOnlyTool(registry: Partial<Pick<NativeToolRegistry, 'isConductorOnly'>>, name: string): boolean {
+  return typeof registry.isConductorOnly === 'function' && registry.isConductorOnly(name);
+}

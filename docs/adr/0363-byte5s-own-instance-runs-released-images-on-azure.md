@@ -10,7 +10,7 @@ byte5 ran two instances of idaria: a Fly instance that grew out of the first pro
 Azure host (`idaria.byte5.net`) set up in October 2026 as the production target. Every change was
 deployed to and verified on the Fly instance, built from a commit of `main` by a script with a lock,
 a config-diff gate and live checks that existed for those apps only. byte5 should run one instance,
-consistent with Teams, Entra and the channels, and run what operators run: the published images and
+consistent with Teams, Entra and the channels, and run what administrators run: the published images and
 the self-updater. Which instance is byte5's, and how does a change reach it?
 
 ## Considered Options
@@ -26,11 +26,11 @@ the self-updater. Which instance is byte5's, and how does a change reach it?
 ## Decision
 
 Chosen option: **A**, because byte5 then exercises the release, image and self-update path on every
-update, the path operators depend on, and nothing instance-specific remains in the repository.
+update, the path administrators depend on, and nothing instance-specific remains in the repository.
 
 byte5's own instance is `idaria.byte5.net` (API `api.idaria.byte5.net`) on Azure, built up fresh;
 the Fly instance's state was archived, not restored. It runs only published release images and is
-updated through Admin → Update, the self-update path every Compose operator has
+updated through Admin → Update, the self-update path every Compose administrator has
 ([ADR-0156](0156-operator-triggered-self-update-through-an-isolated-updater.md)), so its `/health`
 reports a release tag. A change is live there only after it is merged to `main`, tagged in a
 release a code owner cuts and applied by an update; deploying a commit to it is not a supported path. The

@@ -1,5 +1,5 @@
 // Minimal HTTP client for the idaria kernel, used by the dev-env scripts.
-// Operator routes accept only the session cookie (requireAuth), so the client
+// Administrator routes accept only the session cookie (requireAuth), so the client
 // signs in once with the local admin from IDARIA_DEV_HOME/admin.env and keeps
 // the cookie. Plain Node 22, no dependencies.
 

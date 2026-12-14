@@ -30,10 +30,10 @@ you ask to remain anonymous.
 
 In scope:
 
-- The `idaria` platform code in this repository (middleware,
-  plugin-api, channel-sdk, orchestrator, knowledge-graph, embeddings,
-  diagrams, verifier, desktop shell).
-- The operator UI (`byte5ai/idaria-admin`) as shipped in the
+- The `idaria` platform code in this repository (kernel,
+  plugin-api, channel-sdk, agent runtime, knowledge-graph, embeddings,
+  diagrams, fact check, desktop shell).
+- The admin UI (`byte5ai/idaria-admin`) as shipped in the
   `idaria-web-ui` image this repository publishes.
 - The reference capability plugins shipped in-tree (`agent-reference-maximum`,
   `agent-seo-analyst`).
@@ -52,7 +52,7 @@ Out of scope:
 
 ## Handling secrets in this repository
 
-Operator secrets — `ANTHROPIC_API_KEY`, `MICROSOFT_APP_*`, OAuth client
+Administrator secrets — `ANTHROPIC_API_KEY`, `MICROSOFT_APP_*`, OAuth client
 secrets, `VAULT_KEY`, plugin-specific API keys — must **never** be checked
 into the repository. The development workflow exclusively uses
 `infra/.env.example` as a template; the populated `infra/.env` is

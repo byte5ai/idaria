@@ -1,5 +1,5 @@
 /**
- * The file vault (`vault.enc.json`, middleware/src/secrets/fileVault.ts): one
+ * The file vault (`vault.enc.json`, kernel/src/secrets/fileVault.ts): one
  * AES-256-GCM blob, random 12-byte IV, no AAD, over
  * `{"agents": {<namespace>: {<key>: <value>}}}`. Decrypt, rename namespaces
  * and keys, encrypt again with the same key. Values are never printed.

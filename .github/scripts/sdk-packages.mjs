@@ -5,7 +5,7 @@
 //
 //   node .github/scripts/sdk-packages.mjs check
 //       CI. Packs each package from the built workspace (run `npm run build` in
-//       middleware/ first), checks its metadata and file list, and compares it
+//       kernel/ first), checks its metadata and file list, and compares it
 //       with the version of the same number on npm: a version that is already
 //       published must not change its content, so a change needs a version bump.
 //       With SDK_VERSION_BASE=<git rev> it also fails a package whose sources or
@@ -30,16 +30,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const MIDDLEWARE = path.join(REPO_ROOT, 'middleware');
+const KERNEL = path.join(REPO_ROOT, 'kernel');
 
 export const REPOSITORY_URL = 'git+https://github.com/byte5ai/idaria.git';
 
 /** Publish order: a package comes after the packages it peers on. */
 export const SDK_PACKAGES = Object.freeze([
-  { name: '@idaria/plugin-api', dir: 'middleware/packages/plugin-api' },
-  { name: '@idaria/llm-provider-api', dir: 'middleware/packages/llm-provider-api' },
-  { name: '@idaria/plugin-ui-helpers', dir: 'middleware/packages/harness-ui-helpers' },
-  { name: '@idaria/channel-sdk', dir: 'middleware/packages/harness-channel-sdk' },
+  { name: '@idaria/plugin-api', dir: 'kernel/packages/plugin-api' },
+  { name: '@idaria/llm-provider-api', dir: 'kernel/packages/llm-provider-api' },
+  { name: '@idaria/plugin-ui-helpers', dir: 'kernel/packages/harness-ui-helpers' },
+  { name: '@idaria/channel-sdk', dir: 'kernel/packages/harness-channel-sdk' },
 ]);
 
 /**
@@ -207,7 +207,7 @@ function latestVersion(name) {
 }
 
 function npm(args, options = {}) {
-  return spawnSync('npm', args, { encoding: 'utf8', cwd: MIDDLEWARE, ...options });
+  return spawnSync('npm', args, { encoding: 'utf8', cwd: KERNEL, ...options });
 }
 
 function isPublished(name, version) {

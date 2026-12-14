@@ -9,7 +9,7 @@ or any host that runs Node and Postgres. For a local install, see
 The shipped image runs with `NODE_ENV=production`, which makes **two** keys
 mandatory at boot: `VAULT_KEY` (secret vault) and, since v0.115,
 `CREDENTIAL_KEYCHAIN_KEY` (credential keychain, a separate trust domain, so a
-separate key). Without either the middleware refuses to start (this is
+separate key). Without either the kernel refuses to start (this is
 intentional; the dev fallback writes the master keys into the data volume, which
 is not safe at rest). Generate each with `openssl rand -base64 32` (two
 different values, never rotated casually) and wire both as platform secrets
@@ -32,7 +32,7 @@ e-mail address, the name, `idaria` and the host name do not count towards the
 length. There are no digit or symbol rules. The first admin's password in the
 setup wizard, every password an admin sets, and `ADMIN_BOOTSTRAP_PASSWORD` must
 meet it. Under `NODE_ENV=development` (the bundled compose file) the policy is
-relaxed to 8 characters; the middleware warns about that on every boot and the
+relaxed to 8 characters; the kernel warns about that on every boot and the
 admin UI shows it. `AUTH_PASSWORD_POLICY=strict` or `relaxed` overrides either
 default. Existing accounts keep signing in after an update; an account whose
 password is below the policy is marked in the user list at its next sign-in,
@@ -42,18 +42,18 @@ and an admin password reset clears the mark
 ## Targets
 
 - **One-click cloud**: deploy the minimal core into your own Render
-  workspace. [`render.yaml`](../render.yaml) provisions the middleware,
+  workspace. [`render.yaml`](../render.yaml) provisions the kernel,
   admin UI, and Postgres (pgvector), and generates `VAULT_KEY` and
-  `CREDENTIAL_KEYCHAIN_KEY`. On first boot the middleware log shows the one-time
+  `CREDENTIAL_KEYCHAIN_KEY`. On first boot the kernel log shows the one-time
   setup token the first-admin `/setup` wizard asks for; your LLM is connected
   afterwards under **System → LLM access** (`/system/llm`). Runs on paid instance types (the
-  middleware needs a persistent disk).
+  kernel needs a persistent disk).
 
   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/byte5ai/idaria)
 
 - **One-command Fly.io**: Fly has no blueprint-style deploy button, so the
   equivalent is one command. [`fly/deploy.sh`](../fly/deploy.sh) provisions
-  three apps in your Fly org: middleware (persistent `/data` volume),
+  three apps in your Fly org: kernel (persistent `/data` volume),
   admin UI, and a private [`pgvector/pgvector`](https://hub.docker.com/r/pgvector/pgvector)
   Postgres (the same image the compose stack uses; Fly's own Postgres
   offerings either lack pgvector or gate it behind a dashboard toggle). It
@@ -86,6 +86,6 @@ image never answered `/health` within the gate window, so the updater restored
 the previous version, and the instance keeps running. The most common cause is a
 secret the new version requires at boot that the old one did not, above all
 `CREDENTIAL_KEYCHAIN_KEY` when coming from a version older than v0.115. Check
-the middleware logs from the failed boot right away (hosted log retention is
+the kernel logs from the failed boot right away (hosted log retention is
 short), add the missing secret, and re-run the update. See
 [Required production secrets](#required-production-secrets).
