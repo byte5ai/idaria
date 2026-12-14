@@ -2,8 +2,8 @@
 
 <!-- Part 1 of the models spec. Parts: models.md (model contract, model catalog, fallback,
 provider credentials, hints, subscription logins), models-gateway.md (model gateway and pools,
-embeddings consumers, transcription, usage and pricing, aborts, rules deferred here). Rule ids are
-unique across the parts. -->
+embeddings consumers, transcription, usage and pricing, aborts, rules deferred here), models-subscription.md
+(subscription CLI: login, spawn, loopback boundary, CLI turns). Rule ids are unique across the parts. -->
 
 **Code:** `kernel/packages/llm-provider-api`, `kernel/packages/llm-provider`,
 `kernel/packages/llm-adapter-*`, `kernel/packages/embedding-adapter-*`,
@@ -244,3 +244,78 @@ expects zero idaria tools.
 `tool_result` may carry image parts. The Anthropic adapter sets it; unset or `false` means text only, so an OpenAI-family
 wire never gets an image part in a tool result. When the agent runtime attaches one is [MCP-12](mcp-content.md#mcp-12).
 *Source: ADR 0272.*
+
+## Provider assignment and rebuilds
+
+<a id="mod-32"></a>**MOD-32** — `POST /api/v1/admin/providers/assignment` (`applyProviderAssignment`, also used by the
+subscription hand-off) refuses with `providers.unknown_plugin`, `invalid_request` (400), `not_installed` (404),
+`tool_incompatible` (a `claude-cli`-wire provider for a plugin with `requiresTools`), `subscription_cli_unsupported`
+(`claude-cli` for a plugin with `rejectsSubscriptionCli`, the fact check), `model_class_unavailable` (the provider serves
+no model for a class ref, nor a neighbour class) and `model_provider_mismatch` (a known model of another provider), all
+400. A class ref is stored verbatim; a qualified id or alias is stored as the bare `modelId`; an unknown id passes
+through. A non-`anthropic` provider on the agent runtime also writes `model_routing: 'false'`. After the write: 500
+`providers.dependent_rebuild_failed` (`dependentId`, `primaryApplied`), `providers.rebuild_failed` (`primaryApplied:
+false`, the plugin itself stayed `errored`) or `providers.apply_failed`; the config stays persisted in all three. `GET
+/api/v1/admin/providers` gives per assignment `model` (stored ref), `resolvedModel` (resolved against the current
+catalog, `null` when unset or unresolvable), `requiresTools`, `rejectsSubscriptionCli`, and per provider
+`classDefaults`.
+*Source: #1083 (no ADR).*
+
+<a id="mod-33"></a>**MOD-33** — Every write of `llm_provider` (assignment route, `PATCH
+/api/v1/admin/runtime/installed/:id/config`, the config branch of `PATCH …/secrets`) runs
+`reactivateAfterProviderWrite`. An effective change (`?? 'anthropic'` before vs after; unset → `anthropic` is none)
+rebuilds the installed dependents (`inheritsProviderFrom`: agent-runtime-extras) first, then the plugin, then its
+`capturedBy` plugin (the agent runtime); a same-provider re-save rebuilds only dependents still `errored`; a provider key
+written to the kernel scope rebuilds every installed LLM plugin (`llmPluginsToRebuild`). A config or secret write to a
+provider plugin (manifest `llm_provider` block) rebuilds it first, then `llmPluginsUsingProvider` (the agent runtime
+always; the fact check when its provider matches, default `anthropic`; extras when its own, inherited or `anthropic`
+matches); a provider plugin left `errored` gets nothing rebuilt onto it (`runtime.dependent_rebuild_failed` with
+`dependentId` = the provider plugin, `primaryApplied: false`). A rebuild failed when `reactivate` throws or leaves the
+plugin `errored`; a failing dependent does not stop the primary, the first failure is thrown, the rest logged.
+`autoAssignSubscriptionCli` handles plugins with dependents last.
+*Source: #1076; #1891 (no ADR).*
+
+<a id="mod-34"></a>**MOD-34** — The kernel reads no request locale: error `message`s are English and the UI renders by
+`code`. `ProviderVerification.code` is set only for a rejected key (`providers.key_rejected`) and surfaces as
+`verifyErrorCode` on the provider row, absent otherwise. `PATCH /api/v1/admin/settings` with nothing written answers
+`settings.invalid_values` when a value of a known setting failed validation, else `settings.no_valid_changes`; a
+rejected provider key carries a field `code` in `errors[]`: `settings.anthropic_key_format` (not `sk-ant-…`),
+`settings.openai_key_format` (not `sk-…` or `sk-ant-…`), `settings.api_key_format` (whitespace, or shorter than
+`MIN_PROVIDER_KEY_LENGTH` 6, Mistral 20).
+*Source: #604; #1331 (no ADR).*
+
+<a id="mod-35"></a>**MOD-35** — The kernel provider pool listens to vault writes on the kernel credential scope only
+(`createProviderPoolCredentialListener`, before the write settles): `provider:<id>/api_key` and the legacy
+`anthropic_api_key` invalidate the provider and reset its breaker; `provider:<id>/oauth_access_token` invalidates only;
+other leaves are ignored; a scope purge invalidates all and resets every breaker. Registering or unregistering a provider
+from a plugin invalidates its id. The shared Anthropic client is rebuilt on a key change (serialised); a removed vault
+key falls back to `ANTHROPIC_API_KEY`, else an unauthenticated client. Accepted: host consumers (Builder, Teams) keep the
+env key after the vault key is deleted; built dynamic helpers keep their provider until rebuilt.
+*Source: #1080; ADR 0215.*
+
+<a id="mod-36"></a>**MOD-36** — `GET`/`PUT /api/v1/admin/agents/:slug/model-policy`: `PUT` answers `503
+model_policy_unavailable` without a model catalog, is revision-checked, audits `agent.model_policy_change`, recomposes the
+personality per family and reloads the registry (reason `model_policy`), so the next turn runs the new policy. Both
+answer `deferredProvider` only without a provider pool and `primaryUnavailable` when the primary's provider is unusable
+now. A turn whose primary the pool cannot serve starts on the policy's fallback (receipt `fallbackUsed`, chip
+`provider_fallback`); with fallback `none` or an unusable fallback it ends with the `system` notice `model_unavailable`.
+*Source: ADR 0081.*
+
+<a id="mod-37"></a>**MOD-37** — When a request replays `ReasoningPart`s the Anthropic adapter sends
+`thinking.block_binding.prefix_mismatch_behavior: 'drop_block'` with the beta `thinking-binding-controls-2026-08-01`, so an
+edited prefix drops the block instead of failing; each drop is logged as `prefix_binding_mismatch` (the kernel edited
+the turn) or `model_binding_mismatch` (provider fallback). Earlier turns are replayed as text
+(`maskPriorTurnsForWire`), so no reasoning block crosses a turn.
+*Source: ADR 0085.*
+
+<a id="mod-38"></a>**MOD-38** — The `503 management_layer_unavailable` of `GET /api/v1/admin/agents` carries `cause`:
+`no_llm_access` (no provider has a key, OAuth or CLI login), `no_assignment` (one has, but not the agent runtime's
+`llm_provider`), `unknown`. Computed from the same credential verdicts as the providers page without a network probe,
+shared for 8 s (`READINESS_CAUSE_MEMO_MS`); a rejected computation answers `unknown`; without the dependency the payload
+has no `cause`.
+*Source: #1000 (no ADR).*
+
+<a id="mod-39"></a>**MOD-39** — Every reactivation of `@idaria/orchestrator` (key save, provider switch, OAuth login, setup
+editor) rebinds the kernel tools and the dynamic agents' tools onto the live chat agent and the live agent registry
+(`createAgentToolRebinder`), also after a keyless first boot; the domain tools come from the live runtime, not the boot set.
+*Source: #1345; #1358 (no ADR).*
