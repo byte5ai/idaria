@@ -73,6 +73,32 @@ and an admin password reset clears the mark
 To move a running deployment to a newer version, follow the
 [upgrade guide](upgrading.md).
 
+## Subscription CLIs (Claude Pro/Max and others)
+
+The published `idaria-middleware` image bundles no vendor CLI: redistributing a
+proprietary CLI in a public image is a licence risk ([MOD-12](areas/models.md#mod-12)).
+To run agents on a subscription instead of an API key, add the CLI yourself:
+
+- **In the admin UI (recommended):** open **System → LLM access** (`/system/llm`), pick the
+  subscription CLI and install it. The kernel runs `npm install` from the public npm
+  registry into `CLI_TOOLS_DIR` (default `<PLATFORM_DATA_DIR>/cli-tools`, on the
+  persisted `/data` volume), so the install survives restarts and updates. It
+  takes the latest version unless a version is given
+  (`POST /api/v1/admin/cli-backends/claude-cli/install` with `{ "version": "2.1.312" }`
+  pins the version the image used to bundle). Then sign in on the same page.
+- **A derived image:** build the kernel image yourself with the switch on, which
+  installs the pinned `CLAUDE_CODE_VERSION`:
+
+  ```bash
+  docker build --build-arg INSTALL_SUBSCRIPTION_CLIS=true \
+    --build-arg IDARIA_VERSION=vX.Y.Z -t my-idaria-middleware:vX.Y.Z .
+  ```
+
+  Check the vendor's licence terms before you push such an image anywhere others
+  can pull it.
+
+Sign-ins live on the volume (`CLAUDE_CONFIG_DIR=/data/claude-cli`), never in the image.
+
 ## Troubleshooting
 
 **`VAULT_KEY` or `CREDENTIAL_KEYCHAIN_KEY` missing at boot.** A production

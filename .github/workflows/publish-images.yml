@@ -77,12 +77,12 @@ jobs:
             image: ghcr.io/byte5ai/idaria-middleware
             context: .
             dockerfile: ./Dockerfile
-            # Bundle the official Claude CLI into the published kernel image
-            # so subscription-CLI agents (#309) work out of the box on a
-            # self-host. NOTE: redistributing a proprietary vendor CLI in a
-            # public image — see the Dockerfile comment by INSTALL_SUBSCRIPTION_CLIS.
+            # The published image bundles no vendor CLI (#2944, MOD-12):
+            # redistributing a proprietary CLI in a public image is a licence
+            # risk. A self-host adds it through the in-app install (Admin →
+            # subscription CLIs) or a derived image, see docs/deployment.md.
             build_args: |
-              INSTALL_SUBSCRIPTION_CLIS=true
+              INSTALL_SUBSCRIPTION_CLIS=false
           # The operator UI. Source: byte5ai/idaria-admin at the commit pinned
           # in admin-ui.json, checked out into ./web-ui below. Image name is
           # unchanged on purpose (ADR 0364). MIDDLEWARE_URL is a runtime
