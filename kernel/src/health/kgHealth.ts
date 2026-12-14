@@ -103,12 +103,16 @@ export interface PoolProbe {
   /** Failure text, for the warning line. Never surfaced when `live`. */
   error?: string;
   /**
-   * #3005 — set on a `dead` probe when the pool object itself was ended. Only
-   * that case needs a restart; an unreachable database or a timed-out probe
-   * heals on the next query, because pg opens new connections by itself.
-   * Not part of the `/health` body: it only picks the warning text.
+   * #3005 — why a `dead` probe failed, as far as the probe can tell. It only
+   * picks the advice in the warning and is not part of the `/health` body.
+   * `ended`: the pool object itself was ended, broken until the process
+   * restarts. `transient`: the database did not answer (network error, the
+   * probe's own timeout, Postgres starting up or shutting down); pg opens new
+   * connections by itself, so this heals on a later query. Absent: anything
+   * else, such as rejected credentials or a missing database, where neither a
+   * restart nor waiting is known to help.
    */
-  ended?: boolean;
+  cause?: 'ended' | 'transient';
 }
 
 /** Minimal structural view of a pg Pool — avoids a `pg` type import here. */
@@ -121,6 +125,27 @@ interface QueryablePool {
 
 /** The text pg-pool rejects every query with after `end()` (#665). */
 const POOL_ENDED_ERROR = 'Cannot use a pool after calling end on the pool';
+
+/**
+ * Error codes the probe reads as "the database is not answering right now".
+ * The first group are Node's network errors, which pg passes through with
+ * their `code`. The second are SQLSTATEs a reachable Postgres sends while it
+ * cannot serve: `57P01` admin_shutdown, `57P02` crash_shutdown and `57P03`
+ * cannot_connect_now (starting up, shutting down, in recovery). The rest of
+ * class 57 is left out on purpose: `57P04` database_dropped does not heal.
+ */
+const TRANSIENT_ERROR_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  '57P01',
+  '57P02',
+  '57P03',
+]);
 
 /**
  * Ask the shared pg pool whether it is still usable (#665).
@@ -156,11 +181,13 @@ export async function probeGraphPool(
   // by whatever else happens to be running — which is exactly the case this
   // timeout exists for.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   try {
     await Promise.race([
       (pool as QueryablePool).query('SELECT 1'),
       new Promise((_resolve, reject) => {
         timer = setTimeout(() => {
+          timedOut = true;
           reject(new Error(`pool probe timed out after ${String(timeoutMs)}ms`));
         }, timeoutMs);
       }),
@@ -169,11 +196,20 @@ export async function probeGraphPool(
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     // #3005 — both signals, because either alone can miss: the flags are pg-pool
-    // internals a wrapper may hide, and a timeout carries no pg error text.
+    // internals a wrapper may hide, and a wrapper may also reword the error.
     const p = pool as QueryablePool;
-    const ended =
-      p.ending === true || p.ended === true || error.includes(POOL_ENDED_ERROR);
-    return ended ? { state: 'dead', error, ended } : { state: 'dead', error };
+    if (p.ending === true || p.ended === true || error.includes(POOL_ENDED_ERROR)) {
+      return { state: 'dead', error, cause: 'ended' };
+    }
+    // By `code`, not by message: pg puts Node's network code or the SQLSTATE
+    // there. An error without a known code (rejected credentials, a missing
+    // database, anything unforeseen) gets no cause, so the warning promises
+    // no self-recovery for it.
+    const code = (err as { code?: unknown } | null)?.code;
+    if (timedOut || (typeof code === 'string' && TRANSIENT_ERROR_CODES.has(code))) {
+      return { state: 'dead', error, cause: 'transient' };
+    }
+    return { state: 'dead', error };
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -300,16 +336,20 @@ export function buildKgHealth(
     backend === 'neon' ? (poolProbe?.state ?? 'skipped') : 'skipped';
   if (pool === 'dead') {
     // #3005 — the advice follows the cause. An ended pool stays broken until
-    // the process restarts; an unreachable database does not, and telling an
-    // administrator (or a monitoring rule) to restart then costs a restart for
-    // nothing.
+    // the process restarts; a database that is not answering does not, and
+    // telling an administrator (or a monitoring rule) to restart then costs a
+    // restart for nothing. Any other failure (rejected credentials, a missing
+    // database) heals neither by restarting nor by waiting, so it gets neither
+    // promise.
     const detail = poolProbe?.error ? ` (${poolProbe.error})` : '';
     const outage =
       'the process shares one pool across ~40 subsystems, so this is an outage, not a degradation';
     warnings.unshift(
-      poolProbe?.ended
+      poolProbe?.cause === 'ended'
         ? `knowledge-graph pg pool is not usable${detail} — ${outage}; restart the instance`
-        : `knowledge-graph pg pool is not usable: the database did not answer${detail} — ${outage}; no restart is needed, the kernel reconnects by itself once the database is reachable again`,
+        : poolProbe?.cause === 'transient'
+          ? `knowledge-graph pg pool is not usable: the database did not answer${detail} — ${outage}; no restart is needed, the kernel reconnects by itself once the database is reachable again`
+          : `knowledge-graph pg pool is not usable: it cannot get a working database connection${detail} — ${outage}; check the database and its connection settings`,
     );
   }
 
