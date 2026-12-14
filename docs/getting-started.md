@@ -159,7 +159,11 @@ docker compose -f docker-compose.yaml \
 **Port already in use.** The core publishes three host ports: `3333` for the
 admin UI, `8080` for the kernel API and `5432` for Postgres. If another process
 holds one of them, the affected container exits on start. Free the port, or remap it in your own compose override, then
-re-run `docker compose up -d`.
+re-run `docker compose up -d`. If you remap `8080` and use diagrams or Headless Office, set
+`DIAGRAM_PUBLIC_BASE_URL` in `kernel/.env` to the new address (for example
+`http://localhost:18080`): their download links are built from it and otherwise keep pointing
+at `8080`. Where the plugins are already installed, change the base URL in each plugin's
+setup field in the Store, because the value is stored at first install.
 
 **Optional overlay not found.** Optional features are overlay files added with
 repeated `-f` flags, not Compose profiles. Pass the full filename, for example
