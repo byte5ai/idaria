@@ -262,6 +262,11 @@ jobs:
       - name: Manifest i18n (in-tree manifests are {en, de})
         run: npm run manifest:i18n:check
 
+      # PLG-39 (#2794) — every file reference in the reference plugin's
+      # INTEGRATION.md pattern table points to an existing file and line.
+      - name: Reference plugin INTEGRATION.md references
+        run: npm run check:integration-md
+
       # Epic #470 C8 / ADR 0066 — kernel/assets/plugin-ui/plugin-ui.css is
       # generated from assets/plugin-ui/src/ (frozen Lume tokens, Tailwind
       # bridge, vocabulary) and committed so the runtime image needs no Tailwind

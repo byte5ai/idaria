@@ -159,7 +159,7 @@ context; never the text), is the source of counts, idempotency and the administr
 
 <a id="plg-85"></a>**PLG-85** — Plugin-code rule: neither recipient nor text of a direct send comes from a
 model's or an agent step's output; recipients come from the connected system and the directory, text
-from administrator-set templates and that data. Known deviation: see [#2807](https://github.com/byte5ai/idaria/issues/2807). Accepted by the owner: inside the policy the plugin decides
+from administrator-set templates and that data; both boilerplate guides state this rule. Accepted by the owner: inside the policy the plugin decides
 the text (misleading text with a link, once a day per allowed person) and the kernel does not review it;
 `in_model_turn` does not prove no model influenced a send; a deferred message needs a caller that comes
 back; after a crash mid-send that message is `outcome_unknown` and not resent; on Teams a first contact
