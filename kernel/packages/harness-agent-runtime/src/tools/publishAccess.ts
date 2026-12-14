@@ -10,11 +10,12 @@ import {
 import type { PublishStore } from '@idaria/publish';
 
 /**
- * Issue #581 P3 — publish sharing = a grant over `GrantStore` (#575), same
- * posture `skillSharing.ts` (#577) documents: this module never touches
- * `grants.ts`'s body, only its exported `GrantStore`/`resolveCapabilities`
- * contract. Two access kinds, matching the issue text exactly: `read` = use
- * a shared app (resolve/serve it), `write` = redeploy/rollback it.
+ * Issue #581 P3 — publish sharing = a grant over `GrantStore` (#575): this
+ * module never touches `grants.ts`'s body, only its exported
+ * `GrantStore`/`resolveCapabilities` contract. Two access kinds, matching the
+ * issue text exactly: `read` = use a shared app, `write` = redeploy/rollback
+ * it. Only `write` is checked today (`publishGrantedTools.ts`): apps have no
+ * route that serves them, so nothing asks for `read` (#2955).
  *
  * ## Ownership needs no grant lookup at all
  *
@@ -32,12 +33,9 @@ import type { PublishStore } from '@idaria/publish';
  *    it is allowed unconditionally (`reason: 'unpublished'`) rather than
  *    requiring a grant for a resource that does not exist yet.
  *
- * ## Fail CLOSED, unlike `skillSharing.ts`'s fail-open default
+ * ## Fail CLOSED
  *
- * `resolveSharedSkillIds`/`toSharedSkillIdsSet` deliberately default to "no
- * visible shares" on a grants-backend hiccup, because that can only ever
- * HIDE a skill that would have been visible. Here the failure direction is
- * the opposite: an unresolved grant lookup that read as "granted" would let
+ * An unresolved grant lookup that read as "granted" would let
  * an unrelated scope redeploy or roll back someone else's app. So a
  * `Principal` that cannot be derived, or a `resolveCapabilities` outcome of
  * `undefined` ("unresolved" — a partial group lookup or a throwing store),
@@ -114,7 +112,7 @@ export async function checkPublishAccess(
   if (!resolved) return { allowed: false, reason: 'grant_lookup_unresolved' };
 
   const capability = publishCapability(args.capability, args.appId);
-  // Denials win — same rule `audienceFloor.ts`/`skillSharing.ts` apply: a
+  // Denials win — same rule `audienceFloor.ts` applies: a
   // capability granted AND denied is denied.
   if (resolved.denials.has(capability)) return { allowed: false, reason: 'denied' };
   if (resolved.capabilities.has(capability)) return { allowed: true, reason: 'granted' };
@@ -125,58 +123,4 @@ function principalForScope(scopeKey: string): Principal | undefined {
   const scope = parseSessionScope(scopeKey);
   if (scope.kind !== 'personal') return undefined;
   return makePrincipal('user', scope.userId);
-}
-
-/**
- * Issue #581 P3 — `read`-gated `PublishGateway.resolveTarget` (the `read` =
- * "use a shared app" half of the issue's sharing model). NOT wired into a
- * live server anywhere in this PR: `PublishGateway` (P1) is an anonymous,
- * origin-isolated HTTP proxy by design — it strips `Cookie`/`Authorization`
- * before ever reaching an app backend, which means a raw request hitting it
- * carries no caller identity for THIS function to check. `callerScopeKey`
- * therefore has to come from whoever DOES have an authenticated identity
- * for the request — an authenticated preview/iframe route is the obvious
- * future caller, and that route's construction is #778's job, not this
- * library's. This factory is the read-side counterpart `checkPublishAccess`
- * makes possible, exercised end-to-end in `publishAccess.test.ts` against a
- * fake `portFor`, so it is ready the moment an authenticated caller exists —
- * publishing it here rather than leaving the read-share model half-built.
- */
-export interface PortResolvableRuntime {
-  portFor(appId: string, version: number): Promise<number | undefined>;
-}
-
-export interface PublishGatewayResolveTargetDeps extends PublishSharingDeps {
-  readonly store: Pick<PublishStore, 'getVersion' | 'getPointer'>;
-  readonly runtime: PortResolvableRuntime;
-  /** Where a resolved container is reachable — `DockerPublishRuntime` binds
-   *  its published port to `127.0.0.1` only (see P1's `dockerPublishRuntime.ts`),
-   *  so this defaults to that; overridable for a future non-local backend. */
-  readonly runtimeHost?: string;
-}
-
-/**
- * Builds a `(appSlug) => Promise<{host, port} | undefined>` compatible with
- * `PublishGatewayOptions.resolveTarget`, gated on `callerScopeKey` holding
- * `read` access (ownership OR a `publish:read:<appId>` grant) to the app.
- * A denied or nonexistent app both resolve to `undefined` — deliberately
- * indistinguishable from "no such app", so a probing caller cannot use this
- * to enumerate which app ids exist versus which merely aren't shared with
- * them.
- */
-export function createGrantCheckedResolveTarget(
-  deps: PublishGatewayResolveTargetDeps,
-  callerScopeKey: string,
-): (appSlug: string) => Promise<{ readonly host: string; readonly port: number } | undefined> {
-  const runtimeHost = deps.runtimeHost ?? '127.0.0.1';
-  return async (appSlug) => {
-    const decision = await checkPublishAccess(deps, { appId: appSlug, callerScopeKey, capability: 'read' });
-    if (!decision.allowed) return undefined;
-
-    const pointer = await deps.store.getPointer(appSlug);
-    if (!pointer) return undefined;
-    const port = await deps.runtime.portFor(appSlug, pointer.currentVersion);
-    if (!port) return undefined;
-    return { host: runtimeHost, port };
-  };
 }
