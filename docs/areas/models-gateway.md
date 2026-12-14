@@ -42,10 +42,11 @@ with the agent's grants and the Privacy Shield, an exact tool-set check at start
 tool not offered this turn, loopback connected; otherwise nothing runs), an empty temp working directory, and
 the prompt masked before spawn. The CLI loop is part of the agent runtime (a system function) against the built-in
 `claude-cli` descriptor and is admitted in any execution context, also admin jobs (the Builder preview).
-Every spawn uses the profile `IDARIA_CLI_PROFILE` selects: `isolated` points `HOME` and `CLAUDE_CONFIG_DIR`
-at one kernel-managed directory holding only the login and refuses a spawn that finds an instruction file
-there; `auto` (default) keeps the inherited home while the login sits in a macOS keychain; `inherit` turns
-isolation off. Known deviation: see [#2835](https://github.com/byte5ai/idaria/issues/2835). Runaway protection, not cost metering: a CLI turn keeps its
+Every spawn runs in an isolated profile: `HOME` and `CLAUDE_CONFIG_DIR` point at one kernel-managed directory
+holding only the login (the deployment's `CLAUDE_CONFIG_DIR`, else `<data dir>/claude-cli-profile`, seeded once from
+`~/.claude/.credentials.json`), and a spawn that finds an instruction file there is refused. `IDARIA_CLI_PROFILE`
+accepts `auto` (default) and `isolated`, which mean the same; the removed `inherit` refuses the boot by name. A login
+held in the macOS keychain does not follow: the administrator signs in once more in Settings. Runaway protection, not cost metering: a CLI turn keeps its
 wall-clock deadline and idle timeout and is ended by the instance or agent kill switch (polled); one CLI run
 is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be shielded (an
 installed Privacy Shield, a shield that fails to answer, or `IDARIA_PRIVACY_FORCE_SHIELDED`) and has neither its own

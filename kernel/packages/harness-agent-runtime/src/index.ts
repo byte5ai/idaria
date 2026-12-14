@@ -812,7 +812,6 @@ export {
   cliProfileInstructionFiles,
   decideCliProfile,
   type CliProfileDecision,
-  type CliProfileMode,
 } from './cliProfile.js';
 export type {
   CliChatAgentDeps,

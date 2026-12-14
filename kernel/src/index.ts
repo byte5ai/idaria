@@ -1060,7 +1060,6 @@ async function main(): Promise<void> {
   // (HOME and CLAUDE_CONFIG_DIR = a directory holding only the login).
   try {
     const cliProfile = decideCliProfile({
-      mode: config.IDARIA_CLI_PROFILE,
       configuredDir: process.env['CLAUDE_CONFIG_DIR'],
       home: process.env['HOME'],
       dataDir: DATA_DIR,

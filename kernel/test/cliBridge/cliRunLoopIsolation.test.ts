@@ -25,6 +25,7 @@ import {
   installCliProfile,
 } from '../../packages/harness-agent-runtime/src/cliProfile.js';
 import { buildGatedCliEnv } from '../../packages/harness-agent-runtime/src/cliSpawnGate.js';
+import { ConfigSchema } from '../../src/config.js';
 import { causeOf } from '../_helpers/turnFailureCause.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
@@ -42,7 +43,7 @@ describe('CLI profile', () => {
   });
 
   it('uses the deployment’s login directory as the profile, for HOME too', () => {
-    const decision = decideCliProfile({ mode: 'auto', configuredDir: '/data/claude-cli', home: '/root', dataDir: root });
+    const decision = decideCliProfile({ configuredDir: '/data/claude-cli', home: '/root', dataDir: root });
     assert.equal(decision.dir, '/data/claude-cli');
     setCliProfileDir(decision.dir);
     const env = buildGatedCliEnv({ PATH: '/bin', HOME: '/root', CLAUDE_CONFIG_DIR: '/data/claude-cli' }, 'linux');
@@ -55,7 +56,7 @@ describe('CLI profile', () => {
     mkdirSync(path.join(home, '.claude'), { recursive: true });
     writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"token":"x"}');
     writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'You are a pirate.');
-    const decision = decideCliProfile({ mode: 'auto', configuredDir: undefined, home, dataDir: root });
+    const decision = decideCliProfile({ configuredDir: undefined, home, dataDir: root });
     assert.equal(decision.dir, path.join(root, 'claude-cli-profile'));
     assert.ok(existsSync(path.join(decision.dir!, '.credentials.json')));
     assert.ok(!existsSync(path.join(decision.dir!, 'CLAUDE.md')), 'only the login moves');
@@ -64,15 +65,20 @@ describe('CLI profile', () => {
     assert.equal(env['CLAUDE_CONFIG_DIR'], decision.dir);
   });
 
-  it('auto keeps the environment where the login is not a file (keychain); isolated isolates anyway', () => {
+  it('#2835 — isolates also where the login is not a file (macOS keychain), and says to sign in once more', () => {
     const home = path.join(root, 'home');
     mkdirSync(home);
-    assert.equal(decideCliProfile({ mode: 'auto', configuredDir: undefined, home, dataDir: root }).dir, undefined);
-    assert.equal(
-      decideCliProfile({ mode: 'isolated', configuredDir: undefined, home, dataDir: root }).dir,
-      path.join(root, 'claude-cli-profile'),
-    );
-    assert.equal(decideCliProfile({ mode: 'inherit', configuredDir: '/x', home, dataDir: root }).dir, undefined);
+    const decision = decideCliProfile({ configuredDir: undefined, home, dataDir: root });
+    assert.equal(decision.dir, path.join(root, 'claude-cli-profile'));
+    assert.match(decision.reason, /sign in/);
+  });
+
+  it('#2835 — the removed `inherit` refuses the boot by name; auto and isolated still parse', () => {
+    const parsed = ConfigSchema.safeParse({ IDARIA_CLI_PROFILE: 'inherit' });
+    assert.equal(parsed.success, false);
+    assert.match(JSON.stringify(parsed.error?.issues), /inherit was removed/);
+    assert.equal(ConfigSchema.parse({ IDARIA_CLI_PROFILE: 'isolated' }).IDARIA_CLI_PROFILE, 'isolated');
+    assert.equal(ConfigSchema.parse({}).IDARIA_CLI_PROFILE, 'auto');
   });
 
   it('refuses a spawn whose profile holds an instruction file', () => {

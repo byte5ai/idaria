@@ -19,13 +19,11 @@ import path from 'node:path';
  *     file of the default config directory (`~/.claude/.credentials.json`)
  *     where the CLI keeps its login in a file.
  *
- * On macOS the CLI keeps its login in the keychain, under an entry that
- * belongs to the config directory: a fresh profile is not logged in. In
- * mode `auto` the kernel therefore isolates only where the login can follow
- * (a deployment directory, a login file to seed, or a profile that was
- * logged in already), and otherwise keeps the inherited environment and
- * says so at boot; mode `isolated` always isolates (sign in once more in
- * Settings → the CLI's login uses the profile too).
+ * The profile is always isolated (#2835): there is no mode that inherits
+ * the administrator's environment. On macOS the CLI keeps its login in the
+ * keychain, under an entry that belongs to the config directory, so a fresh
+ * profile is not logged in there: sign in once more in Settings (the CLI's
+ * login then uses the profile too).
  *
  * The profile is checked before every spawn: an instruction file in it
  * refuses the spawn instead of feeding the file to the model.
@@ -43,11 +41,9 @@ export const CLI_PROFILE_INSTRUCTION_FILES: readonly string[] = [
 /** The CLI's login file, where it keeps one (Linux, containers). */
 export const CLI_CREDENTIALS_FILE = '.credentials.json';
 
-export type CliProfileMode = 'auto' | 'isolated' | 'inherit';
-
 export interface CliProfileDecision {
-  /** The profile directory, or `undefined` when the environment is inherited. */
-  readonly dir: string | undefined;
+  /** The profile directory. */
+  readonly dir: string;
   /** Why, for the boot log. */
   readonly reason: string;
 }
@@ -90,7 +86,6 @@ export function applyCliProfile(env: NodeJS.ProcessEnv, dir: string | undefined 
  * file system work on the profile directory itself.
  */
 export function decideCliProfile(input: {
-  readonly mode: CliProfileMode;
   /** The deployment's `CLAUDE_CONFIG_DIR`, if set. */
   readonly configuredDir: string | undefined;
   /** The administrator's home (`HOME`). */
@@ -98,7 +93,6 @@ export function decideCliProfile(input: {
   /** The kernel's data directory. */
   readonly dataDir: string;
 }): CliProfileDecision {
-  if (input.mode === 'inherit') return { dir: undefined, reason: 'CLI profile inherited (IDARIA_CLI_PROFILE=inherit)' };
   const configured = input.configuredDir?.trim();
   if (configured) {
     return { dir: path.resolve(configured), reason: `CLI profile is the deployment's login directory ${configured}` };
@@ -111,14 +105,12 @@ export function decideCliProfile(input: {
     copyFileSync(source, target);
     return { dir, reason: `CLI profile ${dir}, login taken over from ${source}` };
   }
-  if (existsSync(target) || input.mode === 'isolated' || existsSync(path.join(dir, '.claude.json'))) {
+  if (existsSync(target) || existsSync(path.join(dir, '.claude.json'))) {
     return { dir, reason: `CLI profile ${dir}` };
   }
   return {
-    dir: undefined,
-    reason:
-      'CLI profile NOT isolated: the CLI keeps its login outside a file (macOS keychain), so an isolated profile would be signed out. ' +
-      'Set IDARIA_CLI_PROFILE=isolated and sign in once more to isolate it; until then an instruction file in ~/.claude can reach the model',
+    dir,
+    reason: `CLI profile ${dir}, not signed in yet: sign in to the Claude subscription once more in Settings`,
   };
 }
 
