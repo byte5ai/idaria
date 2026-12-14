@@ -99,13 +99,10 @@ export async function cloneFromInstalled(
     throw err;
   }
 
-  // Step 3 — create the cloned draft. Use the existing 2-step pattern
-  // (`create()` to allocate the row, then `update()` with the cloned
-  // payload) so we reuse the canonical mutation paths instead of
-  // duplicating the schema knowledge here. Quota was just verified, so
-  // the create succeeds.
+  // Step 3 — create the cloned draft: `createWith` allocates the row and
+  // writes the cloned payload through the canonical mutation paths, in one
+  // transaction. Quota was just verified, so the create succeeds.
   const cloneName = buildCloneName(source);
-  const fresh = await deps.draftStore.create(userEmail, cloneName);
 
   // Theme C: auto-bump the patch version so the administrator does NOT
   // hit `package.duplicate_version` on re-install. Without this, every
@@ -117,7 +114,9 @@ export async function cloneFromInstalled(
   // it (the administrator likely typed it manually and is the best judge).
   const bumpedSpec = bumpSpecPatchVersion(source.spec);
 
-  const updated = await deps.draftStore.update(userEmail, fresh.id, {
+  // ADR 0481 — create and fill in one SQLite transaction: a failed fill
+  // leaves no empty draft behind (it would count against the quota).
+  const updated = await deps.draftStore.createWith(userEmail, cloneName, {
     spec: bumpedSpec,
     slots: { ...source.slots },
     codegenModel: source.codegenModel,
@@ -136,14 +135,12 @@ export async function cloneFromInstalled(
   if (!updated) {
     // Shouldn't happen — we just created the draft. Surface as a generic
     // failure rather than silently returning an inconsistent state.
-    log(
-      `[clone-from-installed] draft=${fresh.id} created but update returned null — inconsistent state`,
-    );
+    log('[clone-from-installed] the cloned draft could not be read back after its creation');
     return {
       ok: false,
       reason: 'source_not_found',
       code: 'builder.clone_update_failed',
-      message: `Cloned draft '${fresh.id}' could not be populated.`,
+      message: 'The cloned draft could not be populated.',
     };
   }
 

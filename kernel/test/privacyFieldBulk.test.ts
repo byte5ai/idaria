@@ -19,6 +19,7 @@ import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { candidateFingerprint } from '../src/privacy/fieldClassification/engine.js';
 import { createFieldClassificationRoutes } from '../src/privacy/fieldClassification/routes.js';
 import { InMemoryFieldClassificationStore } from '../src/privacy/fieldClassification/store.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
 const GUARD_ID = '@idaria/plugin-privacy-shield';
@@ -32,7 +33,24 @@ interface Harness {
   readonly audits: Array<Record<string, unknown>>;
   readonly writes: number[];
   recomputes: number;
+  /** ADR 0481 — the next audit writes fail while set. */
+  auditFails: boolean;
   close(): Promise<void>;
+}
+
+/** ADR 0481 — a rollback of the in-memory store: its rows and batches as they were. */
+function captureStore(store: InMemoryFieldClassificationStore): () => () => void {
+  return () => {
+    const s = store as unknown as { rows: Map<string, unknown>; batches: Map<string, unknown> };
+    const rows = new Map(s.rows);
+    const batches = new Map(s.batches);
+    return () => {
+      s.rows.clear();
+      for (const [k, v] of rows) s.rows.set(k, v);
+      s.batches.clear();
+      for (const [k, v] of batches) s.batches.set(k, v);
+    };
+  };
 }
 
 let h: Harness | undefined;
@@ -76,7 +94,8 @@ async function makeHarness(
   });
   const harness = {
     recomputes: 0,
-  } as { recomputes: number };
+    auditFails: false,
+  } as { recomputes: number; auditFails: boolean };
   app.use(
     '/fc',
     createFieldClassificationRoutes({
@@ -86,9 +105,11 @@ async function makeHarness(
       serviceRegistry: { get: () => undefined },
       audit: {
         record: async (entry) => {
+          if (harness.auditFails) throw new Error('audit down');
           audits.push(entry as unknown as Record<string, unknown>);
         },
       },
+      transaction: inMemoryTransaction(captureStore(store)),
       ...(opts.now !== undefined ? { now: opts.now } : {}),
       recompute: async () => {
         harness.recomputes += 1;
@@ -368,6 +389,65 @@ describe('bulk accept', () => {
     assert.deepEqual(firstUndo.skipped, [{ id: team.id, reason: 'not_present' }]);
     assert.deepEqual(await json(await fetch(`${h.base}/bulk/latest`)), { batch: null });
     assert.equal((await post('/bulk/0f5c1c3a-1111-4222-8333-444455556666/undo')).status, 404);
+  });
+
+  it('ADR 0481: a failed audit row rolls the bulk confirm back — no batch, no decision, no entry', async () => {
+    h = await makeHarness({ non_personal_fields: 'keep_me' });
+    const team = await seed('team_id', 'crm.team');
+    const stage = await seed('stage_id', 'crm.stage');
+    h.auditFails = true;
+    const res = await post('/bulk/confirm', { ids: [team.id, stage.id] });
+    assert.equal(res.status, 500);
+    assert.equal(npf(), 'keep_me');
+    assert.equal((await h.store.get(team.id))?.decision, null);
+    assert.equal((await h.store.get(stage.id))?.status, 'suggested');
+    assert.equal(await h.store.latestOpenBulkBatch(), undefined);
+    assert.equal(h.audits.length, 0);
+  });
+
+  it('ADR 0481: a failed audit row rolls the decision back and takes its setting change back', async () => {
+    h = await makeHarness({ non_personal_fields: 'keep_me' });
+    const team = await seed('team_id', 'crm.team');
+    h.auditFails = true;
+    const res = await post(`/${team.id}/decision`, { action: 'confirm', fingerprint: team.fingerprint });
+    assert.equal(res.status, 500);
+    assert.equal(npf(), 'keep_me');
+    const row = await h.store.get(team.id);
+    assert.equal(row?.decision, null);
+    assert.equal(row?.status, 'suggested');
+  });
+
+  it('ADR 0481: undo claims the batch first; a failed revert step keeps the batch undone and the entries out', async () => {
+    h = await makeHarness({ non_personal_fields: 'keep_me' });
+    const team = await seed('team_id', 'crm.team');
+    const batch = await json<{ batchId: string }>(await post('/bulk/confirm', { ids: [team.id] }));
+    assert.equal(npf(), 'keep_me\nodoo_execute:sale.order/team_id');
+    h.auditFails = true;
+    const res = await post(`/bulk/${batch.batchId}/undo`);
+    assert.equal(res.status, 500);
+    // Fail safe: the entry stays out (masked); its confirm decision was not reverted.
+    assert.equal(npf(), 'keep_me');
+    assert.equal((await h.store.get(team.id))?.decision?.action, 'confirm');
+    h.auditFails = false;
+    const again = await post(`/bulk/${batch.batchId}/undo`);
+    assert.equal(again.status, 409);
+  });
+
+  it('ADR 0481: undo reopens the batch when the setting cannot be changed', async () => {
+    h = await makeHarness({ non_personal_fields: 'keep_me' });
+    const team = await seed('team_id', 'crm.team');
+    const batch = await json<{ batchId: string }>(await post('/bulk/confirm', { ids: [team.id] }));
+    const original = h.registry.updateConfig.bind(h.registry);
+    h.registry.updateConfig = async () => {
+      throw new Error('registry file not writable');
+    };
+    assert.equal((await post(`/bulk/${batch.batchId}/undo`)).status, 500);
+    h.registry.updateConfig = original;
+    const latest = await json<{ batch: { id: string } | null }>(await fetch(`${h.base}/bulk/latest`));
+    assert.equal(latest.batch?.id, batch.batchId);
+    const res = await post(`/bulk/${batch.batchId}/undo`);
+    assert.equal(res.status, 200);
+    assert.equal(npf(), 'keep_me');
   });
 });
 

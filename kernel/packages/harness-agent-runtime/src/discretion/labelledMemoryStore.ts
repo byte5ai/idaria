@@ -39,6 +39,7 @@ import type { DiscretionPort } from './port.js';
 import { currentAnswerRecordGate } from '../identityGuard/answerRecordGate.js';
 import { hasTeamSource, teamBasisGone, TeamKnowledgeUnavailableError } from './teamKnowledge.js';
 import { mergeSubjectLabels } from './toolFlow.js';
+import { canWriteAndDrop } from '../memoryWriteAndDrop.js';
 import { addTurnLabels, currentDiscretion, labelsToKeep } from './turnLabels.js';
 
 const SUBJECT = 'memory_file' as const;
@@ -132,6 +133,26 @@ export class LabelledMemoryStore implements MemoryStore {
   async appendFile(virtualPath: string, content: string): Promise<void> {
     await this.recordBeforeWrite(virtualPath);
     await appendToMemoryFile(this.inner, virtualPath, content);
+  }
+
+  /**
+   * ADR 0481 — labelled like a write; the inner store writes and drops in
+   * one transaction where it can. The dropped file's labels go after.
+   */
+  async writeFileAndDropFile(virtualPath: string, content: string, dropVirtualPath: string): Promise<boolean> {
+    await this.recordBeforeWrite(virtualPath);
+    if (!canWriteAndDrop(this.inner)) {
+      await this.inner.writeFile(virtualPath, content);
+      if (!(await this.inner.fileExists(dropVirtualPath))) return false;
+      await this.delete(dropVirtualPath);
+      return true;
+    }
+    const dropped = await this.inner.writeFileAndDropFile(virtualPath, content, dropVirtualPath);
+    if (!dropped || !this.port.dropLabels) return dropped;
+    await this.port.dropLabels(SUBJECT, canonicalMemoryPath(dropVirtualPath)).catch((err: unknown) => {
+      console.error('[discretion] dropping the labels of a deleted note failed:', err);
+    });
+    return dropped;
   }
 
   async delete(virtualPath: string): Promise<void> {

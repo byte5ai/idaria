@@ -5311,7 +5311,9 @@ async function main(): Promise<void> {
     createChatUploadsRouter({
       store: () => attachmentStore.store,
       bindings: attachmentBindings,
-      recordUpload: (key, owner) => generatedObjects.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner),
+      recordUpload: (key, owner, tx) => generatedObjects.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner, tx),
+      // ADR 0481 — binding and ledger row in one step; both stores sit on the graph pool.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       uploadsOf: async (owner) =>
         (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }))
           .filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
@@ -8697,6 +8699,8 @@ async function main(): Promise<void> {
         editor: nonPersonalFieldsEditor,
         // ADR 0430 — the columns plugins declare not personal, read live.
         declaringTools: nativeToolRegistry,
+        // ADR 0481 — decision rows and their audit rows in one step.
+        ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       }),
     );
     console.log(

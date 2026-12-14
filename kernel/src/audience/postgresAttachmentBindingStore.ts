@@ -23,6 +23,7 @@
  * is compared against the winner's rather than replacing it.
  */
 
+import type { Transaction } from '../platform/transaction.js';
 import type { Pool } from 'pg';
 
 import { PLUGIN_READ_RETENTION_DAYS } from '../turnUploads/service.js';
@@ -82,10 +83,12 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
     storageKey: string,
     binding: AttachmentScopeBinding,
     upload?: AttachmentUploadFacts,
+    tx?: Transaction,
   ): Promise<void> {
     // ADR-0415 — the upload facts go in with the row or not at all: a second
     // sighting (a quoted file, a re-entry) neither re-binds nor re-attributes.
-    await this.pool.query(
+    // ADR 0481 — with `tx` the row joins the caller's step.
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO attachment_scope_bindings
          (storage_key, scope_kind, scope_ref, upload_id, sender_principal, turn_key,
           message_id, reply_to_message_id, channel_chat_id, file_name, media_type, size_bytes,

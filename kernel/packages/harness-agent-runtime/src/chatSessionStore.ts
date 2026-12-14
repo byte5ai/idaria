@@ -2,6 +2,7 @@ import { appendToMemoryFile, type MemoryStore, type PrivacyReceipt } from '@idar
 
 import { moveRetiredAvatarPaths } from './chatSessionAvatarPath.js';
 import { withSessionLock } from './chatSessionLock.js';
+import { writeFileAndDropFile } from './memoryWriteAndDrop.js';
 import { mcpInputReplyLabel, parseMcpInputReply } from './mcp/pendingMcpInput.js';
 import { mergeServerProactiveMessages } from './chatSessionProactive.js';
 
@@ -571,8 +572,15 @@ export class ChatSessionStore {
   async save(session: ChatSession): Promise<void> {
     if (!ID_RE.test(session.id)) throw new InvalidSessionIdError(session.id);
     const virtualPath = this.pathFor(session.id);
-    await this.store.writeFile(virtualPath, JSON.stringify(session, null, 2));
-    await this.dropJournal(session.id);
+    // ADR 0481 — the document and the dropped journal commit together where
+    // the store can: a failed save neither loses journaled deliveries nor
+    // leaves them to be merged in a second time.
+    await writeFileAndDropFile(
+      this.store,
+      virtualPath,
+      JSON.stringify(session, null, 2),
+      this.journalFor(session.id),
+    );
   }
 
   private journalFor(id: string): string {

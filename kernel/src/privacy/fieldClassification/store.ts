@@ -28,6 +28,7 @@ import type {
   FieldStatus,
   SampleVerdictSummary,
 } from './engine.js';
+import type { Transaction } from '../../platform/transaction.js';
 import { isValidFieldIdentity } from './engine.js';
 
 export interface CandidateDecision {
@@ -160,12 +161,14 @@ export interface FieldClassificationStore {
   saveClassification(id: string, update: CandidateClassificationUpdate): Promise<void>;
   /** Set (or with `null` clear) the decision and the shown status. With
    *  `expected`, compare-and-set: written only while the stored decision and
-   *  fingerprint still match it. True when the row was written. */
+   *  fingerprint still match it. True when the row was written. ADR 0481 —
+   *  with `tx` the write joins the caller's step. */
   saveDecision(
     id: string,
     decision: CandidateDecision | null,
     status: FieldStatus,
     expected?: DecisionExpectation,
+    tx?: Transaction,
   ): Promise<boolean>;
   modelVerdicts(models: readonly string[], notBefore: Date): Promise<StoredModelVerdict[]>;
   saveModelVerdicts(verdicts: readonly Omit<StoredModelVerdict, 'decidedAt'>[]): Promise<void>;
@@ -175,17 +178,23 @@ export interface FieldClassificationStore {
   lastComputedAt(): Promise<string | null>;
   lastVisit(actor: string): Promise<string | null>;
   markVisit(actor: string, at: Date): Promise<void>;
-  /** Record a bulk accept; returns its id. */
-  createBulkBatch(batch: {
-    readonly actorId: string | null;
-    readonly actorEmail: string | null;
-    readonly entries: readonly BulkBatchEntry[];
-  }): Promise<string>;
+  /** Record a bulk accept; returns its id. With `tx` it joins the step. */
+  createBulkBatch(
+    batch: {
+      readonly actorId: string | null;
+      readonly actorEmail: string | null;
+      readonly entries: readonly BulkBatchEntry[];
+    },
+    tx?: Transaction,
+  ): Promise<string>;
   getBulkBatch(id: string): Promise<BulkBatch | undefined>;
   /** The most recent batch not undone yet. */
   latestOpenBulkBatch(): Promise<BulkBatch | undefined>;
   /** Mark a batch undone; false when it already was (or does not exist). */
-  markBulkBatchUndone(id: string, by: string, at: Date): Promise<boolean>;
+  markBulkBatchUndone(id: string, by: string, at: Date, tx?: Transaction): Promise<boolean>;
+  /** ADR 0481 — compensation: take back this undo mark (`by` at `at`) when
+   *  the undo could not change the setting after claiming the batch. */
+  reopenBulkBatch(id: string, by: string, at: Date): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -400,6 +409,7 @@ export class PgFieldClassificationStore implements FieldClassificationStore {
     decision: CandidateDecision | null,
     status: FieldStatus,
     expected?: DecisionExpectation,
+    tx?: Transaction,
   ): Promise<boolean> {
     const params: unknown[] = [
       id,
@@ -427,7 +437,7 @@ export class PgFieldClassificationStore implements FieldClassificationStore {
           ` AND decided_at = $${String(n)}::timestamptz`;
       }
     }
-    const result = await this.pool.query(
+    const result = await (tx?.db ?? this.pool).query(
       `UPDATE privacy_field_candidates SET
          decision = $2, decision_fingerprint = $3, decided_by_id = $4,
          decided_by_email = $5, decided_at = $6, decision_batch_id = $8, decision_basis = $9,
@@ -532,12 +542,15 @@ export class PgFieldClassificationStore implements FieldClassificationStore {
     );
   }
 
-  async createBulkBatch(batch: {
-    readonly actorId: string | null;
-    readonly actorEmail: string | null;
-    readonly entries: readonly BulkBatchEntry[];
-  }): Promise<string> {
-    const result = await this.pool.query<{ id: string }>(
+  async createBulkBatch(
+    batch: {
+      readonly actorId: string | null;
+      readonly actorEmail: string | null;
+      readonly entries: readonly BulkBatchEntry[];
+    },
+    tx?: Transaction,
+  ): Promise<string> {
+    const result = await (tx?.db ?? this.pool).query<{ id: string }>(
       `INSERT INTO privacy_field_bulk_batches (actor_id, actor_email, entries)
        VALUES ($1, $2, $3::jsonb) RETURNING id`,
       [batch.actorId, batch.actorEmail, JSON.stringify(batch.entries)],
@@ -565,13 +578,21 @@ export class PgFieldClassificationStore implements FieldClassificationStore {
     return row ? toBulkBatch(row) : undefined;
   }
 
-  async markBulkBatchUndone(id: string, by: string, at: Date): Promise<boolean> {
-    const result = await this.pool.query(
+  async markBulkBatchUndone(id: string, by: string, at: Date, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       `UPDATE privacy_field_bulk_batches SET undone_at = $2, undone_by = $3
         WHERE id = $1 AND undone_at IS NULL`,
       [id, at.toISOString(), by],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async reopenBulkBatch(id: string, by: string, at: Date): Promise<void> {
+    await this.pool.query(
+      `UPDATE privacy_field_bulk_batches SET undone_at = NULL, undone_by = NULL
+        WHERE id = $1 AND undone_by = $2 AND undone_at = $3::timestamptz`,
+      [id, by, at.toISOString()],
+    );
   }
 }
 
@@ -678,6 +699,7 @@ export class InMemoryFieldClassificationStore implements FieldClassificationStor
     decision: CandidateDecision | null,
     status: FieldStatus,
     expected?: DecisionExpectation,
+    _tx?: Transaction,
   ): Promise<boolean> {
     const row = this.rows.get(id);
     if (row === undefined) return false;
@@ -734,11 +756,14 @@ export class InMemoryFieldClassificationStore implements FieldClassificationStor
     this.visits.set(actor, at.toISOString());
   }
 
-  async createBulkBatch(batch: {
-    readonly actorId: string | null;
-    readonly actorEmail: string | null;
-    readonly entries: readonly BulkBatchEntry[];
-  }): Promise<string> {
+  async createBulkBatch(
+    batch: {
+      readonly actorId: string | null;
+      readonly actorEmail: string | null;
+      readonly entries: readonly BulkBatchEntry[];
+    },
+    _tx?: Transaction,
+  ): Promise<string> {
     const id = randomUUID();
     // A sequence keeps `latestOpenBulkBatch` exact within one millisecond.
     this.batchSeq += 1;
@@ -765,10 +790,16 @@ export class InMemoryFieldClassificationStore implements FieldClassificationStor
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   }
 
-  async markBulkBatchUndone(id: string, by: string, at: Date): Promise<boolean> {
+  async markBulkBatchUndone(id: string, by: string, at: Date, _tx?: Transaction): Promise<boolean> {
     const batch = this.batches.get(id);
     if (batch === undefined || batch.undoneAt !== null) return false;
     this.batches.set(id, { ...batch, undoneAt: at.toISOString(), undoneBy: by });
     return true;
+  }
+
+  async reopenBulkBatch(id: string, by: string, at: Date): Promise<void> {
+    const batch = this.batches.get(id);
+    if (batch?.undoneBy !== by || batch.undoneAt !== at.toISOString()) return;
+    this.batches.set(id, { ...batch, undoneAt: null, undoneBy: null });
   }
 }

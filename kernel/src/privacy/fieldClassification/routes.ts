@@ -81,8 +81,9 @@ import { auditActorFromRequest, type AdminAuditLog } from '../../auth/adminAudit
 import { assertSignedIn } from '../../auth/signedInUser.js';
 import type { InstalledRegistry } from '../../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../../plugins/manifestLoader.js';
+import type { RunInTransaction, Transaction } from '../../platform/transaction.js';
 import { autoApproveDryRun } from './autoApprovePass.js';
-import { registerBulkRoutes } from './bulk.js';
+import { registerBulkRoutes, type StepRunner } from './bulk.js';
 import {
   declarationLookupFrom,
   declaringPluginOf,
@@ -149,6 +150,9 @@ export interface FieldClassificationRouteDeps {
   /** ADR 0430 — the kernel's tool registry, read for the columns plugins
    *  declare not personal. Absent → no declaration is shown. */
   readonly declaringTools?: DeclaringToolSource;
+  /** ADR 0481 — runs a decision's rows and its audit rows as one step.
+   *  Absent (in-memory store) → the writes run one after the other. */
+  readonly transaction?: RunInTransaction;
   readonly now?: () => Date;
 }
 
@@ -359,13 +363,20 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
     });
   }
 
-  async function recordAudit(entry: Parameters<AdminAuditLog['record']>[0]): Promise<void> {
+  /**
+   * ADR 0481 — one business step: the store writes and the audit rows commit
+   * together. The `non_personal_fields` setting lives in the plugin registry
+   * file and stays outside; the callers compensate it when the step fails.
+   */
+  const runStep: StepRunner = (work) =>
+    deps.transaction ? deps.transaction((tx) => work(tx)) : work(undefined);
+  /** The audit row inside the step: a failed write rolls the step back. */
+  async function auditInStep(
+    entry: Parameters<AdminAuditLog['record']>[0],
+    tx: Transaction | undefined,
+  ): Promise<void> {
     if (deps.audit === undefined) return;
-    try {
-      await deps.audit.record(entry);
-    } catch (err) {
-      console.error('[privacy-fields] audit write failed:', errorText(err));
-    }
+    await deps.audit.record(entry, tx);
   }
 
   router.get('/', async (req: Request, res: Response) => {
@@ -509,6 +520,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       const actor = auditActorFromRequest(req);
       const at = now().toISOString();
       const conflicts: string[] = [];
+      const decisions: Array<{ candidate: FieldCandidate; decision: CandidateDecision | null; status: FieldStatus }> = [];
       for (const candidate of converted) {
         const shownBefore = liveStatus(candidate, configBefore, verdicts);
         const decision: CandidateDecision | null =
@@ -523,29 +535,43 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
             : candidate.decision;
         if (shownBefore.status === 'confirmed_conflict') conflicts.push(candidate.id);
         const shownAfter = liveStatus(candidate, change.after, verdicts, decision);
-        try {
-          await deps.store.saveDecision(candidate.id, decision, shownAfter.status);
-        } catch (err) {
-          // The setting covers exactly what it covered before for this field;
-          // only the decision row is missing. Logged, not undone.
-          console.error('[privacy-fields] decision write after convert failed:', errorText(err));
-        }
+        decisions.push({ candidate, decision, status: shownAfter.status });
       }
 
-      await recordAudit({
-        actor,
-        action: FIELD_CLASSIFICATION_AUDIT_ACTION,
-        target: `privacy-field-legacy:${entry}`,
-        before: { [NON_PERSONAL_FIELDS_KEY]: change.before },
-        after: {
-          conversion: 'legacy_to_scoped',
-          plugin: change.shieldId,
-          [NON_PERSONAL_FIELDS_KEY]: change.after,
-          added,
-          skipped: skipped.length,
-          skippedPersonal: skippedPersonal.map((f) => f.configEntry),
-        },
-      });
+      // ADR 0481 — the decision rows and the audit row are one step. The
+      // setting (plugin registry file) changed before it; when the step fails
+      // the conversion is taken back, unless the setting moved on meanwhile.
+      try {
+        await runStep(async (tx) => {
+          for (const d of decisions) {
+            await deps.store.saveDecision(d.candidate.id, d.decision, d.status, undefined, tx);
+          }
+          await auditInStep(
+            {
+              actor,
+              action: FIELD_CLASSIFICATION_AUDIT_ACTION,
+              target: `privacy-field-legacy:${entry}`,
+              before: { [NON_PERSONAL_FIELDS_KEY]: change.before },
+              after: {
+                conversion: 'legacy_to_scoped',
+                plugin: change.shieldId,
+                [NON_PERSONAL_FIELDS_KEY]: change.after,
+                added,
+                skipped: skipped.length,
+                skippedPersonal: skippedPersonal.map((f) => f.configEntry),
+              },
+            },
+            tx,
+          );
+        });
+      } catch (err) {
+        await editor
+          .edit((current) => (current === change.after ? change.before : current))
+          .catch((undoErr: unknown) => {
+            console.error('[privacy-fields] undoing the conversion after a failed step failed:', errorText(undoErr));
+          });
+        throw err;
+      }
       res.json({ entry, added, skipped, skippedPersonal, conflicts });
     } catch (err) {
       if (err instanceof ConfigEditConflict) {
@@ -558,7 +584,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
   });
 
   // Before the `/:id/…` routes: `/bulk/preview` would match `/:id/preview`.
-  const bulkContext = { store: deps.store, editor, rawConfig, listable, recordAudit, now };
+  const bulkContext = { store: deps.store, editor, rawConfig, listable, runStep, auditInStep, now };
   registerBulkRoutes(router, bulkContext);
   if (deps.declaringTools !== undefined && declarations !== undefined) {
     registerDeclaredRoutes(router, { ...bulkContext, declarations, declaringTools: deps.declaringTools });
@@ -709,32 +735,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         ...(override ? { basis: 'admin_override' as const } : {}),
       };
       const shownAfter = shownOf(candidate, rawConfig(), verdicts, decision);
-      let saved: boolean;
-      try {
-        // Compare-and-set: only over the decision this request was made on —
-        // a recompute's auto-approval or another admin may have decided
-        // since.
-        saved = await deps.store.saveDecision(id, decision, shownAfter.status, {
-          decision: candidate.decision,
-          fingerprint: candidate.fingerprint,
-        });
-      } catch (err) {
-        // No setting change without its decision row: undo the write, so a
-        // field never reaches the model in clear on a decision nobody can see.
-        await undoConfigChange();
-        throw err;
-      }
-      if (!saved) {
-        await undoConfigChange();
-        const current = await deps.store.get(id);
-        res.status(409).json({
-          error: 'stale_decision',
-          ...(current !== undefined ? { fingerprint: current.fingerprint } : {}),
-        });
-        return;
-      }
-
-      await recordAudit({
+      const auditEntry: Parameters<AdminAuditLog['record']>[0] = {
         actor,
         action: override ? FIELD_OVERRIDE_AUDIT_ACTION : FIELD_CLASSIFICATION_AUDIT_ACTION,
         target: fieldAuditTarget(candidate),
@@ -755,7 +756,40 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
             ? { plugin: configChange.shieldId, [NON_PERSONAL_FIELDS_KEY]: configChange.after }
             : {}),
         },
-      });
+      };
+      let saved: boolean;
+      try {
+        // ADR 0481 — the decision row and its audit row are one step.
+        saved = await runStep(async (tx) => {
+          // Compare-and-set: only over the decision this request was made on —
+          // a recompute's auto-approval or another admin may have decided
+          // since.
+          const written = await deps.store.saveDecision(
+            id,
+            decision,
+            shownAfter.status,
+            { decision: candidate.decision, fingerprint: candidate.fingerprint },
+            tx,
+          );
+          if (written) await auditInStep(auditEntry, tx);
+          return written;
+        });
+      } catch (err) {
+        // No setting change without its decision row and its audit row: undo
+        // the write, so a field never reaches the model in clear on a
+        // decision nobody can see.
+        await undoConfigChange();
+        throw err;
+      }
+      if (!saved) {
+        await undoConfigChange();
+        const current = await deps.store.get(id);
+        res.status(409).json({
+          error: 'stale_decision',
+          ...(current !== undefined ? { fingerprint: current.fingerprint } : {}),
+        });
+        return;
+      }
 
       const updated = (await deps.store.get(id)) ?? candidate;
       res.json({

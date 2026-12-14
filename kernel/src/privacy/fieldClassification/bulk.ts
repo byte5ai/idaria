@@ -29,6 +29,7 @@ import { z } from 'zod';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../../auth/adminAuditLog.js';
 import { assertSignedIn, signedInEmail } from '../../auth/signedInUser.js';
+import type { Transaction } from '../../platform/transaction.js';
 import { ConfigEditConflict, type NonPersonalFieldsEditor } from './configEditor.js';
 import {
   appendConfigEntry,
@@ -62,12 +63,21 @@ export type BulkSkipReason =
 
 export type BulkReasonCode = 'known_non_personal' | 'haiku';
 
+/** ADR 0481 — runs `work` as one step (one transaction when the kernel has
+ *  Postgres; `tx` is undefined without one). */
+export type StepRunner = <T>(work: (tx: Transaction | undefined) => Promise<T>) => Promise<T>;
+
 export interface BulkRouteContext {
   readonly store: FieldClassificationStore;
   readonly editor: NonPersonalFieldsEditor;
   readonly rawConfig: () => string | undefined;
   readonly listable: (filter?: { toolName?: string }) => Promise<FieldCandidate[]>;
-  readonly recordAudit: (entry: Parameters<AdminAuditLog['record']>[0]) => Promise<void>;
+  readonly runStep: StepRunner;
+  /** The audit row inside the step: a failed write rolls the step back. */
+  readonly auditInStep: (
+    entry: Parameters<AdminAuditLog['record']>[0],
+    tx: Transaction | undefined,
+  ) => Promise<void>;
   readonly now: () => Date;
 }
 
@@ -306,36 +316,48 @@ async function undoBatch(
   batchId: string,
   entries: readonly { candidateId: string; entry: string }[],
 ): Promise<void> {
-  const skipped: { id: string; reason: 'not_present' | 'not_owned' | 'stale' }[] = [];
-  const removed: { candidate: FieldCandidate; entry: string }[] = [];
-  // Ownership is read inside the plugin lock, right before the removal.
-  const change = await ctx.editor.edit(async (before) => {
-    let next = before;
-    for (const e of entries) {
-      const candidate = await ctx.store.get(e.candidateId);
-      // Still this batch's: its confirm, not a later decision.
-      if (
-        candidate === undefined ||
-        candidate.decision?.action !== 'confirm' ||
-        candidate.decision.batchId !== batchId
-      ) {
-        skipped.push({ id: e.candidateId, reason: 'not_owned' });
-        continue;
-      }
-      if (!configCoverage(next, candidate).exact) {
-        skipped.push({ id: candidate.id, reason: 'not_present' });
-        continue;
-      }
-      next = removeConfigEntry(next, candidate);
-      removed.push({ candidate, entry: e.entry });
-    }
-    return next;
-  });
   const actor = auditActorFromRequest(req);
-  if (!(await ctx.store.markBulkBatchUndone(batchId, admin, ctx.now()))) {
-    // A concurrent undo got there first; its removals already ran.
+  // ADR 0481 — claim the batch first: of two concurrent undos only the one
+  // that marks it changes the setting. Before, the loser of the mark had
+  // already removed the entries and left without writing their decisions.
+  const undoneAt = ctx.now();
+  if (!(await ctx.runStep((tx) => ctx.store.markBulkBatchUndone(batchId, admin, undoneAt, tx)))) {
     res.status(409).json({ error: 'already_undone' });
     return;
+  }
+  const skipped: { id: string; reason: 'not_present' | 'not_owned' | 'stale' }[] = [];
+  const removed: { candidate: FieldCandidate; entry: string }[] = [];
+  let change: Awaited<ReturnType<NonPersonalFieldsEditor['edit']>>;
+  try {
+    // Ownership is read inside the plugin lock, right before the removal.
+    change = await ctx.editor.edit(async (before) => {
+      let next = before;
+      for (const e of entries) {
+        const candidate = await ctx.store.get(e.candidateId);
+        // Still this batch's: its confirm, not a later decision.
+        if (
+          candidate === undefined ||
+          candidate.decision?.action !== 'confirm' ||
+          candidate.decision.batchId !== batchId
+        ) {
+          skipped.push({ id: e.candidateId, reason: 'not_owned' });
+          continue;
+        }
+        if (!configCoverage(next, candidate).exact) {
+          skipped.push({ id: candidate.id, reason: 'not_present' });
+          continue;
+        }
+        next = removeConfigEntry(next, candidate);
+        removed.push({ candidate, entry: e.entry });
+      }
+      return next;
+    });
+  } catch (err) {
+    // The setting did not change: the batch can be undone again.
+    await ctx.store.reopenBulkBatch(batchId, admin, undoneAt).catch((reopenErr: unknown) => {
+      console.error('[privacy-fields] reopening the batch after a failed undo failed:', errorText(reopenErr));
+    });
+    throw err;
   }
   const at = ctx.now().toISOString();
   const verdicts = await cachedVerdicts(
@@ -343,48 +365,54 @@ async function undoBatch(
     removed.map((r) => r.candidate),
     ctx.now(),
   );
-  const reverted: { id: string; entry: string }[] = [];
-  for (const { candidate, entry } of removed) {
-    const decision: CandidateDecision = {
-      action: 'revert',
-      fingerprint: candidate.fingerprint,
-      byId: actor.id ?? null,
-      byEmail: actor.email ?? null,
-      at,
-      batchId,
-    };
-    const shown = liveStatus(candidate, change.after, verdicts, decision);
-    let saved = false;
-    try {
-      saved = await ctx.store.saveDecision(candidate.id, decision, shown.status, {
-        decision: candidate.decision,
+  // ADR 0481 — the revert decisions and their audit rows are one step. When
+  // it fails the removed entries stay out (fail safe: masked) and the batch
+  // stays undone; the admin gets an error.
+  const reverted = await ctx.runStep(async (tx) => {
+    const done: { id: string; entry: string }[] = [];
+    for (const { candidate, entry } of removed) {
+      const decision: CandidateDecision = {
+        action: 'revert',
         fingerprint: candidate.fingerprint,
-      });
-    } catch (err) {
-      // The entry is gone (fail safe: masked); only the decision row is missing.
-      console.error('[privacy-fields] bulk undo decision write failed:', errorText(err));
-    }
-    if (!saved) {
-      // Decided anew meanwhile: that decision stands (the entry is out —
-      // fail safe, masked).
-      skipped.push({ id: candidate.id, reason: 'stale' });
-      continue;
-    }
-    reverted.push({ id: candidate.id, entry });
-    await ctx.recordAudit({
-      actor,
-      action: AUDIT_ACTION,
-      target: fieldAuditTarget(candidate),
-      before: { status: 'confirmed' },
-      after: {
-        decision: 'revert',
-        status: shown.status,
+        byId: actor.id ?? null,
+        byEmail: actor.email ?? null,
+        at,
         batchId,
-        entry,
-        plugin: change.shieldId,
-      },
-    });
-  }
+      };
+      const shown = liveStatus(candidate, change.after, verdicts, decision);
+      const saved = await ctx.store.saveDecision(
+        candidate.id,
+        decision,
+        shown.status,
+        { decision: candidate.decision, fingerprint: candidate.fingerprint },
+        tx,
+      );
+      if (!saved) {
+        // Decided anew meanwhile: that decision stands (the entry is out —
+        // fail safe, masked).
+        skipped.push({ id: candidate.id, reason: 'stale' });
+        continue;
+      }
+      done.push({ id: candidate.id, entry });
+      await ctx.auditInStep(
+        {
+          actor,
+          action: AUDIT_ACTION,
+          target: fieldAuditTarget(candidate),
+          before: { status: 'confirmed' },
+          after: {
+            decision: 'revert',
+            status: shown.status,
+            batchId,
+            entry,
+            plugin: change.shieldId,
+          },
+        },
+        tx,
+      );
+    }
+    return done;
+  });
   res.json({ batchId, reverted, skipped });
 }
 
@@ -436,15 +464,71 @@ export async function applyConfirmBatch(
   if (added.length === 0) return { batchId: null, applied: [], skipped };
 
   const actor = auditActorFromRequest(req);
-  let batchId: string;
+  const at = ctx.now().toISOString();
+  const failed: BatchItem[] = [];
+  let outcome: { batchId: string; applied: ReturnType<typeof itemOf>[] };
   try {
-    batchId = await ctx.store.createBulkBatch({
-      actorId: actor.id ?? null,
-      actorEmail: actor.email ?? null,
-      entries: added.map((e) => ({ candidateId: e.candidate.id, entry: e.entry })),
+    // ADR 0481 — the batch row, every decision and every audit row are one
+    // step: a failure rolls all of them back, and the entries this request
+    // added to the setting (a plugin registry file, outside the step) are
+    // taken out again below. No entry without the batch that can undo it.
+    outcome = await ctx.runStep(async (tx) => {
+      const batchId = await ctx.store.createBulkBatch(
+        {
+          actorId: actor.id ?? null,
+          actorEmail: actor.email ?? null,
+          entries: added.map((e) => ({ candidateId: e.candidate.id, entry: e.entry })),
+        },
+        tx,
+      );
+      const applied: ReturnType<typeof itemOf>[] = [];
+      failed.length = 0;
+      for (const e of added) {
+        const decision: CandidateDecision = {
+          action: 'confirm',
+          fingerprint: e.candidate.fingerprint,
+          byId: actor.id ?? null,
+          byEmail: actor.email ?? null,
+          at,
+          batchId,
+          ...(basis !== undefined ? { basis } : {}),
+        };
+        // Compare-and-set over the decision the validation read: a
+        // recompute or another admin deciding meanwhile wins.
+        const saved = await ctx.store.saveDecision(
+          e.candidate.id,
+          decision,
+          'confirmed',
+          { decision: e.candidate.decision, fingerprint: e.candidate.fingerprint },
+          tx,
+        );
+        if (!saved) {
+          failed.push(e);
+          continue;
+        }
+        applied.push(itemOf(e));
+        await ctx.auditInStep(
+          {
+            actor,
+            action: AUDIT_ACTION,
+            target: fieldAuditTarget(e.candidate),
+            before: { status: e.statusBefore },
+            after: {
+              decision: 'confirm',
+              status: 'confirmed',
+              batchId,
+              entry: e.entry,
+              plugin: change.shieldId,
+              ...(basis !== undefined ? { basis } : {}),
+              ...(origin?.declaredBy !== undefined ? { declaredBy: origin.declaredBy } : {}),
+            },
+          },
+          tx,
+        );
+      }
+      return { batchId, applied };
     });
   } catch (err) {
-    // No entry without the batch that can undo it.
     await ctx.editor
       .edit((before) => added.reduce((next, e) => removeConfigEntry(next, e.candidate), before))
       .catch((undoErr: unknown) => {
@@ -452,53 +536,8 @@ export async function applyConfirmBatch(
       });
     throw err;
   }
-
-  const at = ctx.now().toISOString();
-  const applied: ReturnType<typeof itemOf>[] = [];
-  const failed: BatchItem[] = [];
-  for (const e of added) {
-    const decision: CandidateDecision = {
-      action: 'confirm',
-      fingerprint: e.candidate.fingerprint,
-      byId: actor.id ?? null,
-      byEmail: actor.email ?? null,
-      at,
-      batchId,
-      ...(basis !== undefined ? { basis } : {}),
-    };
-    let saved = false;
-    try {
-      // Compare-and-set over the decision the validation read: a
-      // recompute or another admin deciding meanwhile wins.
-      saved = await ctx.store.saveDecision(e.candidate.id, decision, 'confirmed', {
-        decision: e.candidate.decision,
-        fingerprint: e.candidate.fingerprint,
-      });
-    } catch (err) {
-      console.error('[privacy-fields] bulk decision write failed:', errorText(err));
-    }
-    if (!saved) {
-      failed.push(e);
-      skipped.push({ id: e.candidate.id, reason: 'stale' });
-      continue;
-    }
-    applied.push(itemOf(e));
-    await ctx.recordAudit({
-      actor,
-      action: AUDIT_ACTION,
-      target: fieldAuditTarget(e.candidate),
-      before: { status: e.statusBefore },
-      after: {
-        decision: 'confirm',
-        status: 'confirmed',
-        batchId,
-        entry: e.entry,
-        plugin: change.shieldId,
-        ...(basis !== undefined ? { basis } : {}),
-        ...(origin?.declaredBy !== undefined ? { declaredBy: origin.declaredBy } : {}),
-      },
-    });
-  }
+  const { batchId, applied } = outcome;
+  for (const e of failed) skipped.push({ id: e.candidate.id, reason: 'stale' });
   if (failed.length > 0) {
     await ctx.editor
       .edit((before) => failed.reduce((next, e) => removeConfigEntry(next, e.candidate), before))

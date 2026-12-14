@@ -42,7 +42,8 @@ to the day's transcript and writes the header only for a new file. A routine del
 `{ message, at }` appended to `/memories/chat-sessions/<id>.deliveries.jsonl`; the chat document is only checked for
 existence. `get` and `list` return the document plus journaled deliveries it does not hold yet (matched by message id,
 `at` bumps `updatedAt`); the next `save` (under the session lock, from a `get`) writes the merged document and drops the
-journal, so a reset drops journaled deliveries; `delete` removes the journal with the document; a corrupt journal line is
+journal in one transaction where the store offers `writeFileAndDropFile` (Postgres, passed through by the labelled store;
+ADR 0481), so a reset drops journaled deliveries; `delete` removes the journal with the document; a corrupt journal line is
 skipped with a warning. Accepted: until the next save deliveries live in two files; a Postgres row still grows per
 append; the session lock is per process (two processes can lose an append); a delivery into an unparseable chat is
 dropped by the next client PUT.

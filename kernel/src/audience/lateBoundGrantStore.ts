@@ -32,6 +32,7 @@
  * is a system anyone can operate.
  */
 
+import type { Transaction } from '../platform/transaction.js';
 import type { Capability, GrantStore, Principal } from '@idaria/channel-sdk';
 import type {
   AttachmentBindingStore,
@@ -109,8 +110,9 @@ export function createLateBoundAttachmentBindingStore(
       storageKey: string,
       binding: AttachmentScopeBinding,
       upload?: AttachmentUploadFacts,
+      tx?: Transaction,
     ): Promise<void> {
-      return target().bindIfAbsent(storageKey, binding, upload);
+      return target().bindIfAbsent(storageKey, binding, upload, tx);
     },
   };
 }
