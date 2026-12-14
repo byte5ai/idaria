@@ -11,6 +11,7 @@
 #   -f docker-compose.storage.yaml     object storage (SeaweedFS) — chat attachments
 #   -f docker-compose.diagrams.yaml    Kroki diagram rendering (needs storage too)
 #   -f docker-compose.embeddings.yaml  in-tenant embeddings (Ollama)
+#   -f docker-compose.pii-detector.yaml  person-name detection for prompt masking (GLiNER)
 #   -f docker-compose.skillspector.yaml  advisory plugin code scanning (SkillSpector)
 #   -f docker-compose.update.yaml      administrator-triggered self-update (#432)
 #   -f docker-compose.build.yaml       build kernel + web-ui from source
