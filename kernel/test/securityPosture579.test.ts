@@ -228,6 +228,24 @@ describe('#579 LlmScreener', () => {
     await s.screen('payload');
     assert.equal(seen[0]?.maxTokens, 256);
   });
+
+  it('passes the screening deadline to the provider call (#2838)', async () => {
+    let signal: LlmRequest['signal'];
+    const hung = {
+      ...recordingProvider('ALLOW', []),
+      complete: (req: LlmRequest) => {
+        signal = req.signal;
+        return new Promise<LlmResponse>(() => undefined);
+      },
+    } as LlmProvider;
+    const outcome = await screenProvenance(
+      new LlmScreener({ provider: hung, model: 'test' }),
+      bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }),
+      20,
+    );
+    assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
+    assert.equal(signal?.aborted, true, 'the judge call is cancelled');
+  });
 });
 
 describe('#579 HttpProxyScreener', () => {
@@ -448,6 +466,23 @@ describe('#579 screenProvenance — fail-open contract', () => {
       20,
     );
     assert.equal(outcome.status, 'unscreenable');
+    assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
+  });
+
+  it('names the miss timeout when the screener rejects in its abort listener (#2838)', async () => {
+    const aborting: SecurityScreener = {
+      screen: (_payload, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    };
+    const outcome = await screenProvenance(
+      aborting,
+      bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }),
+      20,
+    );
     assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
   });
 

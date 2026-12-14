@@ -156,8 +156,10 @@ export async function screenProvenance(
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       const failure = new ScreenerFailure('timeout', `security screener gave no verdict within ${String(ms)}ms`);
-      stop.abort(failure);
+      // Reject first: a screener that rejects inside its abort listener must
+      // not win the race and turn the timeout into cause `unknown`.
       reject(failure);
+      stop.abort(failure);
     }, ms);
   });
   try {
@@ -341,13 +343,16 @@ export class LlmScreener implements SecurityScreener {
     this.#maxTokens = opts.maxTokens ?? SCREENER_MAX_TOKENS;
   }
 
-  async screen(payload: string): Promise<SecurityVerdict> {
+  async screen(payload: string, signal?: AbortSignal): Promise<SecurityVerdict> {
     const req: LlmRequest = {
       model: this.#model,
       system: SCREEN_SYSTEM_PROMPT,
       messages: [textMessage('user', payload)],
       maxTokens: this.#maxTokens,
       temperature: 0,
+      // The screening deadline cancels the judge call, so a late verdict
+      // stops costing provider capacity once the turn has moved on.
+      ...(signal ? { signal } : {}),
     };
     let res;
     try {
