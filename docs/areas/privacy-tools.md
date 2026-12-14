@@ -135,3 +135,17 @@ inactive plugin says nothing about its columns (no `plugin_declared`, no `declar
 Tested by: `test/privacyPluginDeclaredNonPersonal.test.ts` › reads only plain column names, at most the limit, and never a column the tool lists as PII · ctx.tools.register and registerHandler carry nonPersonalFields to the registry, under the plugin · a kernel tool (no plugin) and a deactivated plugin declare nothing · the declaration alone changes nothing: the setting stays empty and the shield masks · applies the open declared fields as one batch, skips personal ones, and the shield then reads them · skips a name near-miss and a field an admin reverted; the page lists the near-miss for review · applies only the fields the admin saw, and nothing the plugin declares after · leaves an admin's reject standing and takes nothing of another plugin · a confirm on a personal field needs override: true; with it the field is released and audited · a revoked auto-approval that is personal now takes the override too, and is listed for it · refuses override on a field that is not rated personal, and with another action · flags the approval for review instead of keeping or dropping it silently · flags it also when the new version declares nothing at all · a newly declared column shows up as a new proposal
 Tested by: `test/privacyFieldClassificationRoutes.test.ts` › a personal field can only be kept masked without an override
 Tested by: none for `already_covered`, `auto_revoked`, the overlay outside the badge and auto-approval ignoring declarations
+
+<a id="prv-64"></a>**PRV-64** — A withheld tool error's `ref` is the turn's correlation id inside a turn, else the
+dispatcher caller's request id when sent, else `err_` plus 12 hex digits; the full error (message, stack, cause) is logged
+once at error level under it and nowhere else. A privacy provider without `redactToolErrorText` makes every returned
+`Error:` text withheld and logs `does not implement redactToolErrorText` once per process; the public MCP gate answers
+`withheld` and its nested handle gives a domain tool's helper the same answer. The kernel's `ctx.http` refusals
+(`HttpForbiddenError`, `HttpBlockedAddressError`, `HttpRateLimitError`) count as refusals only by name and the message
+shape idaria writes (`plugin '<id>' is not permitted to reach…` / `exceeded its…`). A `ToolRefusalError` notice carries no
+outcome-unknown clause and sets no outcome-unknown marker. `isGuardedControlFlowResult` is anchored (the `Error:` prefix,
+or a whole result equal to a connect prompt minted in that dispatch), never a substring; the shape classifier has no
+control-flow exemption.
+*Source: ADR 0078.*
+Tested by: `test/agentRuntime/toolErrorRedaction.test.ts` › never contains the message, keeps the prefix, class name, code and ref · uses the turn id as the ref inside a turn · fails CLOSED when the provider predates redaction, naming the capability, logging once · keeps a kernel ctx.http block readable but outcome-unknown · passes a refusal through the returned-error redactor, not the withheld notice (#1343)
+Tested by: none for the request-id ref and the anchored predicate
