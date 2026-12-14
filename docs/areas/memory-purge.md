@@ -67,7 +67,7 @@ belongs to its first writer, and this is the one exception to append-only `proce
 after the plugin and other data layers. After every layer it revokes the sessions of the person's `web` accounts
 (`session_version` bump; open sessions get `401 auth.revoked`); preview, result and audit report `sessionsRevoked`.
 Account deletion stays a separate act (offboarding is purge, then delete). Without a user store the session step returns
-0. Known deviation: see [#2873](https://github.com/byte5ai/idaria/issues/2873). Accepted: processes from before migration 0038 have no creator; a person who signs
+0, and the preview then warns `sessions_not_revoked` (also while the kernel's late-bound user store is still unset). Accepted: processes from before migration 0038 have no creator; a person who signs
 in again gets a new cluster; transcripts and chat tabs stay; an identity never linked to the cluster needs its own purge;
 purging oneself signs oneself out.
 *Source: ADR 0186; ADR 0262; ADR 0426.*
@@ -82,8 +82,10 @@ are the owners of a member-scoped turn, else unknown; a refusal is audited (`tar
 is the turn's own chat and passes into its own tier; with several, the readers must cover every context;
 unlabelled turns pass; a failed label lookup retires the turns. `GET /api/v1/admin/bulk-promote/retired` and `POST
 …/unretire` (audit `memory.promotion_unretire` first; a failed write refuses) let an administrator lift a retirement of a turn
-whose `user_id` is a person (`409 bulk.unretire_no_person_owner` otherwise); a lifted `discretion` turn passes the gate
-again on the next run. Known deviation: see [#2874](https://github.com/byte5ai/idaria/issues/2874). Accepted: a turn whose own label was never stored but that
+whose `user_id` is a person (`409 bulk.unretire_no_person_owner` otherwise) and whose stored reason is `memory_deleted` or
+`discretion` (`409 bulk.unretire_reason_not_liftable` for `hygiene`, a missing or any other reason; the kernel checks it,
+not only the UI, and removes only the marker it checked in one conditional update; a marker changed in between is read
+and judged again, so only a non-liftable one stays); a lifted `discretion` turn passes the gate again on the next run. Accepted: a turn whose own label was never stored but that
 read one foreign chat is treated as its own; any administrator can lift a `memory_deleted` retirement; a plugin granted
 `bulkPromotion@1` can `replace()` the service without the decorator.
 *Source: ADR 0263; ADR 0190.*

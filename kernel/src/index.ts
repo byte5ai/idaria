@@ -5732,6 +5732,8 @@ async function main(): Promise<void> {
         }
         return revoked;
       },
+      // #2873 — the preview warns `sessions_not_revoked` while the store is unset.
+      sessionsRevocable: () => purgeSessionUserStore !== undefined,
       // ADR 0186 / 0417 — positions of typed workflow results that name the
       // person by e-mail lose their person fields with the purge.
       workflowResults: () => workflowResultPurgeRef,
