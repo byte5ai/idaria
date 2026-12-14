@@ -23,6 +23,7 @@ import { ConfigStore, ConfigValidationError } from '../packages/harness-agent-ru
 import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { AgentTeamStore } from '../src/agentTeams/agentTeamStore.js';
 import { PostgresDirectMessageGrantStore } from '../src/channels/adminDirectSend/grantStore.js';
+import { ExecutionScopeStore } from '../src/execution/scopeStore.js';
 import { transactionRunner, withTransaction } from '../src/platform/transaction.js';
 import { createAdminTriggersRouter } from '../src/routes/adminTriggers.js';
 import { RecipientProfileStore } from '../src/triggers/proactiveGate.js';
@@ -132,6 +133,22 @@ describe('agent administration stores in one step (pg, ADR 0481)', { skip: !pgAv
       "SELECT policy FROM plugin_direct_message_grants WHERE plugin_id = 'plugin-a'",
     );
     assert.deepEqual(rows[0]?.policy.agentSlugs, ['lead']);
+  });
+
+  it('a kill switch already set is answered inside a step without aborting it; a rollback sets none', async () => {
+    const store = new ExecutionScopeStore(pool);
+    await pool.query('DELETE FROM execution_kill_switches');
+    const first = await store.setKillSwitch({ level: 'agent', agentId: lead, reason: 'incident', setBy: 'op' });
+    await withTransaction(pool, async (tx) => {
+      const again = await store.setKillSwitch({ level: 'agent', agentId: lead, reason: 'again', setBy: 'op' }, tx);
+      assert.equal(again.id, first.id);
+      // The step is still usable after the conflict.
+      assert.ok(await store.clearKillSwitch(first.id, 'op', tx));
+    });
+    await rolledBack(pool, async (tx) => {
+      await store.setKillSwitch({ level: 'instance', reason: 'incident', setBy: 'op' }, tx);
+    });
+    assert.deepEqual(await store.listKillSwitches(), []);
   });
 
   describe('triggers router', () => {

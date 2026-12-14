@@ -30,6 +30,7 @@ import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditL
 import { signedInEmail } from '../auth/signedInUser.js';
 import type { ConductorDiscussionAdmin, RunningDiscussion } from '../conductor/discussionAdmin.js';
 import type { ExecutionScopeStore, KillSwitch, ReservationRow, ScopeRow } from '../execution/scopeStore.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 const MAX_SCOPES = 500;
@@ -47,7 +48,13 @@ export interface AdminExecutionDeps {
   readonly discussions?: () => Pick<ConductorDiscussionAdmin, 'list' | 'stop'> | undefined;
   /** Told after a reservation was released: message subscriptions follow. */
   readonly onAccessChanged?: () => void;
-  readonly audit?: (entry: AuditEntryInput) => Promise<void>;
+  /** `tx` = the step the row commits with (ADR 0481); a failure there must throw. */
+  readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /**
+   * ADR 0481 (AUT-59) — setting or clearing a kill switch and releasing a
+   * reservation commit with their audit row. Absent = one after the other.
+   */
+  readonly transaction?: RunInTransaction;
   /** Told after a kill switch was set or cleared: the model gateway's gate
    *  follows at once (spec 2042 §5.10). */
   readonly onKillSwitchesChanged?: () => Promise<void>;
@@ -158,6 +165,9 @@ function scopeDto(scope: ScopeRow, switches: readonly KillSwitch[]) {
 
 export function createAdminExecutionRouter(deps: AdminExecutionDeps): Router {
   const router = Router();
+  /** ADR 0481 — one step; the store joins through `tx`, the audit row is not swallowed. */
+  const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
+    deps.transaction ? deps.transaction(work) : work(undefined);
   const unavailable = (res: Response): void => {
     res.status(503).json({ code: 'execution.unavailable', message: 'execution scopes need a database' });
   };
@@ -241,21 +251,28 @@ export function createAdminExecutionRouter(deps: AdminExecutionDeps): Router {
         agent = found.agent;
       }
       const actor = auditActorFromRequest(req);
-      const set = await store.setKillSwitch({
-        level,
-        reason,
-        setBy: admin,
-        ...(agent ? { agentId: agent.id } : {}),
-        ...(processId ? { processId } : {}),
+      const set = await step(async (tx) => {
+        const row = await store.setKillSwitch(
+          {
+            level,
+            reason,
+            setBy: admin,
+            ...(agent ? { agentId: agent.id } : {}),
+            ...(processId ? { processId } : {}),
+          },
+          tx,
+        );
+        await deps.audit?.(
+          {
+            actor,
+            action: 'execution.kill_switch_set',
+            target: `kill-switch:${row.id}`,
+            after: { level, agent: agent?.slug ?? null, process_id: processId ?? null, reason },
+          },
+          tx,
+        );
+        return row;
       });
-      await deps
-        .audit?.({
-          actor,
-          action: 'execution.kill_switch_set',
-          target: `kill-switch:${set.id}`,
-          after: { level, agent: agent?.slug ?? null, process_id: processId ?? null, reason },
-        })
-        .catch(() => undefined);
       await deps.onKillSwitchesChanged?.().catch(() => undefined);
       res.status(201).json({ kill_switch: killSwitchDto(set, new Map(agent ? [[agent.id, agent.slug]] : [])) });
     } catch (err) {
@@ -274,19 +291,25 @@ export function createAdminExecutionRouter(deps: AdminExecutionDeps): Router {
     }
     try {
       const actor = auditActorFromRequest(req);
-      const cleared = await store.clearKillSwitch(id, admin);
+      const cleared = await step(async (tx) => {
+        const row = await store.clearKillSwitch(id, admin, tx);
+        if (row) {
+          await deps.audit?.(
+            {
+              actor,
+              action: 'execution.kill_switch_clear',
+              target: `kill-switch:${row.id}`,
+              before: { level: row.level, process_id: row.processId ?? null, reason: row.reason },
+            },
+            tx,
+          );
+        }
+        return row;
+      });
       if (!cleared) {
         res.status(404).json({ code: 'execution.unknown_kill_switch', message: 'no such kill switch, or already cleared' });
         return;
       }
-      await deps
-        .audit?.({
-          actor,
-          action: 'execution.kill_switch_clear',
-          target: `kill-switch:${cleared.id}`,
-          before: { level: cleared.level, process_id: cleared.processId ?? null, reason: cleared.reason },
-        })
-        .catch(() => undefined);
       await deps.onKillSwitchesChanged?.().catch(() => undefined);
       res.json({ ok: true });
     } catch (err) {
@@ -305,25 +328,32 @@ export function createAdminExecutionRouter(deps: AdminExecutionDeps): Router {
     }
     try {
       const actor = auditActorFromRequest(req);
-      const released = await store.releaseReservation(id, `released by ${admin}`);
+      const released = await step(async (tx) => {
+        const row = await store.releaseReservation(id, `released by ${admin}`, tx);
+        if (row) {
+          await deps.audit?.(
+            {
+              actor,
+              action: 'execution.reservation_release',
+              target: `reservation:${row.id}`,
+              before: {
+                channel_type: row.channelType,
+                chat_id: row.chatId,
+                holder_kind: row.holderKind,
+                process_id: row.processId,
+              },
+            },
+            tx,
+          );
+        }
+        return row;
+      });
       if (!released) {
         res.status(404).json({ code: 'execution.unknown_reservation', message: 'no such held reservation, or already released' });
         return;
       }
+      // After the commit: subscriptions follow the released reservation.
       deps.onAccessChanged?.();
-      await deps
-        .audit?.({
-          actor,
-          action: 'execution.reservation_release',
-          target: `reservation:${released.id}`,
-          before: {
-            channel_type: released.channelType,
-            chat_id: released.chatId,
-            holder_kind: released.holderKind,
-            process_id: released.processId,
-          },
-        })
-        .catch(() => undefined);
       res.json({ ok: true });
     } catch (err) {
       answerInternalError(res, { code: 'execution.failed', text: CHANGE_FAILED_TEXT }, err, 'admin-execution');
@@ -355,6 +385,9 @@ export function createAdminExecutionRouter(deps: AdminExecutionDeps): Router {
         });
         return;
       }
+      // ADR 0481 — not a step: the stop cancelled the discussion's runs in
+      // the Conductor, which cannot be rolled back; its audit row stays
+      // best-effort after the fact.
       await deps
         .audit?.({
           actor,

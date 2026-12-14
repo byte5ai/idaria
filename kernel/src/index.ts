@@ -6546,9 +6546,10 @@ async function main(): Promise<void> {
           );
         });
       },
-      audit: async (entry) => {
-        await adminAudit?.record(entry);
+      audit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
     }),
   );
   // ADR 0368 — the turns agents are working on right now (this process).
