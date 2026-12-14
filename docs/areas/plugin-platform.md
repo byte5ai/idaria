@@ -235,7 +235,9 @@ a call without one is refused (`no_context`). Kinds: agent turn (its helpers, it
 draft previews; charged to the agent's envelope); execution scope (a blueprint plugin's process;
 bounded by the scope's deadline and budget); inbound processing (for example transcribing a voice
 message before a turn; until routing names an agent the context names the channel plugin (transcription minutes are metered under
-`default`), so the agent's kill switch does not stop it, the instance halt and the operation limit do); admin job (admin-tools
+`default`), so the agent's kill switch does not stop it; the instance halt refuses its next call at admission but not a call
+already running (the context has no cancel signal), and its operations are an allowlist (`transcribe`; `embed` and
+`complete` for topic detection) that refuses anything else, not the transcription itself); admin job (admin-tools
 budget, `ADMIN_TOOLS_DAILY_MODEL_CALLS` 20,000 per day); maintenance run (only `embed`,
 `MAINTENANCE_DAILY_MODEL_CALLS` 200,000). "Never posts" is declared per kind (`effects`), not checked
 at run time. A blueprint plugin's `ctx.llm` runs only under an
@@ -252,7 +254,8 @@ deviation: see [#2787](https://github.com/byte5ai/idaria/issues/2787).
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets
 (`permissions.network.outbound`, including `$config.*` hosts), administrator targets (`host_list` in
 allowlist mode) and, optionally, `public-web` with the private-range blocklist, minus every endpoint of
-an installed model provider. It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
+an installed model provider except local and private hosts (a local model server shares its host with other local
+services, so reaching it is decided by the permission alone and bypasses `ctx.llm`). It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
 is enforced from boot (`plugin.egress_refused`, reasons `model_provider`, `not_allowed`,
 `private_address`); redirects are checked hop by hop. Packages bundled in the image count as kernel
 code. Accepted: the guard is a policy, not a boundary: a bundled copy of `fetch`, `undici` and raw

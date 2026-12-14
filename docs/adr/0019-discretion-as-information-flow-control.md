@@ -47,7 +47,7 @@ a declared readership gets no restricted or classified data). At disclosure leve
 is indistinguishable from "no such information". Memory rules are on and consultation grants
 disclose nothing by default; every cross-context flow is audited with labels, never content.
 
-One stated exception, for this one egress and no precedent: in a team consultation
+One exception, for this egress only: in a team consultation
 ([ADR-0384](0384-an-agent-may-lead-a-team-of-agents.md)) whose member declares a write tool in its
 manifest, the member starts without the context labels of other chats; source and
 classification labels stay. The check on the lead's full set runs first, so nothing reaches the
@@ -82,4 +82,4 @@ The rules that implement this decision: [AGT-73](../areas/agent-model-consultati
 
 ## Changes
 
-- 2026-12-14, #3032 (#2777): unlabelled configuration accepted, unrequested.
+- 2026-12-14, #3032 (#2777): unlabelled instructions and skills accepted; nothing asks for labels.

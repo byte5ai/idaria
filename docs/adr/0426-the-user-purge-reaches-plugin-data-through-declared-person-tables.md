@@ -22,7 +22,7 @@ uninstalled?
   uninstalled or inactive plugin, the kernel cannot preview or roll back what it does, and every
   plugin re-implements identity matching.
 - **C — Both:** lost for now: two paths to test and explain; the hook's result is outside the
-  transaction. Added when a plugin needs it.
+  transaction.
 - **D — No contract:** lost: an erasure request would mean deleting a plugin's whole data,
   for everyone, or nothing.
 
@@ -51,7 +51,7 @@ the preview and audit row every plugin and table it cannot reach. Free text is n
   Identifiers that are no idaria identity are not matched, and a file holding several people or under a per-agent tree is
   unreachable.
 - 🔴 **Bad (accepted residual):** No per-row conditions: the kernel's declaration deletes a Teams
-  conversation reference that names the person, also of a group chat; the bot relearns it with the next message.
+  conversation reference that names the person, also of a group chat; the bot relearns it.
 - 🔴 **Bad (accepted residual):** A running plugin is not told and can write the person back from
   process memory; shared memory files and external systems are out of reach. A notification hook
   needs its own decision.
@@ -78,4 +78,4 @@ The rules that implement this decision: [PLG-108](../areas/plugin-platform-purge
 
 ## Changes
 
-- 2026-12-14, #3032 (#2813): owner accepted the shorter reach.
+- 2026-12-14, #3032 (#2813): person paths reach top-level trees only; no bundled plugin declares any.

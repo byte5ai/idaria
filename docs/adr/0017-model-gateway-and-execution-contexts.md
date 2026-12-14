@@ -43,19 +43,18 @@ inbound processing (named for the channel plugin until routed), operator job, or
 (only `embed`). Plugins never receive raw model clients or provider pools and reach models only
 through `ctx.llm`, masked and restored in a guarded turn. Bundled system functions use the kernel's one provider pool; provider keys live in one kernel
 scope, so a rotation reaches every function; differing function copies are set aside, never promoted. A
-non-model plugin's network permission excludes every model provider endpoint. The subscription CLI
+non-model plugin's network permission excludes every non-local model provider endpoint. The subscription CLI
 (`run_loop`) runs with built-in tools off, only the kernel's loopback tool server, an exact tool-set
 check, an isolated profile, deadline, idle timeout and kill switch, without a per-call budget; under
 a shield it runs masked through the turn's privacy handle, and without one it is refused before the
-spawn. Builder and preview chat are operator jobs outside the shield, refused only by the org clamp;
-the workflow builder reports a privacy refusal as "unavailable".
+spawn. Builder and preview chat are operator jobs outside the shield, refused only by the org clamp.
 
 ## Consequences
 
 - 🟢 **Good:** A plugin bug cannot silently run up model costs or send unmasked data to a provider.
 - 🔴 **Bad (accepted residual):** Every model call site must map to a context; coverage rests on a
   call-site test. Plugins calling model APIs break. The network permission is a policy, not
-  a boundary: bundled clients and raw sockets bypass it
+  a boundary: bundled clients and raw sockets bypass it, as do local model servers
   ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)).
 - 🔴 **Bad (accepted residual):** Under the shield the CLI stream holds back up to a line or 96
   characters, its tool-use events show placeholders, and a CLI helper in a guarded turn sees
