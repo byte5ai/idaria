@@ -71,7 +71,7 @@ teams_identity_not_found` without a row. One run per agent: an enqueue for the s
 is `rejected`. Terminal on the first attempt (`failed`): `ConsentMissingError` (missing scopes recorded), a taken bot
 handle, a retired bot app id, a refused device-code flow, any other deterministic 4xx. A missing, expired or unconsented
 delegated sign-in parks the run (`halted`, state kept); `ArmNotConfiguredError` keeps `app_registered` with the missing
-setup fields. A 403 on a just-created app registration and a reasonless install 4xx after the catalog upload wait boundedly
+setup fields. A 403 on a just-created app registration and a reasonless install 400 or 404 after this run's catalog upload wait boundedly
 for replication; throttling and a missing connector retry with backoff and keep the state when exhausted; other errors
 retry boundedly, then `failed`. At boot, rows neither `installed` nor `failed` with a team target resume (never for a deleted
 agent). A half install (the install reports `already-existed` where this process's install failed) is removed once per run
@@ -84,9 +84,10 @@ Tested by: `test/agentTeamsIdentityStore.pg.test.ts` › the CHECK constraint en
 <a id="chn-43"></a>**CHN-43** — A provisioning failure is written as `last_error` (an English sentence) together with
 `error_code` and `error_detail` (JSONB) in one update, and the store's clear empties all three; an older build after a
 rollback writes and clears `last_error` alone, which the seal below catches. `error_code` is the closed
-`TeamsProvisioningErrorCode` union, deliberately without a database `CHECK`; `error_detail` always carries
-`sentenceSha256` of the sentence it was written with. `GET …/teams-identity` answers `identity.last_error_detail`, `null`
-without `last_error`, else `{ code, scopes?, fields?, retryAfterSeconds?, adminConsentUrl?, reason?, raw }`: a known code whose seal matches the current sentence is read
+`TeamsProvisioningErrorCode` union, deliberately without a database `CHECK`; a coded write's `error_detail` always
+carries `sentenceSha256` of the sentence it was written with. `GET …/teams-identity` answers `identity.last_error_detail`,
+`null` without `last_error`, else `{ code, scopes?, fields?, retryAfterSeconds?, adminConsentUrl?, reason?, graphCode?,
+innerCode?, backendRequest?, raw }` (the last three for `rsc_consent_refused`): a known code whose seal matches the current sentence is read
 from the columns and validated (consent URL absolute https only, lists of strings only, retry-after finite ≥ 0); anything
 else (no code, an unknown code, a seal that does not match) is classified from the sentence. The UI never parses `last_error`;
 it renders from `code` and its arguments.
