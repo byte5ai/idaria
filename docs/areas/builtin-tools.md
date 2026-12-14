@@ -189,7 +189,7 @@ tell the user the table could not be read when no dataset exists. Link-key, encr
 chat and the receiving bot of an agent; web chat and `CoreApi` channels carry none), and stay offered when the capability
 is missing (no Postgres) to answer that discussions are not available on this deployment; `manage_routine` only with a
 routines principal (`isManageRoutineOffered`: web chat, `CoreApi.handleTurnStream` channels, Teams), so adapters that
-call `chatAgent` directly and internal turns (routine runs, Conductor) do not see it; a call that still arrives answers
+call `chatAgent` directly without installing one (`captureRoutineTurn` / `beginRoutineTurn`, as Teams does) and internal turns (routine runs, Conductor) do not see it; a call that still arrives answers
 `ROUTINE_NO_CONTEXT_ERROR`; `get_chat_participants` as [AGT-161](agent-model-runtime-agent.md#agt-161) says.
 *Source: ADR 0077.*
 
@@ -207,8 +207,9 @@ requests go to these tools), the name-to-address hop through a people agent, the
 evaluates no formula (no formula engine; HyperFormula is excluded). `FormulaCellSchema` has no `result` (a sent one is
 stripped), and `renderXlsx` accepts only text, numbers, booleans, `null` and `{ formula }` rebuilt from a non-empty
 string (`cellValueOf`, own keys only); any other cell value, a non-text header or a non-text computed-column formula
-fails with `OfficeRenderError` before exceljs sees it, so no cached `<v>`, link or unchecked formula is written. A
+(an empty one included; a missing, `null`, `false` or `0` `formula` makes an ordinary column) fails with `OfficeRenderError` before exceljs sees it, so no cached `<v>`, link or unchecked formula is written. A
 workbook with a formula sets `fullCalcOnLoad="1"`; a non-calculating reader shows the cell empty. Rows behind a
-`datasetId` pass `normalizeCell`, which JSON-stringifies every object and array, so a system of record cannot inject a
+`datasetId` pass `normalizeCell`, which JSON-stringifies every object and array except a pair `[id, "Label"]`, which
+becomes its label text, so a system of record cannot inject a
 formula or cached value; those rows are resolved server-side and never pass through the model.
 *Source: ADR 0140.*

@@ -68,7 +68,9 @@ re-attach's `docker update` (`resourceLimitsNotInForce()`: `Memory`/`MemorySwap`
 `CpuQuota`/`CpuPeriod`, `PidsLimit`; absent, `null`, `0`, `-1` or looser fails, stricter passes), or update or inspect
 fails, `provision()` throws and `execute`/`publish` run nothing: an existing container is stopped (`docker stop -t 0`)
 and kept with its files, never replaced (the next request tries the update again; `docker rm -f` gives the scope a
-new one); a container the call just created is removed. Log line and error name the container and each missing limit
+new one); a container the call just created is removed. A failed stop or removal still throws, says so in error and
+log, and takes no further action; after a CLI timeout (SIGKILL of the CLI only) the daemon may still finish the
+stop or removal, so the container's state is unknown. Log line and error name the container and each missing limit
 with its numbers, never Docker's output. The agent runtime reads the limits once and logs them at boot on the
 `sandbox_execute_enabled=true` / `sandbox_publish_enabled=true` line. Accepted: `DockerPublishRuntime.deploy` reads
 no `docker inspect`, so a publish container on a host lacking a cgroup controller starts without that limit.
@@ -101,7 +103,12 @@ history is lost on restart while containers run.
 *Source: ADR 0067.*
 
 <a id="bld-32"></a>**BLD-32** — `publish` and `publish_rollback` check ownership on every call; without a `GrantStore`
-there is no share to hold, so only the owner and the first publish of a fresh `appId` pass.
+there is no share to hold, so only the owner and the first publish of a fresh `appId` pass. The first-publish pass
+holds with or without one and is not reserved: the check and the version insert are separate steps, so two scopes
+publishing a fresh `appId` at once both deploy; the one holding version 1 is the owner, the other is refused later
+unless it holds `publish:write:<appId>` and no denial. `publish_rollback` on a fresh `appId` passes the same way and
+`rollbackTo` sets the pointer without a second check, so a version 1 another scope creates in between can be made
+live by a non-owner.
 *Source: ADR 0067.*
 
 ## Self-extension
