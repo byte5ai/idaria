@@ -92,8 +92,9 @@ with `buildN` when one exists and a stable `reason` (a build failure, a pipeline
 `activate_failed:<code>`); the activation message stays server-side. A missing test secret
 (`PreviewSetupValueMissingError`) keeps the build `ok` with `missingSetupKey`; chat and refresh then answer
 `409 builder.preview_secret_missing`. A stale result is neither recorded nor emitted; a green last build on a
-cold cache reads `{ phase: 'ok', warm: false }`; saving or clearing test secrets schedules a rebuild.
-Known deviation: see [#2818](https://github.com/byte5ai/idaria/issues/2818). Accepted: the administrator sees `activate_failed:unknown` without the
+cold cache reads `{ phase: 'ok', warm: false }`; saving or clearing test secrets schedules a rebuild. The preview
+chat stream follows the same rules: it says `building` only when `warmPreview()` starts a build (a cache hit goes
+straight to `ok`), and its `failed` frame carries `buildN` when one exists. Accepted: the administrator sees `activate_failed:unknown` without the
 message; after a restart the status is `idle` until the next build.
 *Source: ADR 0230.*
 
@@ -145,8 +146,9 @@ streams `turn_declined` before completion; later turns leave declined entries ou
 without a status stay readable and eligible for context. Each
 preview turn runs with session scope `builder-preview:<draftId>`; telemetry counts each draft once across its
 build and preview calls. The Builder agent and preview chat are admin jobs whose helpers run outside
-the Privacy Shield; under `IDARIA_PRIVACY_FORCE_SHIELDED` the preview chat is refused before anything runs
-(`builder.privacy_shield_required`) and a CLI helper before its spawn. Known deviation: see [#2821](https://github.com/byte5ai/idaria/issues/2821).
+the Privacy Shield; under `IDARIA_PRIVACY_FORCE_SHIELDED`, read per turn, the preview chat and a Builder agent turn
+on either path (API key or CLI) are refused before anything is stored or runs (`builder.privacy_shield_required`), and a
+CLI helper again before its spawn.
 Accepted by the owner: draft and tool content reach the model unmasked on a shielded instance unless the org
 policy is set. Accepted: draft code runs inside the kernel process with the kernel's privileges, and the
 context is a contract for well-behaved code, not a boundary against hostile code (acceptable only because the
@@ -157,9 +159,10 @@ Builder is an admin tool running the administrator's own draft); the preview con
 <a id="bld-28"></a>**BLD-28** — Install is an upload: `installDraft` builds under its own key and hands the
 ZIP to `PackageUploadService.ingest()`; there is no second path. The owner-scoped review (`GET
 /drafts/:id/install/manifest`) shows the generated manifest with its permissions, the installed version's
-manifest when available (and says when not), external reads and UI routes; a review sent with the install is
-bound to draft contents, installed version and installed manifest (`builder.install_review_stale` otherwise).
-Known deviation: see [#2822](https://github.com/byte5ai/idaria/issues/2822). A downgrade needs explicit confirmation of plugin id, current and requested
+manifest when available (and says when not), external reads and UI routes. `POST /drafts/:id/install` requires
+that review (`400 builder.install_review_required` without one); it is bound to draft contents, installed version and
+installed manifest (`builder.install_review_stale` otherwise). Self-extension installs through `installDraft` directly
+and is not bound to this route's review. A downgrade needs explicit confirmation of plugin id, current and requested
 version. Statuses: 404 `draft_not_found`; 409 `conflict`; 413 `too_large`; 422 `spec_invalid`,
 `codegen_failed`, `build_failed`, `manifest_invalid`, `builder.activation_failed` (stored but not activated;
 the draft's publish state is untouched), `builder.install_review_stale`; 500 `pipeline_failed`,
