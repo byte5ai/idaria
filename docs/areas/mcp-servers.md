@@ -110,10 +110,13 @@ with `code` (`config_schema_invalid`, `config_schema_too_many`, `config_key_inva
 `config_key_duplicate`) and `key`. An import from the store runs the same check and refuses with
 `422 invalid_mcp_config_schema` (`code`, `key`) before storing; the registry self-heal stores no refused schema and
 Discover answers the same 422. A stdio field that is removed or no longer secret has its Vault secret deleted before
-the schema is written; secret values are stored only for fields declared secret. Before every spawn `stdioChildEnv`
-refuses a reserved key and a key that cannot be a variable (empty, containing `=` or NUL) and throws naming the key;
-Discover and tool calls report it, and the server list names refused keys as `refusedEnvKeys`
-(`[{ key, reason: 'reserved' | 'invalid' }]`). Known deviation: see [#2906](https://github.com/byte5ai/idaria/issues/2906). Accepted by the maintainers: a server
+the schema is written; secret values are stored only for fields declared secret. Before every spawn the config env
+(`McpConfigService.getConfigEnv`) refuses a stored stdio key with a value that is neither a variable name of the save
+pattern nor a `{placeholder}` of the row's command line, or that is reserved, and throws naming the key; `McpManager`
+then starts no process (`config_env_unavailable`, the key in the log). `stdioChildEnv` refuses a reserved key and a
+key that cannot be a variable (empty, containing `=` or NUL) once more and throws naming the key; Discover and tool calls
+report it. The server list names every refused stored key as `refusedEnvKeys` (`[{ key, reason: 'reserved' |
+'invalid' }]`). Placeholder keys stay in the child env, as before. Accepted by the maintainers: a server
 that needs a reserved variable must set it in its own launcher, and a row that already had such a key stops connecting
 after the update until the field is removed (`docs/upgrading.md`); the denylist is best effort (`npm_config_*`,
 `UV_*`, `PIP_*` stay allowed) and does not replace the trust in the administrator of MCP-18.

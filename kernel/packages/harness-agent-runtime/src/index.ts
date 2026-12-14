@@ -421,6 +421,8 @@ export {
   mcpAuthUnattendedError,
   mcpInputUnattendedError,
   auditCaller,
+  // #2911 — the fixed refusal when the dispatch guard throws (fail closed).
+  MCP_GUARD_FAILED_REFUSAL,
 } from './mcp/mcpClient.js';
 export { captureMcpStructured } from './mcp/mcpStructuredCapture.js';
 // #2306 / ADR-0270 — stdio MCP children: scrubbed env, optional own OS user.
@@ -807,13 +809,14 @@ export {
 export {
   CLI_PROFILE_INSTRUCTION_FILES,
   CliProfileNotCleanError,
+  CliProfileUnavailableError,
   applyCliProfile,
+  assertCliProfileAvailable,
   assertCliProfileClean,
   cliProfileDir,
   cliProfileInstructionFiles,
   decideCliProfile,
   type CliProfileDecision,
-  type CliProfileMode,
 } from './cliProfile.js';
 export type {
   CliChatAgentDeps,

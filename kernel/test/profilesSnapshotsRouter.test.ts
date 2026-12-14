@@ -739,6 +739,92 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
     });
   });
 
+  it('#2819: another administrator\'s draft id answers 404 on snapshot create, list, get, download and mark-ready', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+    const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
+    await draftStore.open();
+    const foreign = await draftStore.create('someone-else@example.com', 'Weather');
+    const own = await draftStore.create('op@example.com', 'Mine');
+    const local = await startHarness({ detail: { ...makeDetail(), profileId: foreign.id }, draftStore });
+    try {
+      const sid = makeDetail().snapshotId;
+      const calls: Array<[string, string]> = [
+        ['POST', `/${foreign.id}/snapshot`],
+        ['GET', `/${foreign.id}/snapshots`],
+        ['GET', `/${foreign.id}/snapshots/${sid}`],
+        ['GET', `/${foreign.id}/snapshots/${sid}/download`],
+        ['POST', `/${foreign.id}/snapshots/${sid}/mark-deploy-ready`],
+      ];
+      for (const [method, path] of calls) {
+        const res = await fetch(`${local.baseUrl}/api/v1/profiles${path}`, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          ...(method === 'POST' ? { body: '{}' } : {}),
+        });
+        assert.equal(res.status, 404, `${method} ${path}`);
+        assert.equal(((await res.json()) as { code: string }).code, 'profile_snapshot.not_found');
+      }
+      assert.equal(local.audit.entries.length, 0);
+      // The owner's own draft still snapshots.
+      const mine = await fetch(`${local.baseUrl}/api/v1/profiles/${own.id}/snapshot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(mine.status, 200);
+    } finally {
+      await local.close();
+      await draftStore.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('#2819: a soft-deleted draft of another administrator stays theirs, on every /:id route', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+    const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
+    await draftStore.open();
+    const foreign = await draftStore.create('someone-else@example.com', 'Weather');
+    await draftStore.softDelete('someone-else@example.com', foreign.id);
+    const own = await draftStore.create('op@example.com', 'Mine');
+    await draftStore.softDelete('op@example.com', own.id);
+    const local = await startHarness({ detail: { ...makeDetail(), profileId: foreign.id }, draftStore });
+    try {
+      const sid = makeDetail().snapshotId;
+      const calls: Array<[string, string, string]> = [
+        ['GET', `/${foreign.id}/snapshots`, 'profile_snapshot.not_found'],
+        ['GET', `/${foreign.id}/snapshots/${sid}`, 'profile_snapshot.not_found'],
+        ['GET', `/${foreign.id}/snapshots/${sid}/download`, 'profile_snapshot.not_found'],
+        ['POST', `/${foreign.id}/snapshots/${sid}/mark-deploy-ready`, 'profile_snapshot.not_found'],
+        ['POST', `/${foreign.id}/rollback/${sid}`, 'profile_snapshot.not_found'],
+        ['GET', `/${foreign.id}/diff?from=live&to=${sid}`, 'profile_snapshot.not_found'],
+        ['GET', `/${foreign.id}/agent-md`, 'profile_storage.not_found'],
+        ['PUT', `/${foreign.id}/agent-md`, 'profile_storage.not_found'],
+        ['GET', `/${foreign.id}/knowledge`, 'profile_storage.not_found'],
+        ['GET', `/${foreign.id}/knowledge/a.md`, 'profile_storage.not_found'],
+        ['PUT', `/${foreign.id}/knowledge/a.md`, 'profile_storage.not_found'],
+        ['DELETE', `/${foreign.id}/knowledge/a.md`, 'profile_storage.not_found'],
+        ['GET', `/${foreign.id}`, 'profiles.not_found'],
+      ];
+      for (const [method, path, code] of calls) {
+        const res = await fetch(`${local.baseUrl}/api/v1/profiles${path}`, {
+          method,
+          headers: { 'Content-Type': method === 'PUT' ? 'application/octet-stream' : 'application/json' },
+          ...(method === 'POST' ? { body: '{}' } : method === 'PUT' ? { body: 'x' } : {}),
+        });
+        assert.equal(res.status, 404, `${method} ${path}`);
+        assert.equal(((await res.json()) as { code: string }).code, code, `${method} ${path}`);
+      }
+      assert.equal(local.audit.entries.length, 0);
+      // The owner keeps access to their own soft-deleted draft's snapshots.
+      const mine = await fetch(`${local.baseUrl}/api/v1/profiles/${own.id}/snapshots`);
+      assert.equal(mine.status, 200);
+    } finally {
+      await local.close();
+      await draftStore.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('GET /:id/diff parses live + snapshot sides via query params', async () => {
     const detail = makeDetail();
     const local = await startHarness({

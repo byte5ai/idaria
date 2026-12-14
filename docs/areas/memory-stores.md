@@ -34,9 +34,10 @@ installed registry); bundles at most 50 MB; one transaction covers metadata and 
 `profile_snapshot_asset`, own series) are written atomically by `createSnapshot` through the bundle zipper, immutable
 (only `is_deploy_ready`, `deploy_ready_at`, `deploy_ready_by` change) and content-addressed (`UNIQUE (profile_id,
 bundle_hash)`; the same state returns the existing snapshot). Drift is append-only in `profile_health_score`: a worker
-daily at 03:00 (process-local time) and on demand compares each profile's deploy-ready snapshot with live state and
-stores a score between 0 and 1 and the diverged assets; a profile without a deploy-ready snapshot is skipped and one
-failure does not stop the others. Known deviation: see [#2870](https://github.com/byte5ai/idaria/issues/2870). The subsystem needs Postgres (both series run on
+daily at 03:00 process-local time (the cron has no time zone; UTC in the shipped images) and on demand compares each
+profile's deploy-ready snapshot with live state and stores a drift score between 0 and 1 (`1 − health`; 0 = no drift, as
+`createSnapshot` writes for a new snapshot), the 0–100 health score and the diverged assets; the API reports health. A
+profile without a deploy-ready snapshot is skipped and one failure does not stop the others. The subsystem needs Postgres (both series run on
 the graph pool). Accepted: up to 50 MB per snapshot with no retention; one health row per profile per day;
 `is_deploy_ready` is a boolean. Each administrator change is one step with its audit row ([AUT-59](auth-api.md#aut-59)):
 `profile_snapshot.create` commits inside the snapshot's transaction (an existing snapshot writes none), mark-deploy-ready
@@ -58,7 +59,7 @@ one table `memory_files` (`virtual_path` primary key, `text_pattern_ops` prefix 
 `_brand` shared, `/memories/sessions/<scope>/YYYY-MM-DD.md` transcripts, `/memories/chat-sessions/<id>.json` web chat
 tabs, `/memories/ui-prefs` per-user settings. The model never sees the physical tree: a namespacer maps `/memories` to
 the agent's root, and `ScopedMemoryStore` filters by grant: `list` and `*Exists` hide what is out of scope, `readFile`
-out of scope throws `MemoryScopeViolation`, writes throw. Known deviation: see [#2871](https://github.com/byte5ai/idaria/issues/2871). Administrator code (purge,
+out of scope throws `MemoryScopeViolation`, writes throw. Administrator code (purge,
 promote) runs on the root store through the port, so it works on both backends.
 *Source: ADR 0123; ADR 0322.*
 
@@ -118,5 +119,6 @@ chats.audit_unavailable`). Accepted by the owner: all orphans go to one account.
 <a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (an operator option; the dropped desktop app set it) every Postgres connection the
 kernel opens authenticates with SCRAM-SHA-256 or fails: the core pools, migrations, the knowledge-graph pool and
 blueprint plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal code `IDARIA_SCRAM_REQUIRED`, bounded
-connect timeout). Known deviation: see [#2943](https://github.com/byte5ai/idaria/issues/2943).
+connect timeout); a reload bus' own LISTEN session (`listenConnectionString`) gets its client from the kernel's
+`createListenClient` factory, `ScramOnlyClient` under the requirement.
 *Source: ADR 0153.*

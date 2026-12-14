@@ -40,7 +40,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  * carry, simpler parsing on the client. Each chat-turn stream emits at
  * minimum:
  *
- *   { type: "build_status", phase: "building" }
+ *   { type: "build_status", phase: "building" }   (only when a build starts)
  *   ... (PreviewChatEvent variants — chat_message, tool_use, tool_result)
  *   { type: "build_status", phase: "ok" | "failed", … }
  *   { type: "turn_done", … }
@@ -187,11 +187,13 @@ export function registerBuilderPreviewRoutes(
       const turnDeadline = Date.now() + turnTimeoutMs;
 
       try {
-        write({ type: 'build_status', phase: 'building' });
+        // #2818 — `building` only when a build really starts; a cache hit
+        // goes straight to `ok`.
         const handle = await ensureWarmHandle({
           deps,
           email,
           draftId,
+          onBuildStart: () => write({ type: 'build_status', phase: 'building' }),
         });
         write({
           type: 'build_status',
@@ -226,6 +228,7 @@ export function registerBuilderPreviewRoutes(
           write({
             type: 'build_status',
             phase: 'failed',
+            ...(err.buildN !== undefined ? { buildN: err.buildN } : {}),
             reason: err.code,
             ...(detail.errors ? { errors: detail.errors } : {}),
             ...(detail.codegenIssues
@@ -786,9 +789,14 @@ async function ensureWarmHandle(opts: {
   deps: BuilderPreviewDeps;
   email: string;
   draftId: string;
+  onBuildStart?: () => void;
 }): ReturnType<PreviewCache['ensureWarm']> {
   const { deps, email, draftId } = opts;
-  const { handle, builtZip } = await warmPreview(deps, { userEmail: email, draftId });
+  const { handle, builtZip } = await warmPreview(deps, {
+    userEmail: email,
+    draftId,
+    ...(opts.onBuildStart ? { onBuildStart: opts.onBuildStart } : {}),
+  });
   // B.9-3: runtime smoke after every fresh build, on its own stub instance
   // of the ZIP (#1778). A cache hit built nothing and smokes nothing.
   if (builtZip) {

@@ -125,7 +125,7 @@ import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
 import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
-import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
+import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller, discussionReservationsOn } from './conductor/index.js';
 import { agentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/shieldConfig.js';
@@ -903,8 +903,9 @@ import type {
   EntityRefBus,
   KnowledgeGraph,
 } from '@idaria/plugin-api';
+import pg from 'pg';
 import type { Pool } from 'pg';
-import { scramOnlyPoolOptions } from '@idaria/knowledge-graph-neon';
+import { ScramOnlyClient, scramOnlyPoolOptions } from '@idaria/knowledge-graph-neon';
 import type {
   ChatAgent,
   ChatAgentBundle,
@@ -1062,7 +1063,6 @@ async function main(): Promise<void> {
   // (HOME and CLAUDE_CONFIG_DIR = a directory holding only the login).
   try {
     const cliProfile = decideCliProfile({
-      mode: config.IDARIA_CLI_PROFILE,
       configuredDir: process.env['CLAUDE_CONFIG_DIR'],
       home: process.env['HOME'],
       dataDir: DATA_DIR,
@@ -1070,10 +1070,10 @@ async function main(): Promise<void> {
     setCliProfileDir(cliProfile.dir);
     console.log(`[cli-profile] ${cliProfile.reason}`);
   } catch (err) {
-    setCliProfileDir(undefined);
-    console.warn(
-      `[cli-profile] the isolated CLI profile could not be prepared, spawns inherit the environment: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    // #2835 — always isolated: without a profile no CLI is started at all.
+    const reason = err instanceof Error ? err.message : String(err);
+    setCliProfileDir(undefined, reason);
+    console.warn(`[cli-profile] the isolated CLI profile could not be prepared, every CLI spawn is refused: ${reason}`);
   }
   onUncoveredModelCall((report) => {
     console.warn(
@@ -4056,6 +4056,9 @@ async function main(): Promise<void> {
   // changed server) and `shutdownBuilder` (which must terminate the pooled
   // stdio children) can both reach it. Stays `undefined` when chat is disabled.
   let runtimeMcpManager: McpManager | undefined;
+  // #2903 — the administrator router's own MCP pool (Discover, test-call,
+  // Re-scan), closed by `shutdownBuilder` like the runtime pool.
+  let closeAdminMcpPool: (() => Promise<void>) | undefined;
 
   // Plugin code scanning (issue #453) — SkillSpector sidecar behind the
   // PluginScanner seam. Requires the Postgres graph backend for the verdict
@@ -5754,6 +5757,8 @@ async function main(): Promise<void> {
         }
         return revoked;
       },
+      // #2873 — the preview warns `sessions_not_revoked` while the store is unset.
+      sessionsRevocable: () => purgeSessionUserStore !== undefined,
       // ADR 0186 / 0417 — positions of typed workflow results that name the
       // person by e-mail lose their person fields with the purge.
       workflowResults: () => workflowResultPurgeRef,
@@ -6737,6 +6742,9 @@ async function main(): Promise<void> {
     createAgentBuilderRouter({
       mcpOAuthCallbackRouter,
       markKernelBuilt,
+      onShutdownCloseMcp: (closeAll) => {
+        closeAdminMcpPool = closeAll;
+      },
       // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       // ADR-0384 — `agent.team` in the graph.
@@ -7372,6 +7380,21 @@ async function main(): Promise<void> {
       }
       return bots;
     };
+    // #2881 — the channel keys of every bot present in a chat, the configured
+    // default bot included: the discussion start compares each participant's
+    // speaking identity against them, so presence and delivery agree.
+    const presentBotKeys = async (channelType: string, chatId: string): Promise<readonly string[]> => {
+      if (channelType === 'teams') return (await botPresence.botAppIdsIn(chatId)).map((appId) => `28:${appId}`);
+      const provider = agentIdentityProviderRegistry.get(channelType);
+      if (!provider?.presentIn) return [];
+      let timer: NodeJS.Timeout | undefined;
+      return Promise.race([
+        provider.presentIn(chatId),
+        new Promise<readonly string[]>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('presence lookup timed out')), AGENT_BOT_PRESENCE_TIMEOUT_MS);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
     const listenUrl = directDatabaseUrl(config.DATABASE_URL, config.DATABASE_URL_DIRECT);
     if (isPooledDatabaseUrl(config.DATABASE_URL) && config.CHAT_MESSAGES_LISTEN) {
       console.log(
@@ -7390,6 +7413,16 @@ async function main(): Promise<void> {
       // LISTEN needs one server session; a transaction-mode pooler (Neon's
       // `-pooler` host) accepts the statement and never delivers.
       ...(listenUrl ? { listenConnectionString: listenUrl } : {}),
+      // #2943 / MEM-41 — the bus' own LISTEN session takes the SCRAM-only
+      // rule of every kernel pool (`IDARIA_DB_REQUIRE_SCRAM=1`).
+      createListenClient: (connectionString) => {
+        const scram = scramOnlyPoolOptions();
+        if (scram.Client === undefined) return new pg.Client({ connectionString });
+        return new ScramOnlyClient({
+          connectionString,
+          ...(scram.connectionTimeoutMillis !== undefined ? { connectionTimeoutMillis: scram.connectionTimeoutMillis } : {}),
+        });
+      },
       reconcileIntervalMs: config.CHAT_MESSAGES_RECONCILE_INTERVAL_MS,
       checkReadiness: (channelType, chatId, channelKey) =>
         sessionCapabilityHub.checkIdentity(channelType, chatId, channelKey),
@@ -7462,6 +7495,8 @@ async function main(): Promise<void> {
       conductorActions,
       workflowStepTurns,
       mutualGrant: discussionMutualGrant,
+      // #2881 — every discussion start path requires each participant's bot in the chat.
+      presentBotKeys,
       // ADR 0438 — a run carries a discretion label set; its steps are
       // checked against it. The agent egress check runs in the phase the
       // switch names (default audit).
@@ -7499,22 +7534,10 @@ async function main(): Promise<void> {
       // #2090 — one reservation per chat, shared by agent discussions
       // and native moderations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.
-      chatReservations: {
-        reserve: async (channelType, chatId) => {
-          const store = executionRef.current?.store;
-          if (!store) return true;
-          const mine = { channelType, chatId, holderKind: 'agent_discussion' as const, role: 'home' as const };
-          const processId = `discussion:${randomUUID()}`;
-          const first = await store.reserve({ ...mine, processId });
-          if (first.ok) return true;
-          if (first.heldBy?.holderKind !== 'agent_discussion') return false;
-          await store.release({ ...mine, reason: 'stale discussion reservation' });
-          return (await store.reserve({ ...mine, processId })).ok;
-        },
-        release: async (channelType, chatId, reason) => {
-          await executionRef.current?.store.release({ channelType, chatId, holderKind: 'agent_discussion', reason });
-        },
-      },
+      chatReservations: discussionReservationsOn(
+        () => executionRef.current?.store,
+        () => `discussion:${randomUUID()}`,
+      ),
       onEphemeralReaped,
       app,
       requireAuth,
@@ -7879,7 +7902,7 @@ async function main(): Promise<void> {
     sessionRevocation.attach(userStore);
     purgeSessionUserStore = userStore;
     linkableUsers.current = userStore;
-    resolveLegacyChatOwner = soleAccountLegacyOwner((limit) => userStore.list({ limit }));
+    resolveLegacyChatOwner = soleAccountLegacyOwner(userStore);
     // #2042 — `humanNames@1` (published before plugin activation) now reads
     // this users table; every user write reloads the snapshot.
     humanNameDirectory.attach(userStore);
@@ -8430,7 +8453,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // Per-user UI preferences (issue #287) — server-side home for the Lume
+  // Per-user UI preferences (issue #287) — server-side home for the
   // palette + appearance choice, backed by the MemoryStore. Replaces the
   // per-browser localStorage from #284 with a cross-device store.
   app.use(
@@ -9176,9 +9199,10 @@ async function main(): Promise<void> {
         })
       : undefined;
 
-  // Phase 2.3 — drift-detector cron-job (OB-65). Daily 03:00 UTC sweep
-  // over every profile with a deploy-ready snapshot, persists a 0-1
-  // drift-score into `profile_health_score`. Same `runDriftSweep` is
+  // Phase 2.3 — drift-detector cron-job (OB-65). Daily 03:00 process-local
+  // sweep (UTC in the shipped images) over every profile with a deploy-ready
+  // snapshot, persists a 0-1 drift score (0 = no drift, #2870) into
+  // `profile_health_score`. Same `runDriftSweep` is
   // exposed to the admin route for on-demand triggering — no public
   // `runNow` on JobScheduler needed.
   if (graphPool && snapshotService) {
@@ -9579,10 +9603,16 @@ async function main(): Promise<void> {
       await builderBuildQueue.drain(1_500).catch(() => {
         // best-effort
       });
-      await previewCache.closeAll();
       // Issue #563 — terminate pooled MCP connections; for stdio servers those
-      // are child processes that would otherwise outlive the kernel.
-      await runtimeMcpManager?.closeAll();
+      // are child processes that would otherwise outlive the kernel. #2903 —
+      // the runtime pool, the admin router's pool and the preview cache close
+      // side by side: a runtime connection still being set up must not hold
+      // the other closes past the shutdown deadline.
+      await Promise.allSettled([
+        previewCache.closeAll(),
+        runtimeMcpManager?.closeAll(),
+        closeAdminMcpPool?.(),
+      ]);
       previewSecretBuffer.clear();
       // Wake any pending ask_user_choice promises so the turns waiting
       // on them resolve before we close the DB.

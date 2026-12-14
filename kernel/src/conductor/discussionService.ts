@@ -11,6 +11,7 @@ import type { ConductorEphemeralAttachmentsStore } from './ephemeralAttachmentsS
 import type { ConductorEphemeralRunService, EphemeralRunHandle } from './ephemeralRunService.js';
 import { DiscussionNotGrantedError, DiscussionPeerDisabledError } from './discussionHere.js';
 import type { AgentBotResolver } from './sayService.js';
+import { channelBotKey } from './channelBotOwnership.js';
 import type { LabelSet } from '@idaria/orchestrator';
 
 export const DISCUSSION_PATTERN_ID = 'discussion';
@@ -58,6 +59,20 @@ export class DiscussionAgentHasNoIdentityError extends Error {
 }
 
 /**
+ * #2881 — an agent's bot holds no reference in the chat, so its turns would be
+ * generated, charged and then dropped. Refused on every start path, before a
+ * run exists, for the same reason as a missing identity.
+ */
+export class DiscussionAgentNotPresentError extends Error {
+  constructor(readonly agentSlug: string, readonly channelType: string) {
+    super(
+      `agent '${agentSlug}' has no bot in this ${channelType} chat — add its bot to the chat first, or its turns would never be heard`,
+    );
+    this.name = 'DiscussionAgentNotPresentError';
+  }
+}
+
+/**
  * Turn ceiling. NOT the expected length — the expected length is "as long as
  * each turn still moves it forward", which the speakers decide by declaring
  * convergence. This is only the answer to "what if they never do".
@@ -90,10 +105,18 @@ export interface StartDiscussionInput {
 
 export interface DiscussionServiceDeps {
   ephemeralRuns: Pick<ConductorEphemeralRunService, 'createEphemeralRun'>;
-  attachments: Pick<ConductorEphemeralAttachmentsStore, 'getByChat' | 'upsertPending' | 'attachToWorkflow'>;
+  attachments: Pick<ConductorEphemeralAttachmentsStore, 'getByChat' | 'upsertPending' | 'attachToWorkflow' | 'delete'>;
   /** Resolves the bot an agent speaks as — the same resolver the say service
    *  uses, so the start gate and the delivery rule cannot drift apart. */
   identityFor?: AgentBotResolver;
+  /**
+   * #2881 — the channel keys of every bot present in the chat
+   * (`teams_chat_refs` for Teams, `agentIdentities@1.presentIn` elsewhere),
+   * the configured default bot included. Each participant's speaking identity
+   * (`identityFor`) must be among them; a failed lookup refuses.
+   * Absent = no check (test harness without a store); production wires it.
+   */
+  presentBotKeys?: (channelType: string, chatId: string) => Promise<readonly string[]>;
   /**
    * #2090 (spec 2043 §5.3) — the reservation a chat's one running
    * process holds, shared with native moderations. A discussion takes it
@@ -120,9 +143,82 @@ export interface DiscussionServiceDeps {
 export type DiscussionMutualGrant = (agentSlugA: string, agentSlugB: string, channelType: string) => Promise<boolean>;
 
 export interface DiscussionReservations {
-  /** `false`: another kind of process (a moderation) holds the chat. */
-  reserve(channelType: string, chatId: string): Promise<boolean>;
-  release(channelType: string, chatId: string, reason: string): Promise<void>;
+  /**
+   * `false`: another kind of process (a moderation) holds the chat. Otherwise
+   * the id of the reservation THIS start took (`null`: the instance keeps no
+   * reservations), which is what a failed start gives back.
+   */
+  reserve(channelType: string, chatId: string): Promise<string | null | false>;
+  /** Releases only the reservation `reservationId` names, never another start's. */
+  release(channelType: string, chatId: string, reservationId: string | null, reason: string): Promise<void>;
+}
+
+/** The execution store's reservation calls the discussion adapter needs. */
+export interface DiscussionReservationStore {
+  reserve(input: {
+    channelType: string;
+    chatId: string;
+    holderKind: 'agent_discussion';
+    role: 'home';
+    processId: string;
+  }): Promise<{ ok: boolean; heldBy?: { holderKind: string; processId: string; reservedAt: string } | undefined }>;
+  release(input: {
+    channelType: string;
+    chatId: string;
+    holderKind: 'agent_discussion';
+    processId?: string;
+    reason: string;
+  }): Promise<number>;
+}
+
+/**
+ * How long a discussion start may hold the chat reservation before it binds
+ * its floor. A running discussion holds an attached floor and refuses every
+ * start before the reservation is touched, so a discussion reservation older
+ * than this with no attached floor belongs to a start that died.
+ */
+export const DISCUSSION_START_RESERVATION_GRACE_MS = 120_000;
+
+/**
+ * #2090 — the chat reservation of a discussion start, on the execution store.
+ * Each start reserves under its own process id and releases by that id, so a
+ * start that loses a race cannot clear the reservation of the one that won.
+ * Another discussion's reservation is replaced only when it is stale (older
+ * than {@link DISCUSSION_START_RESERVATION_GRACE_MS}); a younger one belongs
+ * to a start still in flight, and this start is refused.
+ */
+export function discussionReservationsOn(
+  getStore: () => DiscussionReservationStore | undefined,
+  newProcessId: () => string,
+  now: () => number = Date.now,
+): DiscussionReservations {
+  return {
+    reserve: async (channelType, chatId) => {
+      const store = getStore();
+      if (!store) return null;
+      const mine = { channelType, chatId, holderKind: 'agent_discussion' as const, role: 'home' as const };
+      const processId = newProcessId();
+      const first = await store.reserve({ ...mine, processId });
+      if (first.ok) return processId;
+      const held = first.heldBy;
+      if (held?.holderKind !== 'agent_discussion') return false;
+      const age = now() - Date.parse(held.reservedAt);
+      if (!(age > DISCUSSION_START_RESERVATION_GRACE_MS)) return false;
+      // Only that stale holder's reservation, by its process id.
+      await store.release({
+        channelType,
+        chatId,
+        holderKind: 'agent_discussion',
+        processId: held.processId,
+        reason: 'stale discussion reservation',
+      });
+      return (await store.reserve({ ...mine, processId })).ok ? processId : false;
+    },
+    release: async (channelType, chatId, reservationId, reason) => {
+      if (reservationId === null) return;
+      await getStore()?.release({ channelType, chatId, holderKind: 'agent_discussion', processId: reservationId, reason });
+    },
+  };
 }
 
 function requireText(value: unknown, field: string, max = 2000): string {
@@ -173,8 +269,24 @@ export class ConductorDiscussionService {
 
     // Every voice must be able to appear as itself before anything starts.
     for (const slug of participants) {
-      if (!this.deps.identityFor?.(slug, channelType)) {
+      if (!this.deps.identityFor?.(slug, channelType, chatId)) {
         throw new DiscussionAgentHasNoIdentityError(slug, channelType);
+      }
+    }
+
+    // ...and must be heard there: the bot it speaks as is present in the chat.
+    // Checked against the same speaking identity delivery uses, so an agent
+    // that speaks through the configured default bot counts as present when
+    // that bot is.
+    if (this.deps.presentBotKeys) {
+      const present = new Set(
+        (await this.deps.presentBotKeys(channelType, chatId).catch(() => [] as readonly string[])).map(channelBotKey),
+      );
+      for (const slug of participants) {
+        const identity = this.deps.identityFor?.(slug, channelType, chatId);
+        if (!identity || !present.has(channelBotKey(identity.channelKey))) {
+          throw new DiscussionAgentNotPresentError(slug, channelType);
+        }
       }
     }
 
@@ -188,14 +300,17 @@ export class ConductorDiscussionService {
     // The shared reservation, before the floor is claimed: a moderation in
     // this chat refuses the discussion, and a discussion that holds
     // it refuses a moderation.
-    if (this.deps.reservations && !(await this.deps.reservations.reserve(channelType, chatId))) {
-      throw new DiscussionChatBusyError('', 'a moderation is running in this chat');
+    const reservationId = this.deps.reservations ? await this.deps.reservations.reserve(channelType, chatId) : null;
+    if (reservationId === false) {
+      throw new DiscussionChatBusyError('', 'a moderation or another discussion start holds this chat');
     }
     try {
       return await this.claimAndStart({ input, agentA, participants, topic, guidingQuestion, channelType, chatId, maxTurns });
     } catch (err) {
+      // Only the reservation this start took: a start that lost the bind to a
+      // concurrent one must not free the chat under the discussion that won.
       await this.deps.reservations
-        ?.release(channelType, chatId, 'discussion did not start')
+        ?.release(channelType, chatId, reservationId, 'discussion did not start')
         .catch(() => undefined);
       throw err;
     }
@@ -239,56 +354,59 @@ export class ConductorDiscussionService {
     const ttlMs = input.ttlMs && input.ttlMs > 0 ? input.ttlMs : DISCUSSION_DEFAULT_TTL_MS;
     const expiresAt = new Date(now.getTime() + ttlMs);
 
-    // Claim the floor BEFORE the run starts. `createEphemeralRun` creates and
-    // starts atomically, so the first `say` can fire before we could attach a
-    // workflow id — a pending row owned by this chat is what the say
-    // service accepts in that window.
+    // Claim the floor BEFORE the run starts, then bind it to the discussion's
+    // own workflow before that workflow's run can speak (#2880): `say` accepts
+    // only an attached row whose workflow is the speaking run's, never a
+    // pending one. A bind that does not take (the row was re-claimed or is
+    // gone) refuses the start; the scaffold is reaped with it.
     await this.deps.attachments.upsertPending({ agentSlug: agentA, channelType, channelKey: chatId, expiresAt });
 
-    const handle = await this.deps.ephemeralRuns.createEphemeralRun({
-      agentId: agentA,
-      patternId: DISCUSSION_PATTERN_ID,
-      ...(input.discretionLabels ? { discretionLabels: input.discretionLabels } : {}),
-      slots: {
-        channels: { discussion: channelType },
+    let boundId: string | undefined;
+    const handle = await this.deps.ephemeralRuns.createEphemeralRun(
+      {
+        agentId: agentA,
+        patternId: DISCUSSION_PATTERN_ID,
+        ...(input.discretionLabels ? { discretionLabels: input.discretionLabels } : {}),
+        slots: {
+          channels: { discussion: channelType },
+        },
+        // `participants` is the cast the floor rotates through; `speaker` is who
+        // holds it right now, advanced by the executor after every utterance;
+        // `closer` writes the summary. The graph names none of them — that is how
+        // one pattern serves two voices or five.
+        payload: {
+          topic,
+          guidingQuestion,
+          chatId,
+          channelType,
+          participants,
+          authorization: DISCUSSION_AUTHORIZATION,
+          speaker: agentA,
+          closer: agentA,
+          maxTurns,
+        },
+        ttlMs,
       },
-      // `participants` is the cast the floor rotates through; `speaker` is who
-      // holds it right now, advanced by the executor after every utterance;
-      // `closer` writes the summary. The graph names none of them — that is how
-      // one pattern serves two voices or five.
-      payload: {
-        topic,
-        guidingQuestion,
-        chatId,
-        channelType,
-        participants,
-        authorization: DISCUSSION_AUTHORIZATION,
-        speaker: agentA,
-        closer: agentA,
-        maxTurns,
+      {
+        beforeStart: async (workflowId, workflowExpiresAt) => {
+          const bound = await this.deps.attachments.attachToWorkflow({
+            agentSlug: agentA,
+            channelType,
+            channelKey: chatId,
+            workflowId,
+            groupKey: null,
+            expiresAt: workflowExpiresAt,
+          });
+          if (!bound) throw new DiscussionChatBusyError('', 'the chat floor was claimed by another start');
+          boundId = bound.id;
+        },
       },
-      ttlMs,
+    ).catch(async (err: unknown) => {
+      // A run that never started must not leave the chat bound to its reaped
+      // workflow, or every later start reads the chat as busy until expiry.
+      if (boundId) await this.deps.attachments.delete(boundId).catch(() => undefined);
+      throw err;
     });
-
-    // Best-effort narrowing of the floor from "this chat" to "this
-    // workflow in this chat". A failure here leaves the pending row,
-    // which still scopes delivery to exactly this chat and expires on
-    // its own — worth a loud log, not worth killing a started discussion.
-    await this.deps.attachments
-      .attachToWorkflow({
-        agentSlug: agentA,
-        channelType,
-        channelKey: chatId,
-        workflowId: handle.workflowId,
-        groupKey: null,
-        expiresAt: new Date(handle.expiresAt),
-      })
-      .catch((err: unknown) => {
-        this.deps.log?.(
-          `[conductor] discussion ${handle.workflowSlug}: attaching the chat binding failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        return undefined;
-      });
 
     this.deps.log?.(
       `[conductor] discussion started in ${channelType}/${chatId}: ${participants.join(' × ')} (max ${String(maxTurns)} turns) on "${topic}" (run ${handle.runId})`,

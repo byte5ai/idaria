@@ -161,7 +161,7 @@ export function createPasswordLoginHandler(deps: PasswordLoginDeps): RequestHand
     const id = readProviderId(req);
     const provider = id ? deps.registry.get(id) : undefined;
     if (!provider || !isPasswordProvider(provider)) {
-      res.status(404).json({ code: 'auth.unknown_provider' });
+      res.status(404).json({ code: 'auth.unknown_provider', message: 'unknown sign-in provider' });
       return;
     }
 
@@ -182,7 +182,11 @@ export function createPasswordLoginHandler(deps: PasswordLoginDeps): RequestHand
         clientKey: keys.clientKey,
         code: result.code,
       });
-      res.status(httpForAuthErrorCode(result.code)).json({ code: `auth.${result.code}` });
+      // A fixed message: the provider's own text can name the address, and
+      // two refusals must not differ in anything the code does not say.
+      res
+        .status(httpForAuthErrorCode(result.code))
+        .json({ code: `auth.${result.code}`, message: 'sign-in failed' });
       return;
     }
 

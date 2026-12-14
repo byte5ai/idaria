@@ -124,7 +124,7 @@ nothing to an agent.
 (`package.retired_kind`, `package.identity_declared`); packages installed earlier keep running as
 legacy and are recorded `errored`/`kind_retired`. No plugin may register a persona, speaker, bot
 or chat endpoint answering on its own behalf; channel plugins only transport for
-kernel-managed agent identities. This boundary is checked at ingest only. Known deviation: see [#2789](https://github.com/byte5ai/idaria/issues/2789). Capability plugins hold only technical state, never chat memory; their
+kernel-managed agent identities. This boundary is checked at ingest only. Capability plugins hold only technical state, never chat memory; their
 internal model calls run in the caller's agent turn and appear in its trace and usage.
 *Source: ADR 0014; ADR 0048.*
 
@@ -235,30 +235,40 @@ PLG-128), so the kernel log is where an administrator finds it. Tests: `retiredM
 ## Execution contexts and the sandbox
 
 <a id="plg-10"></a>**PLG-10** — Every model call runs in exactly one kernel-known execution context;
-a call without one is refused (`no_context`). Kinds: agent turn (its helpers, its capability calls,
+a call without one is refused (`no_context`). Kinds: agent turn (helpers, capability calls,
 draft previews; charged to the agent's envelope); execution scope (a blueprint plugin's process;
-bounded by the scope's deadline and budget); inbound processing (for example transcribing a voice
-message before a turn; outside a turn charged to the channel plugin); admin job (admin-tools
+bounded by the scope's deadline and budget); inbound processing (a voice
+message before a turn; until routing names an agent it names the channel plugin, minutes metered under `default`; the
+agent's kill switch does not stop it, the instance halt refuses its next call, not a running one (no cancel signal),
+and its operation allowlist is `transcribe`, plus `embed` and `complete` for topic detection); admin job (admin-tools
 budget, `ADMIN_TOOLS_DAILY_MODEL_CALLS` 20,000 per day); maintenance run (only `embed`,
 `MAINTENANCE_DAILY_MODEL_CALLS` 200,000). "Never posts" is declared per kind (`effects`), not checked
-at run time. Known deviation: see [#2786](https://github.com/byte5ai/idaria/issues/2786). A blueprint plugin's `ctx.llm` runs only under an
+at run time. A blueprint plugin's `ctx.llm` runs only under an
 execution scope (`LlmScopeRequiredError`); a capability plugin's `ctx.llm` runs in the calling turn's
 context and, in a shielded turn, is masked and restored through the turn's privacy handle.
 *Source: ADR 0017; ADR 0165.*
 
 <a id="plg-11"></a>**PLG-11** — Raw model clients and provider pools are never granted to plugins;
 plugins reach models only through `ctx.llm`. Exceptions: model plugins, and bundled system functions,
-which build providers from `llmProviderPool@1`. Only model plugins hold model credentials. Known
-deviation: see [#2787](https://github.com/byte5ai/idaria/issues/2787).
+which build providers from `llmProviderPool@1`. Only model plugins hold model credentials: `ctx.llm` on
+a non-default provider comes from the kernel's provider pool, never the plugin's vault; no pool
+provider (no kernel key or OAuth login, not keyless) and `claude-cli` fail with
+`LlmServiceUnavailableError`. A descriptor cannot override the resolved model or clamped token cap
+([MOD-1](models.md#mod-1)).
+Tested by: `test/llmClassRefGate.test.ts` › never reads a provider key from the plugin's own vault (#2787, PLG-11) · refuses the subscription CLI as a ctx.llm backend, even when the pool could build it · concurrent first OpenAI calls share one provider build and both succeed
+Tested by: `test/llmProviderMinimaxQuirks.test.ts` › extraBody cannot override the model or the output-token cap
 *Source: ADR 0017; ADR 0165; ADR 0215.*
 
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets
 (`permissions.network.outbound`, including `$config.*` hosts), administrator targets (`host_list` in
 allowlist mode) and, optionally, `public-web` with the private-range blocklist, minus every endpoint of
-an installed model provider. It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
+an installed model provider except `localhost` names and private IP literals (a local model server shares its host;
+the permission alone decides, bypassing `ctx.llm`). It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
 is enforced from boot (`plugin.egress_refused`, reasons `model_provider`, `not_allowed`,
 `private_address`); redirects are checked hop by hop. Packages bundled in the image count as kernel
-code. Known deviation: see [#2788](https://github.com/byte5ai/idaria/issues/2788). Accepted: every model call site must map to a context;
+code. Accepted: the guard is a policy, not a boundary: a bundled copy of `fetch`, `undici` and raw
+`net`/`tls` sockets bypass it; for `public-web` only `ctx.http` checks the address a hostname resolves to, the
+others only literal addresses. Every model call site must map to a context;
 uncovered sites are listed at `GET /api/v1/admin/model-gateway`.
 *Source: ADR 0017.*
 
@@ -354,7 +364,7 @@ messages are German.
 plugin's id; everything else to the entry's `config`. Vault invariants: namespaced by plugin id, no
 handle crosses a namespace, values are never listed (only `listKeys`), uninstall purges the namespace.
 `ctx.secrets` offers `get`, `require` (`MissingSecretError`) and `keys`; `ctx.config` offers `get` and
-`require` (`MissingConfigError`). Known deviation: see [#2791](https://github.com/byte5ai/idaria/issues/2791). Runtime writes
+`require` (`MissingConfigError`). Runtime writes
 (`ctx.secrets` writes, `ctx.config.set` for declared non-secret fields) need
 `permissions.secrets.runtime_write` and stay in the plugin's namespace. OAuth is kernel-owned: the broker
 runs the code flow and stores tokens in the plugin's namespace, and no plugin code runs in the loop.

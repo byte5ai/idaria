@@ -18,7 +18,7 @@ export type {
 } from './neonKnowledgeGraph.js';
 export { runGraphMigrations } from './migrator.js';
 // SCRAM-only connections for every kernel pool when the process requires it
-// (`IDARIA_DB_REQUIRE_SCRAM=1`, set by the desktop shell). Core's own pools
+// (`IDARIA_DB_REQUIRE_SCRAM=1`, an administrator option, MEM-41). Core's own pools
 // take the same option.
 export {
   DB_REQUIRE_SCRAM_ENV,

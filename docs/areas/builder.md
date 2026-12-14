@@ -38,8 +38,7 @@ never re-rooted); `timeoutSeconds` is clamped down to `maxRunSeconds`.
 <a id="bld-3"></a>**BLD-3** — `execute` is registered only with `sandbox_execute_enabled === true` on the
 agent runtime plugin (default off). Before touching a sandbox it applies `defaultCommandPolicy()` (recursive
 `rm`, force-push, destructive SQL, fork bombs, pipe-to-shell). The dispatch-time `guardToolCommands` reads
-`TurnContextValue.commandPolicy`, which no kernel code sets, so only this floor applies. Known deviation:
-see [#2823](https://github.com/byte5ai/idaria/issues/2823). an
+`TurnContextValue.commandPolicy`, which no kernel code sets, so only this floor applies. An
 unresolvable policy, a `require_approval` decision and a command that cannot be fully normalised are
 refusals (there is no approval flow). `execute` declares no `writeCapabilities`; its effects are untyped and
 not deduplicated on replay. Stub tests assert the exact `docker` argv; real-container tests behind
@@ -74,7 +73,7 @@ next provision or sweep; an administrator can remove a persistent sandbox and it
 is Postgres with a graph pool, else memory. `publish()` reads the tree through the sandbox only
 (traversal-clamped, at most 2,000 files and depth 32, else `PublishTreeTooLargeError`, never truncated),
 records a new version, deploys it, and only then moves the pointer; a failed deploy leaves the version row
-and the pointer. Versions are immutable (`PublishStore` has no update or delete), numbered atomically per
+and the pointer. Publishing deploys the app and serves nothing ([BLD-7](#bld-7)). Versions are immutable (`PublishStore` has no update or delete), numbered atomically per
 `appId`, never deduplicated (`dirHash` is for audit). `rollbackTo` only flips the pointer to an existing
 version.
 *Source: ADR 0067.*
@@ -82,9 +81,11 @@ version.
 <a id="bld-7"></a>**BLD-7** — One container per `(appId, version)`, named deterministically (deploying an
 existing version is a no-op), with one Docker volume per `appId` at `/data` (`DATA_DIR`) kept across
 versions, image `node:20-alpine` with a Node entrypoint, a host port on `127.0.0.1` assigned by Docker, and
-the sandbox resource ceilings. Apps have no public route: the kernel mounts no gateway. The owner is the
-scope that published version 1 and always passes; other scopes need `publish:write:<appId>` (redeploy,
-rollback) or `publish:read:<appId>` (use) in the grant store; a denial wins; an unresolved lookup or a scope
+the sandbox resource ceilings. Apps have no route: the kernel has no gateway, so a published app is
+reachable only from the host. The owner is the scope that
+published version 1 and always passes; other scopes need `publish:write:<appId>` (redeploy, rollback)
+in the grant store, the only capability checked (`publish:read:<appId>` gates nothing while apps have
+no route); a denial wins; an unresolved lookup or a scope
 that is no principal is a denial. Accepted: old version containers are never stopped; a container that predates the resource limits keeps
 running without them until a new version replaces it; only a
 `personal:<userId>` scope can hold a grant (role grants resolve to nothing); without Postgres the version
@@ -137,7 +138,7 @@ sandbox`). Every stylesheet rule reads custom properties; the roles contract is
 `kernel/assets/plugin-ui/host-theme-roles.json` (version 1: colour roles, `--font-sans`, `--font-mono`,
 `--radius-*`, `--shadow-*`, `--harness-admin-max-width`, `--harness-admin-padding`; removing or renaming a
 role raises the version), each with a kernel fallback (`pluginUiHostThemeRoles.test.ts`), so a host setting
-none renders the Lume fallback. Ingest rejects a `style` attribute, a `<style>` element or an `<h1>` in
+none renders the kernel's fallback theme. Ingest rejects a `style` attribute, a `<style>` element or an `<h1>` in
 `ui/**/*.html` and `setAttribute('style', …)` in `ui/**/*.{js,mjs}` (`package.ui_markup`); a plugin UI
 renders no page title. `.harness-btn--primary` takes its text from `--accent-fg`.
 *Source: ADR 0066; ADR 0367.*
@@ -185,8 +186,9 @@ The manifest is signed: `canonicalSkillManifest` fixes `slug`, `name`, `ownerSco
 change breaks the signing format, locked by a byte-exact test); HMAC-SHA256 with a vault key under
 `core:skills`, kept separate from the session key, compared in constant time; promotion re-signs. `frontmatter.requiredCapabilities` is the one source of what a skill needs
 (malformed → `SkillManifestError`). An actor of kind `system` may not write skills (`403
-skill_promotion.automation_blocked`). The lifecycle transitions, personal owner assignment, name resolution
-and sharing exist in code without a caller. Accepted: any administrator may promote; rotating the key invalidates
+skill_promotion.automation_blocked`). The lifecycle transitions and personal owner assignment exist in
+the store without a production caller (the promotion tests use them to set a skill up); there is no
+name resolution across scopes and no skill sharing. Accepted: any administrator may promote; rotating the key invalidates
 every signature; `skills.slug` stays globally unique.
 *Source: ADR 0068.*
 
@@ -197,8 +199,9 @@ callback or client secret: GitHub device authorization with the public client id
 overrides), scope `public_repo`; the `device_code` stays on the server, one flow per administrator, polling at
 GitHub's interval. `POST /preview` lets the model rewrite the note into an English title and body; `POST
 /create` files it under the administrator's account. A diagnostics excerpt never reaches the model; it is
-redacted in full, tail-cut to 8 KB and appended collapsed. The administrator's note and the model's text get
-only mention, reference and HTML defanging. Known deviation: see [#2816](https://github.com/byte5ai/idaria/issues/2816).
+redacted in full, tail-cut to 8 KB and appended collapsed. The administrator's note is redacted (credentials, e-mail
+addresses and other PII, internal URLs, home paths) before it reaches the model, and the filed title and body get the
+same redaction, then mention, reference and HTML defanging.
 *Source: ADR 0069.*
 
 <a id="bld-16"></a>**BLD-16** — The Builder's `idaria_report_core_bug` drops what is the draft's own

@@ -146,7 +146,7 @@ const CASES: readonly Case[] = [
   { router: () => createChatSessionsRouter({ getStore: getFailing } as never), request: 'GET /sessions', code: 'internal_error', text: READ_FAILED_TEXT, extra: { error: 'internal_error' } },
   { router: () => createBuilderRouter({ store: failing, quota: failing }), request: 'GET /drafts', code: 'builder.list_failed', text: READ_FAILED_TEXT },
   { router: () => createBuilderRouter({ store: failing, quota: failing }), request: `POST /drafts/${UUID}/manifest-preview`, code: 'builder.manifest_preview_failed', text: READ_FAILED_TEXT },
-  { router: installRouter, request: `POST /drafts/${UUID}/install`, body: {}, code: 'builder.install_failed', text: CHANGE_FAILED_TEXT },
+  { router: installRouter, request: `POST /drafts/${UUID}/install`, body: { review: { fingerprint: 'a'.repeat(64), installed: { version: null, manifestFingerprint: null } } }, code: 'builder.install_failed', text: CHANGE_FAILED_TEXT },
   { router: installRouter, request: 'POST /drafts/from-installed/sample', code: 'builder.clone_failed', text: CHANGE_FAILED_TEXT },
   { router: () => createMemoryPromoteRouter({ store: failing }), request: 'GET /sample', code: 'audit_read_failed', text: READ_FAILED_TEXT, extra: { error: 'audit_read_failed' } },
   { router: () => createMemoryPurgeRouter({ store: failing } as never), request: 'POST /preview', body: { axis: 'agent', selector: 'sample' }, code: 'memory_purge_preview_failed', text: READ_FAILED_TEXT, extra: { error: 'memory_purge_preview_failed' } },

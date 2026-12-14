@@ -271,7 +271,7 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
     }
 
     if (!isValidLoginEmail(body.email)) {
-      res.status(400).json({ code: 'auth.setup_invalid_email' });
+      res.status(400).json({ code: 'auth.setup_invalid_email', message: 'enter a valid e-mail address' });
       return;
     }
     // The shared policy (ADR 0396), one code per reason. `too_long` matters

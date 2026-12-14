@@ -53,7 +53,6 @@ import {
   isDeprecatedMcpTransport,
   isMcpConfigEnvUnavailable,
   looksUnauthorized,
-  stdioEnvKeyRefusal,
   McpManager,
   mcpNativeToolName,
   mcpNativeToolNameCollision,
@@ -110,6 +109,7 @@ import {
 import {
   droppedStdioSecretKeys,
   isStdioSchemaRefusal,
+  storedStdioEnvKeyRefusal,
   validateStdioConfigSchema,
   type StdioSchemaRefusal,
 } from '../services/mcpStdioConfigSchema.js';
@@ -232,6 +232,9 @@ export interface AgentBuilderRouterOptions {
    *  is how the runtime `McpManager` in `index.ts` (a different instance, with
    *  a different auth provider) gets told to drop this server's too. */
   readonly onMcpServerChanged?: (serverId: string) => void;
+  /** #2903 — hands the kernel the close of the router's own MCP pool, which
+   *  the kernel's shutdown awaits beside the runtime pool's. */
+  readonly onShutdownCloseMcp?: (closeAll: () => Promise<void>) => void;
   /** ADR-0418 — the curated MCP catalog (plugin sources' `mcp-catalog.json`). */
   readonly mcpCatalog?: () => McpCuratedCatalog | undefined;
   /** ADR-0418 — published workflows with a step `mcp:<serverId>:*`, named in
@@ -574,6 +577,10 @@ export function createAgentBuilderRouter(
         : {}),
     },
   }));
+  // #2903 — the kernel's shutdown closes this pool too: stdio servers started by
+  // a Discover, test-call or Re-scan are child processes that would otherwise
+  // outlive the kernel.
+  options.onShutdownCloseMcp?.(() => mcp.closeAll());
   /** #1315 — the one actor rule for an audit row: users.id (uid claim) and the
    *  session email, not the knowledge-graph id. The sub only stands in when the
    *  session carries no email. */
@@ -4857,13 +4864,13 @@ export function mcpNode(s: McpServerRow) {
   };
 }
 
-/** #2529 — the stored stdio config keys `stdioEnvKeyRefusal` refuses, with why. */
+/** #2529 / #2906 — the stored stdio config keys the spawn check refuses, with why. */
 export function stdioRefusedEnvKeys(
-  s: Pick<McpServerRow, 'transport' | 'configSchema'>,
+  s: Pick<McpServerRow, 'transport' | 'configSchema' | 'endpoint'>,
 ): Array<{ key: string; reason: 'reserved' | 'invalid' }> {
   if (s.transport !== 'stdio') return [];
   return s.configSchema.flatMap((f) => {
-    const reason = stdioEnvKeyRefusal(f.key);
+    const reason = storedStdioEnvKeyRefusal(f.key, s.endpoint);
     return reason ? [{ key: f.key, reason }] : [];
   });
 }
