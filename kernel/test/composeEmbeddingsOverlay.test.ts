@@ -72,7 +72,7 @@ function run(stubs: Stubs): { status: number | null; stderr: string; ollama: str
   dirs.push(dir);
   const log = join(dir, 'calls.log');
   const counter = join(dir, 'count');
-  writeFileSync(counter, '0');
+  writeFileSync(counter, '');
   writeFileSync(
     join(dir, 'ollama'),
     [
@@ -81,8 +81,11 @@ function run(stubs: Stubs): { status: number | null; stderr: string; ollama: str
       'if [ "$1" = "list" ]; then',
       // exec: the deadline's kill must reach the process that hangs.
       ...(hangs ? ['  exec /bin/sleep 600'] : []),
-      `  n=$(cat "${counter}")`,
-      `  echo $((n + 1)) > "${counter}"`,
+      // One appended line per probe. The deadline may kill this stub at any
+      // point; a rewritten counter could then be left empty, and the next
+      // probe would read no number and report a server that answers.
+      `  n=$(($(wc -l < "${counter}")))`,
+      `  echo probe >> "${counter}"`,
       `  if [ "$n" -lt ${failures} ]; then echo "Error: could not connect to ollama server" >&2; exit 1; fi`,
       'fi',
       'exit 0',
