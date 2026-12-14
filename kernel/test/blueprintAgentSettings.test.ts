@@ -31,6 +31,7 @@ import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { AgentBlueprintSettingsStore } from '../src/platform/agentBlueprintSettingsStore.js';
 import { readBlueprintManifest } from '../src/plugins/blueprintManifest.js';
 import { createAdminAgentBlueprintSettingsRouter } from '../src/routes/adminAgentBlueprintSettings.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { registerBlueprint } from './_helpers/kernelBootHandles.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
@@ -152,6 +153,8 @@ describe('blueprint agent settings: route (#2066)', () => {
   const stored = new Map<string, Record<string, unknown>>();
   const audits: AuditEntryInput[] = [];
   let writes = 0;
+  /** ADR 0481 — set to make the next audit insert fail. */
+  let auditFails = false;
   let server: Server;
   let base = '';
   let dispose: () => void = () => {};
@@ -184,10 +187,20 @@ describe('blueprint agent settings: route (#2066)', () => {
       createAdminAgentBlueprintSettingsRouter({
         getAgent: (slug) => Promise.resolve(agents[slug]),
         getStore: () => store,
-        recordAudit: (entry) => {
+        recordAudit: (entry, tx) => {
+          if (auditFails) return Promise.reject(new Error('audit insert failed'));
+          assert.ok(tx, 'the audit row is written inside the step');
           audits.push(entry);
           return Promise.resolve();
         },
+        // The rollback puts the stored settings back as they were.
+        transaction: inMemoryTransaction(() => {
+          const snapshot = new Map([...stored].map(([k, v]) => [k, { ...v }]));
+          return () => {
+            stored.clear();
+            for (const [k, v] of snapshot) stored.set(k, v);
+          };
+        }),
       }),
     );
     server = await listenLoopback(app);
@@ -203,6 +216,18 @@ describe('blueprint agent settings: route (#2066)', () => {
     stored.clear();
     audits.length = 0;
     writes = 0;
+    auditFails = false;
+  });
+
+  it('ADR 0481 — an audit row that cannot be written: 500, the settings stay as they were', async () => {
+    stored.set('id-mara', { reminder_offsets_hours: [24] });
+    auditFails = true;
+    const res = await call('PUT', '/agents/mara/blueprint-settings', {
+      settings: { default_decision_method: 'consent', reminder_offsets_hours: null },
+    });
+    assert.equal(res.status, 500);
+    assert.deepEqual(stored.get('id-mara'), { reminder_offsets_hours: [24] });
+    assert.equal(audits.length, 0);
   });
 
   const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> => {

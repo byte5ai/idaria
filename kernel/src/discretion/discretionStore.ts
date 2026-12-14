@@ -11,6 +11,8 @@
 
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 import {
   EVERYONE,
   MAX_PERSISTED_LABELS,
@@ -261,10 +263,10 @@ export class DiscretionStore implements DiscretionPort {
 
   // ── administrator API ──────────────────────────────────────────────────────
 
-  async listReaderships(): Promise<IntegrationReadershipRow[]> {
+  async listReaderships(tx?: Transaction): Promise<IntegrationReadershipRow[]> {
     const pool = this.pool;
     if (!pool) return [];
-    const { rows } = await pool.query<ReadershipDbRow>(
+    const { rows } = await (tx?.db ?? pool).query<ReadershipDbRow>(
       'SELECT * FROM integration_readerships ORDER BY integration',
     );
     return rows.map(mapReadership);
@@ -274,10 +276,11 @@ export class DiscretionStore implements DiscretionPort {
     integration: string,
     input: IntegrationReadershipInput,
     actor: string,
+    tx?: Transaction,
   ): Promise<IntegrationReadershipRow> {
     const pool = this.pool;
     if (!pool) throw new Error('discretion store: no database');
-    const { rows } = await pool.query<ReadershipDbRow>(
+    const { rows } = await (tx?.db ?? pool).query<ReadershipDbRow>(
       `INSERT INTO integration_readerships
          (integration, sensitivity, readers, accepts_systems, accepts_classifications, updated_by)
        VALUES ($1, $2, $3::jsonb, $4, $5, $6)
@@ -298,17 +301,28 @@ export class DiscretionStore implements DiscretionPort {
         actor,
       ],
     );
-    await this.refresh();
+    if (!tx) await this.refresh();
     return mapReadership(rows[0] as ReadershipDbRow);
   }
 
-  async deleteReadership(integration: string): Promise<boolean> {
+  async deleteReadership(integration: string, tx?: Transaction): Promise<boolean> {
     const pool = this.pool;
     if (!pool) return false;
-    const { rowCount } = await pool.query('DELETE FROM integration_readerships WHERE integration = $1', [
+    const { rowCount } = await (tx?.db ?? pool).query('DELETE FROM integration_readerships WHERE integration = $1', [
       integration,
     ]);
-    await this.refresh();
+    if (!tx) await this.refresh();
     return (rowCount ?? 0) > 0;
+  }
+
+  /**
+   * ADR 0481 — the snapshot reads the table, so a readership written inside
+   * a step (`tx` handed to upsert/delete) is not refreshed there: the caller
+   * awaits this once the step has committed, before it answers, so no turn
+   * after the answer reads the old readership. Without `tx` the write
+   * refreshes itself, as before.
+   */
+  async refreshReaderships(): Promise<void> {
+    await this.refresh();
   }
 }

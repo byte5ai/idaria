@@ -21,6 +21,8 @@ import {
   type RoomAccessRoomView,
   type RoomAccessUncovered,
 } from './roomAccessStore.js';
+import type { Queryable, Transaction } from '../platform/transaction.js';
+
 import { StoreNotReadyError } from './storeNotReady.js';
 
 export interface TeamEdge {
@@ -287,46 +289,31 @@ export class AgentTeamStore {
    * and only when an edge is inserted: a refused or no-op add moves no
    * revision, and a revision conflict writes no edge. `revision` is then the
    * claimed revision.
+   *
+   * ADR 0481 — with `tx` the statements join the caller's step (no BEGIN or
+   * COMMIT of their own); a refused add then throws and the step rolls back,
+   * the clean-up of dead edges with it.
    */
   async addMember(
     leadAgentId: string,
     memberAgentId: string,
     createdBy: string,
     options: AddMemberOptions = {},
+    tx?: Transaction,
   ): Promise<AddMemberResult> {
+    if (tx) {
+      const outcome = await this.addMemberOn(tx.db, leadAgentId, memberAgentId, createdBy, options);
+      if (outcome.refused) throw outcome.refused;
+      return outcome.result;
+    }
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      // Serialise team writes: the cycle check reads the whole relation.
-      await client.query(`SELECT pg_advisory_xact_lock(hashtext('agent_team_members'))`);
-      await client.query(
-        `DELETE FROM agent_team_members e WHERE NOT (${LIVE_EDGE})`,
-      );
-      const { rows: all } = await client.query<EdgeDbRow>(
-        `SELECT ${EDGE_COLUMNS} FROM agent_team_members e`,
-      );
-      const existing = all.find((row) => row.lead_agent_id === leadAgentId && row.member_agent_id === memberAgentId);
-      if (existing) {
-        await client.query('COMMIT');
-        return { edge: mapEdge(existing), created: false };
-      }
-      if (closesTeamCycle(leadsByMember(all.map(mapEdge)), leadAgentId, memberAgentId)) {
-        await client.query('COMMIT');
-        throw new TeamMembershipError('team_cycle', 'the agent is above this lead already; a team cannot contain its own lead');
-      }
-      const revision = options.claimTeamRevision
-        ? await claimConfigRevisionWith(client, leadAgentId, 'team', options.claimTeamRevision.expected)
-        : undefined;
-      const { rows } = await client.query<EdgeDbRow>(
-        `INSERT INTO agent_team_members AS e (lead_agent_id, member_agent_id, created_by)
-         VALUES ($1, $2, $3)
-         RETURNING ${EDGE_COLUMNS}`,
-        [leadAgentId, memberAgentId, createdBy],
-      );
-      const row = rows[0];
-      if (!row) throw new Error('agent team store: insert returned no row');
+      const outcome = await this.addMemberOn(client, leadAgentId, memberAgentId, createdBy, options);
+      // A refused add keeps the clean-up of dead edges: commit, then refuse.
       await client.query('COMMIT');
-      return { edge: mapEdge(row), created: true, ...(revision !== undefined ? { revision } : {}) };
+      if (outcome.refused) throw outcome.refused;
+      return outcome.result;
     } catch (err) {
       if (!(err instanceof TeamMembershipError)) await client.query('ROLLBACK').catch(() => undefined);
       throw err;
@@ -335,9 +322,46 @@ export class AgentTeamStore {
     }
   }
 
+  /** The statements of {@link addMember} on an open transaction. */
+  private async addMemberOn(
+    db: Queryable,
+    leadAgentId: string,
+    memberAgentId: string,
+    createdBy: string,
+    options: AddMemberOptions,
+  ): Promise<{ result: AddMemberResult; refused?: undefined } | { refused: TeamMembershipError; result?: undefined }> {
+    // Serialise team writes: the cycle check reads the whole relation.
+    await db.query(`SELECT pg_advisory_xact_lock(hashtext('agent_team_members'))`);
+    await db.query(
+      `DELETE FROM agent_team_members e WHERE NOT (${LIVE_EDGE})`,
+    );
+    const { rows: all } = await db.query<EdgeDbRow>(
+      `SELECT ${EDGE_COLUMNS} FROM agent_team_members e`,
+    );
+    const existing = all.find((row) => row.lead_agent_id === leadAgentId && row.member_agent_id === memberAgentId);
+    if (existing) return { result: { edge: mapEdge(existing), created: false } };
+    if (closesTeamCycle(leadsByMember(all.map(mapEdge)), leadAgentId, memberAgentId)) {
+      return {
+        refused: new TeamMembershipError('team_cycle', 'the agent is above this lead already; a team cannot contain its own lead'),
+      };
+    }
+    const revision = options.claimTeamRevision
+      ? await claimConfigRevisionWith(db, leadAgentId, 'team', options.claimTeamRevision.expected)
+      : undefined;
+    const { rows } = await db.query<EdgeDbRow>(
+      `INSERT INTO agent_team_members AS e (lead_agent_id, member_agent_id, created_by)
+       VALUES ($1, $2, $3)
+       RETURNING ${EDGE_COLUMNS}`,
+      [leadAgentId, memberAgentId, createdBy],
+    );
+    const row = rows[0];
+    if (!row) throw new Error('agent team store: insert returned no row');
+    return { result: { edge: mapEdge(row), created: true, ...(revision !== undefined ? { revision } : {}) } };
+  }
+
   /** Remove one member from one team. Returns the removed edge, if any. */
-  async removeMember(leadAgentId: string, memberAgentId: string): Promise<TeamEdge | undefined> {
-    const { rows } = await this.pool.query<EdgeDbRow>(
+  async removeMember(leadAgentId: string, memberAgentId: string, tx?: Transaction): Promise<TeamEdge | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<EdgeDbRow>(
       `DELETE FROM agent_team_members e
         WHERE e.lead_agent_id = $1 AND e.member_agent_id = $2
         RETURNING ${EDGE_COLUMNS}`,
@@ -350,8 +374,8 @@ export class AgentTeamStore {
    * The agent leaves service (soft delete): its team and its membership end.
    * Returns the removed edges, for the audit.
    */
-  async removeAgent(agentId: string): Promise<readonly TeamEdge[]> {
-    const { rows } = await this.pool.query<EdgeDbRow>(
+  async removeAgent(agentId: string, tx?: Transaction): Promise<readonly TeamEdge[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<EdgeDbRow>(
       `DELETE FROM agent_team_members e
         WHERE e.lead_agent_id = $1 OR e.member_agent_id = $1
         RETURNING ${EDGE_COLUMNS}`,
@@ -638,8 +662,9 @@ export class AgentTeamStore {
     chatId: string,
     agentId: string,
     result: RoomAccessResult,
+    tx?: Transaction,
   ): Promise<void> {
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `UPDATE chat_agent_presence
           SET room_access_outcome = $4, room_access_detail = $5, room_access_covered = $6,
               room_access_not_covered = $7, room_access_uncovered = $8::jsonb, room_access_at = now()

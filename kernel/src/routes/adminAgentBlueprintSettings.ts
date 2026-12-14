@@ -19,6 +19,7 @@ import {
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import type { AgentBlueprintSettingsStore } from '../platform/agentBlueprintSettingsStore.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 
 export interface BlueprintSettingFieldDto {
   readonly key: string;
@@ -39,7 +40,13 @@ export interface BlueprintSettingsDto {
 export interface AdminAgentBlueprintSettingsDeps {
   readonly getAgent: (slug: string) => Promise<{ readonly id: string; readonly blueprint?: string } | undefined>;
   readonly getStore: () => AgentBlueprintSettingsStore | undefined;
-  readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
+  /** `tx` = the step the audit row commits with (ADR 0481); a failure must throw. */
+  readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /**
+   * ADR 0481 (AUT-59) — the settings and their audit row commit together.
+   * Absent (no database seam) = they are written one after the other.
+   */
+  readonly transaction?: RunInTransaction;
   readonly log?: (message: string) => void;
 }
 
@@ -113,20 +120,28 @@ export function createAdminAgentBlueprintSettingsRouter(deps: AdminAgentBlueprin
         res.status(422).json({ error: 'invalid_blueprint_settings', issues: checked.issues });
         return;
       }
-      const before = dto(agent, await store.get(agent.id)).values;
-      const stored = await store.merge(agent.id, checked.settings);
-      if (!stored) {
+      // ADR 0481 — the read it diffs against, the merge and the audit row:
+      // one step. An audit row that cannot be written leaves the settings
+      // as they were.
+      const work = async (tx: Transaction | undefined): Promise<BlueprintSettingsDto | undefined> => {
+        const before = dto(agent, await store.get(agent.id, tx)).values;
+        const stored = await store.merge(agent.id, checked.settings, tx);
+        if (!stored) return undefined;
+        const now = dto(agent, stored);
+        await deps.recordAudit?.({
+          actor: auditActorFromRequest(req),
+          action: 'agent.blueprint_settings_change',
+          target: `agent:${agent.id}`,
+          before,
+          after: now.values,
+        }, tx);
+        return now;
+      };
+      const after = deps.transaction ? await deps.transaction(work) : await work(undefined);
+      if (!after) {
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const after = dto(agent, stored);
-      await deps.recordAudit?.({
-        actor: auditActorFromRequest(req),
-        action: 'agent.blueprint_settings_change',
-        target: `agent:${agent.id}`,
-        before,
-        after: after.values,
-      });
       res.json(after);
     } catch (err) {
       deps.log?.(`[blueprint-settings] write failed: ${err instanceof Error ? err.message : String(err)}`);

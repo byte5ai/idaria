@@ -12,6 +12,7 @@ import { asChannelKeyOf, isOwnBotAuthor } from './ownBot.js';
 import { namesChatByRetiredKey, retiredEventChatKeyMessage } from './retiredEventPayloadKey.js';
 import { validateTriggerRequest, type TriggerEnvelope, type TriggerLimits } from './triggerPolicy.js';
 import { eventOccurrenceKey, firstDue, nextDue, runsUntil } from './triggerSchedule.js';
+import type { Transaction } from '../platform/transaction.js';
 import { spendMonth, type CreateResult, type TriggerStore } from './triggerStore.js';
 import type {
   DataActionSpec,
@@ -187,20 +188,21 @@ export class TriggerService {
     return ended;
   }
 
-  async end(id: string, reason: TriggerEndReason, detail: Record<string, unknown> = {}): Promise<boolean> {
-    return this.deps.store.end(id, reason, detail);
+  /** ADR 0481 — `tx` on these three = the administrator's step they belong to. */
+  async end(id: string, reason: TriggerEndReason, detail: Record<string, unknown> = {}, tx?: Transaction): Promise<boolean> {
+    return this.deps.store.end(id, reason, detail, tx);
   }
 
-  async pause(id: string, reason: 'owner' | 'admin', by: string): Promise<Trigger | undefined> {
-    return this.deps.store.pause(id, reason, { by });
+  async pause(id: string, reason: 'owner' | 'admin', by: string, tx?: Transaction): Promise<Trigger | undefined> {
+    return this.deps.store.pause(id, reason, { by }, tx);
   }
 
-  async resume(id: string, by: string): Promise<Trigger | undefined> {
-    const t = await this.deps.store.get(id);
+  async resume(id: string, by: string, tx?: Transaction): Promise<Trigger | undefined> {
+    const t = await this.deps.store.get(id, tx);
     if (!t) return undefined;
     const now = this.now();
     const due = t.kind === 'wake_at' ? (t.fireAt && t.fireAt > now ? t.fireAt : now) : t.kind === 'wake_every' ? nextDue(t, now, now) : undefined;
-    return this.deps.store.resume(id, due, by);
+    return this.deps.store.resume(id, due, by, tx);
   }
 
   /** Move the deadline, within the caps measured from now. */

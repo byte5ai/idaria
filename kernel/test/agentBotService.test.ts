@@ -23,6 +23,7 @@ import {
   type AgentBotRecord,
   type AgentBotStore,
 } from '../src/platform/agentBotStore.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const TOKEN = '7000000001:AAH-very-secret-token';
 const MIRA = { id: 'a-mira', slug: 'mira', name: 'Mira' };
@@ -314,5 +315,64 @@ describe('credential helpers', () => {
 
   it('scrubCredentials removes every credential value', () => {
     assert.equal(scrubCredentials(`a ${TOKEN} b ${TOKEN}`, { t: TOKEN }), 'a [redacted] b [redacted]');
+  });
+});
+
+describe('agent bots — one step with the audit row (ADR 0481)', () => {
+  function stepHarness() {
+    const provider = telegram();
+    const store = memoryStore();
+    let reloads = 0;
+    const service = createAgentBotService({
+      providers: { get: (t) => (t === provider.channelType ? provider : undefined), types: () => [provider.channelType] },
+      store,
+      // The rollback puts the rows back as they were.
+      transaction: inMemoryTransaction(() => {
+        const rows = [...store.rows];
+        return () => {
+          store.rows = rows;
+        };
+      }),
+      reload: () => {
+        reloads += 1;
+        return Promise.resolve();
+      },
+      log: () => undefined,
+    });
+    return { service, store, provider, reloads: () => reloads };
+  }
+
+  it('an audit row that cannot be written: no row, the started bot is stopped again, no reload', async () => {
+    const h = stepHarness();
+    await assert.rejects(
+      h.service.provision(MIRA, 'telegram', { bot_token: TOKEN }, () => Promise.reject(new Error('audit insert failed'))),
+      /audit insert failed/,
+    );
+    assert.deepEqual(h.store.rows, []);
+    assert.deepEqual(h.provider.released, ['tg:7000000001']);
+    assert.equal(h.reloads(), 0);
+  });
+
+  it('removal: an audit row that cannot be written keeps the row and does not reload', async () => {
+    const h = stepHarness();
+    await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN });
+    const reloadsBefore = h.reloads();
+    await assert.rejects(
+      h.service.remove(MIRA, 'telegram', () => Promise.reject(new Error('audit insert failed'))),
+      /audit insert failed/,
+    );
+    assert.equal(h.store.rows.length, 1);
+    assert.equal(h.reloads(), reloadsBefore);
+  });
+
+  it('the audit row gets the step and the stored record', async () => {
+    const h = stepHarness();
+    const seen: { tx: boolean; key: string }[] = [];
+    const result = await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN }, (tx, record) => {
+      seen.push({ tx: tx !== undefined, key: record.channelKey });
+      return Promise.resolve();
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(seen, [{ tx: true, key: 'tg:7000000001' }]);
   });
 });

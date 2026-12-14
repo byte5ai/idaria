@@ -11,6 +11,8 @@
 import type { Pool } from 'pg';
 
 import { liveAgentRow } from '@idaria/orchestrator';
+import type { Transaction } from '../platform/transaction.js';
+
 import { StoreNotReadyError } from './storeNotReady.js';
 
 /**
@@ -162,9 +164,9 @@ export class RoomAccessStore {
   }
 
   /** The open rows of an agent in a room (`agentId` undefined: of every agent). */
-  async openIn(place: RoomAccessPlace, agentId?: string): Promise<readonly RoomAccessRow[]> {
+  async openIn(place: RoomAccessPlace, agentId?: string, tx?: Transaction): Promise<readonly RoomAccessRow[]> {
     if (place.rooms.length === 0) return [];
-    const { rows } = await this.pool.query<RoomAccessDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<RoomAccessDbRow>(
       `SELECT ${COLUMNS} FROM chat_room_access
         WHERE channel_type = $1 AND (scope_id = ANY($2::text[]) OR chat_id = ANY($2::text[]))
           AND ($3::uuid IS NULL OR agent_id = $3) AND ended_at IS NULL
@@ -189,11 +191,11 @@ export class RoomAccessStore {
   /**
    * Cover these people in one statement (a room may hold hundreds): a new
    * row, or a row that ended or was given by somebody else taken over by this
-   * giver. Returns the rows as stored.
+   * giver. Returns the rows as stored. `tx` = the step it belongs to (ADR 0481).
    */
-  async cover(inputs: readonly RoomAccessInput[]): Promise<readonly RoomAccessRow[]> {
+  async cover(inputs: readonly RoomAccessInput[], tx?: Transaction): Promise<readonly RoomAccessRow[]> {
     if (inputs.length === 0) return [];
-    const { rows } = await this.pool.query<RoomAccessDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<RoomAccessDbRow>(
       `INSERT INTO chat_room_access (channel_type, chat_id, scope_id, agent_id, principal, given_by, how, source)
        SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::uuid[], $5::text[], $6::text[], $7::text[], $8::text[])
        ON CONFLICT (channel_type, chat_id, agent_id, principal, source) DO UPDATE
@@ -225,9 +227,10 @@ export class RoomAccessStore {
     reason: string,
     principals?: readonly string[],
     source?: RoomAccessSource,
+    tx?: Transaction,
   ): Promise<readonly RoomAccessRow[]> {
     if (place.rooms.length === 0 || (principals !== undefined && principals.length === 0)) return [];
-    const { rows } = await this.pool.query<RoomAccessDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<RoomAccessDbRow>(
       `UPDATE chat_room_access
           SET ended_at = now(), end_reason = $5, updated_at = now()
         WHERE channel_type = $1 AND (scope_id = ANY($2::text[]) OR chat_id = ANY($2::text[]))

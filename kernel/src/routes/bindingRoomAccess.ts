@@ -8,6 +8,7 @@
 import type { Request } from 'express';
 
 import { auditActorFromRequest, type AuditActor } from '../auth/adminAuditLog.js';
+import type { Transaction } from '../platform/transaction.js';
 import { requestPrincipal } from './managementLayer.js';
 
 /** What a binding came to, as the route answers it (`roomAccess`). */
@@ -25,7 +26,18 @@ export interface BindingRoomAccess {
     admin: string | undefined,
     actor: AuditActor,
   ): Promise<BindingRoomAccessResult>;
-  onUnbound(channelType: string, chatId: string, agentId: string, actor: AuditActor): Promise<void>;
+  /**
+   * `tx` = the step of the binding change (ADR 0481). With it, the answer may
+   * be the index reload that starts at that step's commit; the caller awaits
+   * it before it answers.
+   */
+  onUnbound(
+    channelType: string,
+    chatId: string,
+    agentId: string,
+    actor: AuditActor,
+    tx?: Transaction,
+  ): Promise<(() => Promise<void>) | undefined | void>;
 }
 
 /**
@@ -50,21 +62,32 @@ export async function giveBoundRoom(
   }
 }
 
-/** The binding of (channelType, channelKey) no longer names `agentId`. Logged on failure. */
+/**
+ * The binding of (channelType, channelKey) no longer names `agentId`. Logged
+ * on failure. ADR 0481 — with `tx` it is part of the binding change's step:
+ * a failure fails the step (a swallowed error would leave the step aborted),
+ * and the answer is the room-access index reload the caller awaits after the
+ * commit and before it answers.
+ */
 export async function endBoundRoom(
   access: BindingRoomAccess | undefined,
   req: Request,
   channelType: string,
   channelKey: string,
   agentId: string,
-): Promise<void> {
-  if (!access) return;
+  tx?: Transaction,
+): Promise<(() => Promise<void>) | undefined> {
+  if (!access) return undefined;
+  if (tx) {
+    return (await access.onUnbound(channelType, channelKey, agentId, auditActorFromRequest(req), tx)) ?? undefined;
+  }
   try {
     await access.onUnbound(channelType, channelKey, agentId, auditActorFromRequest(req));
   } catch (err) {
     // The router also checks the binding on every turn, so nothing stays open.
     console.error('[room-access] could not end the access of a binding:', err instanceof Error ? err.message : err);
   }
+  return undefined;
 }
 
 /** The route's additive answer field. */
