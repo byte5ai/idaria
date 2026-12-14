@@ -22,7 +22,7 @@ import { Pool } from 'pg';
 import { AdminAuditLog } from '../../src/auth/adminAuditLog.js';
 import { PlatformSettingsStore, SETTING_AUTH_ACTIVE_PROVIDERS } from '../../src/auth/platformSettings.js';
 import { UserStore } from '../../src/auth/userStore.js';
-import { withTransaction } from '../../src/platform/transaction.js';
+import { TransactionAbortedError, withTransaction } from '../../src/platform/transaction.js';
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -139,6 +139,21 @@ describe('a change and its audit row against a real Postgres', { skip: !pgAvaila
       /admin_audit insert blocked/,
     );
     assert.equal(await count('users'), 1);
+  });
+
+  it('a failed statement caught inside the step does not pass as a commit', async () => {
+    await assert.rejects(
+      withTransaction(pool, async (tx) => {
+        await users.create(
+          { email: 'swallowed@example.com', provider: 'local', providerUserId: 'swallowed@example.com', passwordHash: OLD_HASH },
+          tx,
+        );
+        await tx.db.query('SELECT * FROM no_such_table').catch(() => undefined);
+      }),
+      TransactionAbortedError,
+    );
+    assert.equal(await count('users'), 0);
+    assert.equal(changes, 0);
   });
 
   it('a blocked audit insert leaves the stored provider set as it was', async () => {

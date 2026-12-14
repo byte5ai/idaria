@@ -9,12 +9,14 @@ import { describe, it } from 'node:test';
 
 import type { PoolClient } from 'pg';
 
-import { withTransaction, type TransactionPool } from '../../src/platform/transaction.js';
+import { TransactionAbortedError, withTransaction, type TransactionPool } from '../../src/platform/transaction.js';
 
 interface FakeClient {
   statements: string[];
   released: Array<Error | boolean | undefined>;
   failOn?: string;
+  /** What Postgres reports for COMMIT; `ROLLBACK` after a failed statement. */
+  commitCommand?: string;
 }
 
 function fakePool(client: FakeClient): TransactionPool & { connects: number } {
@@ -26,7 +28,8 @@ function fakePool(client: FakeClient): TransactionPool & { connects: number } {
         query: (text: string) => {
           client.statements.push(text);
           if (client.failOn === text) return Promise.reject(new Error(`${text} failed`));
-          return Promise.resolve({ rows: [], rowCount: 0 });
+          const command = text === 'COMMIT' ? (client.commitCommand ?? 'COMMIT') : text.split(' ')[0];
+          return Promise.resolve({ rows: [], rowCount: 0, command });
         },
         release: (err?: Error | boolean) => {
           client.released.push(err);
@@ -83,6 +86,20 @@ describe('withTransaction', () => {
       /COMMIT failed/,
     );
     assert.deepEqual(client.statements, ['BEGIN', 'INSERT a', 'COMMIT', 'ROLLBACK']);
+    assert.equal(ran, false);
+  });
+
+  it('reports a COMMIT that Postgres turned into a ROLLBACK as a failure, and runs no effect', async () => {
+    const client: FakeClient = { statements: [], released: [], commitCommand: 'ROLLBACK' };
+    let ran = false;
+    await assert.rejects(
+      withTransaction(fakePool(client), async (tx) => {
+        // A store that caught its own failed statement: the transaction is aborted.
+        await tx.db.query('SELECT swallowed');
+        tx.afterCommit(() => { ran = true; });
+      }),
+      TransactionAbortedError,
+    );
     assert.equal(ran, false);
   });
 

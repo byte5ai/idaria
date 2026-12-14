@@ -65,7 +65,14 @@ export async function withTransaction<T>(
           effects.push(effect);
         },
       });
-      await client.query('COMMIT');
+      // Postgres answers COMMIT on an aborted transaction with a ROLLBACK
+      // instead of an error: a statement that failed inside `work` and was
+      // caught there would otherwise turn into a silent rollback reported as
+      // success.
+      const committed = await client.query('COMMIT');
+      if (committed.command === 'ROLLBACK') {
+        throw new TransactionAbortedError();
+      }
     } catch (err) {
       await client.query('ROLLBACK').catch((rollbackErr: unknown) => {
         broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
@@ -85,6 +92,17 @@ export async function withTransaction<T>(
     }
   }
   return result;
+}
+
+/**
+ * The step's COMMIT rolled back: a statement inside it had failed and its
+ * error was caught before it reached `withTransaction`. Nothing was written.
+ */
+export class TransactionAbortedError extends Error {
+  constructor() {
+    super('the transaction was aborted by an earlier failed statement; nothing was committed');
+    this.name = 'TransactionAbortedError';
+  }
 }
 
 /** `withTransaction` bound to one pool, for a router's dependencies. */
