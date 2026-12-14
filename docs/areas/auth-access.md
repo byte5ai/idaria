@@ -119,8 +119,8 @@ refused, `crm_connection_changed`); writes follow no redirect, and a redirect an
 whose entries are all local (`localhost`, `127.0.0.0/8`, `::1`, `host.docker.internal`, a dotless name; a statement
 about the name) refuses a write when the CRM host equals the main connection's host, port ignored (loopback aliases are
 one host; an unreadable main URL fails closed); a non-local entry is production. `idaria-dev` lists local hosts only.
-The plugin logs one line per executed, refused and expired write (agent, principal, operation; executed lines with
-record id and host), never field values or note text. Known deviation: see [#2850](https://github.com/byte5ai/idaria/issues/2850). Accepted: the host list is
+The plugin logs one line per executed, refused and expired write (agent, principal, operation, record id and host where
+known, `-` otherwise), never field values or note text. Accepted: the host list is
 names and pins no address or certificate.
 *Source: ADR 0421 (rules 6, 7).*
 Tested by: `idaria-integration-odoo: tests/crmScope.test.ts` › never runs a write method in the CRM scope · odoo_query (main connection) does not route into the CRM scope · schema without the CRM connection lists no CRM-only model

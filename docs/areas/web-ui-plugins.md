@@ -21,7 +21,7 @@ the same system), `network_rate_limit_per_minute`, `permissions.turn_uploads` (m
 wizard). Where a package is installed or uploaded, the UI carries the trust sentence: a plugin runs in the kernel
 process with the kernel's rights, and the kernel cannot tell a foreign package from byte5's. The UI's server-side
 fetches to the kernel give up after 10 s (`RSC_FETCH_TIMEOUT_MS`), above the kernel's source index deadline (5 s,
-cap 8 s). Known deviation: see [#2926](https://github.com/byte5ai/idaria/issues/2926).
+cap 8 s).
 *Source: ADR 0001; ADR 0044; ADR 0046; ADR 0047; ADR 0051; ADR 0167; ADR 0395; ADR 0407; ADR 0411; ADR 0415; ADR 0416;
 ADR 0418; ADR 0423.*
 
@@ -53,8 +53,8 @@ warnings `plugin_data_undeclared`, `plugin_count_failed`, `plugin_data_busy`, `p
 *Source: ADR 0425; ADR 0426; ADR 0441.*
 
 <a id="wui-20"></a>**WUI-20** — A setup field of type `mcp_server` is a picker of connected servers, narrowed to the
-field's `catalog_id` when it states one; nobody types an id, and without a matching server the picker links to the
-connect wizard. Known deviation: see [#2928](https://github.com/byte5ai/idaria/issues/2928).
+field's `catalog_id` when it states one and offering every connected server when it states none; nobody types an id,
+and without a matching server the picker links to the connect wizard.
 *Source: ADR 0418.*
 
 ## The plugin UI host
@@ -69,7 +69,7 @@ alias `admin-ui.css` itself: the kernel's sheet, then its host theme, which sets
 `:root, :root[data-palette]` with `light-dark()` values and sets `--harness-admin-max-width: none`; its fonts come from
 the host's own origin, so they pass the bundle CSP `font-src 'self'`. The host frame shows the page title and the
 disclosure; a plugin UI renders no title of its own. Bundle serving, the stylesheet and its drift check are
-[BLD-10](builder.md#bld-10). Known deviation: see [#2929](https://github.com/byte5ai/idaria/issues/2929).
+[BLD-10](builder.md#bld-10). A test pins the frame's `sandbox` to exactly `allow-same-origin allow-scripts allow-forms`.
 *Source: ADR 0066; ADR 0367.*
 
 ## Builder workspace
@@ -81,7 +81,7 @@ is unavailable. The Publish gate counts a missing test credential as such, not a
 preview turn renders a localized system notice from the `declined` outcome, live (`turn_declined`) and on replay
 (`status: 'declined'`); no localized text is stored. The setup editor edits field text (label, help) in the current UI
 locale and keeps an existing translation in the other locale (`label_localized`, `help_localized`); the workspace
-commits text on blur. Known deviation: see [#2930](https://github.com/byte5ai/idaria/issues/2930).
+commits text on blur.
 *Source: ADR 0230; ADR 0236; ADR 0237; ADR 0239.*
 
 ## Language
@@ -91,9 +91,10 @@ commits text on blur. Known deviation: see [#2930](https://github.com/byte5ai/id
 with a fixed locale or zone (`useFormatter()`). Catalogues are JSON files per namespace and locale
 (`messages/{de,en}/<ns>.json`) with the same keys, edited in pull requests, no translation service. Locale resolution:
 the `NEXT_LOCALE` cookie, then `Accept-Language` (off with `WEB_AUTO_DETECT_LOCALE=false`), then `DEFAULT_LOCALE`. CI
-runs `i18n:check` (namespaces, missing and extra keys, empty or non-string values). Named exceptions, not precedents:
+runs `i18n:check` (namespaces, missing and extra keys, empty or non-string values, and parity with the German source:
+the same ICU arguments with matching types and the same rich tags; an unreadable message fails). Named exceptions, not precedents:
 `global-error.tsx` has fixed text in both languages (the intl provider may be what failed), and personality, tool and
 prompt templates are agent content, not UI chrome. Notices the client renders itself follow the UI language, not the
-message language. Known deviation: see [#2931](https://github.com/byte5ai/idaria/issues/2931). The manifest string rules are
+message language. The manifest string rules are
 [PLG-39](plugin-platform-services.md#plg-39).
 *Source: ADR 0159; ADR 0332.*
