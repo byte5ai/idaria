@@ -113,7 +113,7 @@ export function parseTrustedProxies(raw: string): TrustedProxySetting {
  * Why the value is refused, or `undefined` when it is accepted. The config
  * schema reports this text, so the boot error names the actual cause (a hop
  * count, a /0 block, too many entries, a malformed entry) rather than one
- * message for all of them (AUT-40, #2969).
+ * message for all of them (AUT-40).
  */
 export function trustedProxyListProblem(raw: string): string | undefined {
   try {
