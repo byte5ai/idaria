@@ -29,8 +29,9 @@ import {
  *   - `embedding_dimensions` NO default — derived from the known-model table
  *     (nomic-embed-text 768, mxbai-embed-large 1024, bge-m3 1024, all-minilm
  *     384) and published as provider metadata for the KG dimension gate
- *     (#440). Required only for a model we have not verified; an unverified
- *     model without it publishes a client WITHOUT metadata, which is the
+ *     (#440). For a model we have not verified and no configured value, the
+ *     width is measured with one probe embedding at activation (#2834); only
+ *     when that probe fails is the client published WITHOUT metadata, the
  *     pre-#440 behaviour rather than a silent switch to FTS-only.
  *
  * Empty `ollama_base_url` → plugin activates without publishing a
@@ -90,18 +91,22 @@ export async function activate(
       },
     };
   }
+  let dimensions =
+    resolution.kind === 'resolved' ? resolution.dimensions : undefined;
   if (resolution.kind === 'unknown') {
-    // Pre-#440 behaviour, deliberately: the client is published WITHOUT
-    // metadata, the KG gate reports 'unknown-provider' and leaves writes
-    // exactly as they were. Refusing outright would silently switch existing
-    // deployments running a custom Ollama model to FTS-only on upgrade.
+    // #2834 — measure the width with one probe embedding instead of guessing:
+    // the vector Ollama returns is the width this model writes. A failed probe
+    // (sidecar not up yet, model not pulled) keeps the pre-#440 behaviour:
+    // the client is published WITHOUT metadata and the KG gate reports
+    // 'unknown-provider', rather than switching the deployment to FTS-only.
+    dimensions = await probeDimensions(baseUrl, model, timeoutMs);
     ctx.log(
-      `[harness-embeddings] vector size of model '${model}' is not known here — set embedding_dimensions so the knowledge-graph dimension gate (#440) can protect the corpus; publishing without provider metadata for now`,
+      dimensions === undefined
+        ? `[harness-embeddings] vector size of model '${model}' is not known here and the probe embedding failed — set embedding_dimensions so the knowledge-graph dimension gate (#440) can protect the corpus; publishing without provider metadata for now`
+        : `[harness-embeddings] vector size of model '${model}' measured by a probe embedding: ${String(dimensions)}`,
     );
   }
 
-  const dimensions =
-    resolution.kind === 'resolved' ? resolution.dimensions : undefined;
   const raw: EmbeddingClient = createEmbeddingClient({
     baseUrl,
     model,
@@ -121,6 +126,16 @@ export async function activate(
       dispose();
     },
   };
+}
+
+/** #2834 — the width of one probe embedding; `undefined` when the probe fails. */
+async function probeDimensions(baseUrl: string, model: string, timeoutMs: number): Promise<number | undefined> {
+  try {
+    const vector = await createEmbeddingClient({ baseUrl, model, timeoutMs }).embed('dimension probe');
+    return vector.length > 0 ? vector.length : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** `undefined` when absent or not a positive integer — never a guess. */
