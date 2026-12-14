@@ -30,7 +30,9 @@ Tested by: `test/agentRuntime/pluginToolsReadyGate.test.ts`
 (the kernel writes no copy). `rejected` counts only with a `cause` of `http_401`, `http_403_auth` or
 `protocol_auth_failure`; without one it becomes `inconclusive` (`unexplained_rejection`). Plugins classify HTTP
 with `classifyHttpAuthFailure(status, body)` from `@idaria/plugin-api`. `runConnectionProbe` runs it after a
-successful activation without awaiting it, bounded by 5 s (`CONNECTION_PROBE_TIMEOUT_MS`); a throw, timeout or
+successful activation without awaiting it; the kernel waits at most 5 s
+(`CONNECTION_PROBE_TIMEOUT_MS`) for the verdict, without cancelling the probe, and the timer starts after a
+synchronous `verifyConnection` body returns; a throw, timeout or
 malformed answer is `inconclusive`, and a probe never fails an activation. The verdict goes through the
 plugin's `ctx.status`: `rejected` reports `error` (which closes PLG-137's gate), `connected` reports `ok`
 (with a title) or clears, `inconclusive` writes nothing.
@@ -48,10 +50,11 @@ positive verdict. `GET /api/v1/admin/runtime/installed` carries `action_status`.
 
 <a id="plg-140"></a>**PLG-140** — `computeReadiness` decides in order: `not_installed`, `errored` (with
 `error_code`, `unknown` for old entries), `config_required` (a required checkable field empty),
-`connection_failed` (pushed status `error`; `needs_action` stays `ready`), `awaiting_llm` (the plugin's provider
-has no verified credential; a keyless provider's `not_checked` does not count), `ready`. A failing vault, status
-or LLM probe degrades to `ready`, never to an invented problem. `verified_at` is the last activation, not a
-check.
+`connection_failed` (pushed status `error`; `needs_action` stays `ready`), `awaiting_llm` (only when the caller
+passes an LLM probe, which the workforce inventory does not; the plugin's provider has no verified credential; a
+keyless provider's `not_checked` does not count), `ready`. A failing vault, status or LLM probe skips only its own
+check, never inventing a problem. `verified_at` is set only on `ready`: the last activation (`installed_at` on
+entries without `last_activated_at`), not a check.
 *Source: #1453 (no ADR); #1460 (no ADR).*
 Tested by: `test/pluginReadiness.test.ts`, `test/pluginLlmReadiness.test.ts`
 
@@ -72,7 +75,8 @@ semver §11. The downgrade gate compares against the store entry the ingest woul
 registry, and refuses whole (`409 package.downgrade_blocked`, `params: { pluginId, fromVersion, toVersion }`):
 index, folder and running instance untouched, no migration. Consent is `allow_downgrade` (query on `POST
 /api/v1/install/source/:id`, query or multipart field on `POST /api/v1/install/packages/upload`, read by
-`isTruthyFlag`). A swap answers `direction`; `onMigrate` runs on every version change. The replaced version moves
+`isTruthyFlag`). A swap answers `direction`; an exported `onMigrate` runs on every version change of a plugin in
+the installed registry (without one the config carries over 1:1), not for an uploaded but uninstalled one. The replaced version moves
 to `<packagesDir>/<id>/.retired-<version>/` and is removed after a clean `onPackageReady` (at once when the
 plugin is not active); after a failed activation it stays and the log names it. One copy per plugin, removed at
 the next swap and by `DELETE /packages/:id`; the catalog reads the store index, so a retired folder never
@@ -133,8 +137,9 @@ Tested by: `test/profilesRouter.test.ts`; none for `built_in_uninstall`
 
 ## Checks around installation
 
-<a id="plg-152"></a>**PLG-152** — A keyless provider (`requiresApiKey: false`) is verified by `GET
-{baseURL}/models`, without `Authorization` when no key is stored; a 401 or 403 without a key is `unverified`
+<a id="plg-152"></a>**PLG-152** — A keyless HTTP provider (`requiresApiKey: false`; not `claude-cli`, which is verified by
+its CLI login, nor an OAuth provider, verified by its stored tokens) is verified by `GET
+{baseURL}/models` (wire format `anthropic`: `{baseURL}/v1/models?limit=1`), without `Authorization` when no key is stored; a 401 or 403 without a key is `unverified`
 (`forbidden`), never `invalid`. The read path shows the last result this process got
 (`getKeylessVerification`, no TTL) or `unverified`/`not_checked`; it is never persisted; `invalidate(providerId)`
 drops it.
