@@ -1,6 +1,6 @@
 # Authentication and secrets — rules (credential broker: wire details and the agent tools)
 
-<!-- Part 9 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
+<!-- Part 10 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
 **Code:** `kernel/src/credentials` (`broker.ts`, `brokerOutbound.ts`, `brokerResponse.ts`, `credentialBrokerTools.ts`,
 `credentialBrokerWiring.ts`, `agentCredentialGrants.ts`, `credentialAskNotices.ts`, `postgresCredentialAskStore.ts`),
