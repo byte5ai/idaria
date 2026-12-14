@@ -5591,7 +5591,12 @@ async function main(): Promise<void> {
     requireAuth,
     createAdminSandboxesRouter(
       graphPool
-        ? { registry: new PostgresSandboxRegistry(graphPool), adminAudit: new AdminAuditLog(graphPool) }
+        ? {
+            registry: new PostgresSandboxRegistry(graphPool),
+            adminAudit: new AdminAuditLog(graphPool),
+            // ADR 0481 — the registry row and the audit row of a teardown.
+            transaction: transactionRunner(graphPool),
+          }
         : {},
     ),
   );

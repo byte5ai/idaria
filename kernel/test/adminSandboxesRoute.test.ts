@@ -24,6 +24,7 @@ import {
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createAdminSandboxesRouter, type AdminSandboxesRouteDeps } from '../src/routes/adminSandboxes.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const NOW = new Date('2026-11-28T12:00:00Z');
 const HOUR = 60 * 60 * 1000;
@@ -161,5 +162,45 @@ describe('#2320 admin sandboxes route', () => {
     assert.equal(await registry.get('personal:kept'), undefined);
     assert.ok(await registry.get('personal:fresh'));
     assert.deepEqual(audit.map((e) => [e.action, e.target]), [['sandbox.teardown', 'sandbox:personal:kept']]);
+  });
+
+  it('ADR 0481 — a failing audit row answers 500 and keeps the registry row', async () => {
+    const registry = new InMemorySandboxRegistry();
+    await seed(registry);
+    const docker = dockerStub();
+    const adminAudit = {
+      record: async (): Promise<void> => {
+        throw new Error('admin_audit is unwritable');
+      },
+    };
+    // The in-memory registry has no transaction: the step puts its row back.
+    const transaction = inMemoryTransaction(() => {
+      const kept = registry.get('personal:kept');
+      return () => {
+        void kept.then(async (entry) => {
+          if (entry) {
+            await registry.upsert({
+              scopeKey: entry.scopeKey,
+              backend: entry.backend,
+              sandboxRef: entry.sandboxRef,
+              profile: entry.profile,
+              now: entry.lastUsedAt,
+            });
+          }
+        });
+      };
+    });
+    const errors = console.error;
+    console.error = () => {};
+    try {
+      await withServer(buildApp({ registry, execDocker: docker.exec, adminAudit, transaction }), async (base) => {
+        const res = await post(`${base}/teardown`, { scopeKey: 'personal:kept' });
+        assert.equal(res.status, 500);
+      });
+    } finally {
+      console.error = errors;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(await registry.get('personal:kept'), 'the row stays for the next sweep');
   });
 });

@@ -1,4 +1,5 @@
 import type { AgentComputerProfile } from './agentComputerProfile.js';
+import type { StepTransaction } from './transaction.js';
 
 /**
  * Issue #576 P3 — the durable bookkeeping a `SandboxBackend` does not give
@@ -42,7 +43,8 @@ export interface SandboxRegistry {
   /** Bump `lastUsedAt` without touching anything else. No-ops (does not
    *  throw) when the scope is not registered. */
   touch(scopeKey: string, now: Date): Promise<void>;
-  delete(scopeKey: string): Promise<void>;
+  /** Handed a kernel step's `tx` (ADR 0481), the delete commits with it. */
+  delete(scopeKey: string, tx?: StepTransaction): Promise<void>;
   /** Every registered entry. Used by the reaper — expected to be called
    *  infrequently (a periodic sweep), not per tool dispatch. */
   listAll(): Promise<readonly SandboxRegistryEntry[]>;
