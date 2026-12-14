@@ -53,7 +53,7 @@ endpoint block, allow-list or the `public-web` address check) before it is sent;
 (`MAX_REDIRECT_HOPS`, then an error naming the last host); a call costs one unit of the budget. Method and body change
 as the Fetch standard says; on a change of origin `authorization`, `cookie`, `proxy-authorization` and `host` are
 dropped. A caller's own `redirect: 'manual'` or `'error'` applies unchanged; `res.redirected` and `res.url` stay
-true.
+true. 303, and POST on 301/302, become GET without body; 307/308 repeat. Accepted: a credential in a custom header reaches every allowed host a redirect leads to.
 *Source: ADR 0017.*
 
 ## Canvas turns addressed to an agent

@@ -128,6 +128,6 @@ channel user, `attestedChannelTurn.ts`, module-private store): the dispatcher fo
 `chatAgent@1` facade only for a turn a plugin of kind `channel` states for its own channel type and room. Every other
 plugin-stated turn runs with the attestation cleared, also inside a real person turn. Upload facts
 (`AgentTurnIdentity.uploadTurn`) are recorded only when the turn's input matches the attestation; without one
-`turnUploads@1` reads nothing ([PLG-75](plugin-platform-io.md#plg-75)).
+`turnUploads@1` reads nothing ([PLG-75](plugin-platform-io.md#plg-75)). A plugin-stated turn whose scope names no channel attests nothing.
 *Source: ADR 0415; ADR 0409.*
 Tested by: `test/turnUploadsAttestation.test.ts` › a channel plugin attests the turn it states for its own channel (chat and stream) · a plugin that is not the channel gets no attestation, also inside a real person turn · a channel plugin stating another channel's room attests nothing (S4) · the dispatcher helper attests every advance of the stream

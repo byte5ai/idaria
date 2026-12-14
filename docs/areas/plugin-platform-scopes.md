@@ -154,6 +154,6 @@ field was unset), and at every boot (best effort). A failed record refuses the u
 database configured but not reachable the record fails closed. A prefix that names no key space is not recorded.
 The plugin-data purge and the user purge delete object files under the current prefix and the recorded ones of
 that plugin only; another plugin's prefix never makes a key deletable, and a failed read of the recorded prefixes
-fails the plan.
+fails the plan. A recorded prefix is trimmed and at most 1,024 characters; a failed record answers `503 install.write_failed`.
 *Source: ADR 0446; ADR 0425; ADR 0426.*
 Tested by: `test/keptObjectKeyPrefixes.test.ts` › the uninstall records the effective prefix, the environment one for an unset field; another plugin records nothing · a config change records the previous prefix when it is replaced or cleared · fails closed without the database it is configured for; without one there is nothing to purge · a prefix recorded for another plugin never makes a key deletable · a failing read of the recorded prefixes fails the plan
