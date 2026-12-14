@@ -704,50 +704,48 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     if (entities.length === 0) {
       return { entityIds: [], inserted: 0, updated: 0 };
     }
-    const client = await this.pool.connect();
+    return this.inTransaction((client) => this.ingestEntitiesInTransaction(client, entities));
+  }
+
+  /** `ingestEntities` inside the caller's transaction (ADR 0481). */
+  private async ingestEntitiesInTransaction(
+    client: PoolClient,
+    entities: EntityIngest[],
+  ): Promise<EntityIngestResult> {
     const entityIds: string[] = [];
     let inserted = 0;
     let updated = 0;
-    try {
-      await client.query('BEGIN');
-      for (const ent of entities) {
-        const extId = entityNodeId({
-          system: ent.system,
-          model: ent.model,
-          id: ent.id,
-          op: 'read',
-        });
-        const nodeType: GraphNodeType =
-          ent.system === 'odoo'
-            ? 'OdooEntity'
-            : ent.system === 'confluence'
-              ? 'ConfluencePage'
-              : 'PluginEntity';
-        const props = validateNodeProps(nodeType, {
-          system: ent.system,
-          model: ent.model,
-          id: ent.id,
-          ...(ent.displayName ? { displayName: ent.displayName } : {}),
-          ...(ent.extras ?? {}),
-        });
-        const isUpdate = await this.nodeExists(client, extId);
-        await this.upsertNode(client, {
-          externalId: extId,
-          type: nodeType,
-          scope: null,
-          userId: null,
-          props,
-        });
-        entityIds.push(extId);
-        if (isUpdate) updated++;
-        else inserted++;
-      }
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
+    for (const ent of entities) {
+      const extId = entityNodeId({
+        system: ent.system,
+        model: ent.model,
+        id: ent.id,
+        op: 'read',
+      });
+      const nodeType: GraphNodeType =
+        ent.system === 'odoo'
+          ? 'OdooEntity'
+          : ent.system === 'confluence'
+            ? 'ConfluencePage'
+            : 'PluginEntity';
+      const props = validateNodeProps(nodeType, {
+        system: ent.system,
+        model: ent.model,
+        id: ent.id,
+        ...(ent.displayName ? { displayName: ent.displayName } : {}),
+        ...(ent.extras ?? {}),
+      });
+      const isUpdate = await this.nodeExists(client, extId);
+      await this.upsertNode(client, {
+        externalId: extId,
+        type: nodeType,
+        scope: null,
+        userId: null,
+        props,
+      });
+      entityIds.push(extId);
+      if (isUpdate) updated++;
+      else inserted++;
     }
     return { entityIds, inserted, updated };
   }
@@ -759,72 +757,79 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
   // dataset via the existing `ingestEntities` path above.
   // -------------------------------------------------------------------
 
-  /** Insert the `datasets` row + all `dataset_rows` in one transaction.
-   *  Split out from {@link ingestDataset} so the returned `datasetId` is
-   *  definitely-assigned by construction (`return` inside the `try`)
-   *  rather than relying on control-flow analysis across a rethrow. */
-  private async insertDatasetAndRows(input: DatasetIngest): Promise<string> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const insertResult = await client.query<{ id: string }>(
-        `INSERT INTO datasets
-           (tenant_id, owner_idaria_user_id, name, source_file_name, source_storage_key, row_count, columns)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id`,
-        [
-          this.tenantId,
-          input.ownerIdariaUserId,
-          input.name,
-          input.sourceFileName,
-          input.sourceStorageKey ?? null,
-          input.rows.length,
-          JSON.stringify(input.columns),
-        ],
-      );
-      const datasetId = insertResult.rows[0]?.id;
-      if (datasetId === undefined) {
-        throw new Error('dataset insert returned no id');
-      }
-
-      // Batched multi-row INSERT (chunked so a very large CSV doesn't
-      // build one gigantic statement) — one round-trip per chunk instead
-      // of one per row.
-      const CHUNK_SIZE = 500;
-      for (let start = 0; start < input.rows.length; start += CHUNK_SIZE) {
-        const chunk = input.rows.slice(start, start + CHUNK_SIZE);
-        const values: string[] = [];
-        const params: unknown[] = [];
-        chunk.forEach((row, offset) => {
-          const base = params.length;
-          values.push(`($${String(base + 1)}, $${String(base + 2)}, $${String(base + 3)})`);
-          params.push(datasetId, start + offset, JSON.stringify(row));
-        });
-        await client.query(
-          `INSERT INTO dataset_rows (dataset_id, row_index, data) VALUES ${values.join(', ')}`,
-          params,
-        );
-      }
-
-      await client.query('COMMIT');
-      return datasetId;
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
+  /** Insert the `datasets` row + all `dataset_rows` inside the caller's
+   *  transaction ({@link ingestDataset}). */
+  private async insertDatasetAndRows(
+    client: PoolClient,
+    input: DatasetIngest,
+  ): Promise<string> {
+    const insertResult = await client.query<{ id: string }>(
+      `INSERT INTO datasets
+         (tenant_id, owner_idaria_user_id, name, source_file_name, source_storage_key, row_count, columns)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id`,
+      [
+        this.tenantId,
+        input.ownerIdariaUserId,
+        input.name,
+        input.sourceFileName,
+        input.sourceStorageKey ?? null,
+        input.rows.length,
+        JSON.stringify(input.columns),
+      ],
+    );
+    const datasetId = insertResult.rows[0]?.id;
+    if (datasetId === undefined) {
+      throw new Error('dataset insert returned no id');
     }
+
+    // Batched multi-row INSERT (chunked so a very large CSV doesn't
+    // build one gigantic statement) — one round-trip per chunk instead
+    // of one per row.
+    const CHUNK_SIZE = 500;
+    for (let start = 0; start < input.rows.length; start += CHUNK_SIZE) {
+      const chunk = input.rows.slice(start, start + CHUNK_SIZE);
+      const values: string[] = [];
+      const params: unknown[] = [];
+      chunk.forEach((row, offset) => {
+        const base = params.length;
+        values.push(`($${String(base + 1)}, $${String(base + 2)}, $${String(base + 3)})`);
+        params.push(datasetId, start + offset, JSON.stringify(row));
+      });
+      await client.query(
+        `INSERT INTO dataset_rows (dataset_id, row_index, data) VALUES ${values.join(', ')}`,
+        params,
+      );
+    }
+
+    return datasetId;
   }
 
   async ingestDataset(input: DatasetIngest): Promise<DatasetIngestResult> {
-    const datasetId = await this.insertDatasetAndRows(input);
+    // ADR 0481 — the `datasets` row, its `dataset_rows`, the Dataset graph
+    // node and the link between them commit together: a failure leaves no
+    // dataset without its node (or a node pointing at nothing).
+    return this.inTransaction(async (client) => {
+      const datasetId = await this.insertDatasetAndRows(client, input);
+      const graphNodeId = await this.ingestDatasetNode(client, datasetId, input);
+      await client.query(
+        `UPDATE datasets SET graph_node_external_id = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3`,
+        [graphNodeId, this.tenantId, datasetId],
+      );
+      return { datasetId, rowCount: input.rows.length, graphNodeId };
+    });
+  }
 
-    // Dataset graph node — created after the row transaction commits, via
-    // the same path proactive entity-sync (Odoo/Confluence) uses. `system:
-    // 'dataset'` maps to the generic PluginEntity node type; `extras` stays
-    // small (row count + column NAMES only, never the data) per the
-    // GIN-index warning on `ingestEntities`.
-    const { entityIds } = await this.ingestEntities([
+  private async ingestDatasetNode(
+    client: PoolClient,
+    datasetId: string,
+    input: DatasetIngest,
+  ): Promise<string> {
+    // Dataset graph node, via the same path proactive entity-sync
+    // (Odoo/Confluence) uses. `system: 'dataset'` maps to the generic
+    // PluginEntity node type; `extras` stays small (row count + column NAMES
+    // only, never the data) per the GIN-index warning on `ingestEntities`.
+    const { entityIds } = await this.ingestEntitiesInTransaction(client, [
       {
         system: 'dataset',
         model: 'dataset',
@@ -840,11 +845,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     if (graphNodeId === undefined) {
       throw new Error('dataset graph-node ingest returned no id');
     }
-    await this.pool.query(
-      `UPDATE datasets SET graph_node_external_id = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3`,
-      [graphNodeId, this.tenantId, datasetId],
-    );
-    return { datasetId, rowCount: input.rows.length, graphNodeId };
+    return graphNodeId;
   }
 
   /**
@@ -3077,6 +3078,61 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
 
   // ─── Slice 3 — ACL mutations + audit ──────────────────────────────────
 
+  /**
+   * ADR 0481 — run `work` as one transaction on one client from the graph's
+   * pool: every statement commits together or none does. A failed ROLLBACK
+   * destroys the client instead of returning it to the pool.
+   */
+  private async inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    let broken: Error | undefined;
+    try {
+      await client.query('BEGIN');
+      try {
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK').catch((rollbackErr: unknown) => {
+          broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
+        });
+        throw err;
+      }
+    } finally {
+      client.release(broken);
+    }
+  }
+
+  /**
+   * ADR 0481 — lock an open review pair (Inconsistency, MergeCandidate,
+   * ExcerptMergeCandidate) inside the resolving transaction and refuse it
+   * when a concurrent resolution closed it in between.
+   */
+  private async lockOpenPair(
+    client: PoolClient,
+    type: 'Inconsistency' | 'MergeCandidate' | 'ExcerptMergeCandidate',
+    externalId: string,
+    notFoundCode: string,
+  ): Promise<void> {
+    const row = await client.query<{ status: string | null }>(
+      `SELECT properties->>'status' AS status
+         FROM graph_nodes
+        WHERE tenant_id = $1 AND external_id = $2 AND type = $3
+        LIMIT 1
+        FOR UPDATE`,
+      [this.tenantId, externalId, type],
+    );
+    const hit = row.rows[0];
+    if (!hit) {
+      throw Object.assign(new Error(notFoundCode), { code: notFoundCode });
+    }
+    if (hit.status !== 'open') {
+      throw Object.assign(new Error('already_resolved'), {
+        code: 'already_resolved',
+      });
+    }
+  }
+
   private async writeAclAudit(
     client: PoolClient,
     entry: {
@@ -3131,8 +3187,11 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
   }
 
   /** ADR-0190 — `keeper_missing` when the entry a resolution keeps is gone. */
-  private async assertKeeperExists(mkExternalId: string): Promise<void> {
-    const row = await this.pool.query(
+  private async assertKeeperExists(
+    mkExternalId: string,
+    db: Pick<PoolClient, 'query'> = this.pool,
+  ): Promise<void> {
+    const row = await db.query(
       `SELECT 1 FROM graph_nodes
         WHERE tenant_id = $1 AND external_id = $2 AND type = 'MemorableKnowledge'
         LIMIT 1`,
@@ -3262,37 +3321,42 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     memorableKnowledgeNodeId: string,
     actor: AclMutationOptions,
   ): Promise<void> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const { uuid, owners } = await this.loadOwnersOrThrow(
-        client,
-        memorableKnowledgeNodeId,
-      );
-      this.assertActorIsOwner(owners, actor.actorIdariaUserId);
-      // Audit BEFORE delete so the row references a still-existing
-      // memory (even though there's no FK).
-      await this.writeAclAudit(client, {
-        memoryExternalId: memorableKnowledgeNodeId,
-        ...auditActorOf(actor),
-        action: 'delete',
-        beforeOwners: owners,
-        afterOwners: null,
-        ...(actor.reason ? { reason: actor.reason } : {}),
-      });
-      await this.deleteMemoryNode(
-        client,
-        uuid,
-        memorableKnowledgeNodeId,
-        resolvedByOf(actor),
-      );
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
+    await this.inTransaction((client) =>
+      this.deleteMemoryInTransaction(client, memorableKnowledgeNodeId, actor),
+    );
+  }
+
+  /**
+   * `deleteMemory` inside the caller's transaction (ADR 0481): the owner
+   * check, the ACL audit row and the node deletion join the caller's step,
+   * so a resolution that deletes the losing side commits with its own pair.
+   */
+  private async deleteMemoryInTransaction(
+    client: PoolClient,
+    memorableKnowledgeNodeId: string,
+    actor: AclMutationOptions,
+  ): Promise<void> {
+    const { uuid, owners } = await this.loadOwnersOrThrow(
+      client,
+      memorableKnowledgeNodeId,
+    );
+    this.assertActorIsOwner(owners, actor.actorIdariaUserId);
+    // Audit BEFORE delete so the row references a still-existing
+    // memory (even though there's no FK).
+    await this.writeAclAudit(client, {
+      memoryExternalId: memorableKnowledgeNodeId,
+      ...auditActorOf(actor),
+      action: 'delete',
+      beforeOwners: owners,
+      afterOwners: null,
+      ...(actor.reason ? { reason: actor.reason } : {}),
+    });
+    await this.deleteMemoryNode(
+      client,
+      uuid,
+      memorableKnowledgeNodeId,
+      resolvedByOf(actor),
+    );
   }
 
   /**
@@ -4645,20 +4709,6 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     // ADR-0190 (#1862) — a resolution that keeps one side and deletes the
     // other needs the kept side to exist; otherwise it would delete the last
     // copy of the knowledge. Refused before anything is deleted.
-    if (resolution === 'a_wins' || resolution === 'b_wins') {
-      const keeper =
-        existing.conflictsWith[resolution === 'a_wins' ? 0 : 1];
-      await this.assertKeeperExists(keeper);
-    }
-
-    // a_wins / b_wins: delete the loser BEFORE marking resolved so a
-    // failed delete (not_an_owner) leaves the inconsistency open.
-    if (resolution === 'a_wins') {
-      await this.deleteMemory(existing.conflictsWith[1], actor);
-    } else if (resolution === 'b_wins') {
-      await this.deleteMemory(existing.conflictsWith[0], actor);
-    }
-
     const now = new Date().toISOString();
     // existing.props comes from hydrateInconsistency which spread the
     // entire property bag — the mk_pair Zod-passthrough survives.
@@ -4673,14 +4723,33 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       mk_pair: existing.conflictsWith,
     };
     const validated = validateNodeProps('Inconsistency', nextProps);
-    await this.pool.query(
-      `UPDATE graph_nodes
-          SET properties = $2::jsonb
-        WHERE tenant_id = $1
-          AND external_id = $3
-          AND type = 'Inconsistency'`,
-      [this.tenantId, JSON.stringify(validated), externalId],
-    );
+
+    // ADR 0481 — the loser's deletion (with its ACL audit row) and the
+    // pair's terminal status commit together: a failure leaves the
+    // inconsistency open and both entries in place. The pair is locked
+    // first, so a concurrent resolution of the same pair gets
+    // `already_resolved` instead of deleting a second time.
+    await this.inTransaction(async (client) => {
+      await this.lockOpenPair(client, 'Inconsistency', externalId, 'inconsistency_not_found');
+      if (resolution === 'a_wins' || resolution === 'b_wins') {
+        const keeper =
+          existing.conflictsWith[resolution === 'a_wins' ? 0 : 1];
+        await this.assertKeeperExists(keeper, client);
+      }
+      if (resolution === 'a_wins') {
+        await this.deleteMemoryInTransaction(client, existing.conflictsWith[1], actor);
+      } else if (resolution === 'b_wins') {
+        await this.deleteMemoryInTransaction(client, existing.conflictsWith[0], actor);
+      }
+      await client.query(
+        `UPDATE graph_nodes
+            SET properties = $2::jsonb
+          WHERE tenant_id = $1
+            AND external_id = $3
+            AND type = 'Inconsistency'`,
+        [this.tenantId, JSON.stringify(validated), externalId],
+      );
+    });
 
     const refetched = this.hydrateInconsistency(
       externalId,
@@ -4992,18 +5061,6 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     const terminalStatus: MergeCandidateStatus =
       resolution === 'not_duplicate' ? 'dismissed' : 'resolved';
 
-    // ADR-0190 (#1862) — never delete the other side when the keeper is gone.
-    if (resolution === 'keep_a' || resolution === 'keep_b') {
-      await this.assertKeeperExists(
-        existing.duplicateOf[resolution === 'keep_a' ? 0 : 1],
-      );
-    }
-    if (resolution === 'keep_a') {
-      await this.deleteMemory(existing.duplicateOf[1], actor);
-    } else if (resolution === 'keep_b') {
-      await this.deleteMemory(existing.duplicateOf[0], actor);
-    }
-
     const now = new Date().toISOString();
     const nextProps = {
       ...(existing.props as Record<string, unknown>),
@@ -5014,14 +5071,31 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       mk_pair: existing.duplicateOf,
     };
     const validated = validateNodeProps('MergeCandidate', nextProps);
-    await this.pool.query(
-      `UPDATE graph_nodes
-          SET properties = $2::jsonb
-        WHERE tenant_id = $1
-          AND external_id = $3
-          AND type = 'MergeCandidate'`,
-      [this.tenantId, JSON.stringify(validated), externalId],
-    );
+
+    // ADR 0481 — deleting the loser and closing the pair are one step.
+    await this.inTransaction(async (client) => {
+      await this.lockOpenPair(client, 'MergeCandidate', externalId, 'merge_candidate_not_found');
+      // ADR-0190 (#1862) — never delete the other side when the keeper is gone.
+      if (resolution === 'keep_a' || resolution === 'keep_b') {
+        await this.assertKeeperExists(
+          existing.duplicateOf[resolution === 'keep_a' ? 0 : 1],
+          client,
+        );
+      }
+      if (resolution === 'keep_a') {
+        await this.deleteMemoryInTransaction(client, existing.duplicateOf[1], actor);
+      } else if (resolution === 'keep_b') {
+        await this.deleteMemoryInTransaction(client, existing.duplicateOf[0], actor);
+      }
+      await client.query(
+        `UPDATE graph_nodes
+            SET properties = $2::jsonb
+          WHERE tenant_id = $1
+            AND external_id = $3
+            AND type = 'MergeCandidate'`,
+        [this.tenantId, JSON.stringify(validated), externalId],
+      );
+    });
 
     const refetched = this.hydrateMergeCandidate(
       externalId,
@@ -5315,28 +5389,6 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         : resolution === 'keep_b'
           ? existing.duplicateExcerptOf[0]
           : null;
-    if (loserExternalId) {
-      const loserMeta = await this.pool.query<{
-        parent_external: string;
-        position: number;
-      }>(
-        `SELECT mk.external_id AS parent_external,
-                (ex.properties->>'position')::int AS position
-           FROM graph_nodes ex
-           JOIN graph_edges eo ON eo.from_node = ex.id AND eo.type = 'EXCERPT_OF'
-           JOIN graph_nodes mk ON mk.id = eo.to_node AND mk.type = 'MemorableKnowledge'
-          WHERE ex.tenant_id = $1
-            AND ex.external_id = $2
-            AND ex.type = 'PalaiaExcerpt'
-          LIMIT 1`,
-        [this.tenantId, loserExternalId],
-      );
-      const meta = loserMeta.rows[0];
-      if (meta) {
-        await this.deleteExcerpt(meta.parent_external, meta.position, actor);
-      }
-    }
-
     const now = new Date().toISOString();
     const nextProps = {
       ...(existing.props as Record<string, unknown>),
@@ -5347,14 +5399,50 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       excerpt_pair: existing.duplicateExcerptOf,
     };
     const validated = validateNodeProps('ExcerptMergeCandidate', nextProps);
-    await this.pool.query(
-      `UPDATE graph_nodes
-          SET properties = $2::jsonb
-        WHERE tenant_id = $1
-          AND external_id = $3
-          AND type = 'ExcerptMergeCandidate'`,
-      [this.tenantId, JSON.stringify(validated), externalId],
-    );
+
+    // ADR 0481 — deleting the loser excerpt and closing the pair are one step.
+    await this.inTransaction(async (client) => {
+      await this.lockOpenPair(
+        client,
+        'ExcerptMergeCandidate',
+        externalId,
+        'excerpt_merge_candidate_not_found',
+      );
+      if (loserExternalId) {
+        const loserMeta = await client.query<{
+          parent_external: string;
+          position: number;
+        }>(
+          `SELECT mk.external_id AS parent_external,
+                  (ex.properties->>'position')::int AS position
+             FROM graph_nodes ex
+             JOIN graph_edges eo ON eo.from_node = ex.id AND eo.type = 'EXCERPT_OF'
+             JOIN graph_nodes mk ON mk.id = eo.to_node AND mk.type = 'MemorableKnowledge'
+            WHERE ex.tenant_id = $1
+              AND ex.external_id = $2
+              AND ex.type = 'PalaiaExcerpt'
+            LIMIT 1`,
+          [this.tenantId, loserExternalId],
+        );
+        const meta = loserMeta.rows[0];
+        if (meta) {
+          await this.deleteExcerptInTransaction(
+            client,
+            meta.parent_external,
+            meta.position,
+            actor,
+          );
+        }
+      }
+      await client.query(
+        `UPDATE graph_nodes
+            SET properties = $2::jsonb
+          WHERE tenant_id = $1
+            AND external_id = $3
+            AND type = 'ExcerptMergeCandidate'`,
+        [this.tenantId, JSON.stringify(validated), externalId],
+      );
+    });
 
     const refetched = this.hydrateExcerptMergeCandidate(
       externalId,
@@ -5373,76 +5461,77 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     position: number,
     actor: AclMutationOptions,
   ): Promise<void> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const { owners } = await this.loadOwnersOrThrow(
-        client,
-        memorableKnowledgeNodeId,
-      );
-      this.assertActorIsOwner(owners, actor.actorIdariaUserId);
+    await this.inTransaction((client) =>
+      this.deleteExcerptInTransaction(client, memorableKnowledgeNodeId, position, actor),
+    );
+  }
 
-      const excerptRow = await client.query<{ id: string; external_id: string }>(
-        `SELECT ex.id, ex.external_id
-           FROM graph_nodes mk
-           JOIN graph_edges e ON e.to_node = mk.id AND e.type = 'EXCERPT_OF'
-           JOIN graph_nodes ex ON ex.id = e.from_node AND ex.type = 'PalaiaExcerpt'
-          WHERE mk.tenant_id = $1
-            AND mk.external_id = $2
-            AND mk.type = 'MemorableKnowledge'
-            AND ex.tenant_id = $1
-            AND (ex.properties->>'position')::int = $3
-          LIMIT 1`,
-        [this.tenantId, memorableKnowledgeNodeId, position],
-      );
-      const hit = excerptRow.rows[0];
-      if (!hit) {
-        throw Object.assign(new Error('excerpt_not_found'), {
-          code: 'excerpt_not_found',
-        });
-      }
+  /** `deleteExcerpt` inside the caller's transaction (ADR 0481). */
+  private async deleteExcerptInTransaction(
+    client: PoolClient,
+    memorableKnowledgeNodeId: string,
+    position: number,
+    actor: AclMutationOptions,
+  ): Promise<void> {
+    const { owners } = await this.loadOwnersOrThrow(
+      client,
+      memorableKnowledgeNodeId,
+    );
+    this.assertActorIsOwner(owners, actor.actorIdariaUserId);
 
-      // Delete the excerpt + its EXCERPT_OF edge (cascades via FK).
-      await client.query(
-        `DELETE FROM graph_nodes WHERE tenant_id = $1 AND id = $2`,
-        [this.tenantId, hit.id],
-      );
-      // #2295 — an open duplicate pair naming the deleted excerpt has nothing
-      // left to decide; close it like the pairs of a deleted memory. A
-      // resolution that deleted this excerpt overwrites its own pair after.
-      await client.query(
-        `UPDATE graph_nodes
-            SET properties = properties || jsonb_build_object(
-                  'status', 'dismissed',
-                  'resolved_at', $3::text,
-                  'resolved_by', $4::text,
-                  'closed_reason', 'excerpt_deleted')
-          WHERE tenant_id = $1
-            AND type = 'ExcerptMergeCandidate'
-            AND properties->>'status' = 'open'
-            AND properties->'excerpt_pair' @> jsonb_build_array($2::text)`,
-        [this.tenantId, hit.external_id, new Date().toISOString(), resolvedByOf(actor)],
-      );
-
-      await this.writeAclAudit(client, {
-        memoryExternalId: memorableKnowledgeNodeId,
-        actorIdariaUserId: actor.actorIdariaUserId,
-        ...(actor.actorChannelIdentityId
-          ? { actorChannelIdentityId: actor.actorChannelIdentityId }
-          : {}),
-        action: 'delete_excerpt',
-        beforeOwners: owners,
-        afterOwners: owners,
-        ...(actor.reason ? { reason: actor.reason } : {}),
+    const excerptRow = await client.query<{ id: string; external_id: string }>(
+      `SELECT ex.id, ex.external_id
+         FROM graph_nodes mk
+         JOIN graph_edges e ON e.to_node = mk.id AND e.type = 'EXCERPT_OF'
+         JOIN graph_nodes ex ON ex.id = e.from_node AND ex.type = 'PalaiaExcerpt'
+        WHERE mk.tenant_id = $1
+          AND mk.external_id = $2
+          AND mk.type = 'MemorableKnowledge'
+          AND ex.tenant_id = $1
+          AND (ex.properties->>'position')::int = $3
+        LIMIT 1`,
+      [this.tenantId, memorableKnowledgeNodeId, position],
+    );
+    const hit = excerptRow.rows[0];
+    if (!hit) {
+      throw Object.assign(new Error('excerpt_not_found'), {
+        code: 'excerpt_not_found',
       });
-
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
     }
+
+    // Delete the excerpt + its EXCERPT_OF edge (cascades via FK).
+    await client.query(
+      `DELETE FROM graph_nodes WHERE tenant_id = $1 AND id = $2`,
+      [this.tenantId, hit.id],
+    );
+    // #2295 — an open duplicate pair naming the deleted excerpt has nothing
+    // left to decide; close it like the pairs of a deleted memory. A
+    // resolution that deleted this excerpt overwrites its own pair after.
+    await client.query(
+      `UPDATE graph_nodes
+          SET properties = properties || jsonb_build_object(
+                'status', 'dismissed',
+                'resolved_at', $3::text,
+                'resolved_by', $4::text,
+                'closed_reason', 'excerpt_deleted')
+        WHERE tenant_id = $1
+          AND type = 'ExcerptMergeCandidate'
+          AND properties->>'status' = 'open'
+          AND properties->'excerpt_pair' @> jsonb_build_array($2::text)`,
+      [this.tenantId, hit.external_id, new Date().toISOString(), resolvedByOf(actor)],
+    );
+
+    await this.writeAclAudit(client, {
+      memoryExternalId: memorableKnowledgeNodeId,
+      actorIdariaUserId: actor.actorIdariaUserId,
+      ...(actor.actorChannelIdentityId
+        ? { actorChannelIdentityId: actor.actorChannelIdentityId }
+        : {}),
+      action: 'delete_excerpt',
+      beforeOwners: owners,
+      afterOwners: owners,
+      ...(actor.reason ? { reason: actor.reason } : {}),
+    });
   }
 
   async listPalaiaExcerptIdsForBulkMergeCheck(opts: {
