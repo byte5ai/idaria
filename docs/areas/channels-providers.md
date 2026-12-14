@@ -40,7 +40,11 @@ passes `boundChannelErrorText` before it is stored, shown or given to a model: o
 when exception-shaped or carrying a URL, a bearer credential or an HTML page (then `the channel reported <code>`, logged
 with channel type, operation and code, never the text); a code that is not lower snake case (one optional namespace
 segment, segments up to 32 characters) becomes `channel_error`. A provider that throws is never quoted: the kernel answers
-with its own sentence, code `channel_error`, and logs the error. Known deviation: see [#2899](https://github.com/byte5ai/idaria/issues/2899). Covered: send,
+with its own sentence and logs the error, with the contract's own closed-set code for that failure where the contract
+has one (readiness and consent repair `graph_error`, the people directory `source_error`, an admin direct send
+`outcome_unknown`, since its message may have gone out) and `channel_error` otherwise. The people directory accepts only
+its contract's codes (`source_error`, `not_configured`, `not_supported`); any other code makes the answer malformed, and
+it counts as `source_error`. Covered: send,
 reaction, card update, question card, targeted and scoped send (`unreachable` with `code`, `message`); roster
 `statusDetail`/`statusCode`; own bots and co-invite; readiness, directory and people sources, group members. Not covered:
 plugin tool results, activation failures, what `chat()` reports to a channel. A plugin's own administrator-facing status
