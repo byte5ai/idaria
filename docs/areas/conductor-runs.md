@@ -190,7 +190,8 @@ administrator may add any member, themselves included; the control is the audit:
 `conductor.group_updated`, `conductor.group_deleted` (target `conductor-group:<key>`, the stored group), and
 `conductor.group_members_change` per member move with actor, action, member and the resulting member set (best effort: a
 failed write is logged, the move stands). `targetedSend` resolves `group:<key>` through the same `GroupMemberRegistry` as
-approvals, so a member also receives every report addressed to the group. Accepted: no second person for a member move.
+approvals, so a member also receives every report addressed to the group; a partial member list delivers to the known
+members only, with diagnostic `group_resolution_partial`. Accepted: no second person for a member move.
 Tested by: `test/groupChangeAudit775.test.ts`, `test/groupChangeAudit775.pg.test.ts`
 *Source: ADR 0130; ADR 0100.*
 
@@ -214,7 +215,8 @@ update hint.
 
 <a id="con-52"></a>**CON-52** — `POST /templates/:id/submit` (author only) moves `private` → `pending`, from any other
 status `409 conductor.template_status_conflict`; `approve`/`reject` act on `pending`; each writes `admin_audit`
-`conductor.template_submitted|approved|rejected` (target `template:<id>`, status, version, `selfReview`); a reject by a
+`conductor.template_submitted|approved|rejected` (target `template:<id>`, status, version; approve/reject add
+`selfReview`); a reject by a
 non-author answers `template: null` (private again). `POST /:slug/save-as-template` returns `{ draft, sourceWorkflow: {
 slug, version }, urlInputStepIds }` built from the active version, every concrete ref a declared slot, nothing stored
 (`404 conductor.workflow_not_found` without a published version). `GET /conductors` and `GET /:slug` add `template?: { id,
@@ -236,9 +238,9 @@ Tested by: `test/pluginTemplates.test.ts`
 <a id="con-54"></a>**CON-54** — Run tokens are `{{ctx.<path>}}` and `{{steps.<id>.<field>}}` with segments
 `[A-Za-z0-9_-]+`, one grammar (`runTokens.ts`) for authoring and runtime: a templated `step.agentId` is exempt from
 `unknown_agent_ref`. Substitution is textual (a token never yields another JSON type) and never touches object keys; `:`
-is no path character, so `slot:text:` tokens stay disjoint. `human.message` is rendered once when the await opens (at most
-`AWAIT_MESSAGE_MAX_CHARS` 4,000, ellipsis); an await row holding unrendered text is rendered on read against the run's
-context.
+is no path character, so `slot:text:` tokens stay disjoint. `human.message` is rendered when the await opens (at most
+`AWAIT_MESSAGE_MAX_CHARS` 4,000, ellipsis); a stored message still containing `{{` (an old row, or a context value that
+itself holds a token) is rendered again on read against the run's context.
 *Source: ADR 0132.*
 
 <a id="con-55"></a>**CON-55** — A human step may declare `human.responseSchema` (JSON Schema 2020-12). `resolveAwait`
@@ -254,10 +256,11 @@ is `403 conductor.await_forbidden`. `previewRun` normalises human answers as `re
 <a id="con-56"></a>**CON-56** — An agent step's last fenced `json` block, up to 16 KiB, becomes `stepResult.data`
 (unparsable or larger: none). `conductorEphemeralRuns.poke(runId)` expires a run's open timer await at once. Timer awaits
 never appear in `GET /conductors/awaits/pending` (waiting human awaits with `resolvedHolders` and `unreachable`); only the
-deadline poll moves them.
+deadline poll and `poke` move them.
 *Source: ADR 0130; ADR 0129.*
 
 <a id="con-57"></a>**CON-57** — The bundled patterns (`src/conductor/patterns/`, today `discussion`) shape output by audience
-(`WHO READS THIS:`), not by numeric word or item caps; Teams markdown rules, section structure, fenced-JSON verdict
+(`WHO READS THIS:`), not by numeric word or item caps; Teams markdown rules, section structure (the discussion closing keeps at most three
+sections of 1–4 bullets), fenced-JSON verdict
 contracts and transcript-is-data guards stay hard (`test/conductorPatternPromptAudience.test.ts`).
 *Source: ADR 0129.*

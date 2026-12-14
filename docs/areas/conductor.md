@@ -57,11 +57,12 @@ stored context is cleared by the 30-day window, not backfilled.
 <a id="con-42"></a>**CON-42** — `POST /api/hooks/:endpointId` has no session auth: the per-endpoint HMAC
 (`X-Webhook-Signature: sha256=<hex>` over the raw body, `crypto.timingSafeEqual`) is the authentication. The body is
 read by `express.raw` with a function type matcher (any or no `Content-Type` verifies; limit 256 KB). Order: kill switch,
-timestamp checks ([CON-44](#con-44)), signature, then the endpoint; an unknown endpoint and a wrong secret answer the same
-`401 webhook.bad_signature`. One transaction then claims the delivery id (`X-Webhook-Delivery-Id`, else a server-minted
+timestamp checks ([CON-44](#con-44)), endpoint and secrets read, then signature; an unknown endpoint and a wrong secret
+answer the same `401 webhook.bad_signature`. One transaction then claims the delivery id (`X-Webhook-Delivery-Id`, else a server-minted
 id: no dedupe) and enforces the per-endpoint rolling-minute cap (`CONDUCTOR_WEBHOOK_MAX_DELIVERIES_PER_MINUTE`, default
-60; over it `429 webhook.rate_limited`, no row written). A duplicate answers `200 { outcome: 'duplicate' }`; every claimed
-delivery ends with exactly one outcome: `disabled`, `invalid_payload` (not JSON; a non-object body counts as `{}`),
+60; over it `429 webhook.rate_limited`, no row written). A duplicate answers `200 { outcome: 'duplicate' }`; a claimed
+delivery ends with one outcome unless `emit` or `setOutcome` throws (500, row stays `received`, a retry within 30 s is
+`duplicate`): `disabled`, `invalid_payload` (not JSON; a non-object body counts as `{}`),
 `no_subscribers` (all 200) or `started` (202, `startedRuns`). The event goes to `ConductorEventRouter.emit(eventId,
 payload, 'webhook:<endpointId>')`, which starts workflows with an `event` or `webhook` trigger on that id alike. Before
 wiring the route answers `503 webhook.not_ready`.
@@ -80,7 +81,8 @@ webhook.stale_timestamp`, absent under `CONDUCTOR_WEBHOOK_REQUIRE_TIMESTAMP=true
 timestamped without a delivery id `401 webhook.delivery_id_required`, all before any endpoint lookup. A timestamped
 request verifies only under the timestamped scheme. During a grace the previous secret (vault key
 `webhook-endpoint/<id>/secret.previous`) verifies through the same constant-time compare; which secret matched is never
-reported. A lapsed grace is cleaned once (column `NULL`, vault key deleted) under the rotation's lock
+reported. A lapsed previous secret never verifies; it is cleaned lazily by the next verification of that endpoint, best effort
+(failures suppressed; column `NULL`, vault key deleted) under the rotation's lock
 (`pg_advisory_xact_lock(1707, hashtext(endpointId))`), re-checking `secret_previous_until <= now()` inside it; concurrent
 rotations of one endpoint chain. `?immediate=true` deletes the old key instead of parking it.
 Tested by: `test/conductorWebhookInbound.test.ts`, `test/conductorWebhookEndpointStore.pg.test.ts`
@@ -99,8 +101,8 @@ Tested by: `test/conductorWebhookEndpointStore.test.ts`, `test/conductorWebhookR
 contextOmitted, errorCode, errorMessage }`, signed in `x-idaria-signature`. The first attempt runs inline after claiming
 the row; `ConductorWebhookRetryWorker` retries due rows across restarts: 6 attempts by default, backoff 30 s doubling,
 capped at 30 min. `last_error` is one line of at most 500 characters including the error's cause chain; each failed
-attempt logs a line; a delivery whose subscription is disabled, lost its secret or was deleted is `abandoned` without
-spending attempts. A partial unique index on (`subscription_id`, `run_id`) allows one delivery per run; payload redaction
+attempt logs a line; a delivery whose subscription is disabled or lost its secret is abandoned at once (row `exhausted`,
+`attempts` + 1, log line `abandoned`); deleting a subscription cascades to its delivery rows. A partial unique index on (`subscription_id`, `run_id`) allows one delivery per run; payload redaction
 keeps `runId` for it.
 *Source: ADR 0041.*
 
@@ -109,11 +111,11 @@ keeps `runId` for it.
 undici `Agent` re-checks the resolved address at connect. A subscription URL is checked at create (`400`); a hostname
 resolving to a private address passes there and fails at connect. Redirects are followed by the kernel hop by hop
 (`MAX_REDIRECT_HOPS` 10, one timeout for the chain), each hop checked before anything is sent to it; 307/308 repeat the
-signed POST, 301/302/303 turn it into a GET without body. At most 64 KiB of a response body is read.
+signed POST, 301/302/303 turn it into a GET without body. The response body is read in full; only its first 64 KiB are kept.
 Tested by: `test/conductorWebhookRedirect.test.ts`, `test/ssrfGuard.test.ts`, `test/conductorWebhookPostAction.test.ts`
 *Source: ADR 0041.*
 
-<a id="con-48"></a>**CON-48** — `GET /conductors/webhooks/posture` reports the kill switch and the windows from the values
+<a id="con-48"></a>**CON-48** — `GET /api/v1/admin/conductors/webhooks/posture` reports the kill switch and the windows from the values
 handed to the inbound router and the retention sweep, and answers 200 also unwired (`{ inboundEnabled: false,
 configured: false }`); without Postgres the Conductor administrator router is not mounted and the route is 404. The boot
 log states whether inbound webhooks are enabled. Endpoint and subscription mutations read the row first; a failed read is
