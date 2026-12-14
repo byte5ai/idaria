@@ -102,11 +102,12 @@ immutable. The kernel keeps a blueprint registry: `standard` is built in and can
 blueprint plugins (manifest kind `blueprint`) register the others, today `moderator`.
 *Source: ADR 0015.*
 
-<a id="agt-13"></a>**AGT-13** — A blueprint declares a descriptor the kernel enforces: what it
-inherits, adds and deliberately omits (grants, memory, consultation, default-agent job, fast lane,
-…), its role contract and personality bounds. Callers ask `blueprintOmits`, never "is this a
-moderator". An unregistered blueprint omits everything. Offering an omitted thing is refused
-(`BlueprintOmissionError`, `409 blueprint_omission` for every blueprint). Known deviation: see [#2773](https://github.com/byte5ai/idaria/issues/2773).
+<a id="agt-13"></a>**AGT-13** — A blueprint declares an enforced descriptor: what it
+inherits, adds and omits (grants, memory, consultation, default-agent job, fast lane, …), role contract,
+personality bounds. Callers ask `blueprintOmits`, never "is this a
+moderator". An unregistered blueprint omits everything; after uninstall the
+kernel's `moderator` seed returns. Offering an omitted thing is refused with
+`409 blueprint_omission` (consultation and team routes: `{ error: "blueprint_omits" }`).
 *Source: ADR 0015.*
 
 <a id="agt-14"></a>**AGT-14** — For every blueprint the kernel stays responsible for identity,
@@ -283,8 +284,7 @@ schedule is stored and refuses with a typed code: unknown zone (`invalid_timezon
 (`unsupported_syntax`; no `@daily`, `L`, `W`, `#`), unparsable (`invalid_pattern`), fewer than two
 upcoming runs (`fires_at_most_once`), shortest gap below the minimum interval (`too_frequent`). On
 success it returns the next run. Stored rows keep the legacy `?` meaning (`cronerCompat.ts`). Agent
-`wake_every` triggers are checked by the trigger policy instead (`invalid`,
-`interval_too_short`). Known deviation: see [#2775](https://github.com/byte5ai/idaria/issues/2775).
+`wake_every` crons take the same check (`too_frequent` → `interval_too_short`, else `invalid`).
 *Source: ADR 0240.*
 
 <a id="agt-38"></a>**AGT-38** — Patterns croner accepts but the plain matcher does not are refused for

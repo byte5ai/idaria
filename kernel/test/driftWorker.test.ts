@@ -97,7 +97,7 @@ describe('runDriftSweep', () => {
     ];
     const service = makeFakeSnapshotService({
       diffsBySnapshot: {
-        'snap-a': [], // perfect — score 100, fraction 1.0000
+        'snap-a': [], // perfect — score 100, drift 0.0000 (#2870)
         'snap-b': [
           {
             path: 'agent.md',
@@ -121,8 +121,9 @@ describe('runDriftSweep', () => {
     const b = pool.inserts.find((i) => i.snapshotId === 'snap-b');
     assert.ok(a, 'expected insert for snap-a');
     assert.ok(b, 'expected insert for snap-b');
-    assert.equal(a!.fraction, '1.0000');
-    assert.equal(b!.fraction, '0.0000');
+    // #2870 — the column stores drift (1 - health), as createSnapshot does.
+    assert.equal(a!.fraction, '0.0000');
+    assert.equal(b!.fraction, '1.0000');
 
     const aPayload = JSON.parse(a!.payload) as { score: number; divergedAssets: unknown[] };
     assert.equal(aPayload.score, 100);

@@ -75,7 +75,7 @@ const InstallInputSchema = z.object({
       version: z.string().nullable(),
       manifestFingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
     }),
-  }).optional(),
+  }),
   allowDowngrade: z.boolean().optional(),
   downgradeConfirmation: z.object({
     pluginId: z.string().min(1),
@@ -144,6 +144,16 @@ export function registerBuilderInstallRoutes(
       }
 
       let result: InstallResult;
+      // #2822 — a publish is bound to the review the administrator saw; an
+      // install without one is refused, not accepted unbound.
+      if ((req.body as { review?: unknown } | undefined)?.review === undefined) {
+        return sendJson(res, 400, {
+          ok: false,
+          reason: 'conflict',
+          code: 'builder.install_review_required',
+          message: 'Review the generated manifest (GET …/install/manifest) and send that review with the install.',
+        });
+      }
       const parsedInput = InstallInputSchema.safeParse(req.body ?? {});
       if (!parsedInput.success) {
         return sendJson(res, 400, {
@@ -158,7 +168,7 @@ export function registerBuilderInstallRoutes(
         result = await installDraft({
           userEmail: email,
           draftId,
-          ...(review ? { review } : {}),
+          review,
           ...(allowDowngrade && downgradeConfirmation ? { downgradeConfirmation } : {}),
           onPackageIngested: (ingest) => recordAdminAudit(deps.adminAudit, req, {
             action: 'plugin.package_upload',

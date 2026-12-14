@@ -403,6 +403,8 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
     assert.deepEqual(await one(`SELECT input FROM tasks`), { input: { __idaria_execution_context: { pluginId: '@idaria/x' }, text: 'hi' } });
     assert.deepEqual(await one(`SELECT value FROM platform_settings WHERE key = 'registry.list'`), { value: [{ name: 'idaria-public', url: 'https://hub.idaria.ai', has_token: true }] });
     assert.deepEqual(await one(`SELECT target, before FROM admin_audit`), { target: 'plugin:@idaria/x', before: { id: '@idaria/x' } });
+    // The audit trail was rewritten past its append-only guard, and the guard is back on (#2851).
+    await assert.rejects(() => admin.query(`UPDATE admin_audit SET target = target`), /append-only/);
     assert.deepEqual(await one(`SELECT t.id, v.template_id, w.template_id AS wf FROM conductor_templates t JOIN conductor_template_versions v ON v.template_id = t.id, conductor_workflows w`), { id: 'plugin:@idaria/x:t1', template_id: 'plugin:@idaria/x:t1', wf: 'plugin:@idaria/x:t1' });
     assert.equal((await admin.query(`SELECT 1 FROM pg_constraint WHERE conname = 'conductor_template_versions_template_id_fkey'`)).rowCount, 1, 'the FK is back');
     // CIMD client and its tokens are gone; the manual client stays.

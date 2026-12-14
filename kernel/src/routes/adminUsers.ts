@@ -16,6 +16,7 @@ import {
 } from '../auth/passwordPolicy.js';
 import { LOCAL_PROVIDER_ID } from '../auth/providers/LocalPasswordProvider.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
+import { isUserAlreadyExistsError } from '../auth/userStore.js';
 import type { UserRecord, UserRole, UserStatus, UserStore } from '../auth/userStore.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { sessionOf } from '../auth/requestIdentity.js';
@@ -172,14 +173,25 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     }
 
     const passwordHash = await hashPassword(password);
-    const created = await deps.userStore.create({
-      email,
-      provider: LOCAL_PROVIDER_ID,
-      providerUserId: email.toLowerCase(),
-      passwordHash,
-      displayName: displayName.length > 0 ? displayName : email,
-      role: 'admin',
-    });
+    let created: UserRecord;
+    try {
+      created = await deps.userStore.create({
+        email,
+        provider: LOCAL_PROVIDER_ID,
+        providerUserId: email.toLowerCase(),
+        passwordHash,
+        displayName: displayName.length > 0 ? displayName : email,
+        role: 'admin',
+      });
+    } catch (err) {
+      // #2995: a concurrent create for the same address committed between the
+      // `findByEmail` above and this INSERT (the argon2 hash runs in between).
+      // The unique index decided; the loser gets the same answer as a
+      // request for an address that already exists.
+      if (!isUserAlreadyExistsError(err)) throw err;
+      res.status(409).json({ code: 'admin_users.email_in_use' });
+      return;
+    }
     // No cached "no such account" may outlive the account's creation (§10m).
     forgetDevices(deps, created);
 

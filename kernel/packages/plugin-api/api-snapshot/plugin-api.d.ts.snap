@@ -624,7 +624,7 @@ readonly reason: string;
 readonly retiredAt: string;
 readonly agentSlug?: string;
 }
-export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner';
+export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner' | 'reason_not_liftable';
 export declare const BULK_PROMOTION_SERVICE_NAME = "bulkPromotion";
 export declare const BULK_PROMOTION_CAPABILITY = "bulkPromotion@1";
 

@@ -13,6 +13,7 @@ import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idar
 import { createProviderHealth } from '@idaria/llm-provider';
 
 import {
+  acceptsSameProviderFallback,
   completeWithFallback,
   fallbackReasonFor,
   streamMessageEvents,
@@ -293,5 +294,12 @@ describe('breaker scope (#1033 W3, advisor round)', () => {
     });
     assert.equal(buffered.fallbackUsed?.reason, 'model_not_found');
     assert.equal(health.inCooldown('anthropic'), false);
+  });
+});
+
+describe('acceptsSameProviderFallback (#2831)', () => {
+  it('takes an unknown model, a spent rate limit and an overload; never a key or endpoint failure', () => {
+    for (const reason of ['model_not_found', 'rate_limit', 'overloaded']) assert.equal(acceptsSameProviderFallback(reason), true, reason);
+    for (const reason of ['auth', 'unreachable', 'cooldown']) assert.equal(acceptsSameProviderFallback(reason), false, reason);
   });
 });

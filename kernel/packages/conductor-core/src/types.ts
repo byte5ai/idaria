@@ -375,7 +375,9 @@ export type ValidationCode =
   | 'template_text_slot_unused'
   | 'template_concrete_ref_in_strict_mode'
   // ADR 0463 — the manifest still declares `slots.roles` (retired spelling).
-  | 'template_retired_slot_kind';
+  | 'template_retired_slot_kind'
+  // #2892 — value slots (`slots.values`, `slot:value:<key>`) are declared types only, not built.
+  | 'template_value_slots_unsupported';
 
 export interface ValidationError {
   code: ValidationCode;

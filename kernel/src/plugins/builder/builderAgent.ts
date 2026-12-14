@@ -23,6 +23,7 @@ import { zodToJsonSchema } from '../zodToJsonSchema.js';
 import { canonicalTemplateId, effectivePluginKind, stripRetiredSpecKeys } from './agentSpec.js';
 import { type AuditLogger, createAuditLogger } from './audit.js';
 import { BuilderLlmAccessError, builderResolverErrorCode } from './builderLlmAccess.js';
+import { isForceShielded } from '../privacyPosture.js';
 import { loadBoilerplate, type SlotDef } from './boilerplateSource.js';
 import type { DraftStore } from './draftStore.js';
 import {
@@ -359,6 +360,8 @@ export interface BuilderAgentDeps {
    */
   platformBanner?: string;
   logger?: (...args: unknown[]) => void;
+  /** Environment the org privacy policy is read from, per turn (test seam). Default `process.env`. */
+  policyEnv?: NodeJS.ProcessEnv;
 }
 
 export interface RunBuilderTurnOptions {
@@ -418,6 +421,7 @@ export class BuilderAgent {
   ) => SmokeStatusSnapshot | undefined;
   private readonly platformBanner?: string;
   private readonly log: (...args: unknown[]) => void;
+  private readonly policyEnv: NodeJS.ProcessEnv;
 
   private cachedSystemPromptSeed: string | null = null;
 
@@ -455,6 +459,7 @@ export class BuilderAgent {
     this.lastSmokeStatus = deps.lastSmokeStatus;
     this.platformBanner = deps.platformBanner;
     this.log = deps.logger ?? (() => {});
+    this.policyEnv = deps.policyEnv ?? process.env;
   }
 
   runTurn(opts: RunBuilderTurnOptions): AsyncIterable<BuilderEvent> {
@@ -476,6 +481,21 @@ export class BuilderAgent {
     turnId: string,
   ): AsyncGenerator<BuilderEvent> {
     yield { type: 'turn_started', turnId };
+
+    // #2821 — the Builder's helper runs outside the Privacy Shield on both
+    // paths. Under the org policy the turn is refused before anything is
+    // stored or sent, like the preview chat; the CLI path's own refusal at
+    // spawn stays as the second line. Read per turn: the policy can change
+    // without a restart.
+    if (isForceShielded(this.policyEnv)) {
+      yield {
+        type: 'error',
+        code: BUILDER_PRIVACY_REFUSED_CODE,
+        message:
+          'IDARIA_PRIVACY_FORCE_SHIELDED=true: the Builder agent runs without the Privacy Shield and is disabled.',
+      };
+      return;
+    }
 
     const draft = await this.draftStore.load(opts.userEmail, opts.draftId);
     if (!draft) {
@@ -1028,6 +1048,10 @@ async function runBridgedTool(
   }
 }
 
+/** #2821 — the refusal code of a Builder turn under `IDARIA_PRIVACY_FORCE_SHIELDED`
+ *  (the same code the preview chat answers with). */
+export const BUILDER_PRIVACY_REFUSED_CODE = 'builder.privacy_shield_required';
+
 /**
  * OM-101 — the same branch the retired agent runtime made for uploaded
  * agents (#309 recursive Shape 3): on the subscription provider the
@@ -1039,7 +1063,8 @@ async function runBridgedTool(
 function defaultBuildHelper(opts: BuilderHelperBuildOptions): Askable {
   // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an admin
   // job outside the Privacy Shield, like the `LocalHelper` below; only
-  // IDARIA_PRIVACY_FORCE_SHIELDED refuses it (the CLI agent before the spawn).
+  // IDARIA_PRIVACY_FORCE_SHIELDED refuses it (the turn before anything runs,
+  // #2821, and the CLI agent again before the spawn).
   if (opts.cliModel) {
     return createCliHelper({
       ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),
