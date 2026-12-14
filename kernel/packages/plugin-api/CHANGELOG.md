@@ -10,6 +10,12 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.0.1 — 2026-12-14
+
+**Patch (#2874).** `UnretireOutcome` gains `'reason_not_liftable'`: `BulkPromotionService.unretire`
+lifts only a `memory_deleted` or `discretion` retirement (ADR 0263); any other stored reason is
+refused with this outcome. A caller with an exhaustive switch over the union needs a branch for it.
+
 ## 2.0.0 — 2026-12-11
 
 **Major (ADR 0049, ADR 0462).** The code follows the glossary: what one agent runs inside itself
