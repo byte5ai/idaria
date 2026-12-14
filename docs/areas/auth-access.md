@@ -15,7 +15,7 @@ answers; routers with their own `requireAuth` are defence in depth. Only the pub
 [PLG-47](plugin-platform-access.md#plg-47)) and the `ADMIN_TOKEN` surface sit before it: `mountAdminTokenSurface`
 claims only `/api/admin` requests that present a bearer, audits first, and leaves every other request to the session
 gate unchanged; it is not a public-path entry. The exemption list `STATIC_PUBLIC_PATHS` is closed and kernel-owned, each
-entry for a route that authenticates itself: `/api/v1/auth/*` and `/api/auth/*`, the install OAuth callback and the MCP
+entry for a route that authenticates itself: `/api/v1/auth/*`, the install OAuth callback and the MCP
 OAuth callback (signed single-use `state`), the Bot Framework messaging paths (including the multi-bot Teams spellings),
 the CIMD document, the directory connect routes `/api/v1/directory/connect/(go|mcp)/` (Teams SSO), `POST
 /api/public/v1/chat` and the public MCP endpoint (API key). `publicPaths()` takes no
