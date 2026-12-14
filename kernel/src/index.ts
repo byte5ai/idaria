@@ -8698,6 +8698,8 @@ async function main(): Promise<void> {
         editor: nonPersonalFieldsEditor,
         // ADR 0430 — the columns plugins declare not personal, read live.
         declaringTools: nativeToolRegistry,
+        // ADR 0481 — decision rows and their audit rows in one step.
+        ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       }),
     );
     console.log(
