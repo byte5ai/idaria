@@ -102,7 +102,7 @@ Tested by: `test/conductorWebhookEndpointStore.test.ts`, `test/conductorWebhookR
 contextOmitted, errorCode, errorMessage }`, signed in `x-idaria-signature`. The first attempt runs inline after claiming
 the row; `ConductorWebhookRetryWorker` retries due rows across restarts: 6 attempts by default, backoff 30 s doubling,
 capped at 30 min. `last_error` is one line of at most 500 characters including the error's cause chain; each failed
-attempt logs a line; a delivery whose subscription is disabled or lost its secret when the attempt is due is abandoned (row `exhausted`,
+attempt logs a line; a delivery whose subscription is disabled or whose secret is missing or unreadable when the attempt is due is abandoned (row `exhausted`,
 `attempts` + 1, log line `abandoned`; re-enabled before that, it is sent); deleting a subscription cascades to its delivery rows. A partial unique index on (`subscription_id`, `run_id`) allows one delivery per run; payload redaction
 keeps `runId` for it.
 *Source: ADR 0041.*
@@ -112,7 +112,8 @@ keeps `runId` for it.
 undici `Agent` re-checks the resolved address at connect. A subscription URL is checked at create (`400`); a hostname
 resolving to a private address passes there and fails at connect. Redirects are followed by the kernel hop by hop
 (`MAX_REDIRECT_HOPS` 10, one timeout for the chain), each hop checked before anything is sent to it; 307/308 repeat the
-signed POST, 301/302/303 turn it into a GET without body. The response body is read in full; only its first 65,536 UTF-16 code units are kept.
+signed POST, 301/302/303 turn it into a GET without body. The response body is read in full; only its first 65,536 UTF-16 code units are kept; a failed
+body read keeps none, and the status alone decides (2xx is success).
 Tested by: `test/conductorWebhookRedirect.test.ts`, `test/ssrfGuard.test.ts`, `test/conductorWebhookPostAction.test.ts`
 *Source: ADR 0041.*
 

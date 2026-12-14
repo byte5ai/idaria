@@ -257,7 +257,7 @@ is `403 conductor.await_forbidden`. `previewRun` normalises human answers as `re
 <a id="con-56"></a>**CON-56** — An agent step's last fenced `json` block, up to 16 KiB, becomes `stepResult.data`
 (unparsable or larger: none). `conductorEphemeralRuns.poke(runId)` expires a run's open timer await at once. Timer awaits
 never appear in `GET /conductors/awaits/pending` (waiting human awaits with `resolvedHolders` and `unreachable`); only the
-deadline poll and `poke` expire them; a run cancel closes them `cancelled`.
+deadline poll and `poke` expire them; a run cancel closes a still waiting one `cancelled`.
 *Source: ADR 0130; ADR 0129.*
 
 <a id="con-57"></a>**CON-57** — The bundled patterns (`src/conductor/patterns/`, today `discussion`) shape output by audience

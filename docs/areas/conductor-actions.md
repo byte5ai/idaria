@@ -87,7 +87,7 @@ too). Builder drafts validate with event ids only as known refs, so an unknown a
 <a id="con-59"></a>**CON-59** — The workflow builder (`POST /conductors/builder/turn`) prompts with the viewer's template
 catalog as a digest (at most 30 templates: id, `en` name and use case, version, slots) and the known action ids and agent
 slugs (at most 60, sanitised). It may answer `templateProposals` (`{ templateId, version, reason, prefill, personNames? }`;
-the field is absent without proposals): unknown or invisible ids are dropped, duplicates merged, at most 3, `version`
+the field is absent without proposals): unknown or invisible ids are dropped, duplicates keep the first, at most 3, `version`
 taken from the catalog, `prefill` kept only for declared slots and refs that resolve against live known refs (`channels`
 and `events` structurally: any non-empty string stays). It also answers `missingCapabilities` (at most 20). A failing catalog or ref read gives a turn without
 templates. The chat proposes and prefills only; instantiating stays on the `resolve`/`instantiate` routes.
