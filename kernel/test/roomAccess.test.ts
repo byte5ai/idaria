@@ -80,7 +80,7 @@ interface World {
 
 const BOTS: Record<string, string> = { management: 'bot:mgmt', hr: 'bot:hr' };
 
-/** ADR 0481 — run the administrator's changes as one step; `auditFails` makes the audit insert throw. */
+/** ADR 0482 — run the administrator's changes as one step; `auditFails` makes the audit insert throw. */
 interface StepOptions {
   readonly transaction?: boolean;
   readonly auditFails?: () => boolean;
@@ -638,7 +638,7 @@ describe('room access: the administrator (ADR-0389 item 10)', () => {
   });
 });
 
-describe('room access: an administrator\'s change is one step (ADR 0481)', () => {
+describe('room access: an administrator\'s change is one step (ADR 0482)', () => {
   it('take back: an audit row that cannot be written fails it, the access stays, the index is not reloaded', async () => {
     let failing = false;
     const t = setup(martasChat(), { transaction: true, auditFails: () => failing });
@@ -733,7 +733,7 @@ describe('room access: binding a chat (ADR-0389 item 12)', () => {
     assert.deepEqual(t.openPrincipals(), []);
   });
 
-  it('ADR 0481 — unbound in the binding change\'s step: the index reloads at its commit, and the caller can await it', async () => {
+  it('ADR 0482 — unbound in the binding change\'s step: the index reloads at its commit, and the caller can await it', async () => {
     const world = boundChat();
     const t = setup(world, { transaction: true });
     await t.access.onBound(PLACE, MGMT, MARTA, OP);

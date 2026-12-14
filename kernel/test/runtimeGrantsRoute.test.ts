@@ -232,9 +232,9 @@ async function makeHarness(
     capStore?: null;
     /** #1347 — collects `plugin.grants_change` rows when given. */
     auditRows?: AuditEntryInput[];
-    /** ADR 0481 — the audit write rejects; the step must roll back. */
+    /** ADR 0482 — the audit write rejects; the step must roll back. */
     failAudit?: boolean;
-    /** ADR 0481 — collects what the routing registry was told, per call. */
+    /** ADR 0482 — collects what the routing registry was told, per call. */
     registryCalls?: Array<readonly string[]>;
     logLines?: string[];
     /** #2043 — the kernel follow-up for state derived from grants. */
@@ -364,7 +364,7 @@ async function makeHarness(
             },
           }
         : {}),
-      // ADR 0481 — the step: a throw puts every fake store back as it was.
+      // ADR 0482 — the step: a throw puts every fake store back as it was.
       transaction: inMemoryTransaction(() => {
         const sqlRows = new Map(sqlState.rows);
         const pathRows = new Map(pathState.rows);
@@ -1051,9 +1051,9 @@ void describe('#470 C16 — GET /grants describes the whole ask', () => {
   });
 });
 
-// ── ADR 0481 — one step: the consent rows and their audit row ─────────────────
+// ── ADR 0482 — one step: the consent rows and their audit row ─────────────────
 
-void describe('ADR 0481 — a consent change commits with its audit row or not at all', () => {
+void describe('ADR 0482 — a consent change commits with its audit row or not at all', () => {
   void it('a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were', async () => {
     const registryCalls: Array<readonly string[]> = [];
     const sandboxTeardowns: Array<readonly [string, string]> = [];

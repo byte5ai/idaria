@@ -21,7 +21,7 @@ the bounded graph service; the delete refuses an entry with an owner (`409 memor
 /api/v1/admin/memory/ownerless` and `DELETE …/ownerless/:id` are session-gated; the delete checks existence and
 owners first (`404`/`409` write no row), then writes `admin_audit` `memory.ownerless_delete` and is refused when that
 fails (without a database it runs unrecorded). Accepted until the KnowledgeGraph contract can take the step's
-transaction (ADR 0481): when the graph delete itself then fails, or the entry gained an owner in between, the audit row
+transaction (ADR 0482): when the graph delete itself then fails, or the entry gained an owner in between, the audit row
 stays. The scratch
 promotion reaper never touches plugin storage (`^/memories/private/[^/]+/plugins/`). Accepted: rules change only at
 boot or purge; a deleted rule entry whose file still exists returns at the next sync.
@@ -85,7 +85,7 @@ are the owners of a member-scoped turn, else unknown; a refusal is audited (`tar
 is the turn's own chat and passes into its own tier; with several, the readers must cover every context;
 unlabelled turns pass; a failed label lookup retires the turns. `GET /api/v1/admin/bulk-promote/retired` and `POST
 …/unretire` (audit `memory.promotion_unretire` first; a failed write refuses; accepted until the service can take the
-step's transaction, ADR 0481: a refused or failed unretire after it leaves the row) let an administrator lift a retirement of a turn
+step's transaction, ADR 0482: a refused or failed unretire after it leaves the row) let an administrator lift a retirement of a turn
 whose `user_id` is a person (`409 bulk.unretire_no_person_owner` otherwise); a lifted `discretion` turn passes the gate
 again on the next run. Known deviation: see [#2874](https://github.com/byte5ai/idaria/issues/2874). Accepted: a turn whose own label was never stored but that
 read one foreign chat is treated as its own; any administrator can lift a `memory_deleted` retirement; a plugin granted

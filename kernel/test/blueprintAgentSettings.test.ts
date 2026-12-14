@@ -153,7 +153,7 @@ describe('blueprint agent settings: route (#2066)', () => {
   const stored = new Map<string, Record<string, unknown>>();
   const audits: AuditEntryInput[] = [];
   let writes = 0;
-  /** ADR 0481 — set to make the next audit insert fail. */
+  /** ADR 0482 — set to make the next audit insert fail. */
   let auditFails = false;
   let server: Server;
   let base = '';
@@ -219,7 +219,7 @@ describe('blueprint agent settings: route (#2066)', () => {
     auditFails = false;
   });
 
-  it('ADR 0481 — an audit row that cannot be written: 500, the settings stay as they were', async () => {
+  it('ADR 0482 — an audit row that cannot be written: 500, the settings stay as they were', async () => {
     stored.set('id-mara', { reminder_offsets_hours: [24] });
     auditFails = true;
     const res = await call('PUT', '/agents/mara/blueprint-settings', {

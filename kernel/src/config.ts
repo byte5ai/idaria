@@ -50,9 +50,9 @@ export const ConfigSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3979),
 
   // Interface to bind. Defaults to dual-stack `::` (all interfaces) so Fly-Edge
-  // IPv6 + flycast keep working. A local single-tenant install (e.g. the idaria
-  // desktop app) sets `HOST=127.0.0.1` so the kernel is NOT reachable on the LAN
-  // — the desktop threat model is loopback-only.
+  // IPv6 + flycast keep working. A local single-tenant install sets
+  // `HOST=127.0.0.1` so the kernel is NOT reachable on the LAN. A loopback
+  // bind opens nothing without the setup token (ADR 0481).
   HOST: z.string().min(1).default('::'),
 
   // Anthropic SDK — optional since OB-61: the administrator can supply the key
@@ -189,13 +189,6 @@ export const ConfigSchema = z.object({
   ADMIN_SETUP_TOKEN: optionalNonEmpty(
     z.string().min(SETUP_TOKEN_MIN_LENGTH).max(SETUP_TOKEN_MAX_LENGTH),
   ),
-  // Set to 'true' ONLY by the desktop app's supervisor for the kernel it
-  // spawns (desktop/src/supervisor.ts). Honoured solely together with a
-  // literal loopback HOST: then the first-user wizard needs no setup token,
-  // because the kernel is reachable from this machine only. A loopback HOST
-  // without this flag still needs the token (a same-host reverse proxy makes
-  // a loopback kernel public), and so does this flag without loopback.
-  IDARIA_DESKTOP_EMBEDDED: devFlag(),
   // Public origin for the absolute URLs the kernel hands to a browser:
   // the login `return` redirect, the Entra post-logout redirect, plugin flow
   // callbacks (`/bot-api/...`), and — unless their own override is set — the

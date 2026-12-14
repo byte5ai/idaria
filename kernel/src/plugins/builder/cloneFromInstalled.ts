@@ -114,7 +114,7 @@ export async function cloneFromInstalled(
   // it (the administrator likely typed it manually and is the best judge).
   const bumpedSpec = bumpSpecPatchVersion(source.spec);
 
-  // ADR 0481 — create and fill in one SQLite transaction: a failed fill
+  // ADR 0482 — create and fill in one SQLite transaction: a failed fill
   // leaves no empty draft behind (it would count against the quota).
   const updated = await deps.draftStore.createWith(userEmail, cloneName, {
     spec: bumpedSpec,

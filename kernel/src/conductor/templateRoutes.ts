@@ -308,7 +308,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
         return;
       }
       const store = deps.templateStore;
-      // ADR 0481 — the status change and its audit row commit together.
+      // ADR 0482 — the status change and its audit row commit together.
       const record = await runConductorStep(deps, async (tx) => {
         const changed = await store.setStatus(id, 'pending', undefined, { status: 'private', version: summary.version }, tx);
         if (!changed) return undefined;
@@ -375,7 +375,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
         return;
       }
       const store = deps.templateStore;
-      // ADR 0481 — the review decision and its audit row commit together.
+      // ADR 0482 — the review decision and its audit row commit together.
       const record = await runConductorStep(deps, async (tx) => {
         const changed = await store.setStatus(id, action === 'approve' ? 'shared' : 'private', viewer, {
           status: 'pending',

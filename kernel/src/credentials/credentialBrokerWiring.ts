@@ -64,7 +64,7 @@ export interface CredentialBrokerWiringDeps {
   readonly currentChat: () => { readonly channel: string; readonly chatRef: unknown } | undefined;
   readonly getConfigStore: () => Pick<ConfigStore, 'getAgentBySlug'> | undefined;
   readonly notices: Omit<CredentialAskNoticeDeps, 'log'>;
-  /** With `tx` the row joins the caller's step (ADR 0481) and a failure is thrown. */
+  /** With `tx` the row joins the caller's step (ADR 0482) and a failure is thrown. */
   readonly recordAudit: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   readonly log: (message: string) => void;
 }

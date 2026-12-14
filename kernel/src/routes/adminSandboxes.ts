@@ -43,7 +43,7 @@ export interface AdminSandboxesRouteDeps {
   readonly registry?: SandboxRegistry;
   readonly execDocker?: DockerExec;
   readonly adminAudit?: Pick<AdminAuditLog, 'record'>;
-  /** ADR 0481 — a teardown's registry delete and its audit row commit
+  /** ADR 0482 — a teardown's registry delete and its audit row commit
    *  together. Absent: written one after the other, the row best effort. */
   readonly transaction?: RunInTransaction;
   readonly now?: () => Date;
@@ -190,7 +190,7 @@ export function createAdminSandboxesRouter(deps: AdminSandboxesRouteDeps): Route
         });
         return;
       }
-      // ADR 0481 — the container is gone (that cannot be undone); the row
+      // ADR 0482 — the container is gone (that cannot be undone); the row
       // and its audit row commit together. A failure keeps the row, and the
       // next teardown or sweep finds no container and removes it.
       const audit = {

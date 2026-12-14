@@ -1,4 +1,4 @@
-# 0481 — A business step commits its rows and its audit row together, or none of them
+# 0482 — A business step commits its rows and its audit row together, or none of them
 
 - **Date:** 2026-12-14
 - **Deciders:** idaria maintainers, after #2998

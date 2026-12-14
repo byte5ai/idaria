@@ -48,7 +48,7 @@ the list is in memory. A `POST`/`PATCH`/`DELETE` on `/api/v1/admin/plugin-source
 ([AUT-59](auth-api.md#aut-59)); a failure answers 500 and the list stays. A new token is stored before the
 transaction and removed (or the previous one put back) when it fails; a cleared or removed token leaves the vault
 after the commit, best effort. The live client is reloaded after the commit.
-*Source: ADR 0051; ADR 0365; ADR 0481.*
+*Source: ADR 0051; ADR 0365; ADR 0482.*
 
 <a id="plg-3"></a>**PLG-3** — `listAll` fetches all plugin sources in parallel; on an id collision the
 earlier source in the configured order wins and the other entry is dropped with a log line. A

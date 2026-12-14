@@ -26,7 +26,7 @@ type AttachStore = Pick<ConfigStore, 'listAgents' | 'listAgentPlugins' | 'upsert
 
 /** Attach the bound engine to one moderator. Returns the plugin id that was
  *  attached, or `undefined` when nothing changed. `tx` = the step the grant
- *  belongs to (ADR 0481). */
+ *  belongs to (ADR 0482). */
 export async function attachEngineToModerator(
   store: Pick<ConfigStore, 'listAgentPlugins' | 'upsertAgentPlugin'>,
   agent: { readonly id: string; readonly slug: string } & BlueprintBearer,

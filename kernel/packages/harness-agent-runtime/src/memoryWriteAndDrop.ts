@@ -1,7 +1,7 @@
 import type { MemoryStore } from '@idaria/plugin-api';
 
 /**
- * ADR 0481 — a memory store that can overwrite one file and delete another
+ * ADR 0482 — a memory store that can overwrite one file and delete another
  * in one transaction. Not part of the `MemoryStore` plugin contract: the
  * Postgres store (`@idaria/memory-postgres`) and the discretion decorator
  * (`LabelledMemoryStore`) implement it, and callers detect it structurally.

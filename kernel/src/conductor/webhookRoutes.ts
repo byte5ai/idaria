@@ -9,7 +9,7 @@
 // Issue #1707 added three things to every mutation here:
 //   - an `admin_audit` row (`deps.auditWebhookChange`). Creating, rotating, disabling
 //     and deleting these objects decides what may start a workflow run and where run
-//     data goes; none of it was recorded before. ADR 0481: the row commits in the
+//     data goes; none of it was recorded before. ADR 0482: the row commits in the
 //     same transaction as the change it describes, so an audit-write failure rolls
 //     the change back and the request fails. Vault keys are no part of that
 //     transaction: a new secret is written before the step and removed again when
@@ -78,7 +78,7 @@ function paramStr(v: string | string[] | undefined): string {
  * this helper has already answered and the caller must just return.
  *
  * Used by the two rotate routes. The routes that change a row read it inside their
- * step instead (ADR 0481), under a lock, and answer the same 404. Deliberately NOT a
+ * step instead (ADR 0482), under a lock, and answer the same 404. Deliberately NOT a
  * load-mutate-audit wrapper: what each route reads, writes and records differs, and
  * flattening that into one generic helper hides the part worth reading.
  *
@@ -108,7 +108,7 @@ function withInboundUrl(endpoint: ConductorWebhookEndpoint, baseUrl: string | un
 }
 
 export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps): void {
-  /** #1707 — one audit write, inside the step of the change it describes (ADR 0481):
+  /** #1707 — one audit write, inside the step of the change it describes (ADR 0482):
    *  a failed write rolls that change back and the request answers 500.
    *
    *  `actor` reaches the free-text `admin_audit.actor_email`: the e-mail, like
@@ -200,7 +200,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
           description: typeof body.description === 'string' ? body.description : null,
           createdBy: creator,
         },
-        // ADR 0481 — the row and its audit row in one step; the store removes the
+        // ADR 0482 — the row and its audit row in one step; the store removes the
         // already-written secret again when the step fails.
         (insertRow) =>
           runConductorStep(deps, async (tx) => {
@@ -238,7 +238,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
     const graceMs = queryFlag(req, 'immediate') ? 0 : (deps.webhookSecretGraceMs ?? 0);
     try {
       if (!(await loadOr404(res, () => deps.webhookEndpoints!.get(endpointId), 'endpoint not found'))) return;
-      // ADR 0481 — the audit row is written inside the rotation's lock transaction,
+      // ADR 0482 — the audit row is written inside the rotation's lock transaction,
       // before the current secret is swapped: a failed write leaves the old secret
       // in place and the deadline unchanged.
       const secret = await deps.webhookEndpoints.rotateSecret(endpointId, graceMs, (tx, previousSecretValidUntil) =>
@@ -272,7 +272,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       // Read before the write (#1707 review finding): an unknown id used to answer
       // 204 and still write an audit row, so the trail claimed a state change that
       // never happened.
-      // ADR 0481 — read (locked), change and audit row in one step.
+      // ADR 0482 — read (locked), change and audit row in one step.
       const store = deps.webhookEndpoints;
       const before = await runConductorStep(deps, async (tx) => {
         const row = await store.get(endpointId, tx);
@@ -308,7 +308,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       // #1706 — an unknown id is a 404, not a 204 for an endpoint that is not there.
       // Read before the DELETE (#1707): afterwards there is nothing left to describe
       // what the trail entry is about.
-      // ADR 0481 — the row and its audit row in one step; the vault keys after the commit.
+      // ADR 0482 — the row and its audit row in one step; the vault keys after the commit.
       const store = deps.webhookEndpoints;
       const before = await runConductorStep(deps, async (tx) => {
         const row = await store.get(endpointId, tx);
@@ -416,7 +416,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
           createdBy: creator,
           includeContext,
         },
-        // ADR 0481 — the row and its audit row in one step; the store removes the
+        // ADR 0482 — the row and its audit row in one step; the store removes the
         // already-written secret again when the step fails.
         (insertRow) =>
           runConductorStep(deps, async (tx) => {
@@ -551,7 +551,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
     const id = paramStr(req.params.subscriptionId);
     try {
       // #1706 — 404 an unknown id; read before the DELETE for the audit row (#1707).
-      // ADR 0481 — the row and its audit row in one step; the vault key after the commit.
+      // ADR 0482 — the row and its audit row in one step; the vault key after the commit.
       const store = deps.webhookSubscriptions;
       const before = await runConductorStep(deps, async (tx) => {
         const row = await store.get(id, tx);

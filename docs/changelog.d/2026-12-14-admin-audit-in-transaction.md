@@ -5,7 +5,7 @@ audit trail one after another. When a later write failed, the earlier ones had a
 committed: the account routes answered `500` for a change that had happened and a retry then
 failed with `admin_users.email_in_use` or `admin_users.not_found` (#2998); most other routes
 answered success while the audit trail missed the action. Every admin route that changes
-Postgres rows now runs them in one transaction, the audit row included (ADR 0481, AUT-59). A
+Postgres rows now runs them in one transaction, the audit row included (ADR 0482, AUT-59). A
 failed write answers an error, nothing has changed, and a retry works. In-memory follow-ups
 (registry reload, policy and broker refresh, session notices, schedulers) run only after the
 commit; vault, plugin registry file, Docker and external calls never run inside a transaction

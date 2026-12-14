@@ -176,8 +176,8 @@ export class McpOAuthCompleterMismatchError extends Error {
 /**
  * Who is finishing a flow: the MCP user key the completing request maps to for
  * the flow's server, or null when it carries no usable identity. Gets the
- * flow's server and starter so a caller-side exemption (the desktop kernel,
- * ADR-0175) can be expressed without the service knowing about it.
+ * flow's server and starter, so the caller decides who may complete a flow
+ * without the service knowing about sessions (ADR-0175).
  */
 export type CompletingUserKeyFor = (flow: {
   readonly serverId: string;
@@ -891,7 +891,7 @@ export class McpOAuthService {
 
   /**
    * Store a manually registered client. The secret goes to the Vault first
-   * (the row points at it). With `tx` (ADR 0481) the row joins the caller's
+   * (the row points at it). With `tx` (ADR 0482) the row joins the caller's
    * step and the method returns the compensation for the Vault write: the
    * caller runs it when the step rolls back, putting back the secret the
    * issuer had (or removing the new one).

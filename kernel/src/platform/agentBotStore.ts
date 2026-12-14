@@ -42,7 +42,7 @@ export interface AgentBotStore {
   get(agentId: string, channelType: string): Promise<AgentBotRecord | undefined>;
   /** The agent that owns this bot key, whatever its state. */
   ownerOf(channelType: string, channelKey: string): Promise<string | undefined>;
-  /** `tx` = the step it belongs to (ADR 0481). A conflict throws and aborts that step. */
+  /** `tx` = the step it belongs to (ADR 0482). A conflict throws and aborts that step. */
   insert(input: AgentBotInput, tx?: Transaction): Promise<AgentBotRecord>;
   /** `true` when a row was removed. */
   delete(agentId: string, channelType: string, tx?: Transaction): Promise<boolean>;

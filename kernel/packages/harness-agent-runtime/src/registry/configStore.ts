@@ -1126,7 +1126,7 @@ export class ConfigStore {
   }
 
   /** Agent Builder — persist an agent's cosmetic canvas coordinate. With `tx`
-   *  the update joins the caller's step (ADR 0481). */
+   *  the update joins the caller's step (ADR 0482). */
   async setCanvasPosition(
     id: string,
     pos: CanvasPosition | null,
@@ -1139,7 +1139,7 @@ export class ConfigStore {
   }
 
   /** Agent Builder — persist a channel binding's cosmetic canvas coordinate.
-   *  With `tx` the update joins the caller's step (ADR 0481). */
+   *  With `tx` the update joins the caller's step (ADR 0482). */
   async setChannelBindingPosition(
     channelType: string,
     channelKey: string,
@@ -1251,7 +1251,7 @@ export class ConfigStore {
     return rows[0] ? mapBinding(rows[0]) : undefined;
   }
 
-  /** With `tx` the insert joins the caller's step (ADR 0481). A taken key
+  /** With `tx` the insert joins the caller's step (ADR 0482). A taken key
    *  throws `ConfigValidationError` without aborting the step: the caller
    *  decides whether the step goes on or rolls back. */
   async createChannelBinding(
@@ -1259,7 +1259,7 @@ export class ConfigStore {
     input: ChannelBindingInput,
     tx?: StepTransaction,
   ): Promise<ChannelBindingRow> {
-    // ADR 0481 — `ON CONFLICT DO NOTHING`, not a caught unique violation: a
+    // ADR 0482 — `ON CONFLICT DO NOTHING`, not a caught unique violation: a
     // failed statement would abort the step `tx` belongs to, and the caller's
     // look-up of the binding's owner could not run on it any more.
     const { rows } = await (tx?.db ?? this.pool).query<ChannelBindingDbRow>(
@@ -1278,7 +1278,7 @@ export class ConfigStore {
     return mapBinding(row);
   }
 
-  /** With `tx` the delete joins the caller's step (ADR 0481). */
+  /** With `tx` the delete joins the caller's step (ADR 0482). */
   async removeChannelBinding(
     channelType: string,
     channelKey: string,

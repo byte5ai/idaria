@@ -68,7 +68,7 @@ export interface ConductorTemplateStore {
   get(id: string): Promise<TemplateRecord | undefined>;
   list(): Promise<TemplateRecord[]>;
   delete(id: string): Promise<boolean>;
-  /** `tx`: the step's transaction (ADR 0481); absent, the update runs on the pool. */
+  /** `tx`: the step's transaction (ADR 0482); absent, the update runs on the pool. */
   setStatus(
     id: string, status: TemplateStatus, reviewedBy?: string,
     expected?: { status: TemplateStatus; version: number },

@@ -784,7 +784,7 @@ describe('RoutineRunner — pause / resume / delete', () => {
   });
 });
 
-describe('RoutineRunner — pause / delete inside a step (ADR 0481)', () => {
+describe('RoutineRunner — pause / delete inside a step (ADR 0482)', () => {
   it('touches the scheduler only after the commit, never for a rolled-back step', async () => {
     const h = makeHarness();
     const r = await h.runner.createRoutine(baseInput);

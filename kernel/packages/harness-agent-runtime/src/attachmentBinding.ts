@@ -125,7 +125,7 @@ export interface AttachmentBindingStore {
    * Record the minting room. MUST NOT overwrite an existing row — the first
    * sighting is the minting, and a later write would let a wider room re-bind a
    * handle to itself and then read it. ADR-0415: `upload` is written with the
-   * row and only with it (a quoted file is not bound again). ADR 0481 — with
+   * row and only with it (a quoted file is not bound again). ADR 0482 — with
    * `tx` the row joins the caller's step (the web-chat upload commits it with
    * its ledger row).
    */

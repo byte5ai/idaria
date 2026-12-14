@@ -183,7 +183,7 @@ export type BindingCleanupReason = 'uninstall' | 'install' | 'update';
  * `access_scope.revoke` row with the kernel as actor: an update or an
  * uninstall ends access no administrator revoked. THROWS when the removal fails;
  * the audit write is best-effort and loud — except inside a step (`tx`,
- * ADR 0481), where the row commits with the removal and a failed write throws
+ * ADR 0482), where the row commits with the removal and a failed write throws
  * and rolls it back.
  */
 export async function cleanUpBindings(

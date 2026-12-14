@@ -11,7 +11,7 @@ import { withTransaction } from '../../src/platform/transaction.js';
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
 /**
- * ADR 0481 — the binding writer inside a real step: a rolled-back step
+ * ADR 0482 — the binding writer inside a real step: a rolled-back step
  * leaves no row, and the per-key lock makes a second save of the same key
  * wait for the first one's commit, so its "already bound?" check sees it.
  */

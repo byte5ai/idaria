@@ -298,7 +298,7 @@ describe('#2320 skill admin list + promotion audit', () => {
     ]);
   });
 
-  it('a failed audit write answers 500 and leaves the skill where it was (ADR 0481)', async () => {
+  it('a failed audit write answers 500 and leaves the skill where it was (ADR 0482)', async () => {
     const store = new FakeSkillLifecycleStore();
     const adminAudit = {
       record: async () => {

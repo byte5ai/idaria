@@ -333,7 +333,7 @@ describe('createAdminPluginSourcesRouter', () => {
     assert.ok(!JSON.stringify(audited).includes('sek'), 'token must never be audited');
   });
 
-  it('ADR 0481: a failing audit write answers 500 and leaves the list, the token and the client as they were', async () => {
+  it('ADR 0482: a failing audit write answers 500 and leaves the list, the token and the client as they were', async () => {
     let stored: unknown = null;
     const settings = {
       get: async <T,>(): Promise<T | null> => (stored === null ? null : (JSON.parse(JSON.stringify(stored)) as T)),

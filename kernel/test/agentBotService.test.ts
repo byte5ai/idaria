@@ -318,7 +318,7 @@ describe('credential helpers', () => {
   });
 });
 
-describe('agent bots — one step with the audit row (ADR 0481)', () => {
+describe('agent bots — one step with the audit row (ADR 0482)', () => {
   function stepHarness() {
     const provider = telegram();
     const store = memoryStore();

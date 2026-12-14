@@ -501,7 +501,7 @@ export class ConductorRunStore {
     /** ADR 0438 — the labels this step added to the run; absent = none. */
     stepLabels?: LabelSet;
   }, tx?: Transaction): Promise<void> {
-    // ADR 0481 — handed a step's transaction, the step row and the run update join
+    // ADR 0482 — handed a step's transaction, the step row and the run update join
     // it (the outer step commits); otherwise they run in their own transaction.
     if (tx) {
       await this.writeStepAndAdvance(tx.db, input);

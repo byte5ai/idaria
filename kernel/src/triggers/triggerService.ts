@@ -188,7 +188,7 @@ export class TriggerService {
     return ended;
   }
 
-  /** ADR 0481 — `tx` on these three = the administrator's step they belong to. */
+  /** ADR 0482 — `tx` on these three = the administrator's step they belong to. */
   async end(id: string, reason: TriggerEndReason, detail: Record<string, unknown> = {}, tx?: Transaction): Promise<boolean> {
     return this.deps.store.end(id, reason, detail, tx);
   }

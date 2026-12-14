@@ -12,7 +12,7 @@ import { withTransaction } from '../src/platform/transaction.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 /**
- * ADR 0481 — the Agent Builder's store methods join the route's step. The
+ * ADR 0482 — the Agent Builder's store methods join the route's step. The
  * methods that open their own transaction without one (allowlist replace,
  * skill resources) run on the step's client instead, so a failure later in
  * the step rolls their writes back too.

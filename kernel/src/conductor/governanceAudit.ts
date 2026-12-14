@@ -5,7 +5,7 @@ import type { Transaction } from '../platform/transaction.js';
 import type { ConductorRouterDeps } from './routes.js';
 
 /**
- * Record a governance change inside its step (ADR 0481): the audit row commits
+ * Record a governance change inside its step (ADR 0482): the audit row commits
  * with the change, and a failed write rolls the whole step back. `tx` absent
  * (a host without a transaction runner) writes on its own, and a failure still
  * fails the request rather than being swallowed.

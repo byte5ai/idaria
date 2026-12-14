@@ -229,7 +229,7 @@ function routineTurnScope(routine: Routine): {
   };
 }
 
-/** ADR 0481 — run an in-memory effect after the step's commit, or now. */
+/** ADR 0482 — run an in-memory effect after the step's commit, or now. */
 function afterCommit(tx: Transaction | undefined, effect: () => void): void {
   if (tx) tx.afterCommit(effect);
   else effect();
@@ -802,7 +802,7 @@ export class RoutineRunner {
     return this.store.listForUser(tenant, userId);
   }
 
-  /** Handed a step's `tx` (ADR 0481), the row joins it and the scheduler
+  /** Handed a step's `tx` (ADR 0482), the row joins it and the scheduler
    *  and the run in flight are touched only after the commit. */
   async pauseRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<Routine> {
     const updated = await this.store.setStatus(
@@ -823,7 +823,7 @@ export class RoutineRunner {
     return updated;
   }
 
-  /** Handed a step's `tx` (ADR 0481), status and deadline join it and the
+  /** Handed a step's `tx` (ADR 0482), status and deadline join it and the
    *  routine is scheduled only after the commit. */
   async resumeRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<Routine> {
     // #1746 — resuming a routine that is already active and armed changes
@@ -883,7 +883,7 @@ export class RoutineRunner {
   async deleteRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<boolean> {
     const deleted = await this.store.delete(id, ownerFilter(scope), tx);
     if (!deleted) return false;
-    // ADR 0481 — inside a step the scheduler, the run in flight and the
+    // ADR 0482 — inside a step the scheduler, the run in flight and the
     // transcripts are touched only after the commit; the transcript purge
     // then runs on its own (it logs its failure).
     if (tx) {

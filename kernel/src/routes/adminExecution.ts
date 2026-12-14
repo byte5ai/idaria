@@ -48,10 +48,10 @@ export interface AdminExecutionDeps {
   readonly discussions?: () => Pick<ConductorDiscussionAdmin, 'list' | 'stop'> | undefined;
   /** Told after a reservation was released: message subscriptions follow. */
   readonly onAccessChanged?: () => void;
-  /** `tx` = the step the row commits with (ADR 0481); a failure there must throw. */
+  /** `tx` = the step the row commits with (ADR 0482); a failure there must throw. */
   readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0481 (AUT-59) — setting or clearing a kill switch and releasing a
+   * ADR 0482 (AUT-59) — setting or clearing a kill switch and releasing a
    * reservation commit with their audit row. Absent = one after the other.
    */
   readonly transaction?: RunInTransaction;
@@ -165,7 +165,7 @@ function scopeDto(scope: ScopeRow, switches: readonly KillSwitch[]) {
 
 export function createAdminExecutionRouter(deps: AdminExecutionDeps): Router {
   const router = Router();
-  /** ADR 0481 — one step; the store joins through `tx`, the audit row is not swallowed. */
+  /** ADR 0482 — one step; the store joins through `tx`, the audit row is not swallowed. */
   const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
     deps.transaction ? deps.transaction(work) : work(undefined);
   const unavailable = (res: Response): void => {
@@ -385,7 +385,7 @@ export function createAdminExecutionRouter(deps: AdminExecutionDeps): Router {
         });
         return;
       }
-      // ADR 0481 — not a step: the stop cancelled the discussion's runs in
+      // ADR 0482 — not a step: the stop cancelled the discussion's runs in
       // the Conductor, which cannot be rolled back; its audit row stays
       // best-effort after the fact.
       await deps

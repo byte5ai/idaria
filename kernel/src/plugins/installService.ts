@@ -179,7 +179,7 @@ export interface InstallServiceDeps {
   accessScopeGrantStore?: AccessScopeGrantStore;
   /** ADR 0424 — where a removed binding is recorded (late-bound). */
   audit?: () => Pick<AdminAuditLog, 'record'> | undefined;
-  /** ADR 0481 — the clean-up rows of a fresh install, and the purge rows of
+  /** ADR 0482 — the clean-up rows of a fresh install, and the purge rows of
    *  an uninstall with their audit rows, each commit as one step. Late-bound
    *  like the stores (the pool is published after plugins activate);
    *  `undefined` (no database): the writes run as before. */
@@ -619,7 +619,7 @@ export class InstallService {
     let hookError: ActivationFailure | undefined;
 
     try {
-      // ADR 0481 — the clean-up rows and the `access_scope.revoke` row of
+      // ADR 0482 — the clean-up rows and the `access_scope.revoke` row of
       // the kernel commit together, before anything outside Postgres is
       // touched: a failure fails the install with nothing changed.
       await runStep(this.deps.transaction?.(), async (tx) => {
@@ -1064,7 +1064,7 @@ export class InstallService {
   /**
    * `recordInStep` — rows the caller writes with the purge (the route's
    * `plugin.uninstall` audit row): they commit in the same step as the
-   * plugin's grants and bindings (ADR 0481), and a failure leaves all of it
+   * plugin's grants and bindings (ADR 0482), and a failure leaves all of it
    * in place.
    */
   async uninstall(
@@ -1162,7 +1162,7 @@ export class InstallService {
   /** Drop what belongs to the plugin in Postgres, stop it, remove the
    *  registry entry. Runs under the `uninstalling` mark.
    *
-   *  ADR 0481 — the Postgres part comes FIRST and is one step: the agent
+   *  ADR 0482 — the Postgres part comes FIRST and is one step: the agent
    *  bindings, every grant, the access-scope bindings with the kernel's
    *  `access_scope.revoke` row, and the caller's rows. A failure throws
    *  `install.write_failed` before the plugin is stopped or anything outside
@@ -1282,7 +1282,7 @@ export class InstallService {
   /**
    * Drop every administrator grant recorded for one plugin.
    *
-   * Inside a step (ADR 0481) every delete and the kernel's
+   * Inside a step (ADR 0482) every delete and the kernel's
    * `access_scope.revoke` row run on the transaction and a failure throws:
    * a swallowed error would leave the transaction aborted, and its COMMIT
    * would silently roll back what the uninstall believes gone. Without a

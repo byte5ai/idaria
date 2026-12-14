@@ -66,7 +66,7 @@ class InMemorySettings {
 
 class InMemoryAuditLog {
   entries: AuditEntry[] = [];
-  /** ADR 0481 — make the next write fail, as a failed INSERT would. */
+  /** ADR 0482 — make the next write fail, as a failed INSERT would. */
   failNext = false;
   async record(input: {
     actor: { id?: string; email?: string };
@@ -108,7 +108,7 @@ describe('/api/v1/admin/auth/providers router', () => {
   let settings: InMemorySettings;
   let audit: InMemoryAuditLog;
   let session: ForgedSession;
-  /** Rolls the settings and the audit rows back when a step throws (ADR 0481). */
+  /** Rolls the settings and the audit rows back when a step throws (ADR 0482). */
   let transaction: RunInTransaction;
 
   before(async () => {
@@ -250,7 +250,7 @@ describe('/api/v1/admin/auth/providers router', () => {
     );
   });
 
-  // ── ADR 0481 — the stored set, its audit row and the registry move together ──
+  // ── ADR 0482 — the stored set, its audit row and the registry move together ──
   it('POST /providers/entra/disable changes nothing when the audit row cannot be written (#2998)', async () => {
     const stored = settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS);
     const rows = audit.entries.length;

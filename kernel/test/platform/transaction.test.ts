@@ -1,5 +1,5 @@
 /**
- * `withTransaction` (ADR 0481, AUT-59): one client, BEGIN … COMMIT, rollback on
+ * `withTransaction` (ADR 0482, AUT-59): one client, BEGIN … COMMIT, rollback on
  * any error, effects only after the commit, and a client whose ROLLBACK failed
  * is destroyed instead of going back to the pool.
  */

@@ -74,7 +74,7 @@ describe('#2336 — web-chat uploads', () => {
   let bindings: InMemoryAttachmentBindingStore;
   let ledger: InMemoryGeneratedObjectStore;
   let registry: ReturnType<typeof createGeneratedObjectsRegistry>;
-  /** ADR 0481 — what the step bound, so a rolled-back step takes it back. */
+  /** ADR 0482 — what the step bound, so a rolled-back step takes it back. */
   let bound: Map<string, Parameters<InMemoryAttachmentBindingStore['bindIfAbsent']>[1]>;
   let chats: ChatSessionStore;
   let turns: ChatTurnInput[];
@@ -331,7 +331,7 @@ describe('#2336 — web-chat uploads', () => {
     const res = await upload('anna', 'a.pdf');
     assert.equal(res.status, 500);
     assert.equal(objects.objects.size, 0);
-    // ADR 0481 — the binding row rolled back with the failed ledger row.
+    // ADR 0482 — the binding row rolled back with the failed ledger row.
     assert.equal(await bindings.get(webChatUploadKey(CHAT, '00000000-0000-4000-8000-000000000000', 'a.pdf')), undefined);
   });
 

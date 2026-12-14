@@ -94,7 +94,7 @@ describe('admin teams router (ADR-0384)', () => {
   let grants: Set<string>;
   let consultationWrites: number;
   let defaultSlug: string | undefined;
-  /** ADR 0481 — makes the next audit insert fail. */
+  /** ADR 0482 — makes the next audit insert fail. */
   let auditFails = false;
 
   before(async () => {
@@ -288,7 +288,7 @@ describe('admin teams router (ADR-0384)', () => {
   const json = async (res: Response): Promise<Record<string, unknown>> =>
     (await res.json()) as Record<string, unknown>;
 
-  it('ADR 0481 — add: an audit row that cannot be written leaves no edge, no revision, no coupling', async () => {
+  it('ADR 0482 — add: an audit row that cannot be written leaves no edge, no revision, no coupling', async () => {
     auditFails = true;
     const res = await put('management', 'accounting');
     assert.equal(res.status, 500);
@@ -297,7 +297,7 @@ describe('admin teams router (ADR-0384)', () => {
     assert.deepEqual(joined, []);
   });
 
-  it('ADR 0481 — remove: an audit row that cannot be written keeps the edge and the revision', async () => {
+  it('ADR 0482 — remove: an audit row that cannot be written keeps the edge and the revision', async () => {
     assert.equal((await put('management', 'accounting')).status, 200);
     auditFails = true;
     const res = await del('management', 'accounting');

@@ -502,7 +502,7 @@ describe('incident routes (ADR 0419)', () => {
     assert.equal((audited[0] as { action: string }).action, 'conductor.incident_acknowledged');
   });
 
-  it('a failed audit write rolls the acknowledgement back and answers 500 (ADR 0481)', async () => {
+  it('a failed audit write rolls the acknowledgement back and answers 500 (ADR 0482)', async () => {
     let acknowledged: string | null = null;
     const base = await startApp({
       transaction: inMemoryTransaction(() => {

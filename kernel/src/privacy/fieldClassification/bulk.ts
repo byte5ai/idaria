@@ -63,7 +63,7 @@ export type BulkSkipReason =
 
 export type BulkReasonCode = 'known_non_personal' | 'haiku';
 
-/** ADR 0481 — runs `work` as one step (one transaction when the kernel has
+/** ADR 0482 — runs `work` as one step (one transaction when the kernel has
  *  Postgres; `tx` is undefined without one). */
 export type StepRunner = <T>(work: (tx: Transaction | undefined) => Promise<T>) => Promise<T>;
 
@@ -317,7 +317,7 @@ async function undoBatch(
   entries: readonly { candidateId: string; entry: string }[],
 ): Promise<void> {
   const actor = auditActorFromRequest(req);
-  // ADR 0481 — claim the batch first: of two concurrent undos only the one
+  // ADR 0482 — claim the batch first: of two concurrent undos only the one
   // that marks it changes the setting. Before, the loser of the mark had
   // already removed the entries and left without writing their decisions.
   const undoneAt = ctx.now();
@@ -365,7 +365,7 @@ async function undoBatch(
     removed.map((r) => r.candidate),
     ctx.now(),
   );
-  // ADR 0481 — the revert decisions and their audit rows are one step. When
+  // ADR 0482 — the revert decisions and their audit rows are one step. When
   // it fails the removed entries stay out (fail safe: masked) and the batch
   // stays undone; the admin gets an error.
   const reverted = await ctx.runStep(async (tx) => {
@@ -468,7 +468,7 @@ export async function applyConfirmBatch(
   const failed: BatchItem[] = [];
   let outcome: { batchId: string; applied: ReturnType<typeof itemOf>[] };
   try {
-    // ADR 0481 — the batch row, every decision and every audit row are one
+    // ADR 0482 — the batch row, every decision and every audit row are one
     // step: a failure rolls all of them back, and the entries this request
     // added to the setting (the installed-plugin registry file, outside the step) are
     // taken out again below. No entry without the batch that can undo it.

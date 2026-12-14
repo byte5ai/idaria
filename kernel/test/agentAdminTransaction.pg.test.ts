@@ -1,5 +1,5 @@
 /**
- * ADR 0481 (AUT-59) — the stores behind the agent administration routes join
+ * ADR 0482 (AUT-59) — the stores behind the agent administration routes join
  * a step when they are handed its transaction, on a real Postgres: a store
  * that opens its own transaction runs inside the step instead, a unique
  * conflict on a channel binding leaves the step usable, and a rolled-back step
@@ -54,7 +54,7 @@ const rolledBack = async (pool: Pool, work: Parameters<typeof withTransaction>[1
   );
 };
 
-describe('agent administration stores in one step (pg, ADR 0481)', { skip: !pgAvailable }, () => {
+describe('agent administration stores in one step (pg, ADR 0482)', { skip: !pgAvailable }, () => {
   let pool: Pool;
   let config: ConfigStore;
   let lead = '';

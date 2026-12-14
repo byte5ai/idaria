@@ -43,7 +43,7 @@ export interface SandboxRegistry {
   /** Bump `lastUsedAt` without touching anything else. No-ops (does not
    *  throw) when the scope is not registered. */
   touch(scopeKey: string, now: Date): Promise<void>;
-  /** Handed a kernel step's `tx` (ADR 0481), the delete commits with it. */
+  /** Handed a kernel step's `tx` (ADR 0482), the delete commits with it. */
   delete(scopeKey: string, tx?: StepTransaction): Promise<void>;
   /** Every registered entry. Used by the reaper — expected to be called
    *  infrequently (a periodic sweep), not per tool dispatch. */

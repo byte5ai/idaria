@@ -90,7 +90,7 @@ describe('admin consultation router — preview draft agents', () => {
   });
 });
 
-describe('admin consultation router — one step per change (ADR 0481)', () => {
+describe('admin consultation router — one step per change (ADR 0482)', () => {
   let server: Server;
   let base: string;
   let switches = { consultable: false, mayConsult: false };

@@ -150,7 +150,7 @@ export interface FieldClassificationRouteDeps {
   /** ADR 0430 — the kernel's tool registry, read for the columns plugins
    *  declare not personal. Absent → no declaration is shown. */
   readonly declaringTools?: DeclaringToolSource;
-  /** ADR 0481 — runs a decision's rows and its audit rows as one step.
+  /** ADR 0482 — runs a decision's rows and its audit rows as one step.
    *  Absent (in-memory store) → the writes run one after the other. */
   readonly transaction?: RunInTransaction;
   readonly now?: () => Date;
@@ -364,7 +364,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
   }
 
   /**
-   * ADR 0481 — one business step: the store writes and the audit rows commit
+   * ADR 0482 — one business step: the store writes and the audit rows commit
    * together. The `non_personal_fields` setting lives in the installed-plugin registry
    * file and stays outside; the callers compensate it when the step fails.
    */
@@ -538,7 +538,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         decisions.push({ candidate, decision, status: shownAfter.status });
       }
 
-      // ADR 0481 — the decision rows and the audit row are one step. The
+      // ADR 0482 — the decision rows and the audit row are one step. The
       // setting (installed-plugin registry file) changed before it; when the step fails
       // the conversion is taken back, unless the setting moved on meanwhile.
       try {
@@ -759,7 +759,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       };
       let saved: boolean;
       try {
-        // ADR 0481 — the decision row and its audit row are one step.
+        // ADR 0482 — the decision row and its audit row are one step.
         saved = await runStep(async (tx) => {
           // Compare-and-set: only over the decision this request was made on —
           // a recompute's auto-approval or another admin may have decided

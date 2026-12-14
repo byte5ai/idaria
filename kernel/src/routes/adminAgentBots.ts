@@ -29,7 +29,7 @@ export interface AdminAgentBotsOptions {
   /** A live agent by slug; deleted agents are not found. */
   readonly findAgent: (slug: string) => Promise<IdentityAgent | undefined>;
   /**
-   * `tx` = the step of the bot's row (ADR 0481): the audit row commits with
+   * `tx` = the step of the bot's row (ADR 0482): the audit row commits with
    * it, and a failure must throw so the row rolls back.
    */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
@@ -38,7 +38,7 @@ export interface AdminAgentBotsOptions {
 export function createAdminAgentBotsRouter(options: AdminAgentBotsOptions): Router {
   const router = Router();
 
-  /** ADR 0481 — the audit row of a stored change, inside its step: never swallowed. */
+  /** ADR 0482 — the audit row of a stored change, inside its step: never swallowed. */
   const auditInStep = async (entry: AuditEntryInput, tx: Transaction | undefined): Promise<void> => {
     if (options.recordAudit) await options.recordAudit(entry, tx);
     else console.log(`[security-audit] ${entry.action} ${entry.target}`);
@@ -152,7 +152,7 @@ export function createAdminAgentBotsRouter(options: AdminAgentBotsOptions): Rout
       const ctx = await context(req, res);
       if (!ctx) return;
       // The plugin stops the bot first; the row and this audit row then
-      // commit together (ADR 0481).
+      // commit together (ADR 0482).
       const result = await ctx.service.remove(ctx.agent, channelType, (tx, record, released) =>
         auditInStep({
           actor: auditActorFromRequest(req),

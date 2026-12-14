@@ -60,10 +60,10 @@ export interface AdminAgentTeamsRouterOptions {
     'listEdges' | 'membersOf' | 'leadsOf' | 'addMember' | 'removeMember' | 'invitesOfLead'
   >;
   readonly consultationStore: Pick<ConsultationStore, 'getSwitches' | 'getGrant'>;
-  /** `tx` = the step the audit row commits with (ADR 0481); a failure must throw. */
+  /** `tx` = the step the audit row commits with (ADR 0482); a failure must throw. */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0481 (AUT-59) — the edge, the lead's `team` revision and the audit
+   * ADR 0482 (AUT-59) — the edge, the lead's `team` revision and the audit
    * rows commit together. Absent (no database seam) = one after the other.
    */
   readonly transaction?: RunInTransaction;
@@ -150,10 +150,10 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
       console.error('[admin-agent-teams] onTeamChanged failed:', err instanceof Error ? err.message : err);
     }
   };
-  /** ADR 0481 — one step; the stores join through `tx`. */
+  /** ADR 0482 — one step; the stores join through `tx`. */
   const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
     options.transaction ? options.transaction(work) : work(undefined);
-  /** ADR 0481 — the audit row of a team change, inside its step: never swallowed. */
+  /** ADR 0482 — the audit row of a team change, inside its step: never swallowed. */
   const auditInStep = async (entry: AuditEntryInput, tx: Transaction | undefined): Promise<void> => {
     if (options.recordAudit) await options.recordAudit(entry, tx);
     else console.warn(`[security-audit] ${entry.action} ${entry.target}`);
@@ -407,7 +407,7 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
       // #2515 (ADR-0277) — the revision is claimed inside the store's
       // transaction, after its own check: a concurrent writer that makes that
       // check fail (or adds the edge first) leaves the revision where it was.
-      // ADR 0481 — that transaction is this step: the audit rows join it.
+      // ADR 0482 — that transaction is this step: the audit rows join it.
       const added = await step(async (tx) => {
         const result = await options.teamStore.addMember(lead.id, member.id, admin, {
           claimTeamRevision: { expected },
@@ -470,7 +470,7 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      // ADR 0481 — the revision, the edge and both audit rows: one step.
+      // ADR 0482 — the revision, the edge and both audit rows: one step.
       const actor = auditActorFromRequest(req);
       const { revision, removed } = await step(async (tx) => {
         const claimed = await store.claimConfigRevision(lead.id, 'team', expected, tx);

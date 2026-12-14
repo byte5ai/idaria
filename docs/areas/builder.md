@@ -57,8 +57,8 @@ write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. A tea
 ([AUT-59](auth-api.md#aut-59)); a failure there answers 500 and keeps the row, which the next teardown or sweep
 removes (the container is gone by then). The sweep's `sandbox.reap` row records a Docker action and stays best
 effort. Without a pool the router answers 503.
-*Source: ADR 0361; ADR 0055; ADR 0481.*
-Tested by: `test/adminSandboxesRoute.test.ts` › ADR 0481 — a failing audit row answers 500 and keeps the registry row
+*Source: ADR 0361; ADR 0055; ADR 0482.*
+Tested by: `test/adminSandboxesRoute.test.ts` › ADR 0482 — a failing audit row answers 500 and keeps the registry row
 Tested by: `test/adminStepTransactions.pg.test.ts` › a sandbox registry delete rolls back with its audit row
 
 <a id="bld-5"></a>**BLD-5** — Accepted by the maintainers: the kernel needs a `docker` CLI and daemon,
@@ -178,7 +178,7 @@ layer is easy to evade; a rolling deploy can hold two verifier versions.
 legacy, unowned). Group or organisation ownership comes only by promoting a published skill that has an
 owner (`POST /api/v1/admin/skills/:skillId/promote`, mounted with a graph pool, any administrator session,
 audited `skill.promote`; else `409 skill_promotion.not_eligible`, unknown `404 skill_promotion.not_found`).
-The row is read `FOR UPDATE`, re-signed and audited in one transaction (ADR 0481); a failed audit write answers 500
+The row is read `FOR UPDATE`, re-signed and audited in one transaction (ADR 0482); a failed audit write answers 500
 and the skill keeps its owner scope.
 The manifest is signed: `canonicalSkillManifest` fixes `slug`, `name`, `ownerScope`, `status`, `contentHash`,
 `requiredCapabilities` (deduplicated, sorted by code point, never case-folded) as `key=value` lines (a

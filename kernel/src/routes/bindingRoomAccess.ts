@@ -27,7 +27,7 @@ export interface BindingRoomAccess {
     actor: AuditActor,
   ): Promise<BindingRoomAccessResult>;
   /**
-   * `tx` = the step of the binding change (ADR 0481). With it, the answer may
+   * `tx` = the step of the binding change (ADR 0482). With it, the answer may
    * be the index reload that starts at that step's commit; the caller awaits
    * it before it answers.
    */
@@ -64,7 +64,7 @@ export async function giveBoundRoom(
 
 /**
  * The binding of (channelType, channelKey) no longer names `agentId`. Logged
- * on failure. ADR 0481 — with `tx` it is part of the binding change's step:
+ * on failure. ADR 0482 — with `tx` it is part of the binding change's step:
  * a failure fails the step (a swallowed error would leave the step aborted),
  * and the answer is the room-access index reload the caller awaits after the
  * commit and before it answers.

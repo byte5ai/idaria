@@ -130,10 +130,10 @@ export interface RoomAccessDeps {
   readonly mayGive: (agentId: string, sender: { channelType: string; principal: string }) => boolean;
   /** The index routing reads changed; reload it. */
   readonly onChanged?: () => Promise<void>;
-  /** `tx` = the step the audit row belongs to (ADR 0481); it then must not be swallowed. */
+  /** `tx` = the step the audit row belongs to (ADR 0482); it then must not be swallowed. */
   readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0481 — what an administrator changes (refresh, take back, binding)
+   * ADR 0482 — what an administrator changes (refresh, take back, binding)
    * is one step: the access rows, the presence note and the audit row commit
    * together. The roster is read before the step; the index reload follows
    * the commit. Absent = the writes run one after another, as before.
@@ -186,7 +186,7 @@ const roomsOf = (place: RoomAccessPlaceRef): string[] =>
   [...new Set([place.scopeId, place.chatId].filter((id): id is string => !!id))];
 
 /**
- * ADR 0481 — the index reload of a change made in a caller's step. It starts
+ * ADR 0482 — the index reload of a change made in a caller's step. It starts
  * when that step commits (nothing when it rolls back); the caller awaits it
  * before it answers.
  */
@@ -289,7 +289,7 @@ export class RoomAccess {
     }
     const roster = await this.readRoster(place, agent, { orDefaultIdentity: true });
     if (!roster.ok) return refuse('roster_unavailable', roster.detail);
-    // ADR 0481 — the roster was read above; covering it is one step.
+    // ADR 0482 — the roster was read above; covering it is one step.
     const result = await this.adminStep(async (tx) => ({
       value: await this.coverRoster(place, agent, roster.people, admin, 'bound', actor, tx),
       changed: true,
@@ -299,7 +299,7 @@ export class RoomAccess {
 
   /**
    * Item 12: the binding of this chat was removed or names another agent now.
-   * `tx` = the step of the binding change it belongs to (ADR 0481): the rows
+   * `tx` = the step of the binding change it belongs to (ADR 0482): the rows
    * and their audit row commit with it, the index reload follows the commit.
    */
   /**
@@ -628,7 +628,7 @@ export class RoomAccess {
   }
 
   /**
-   * ADR 0481 — run an administrator's change as one step of its own (when
+   * ADR 0482 — run an administrator's change as one step of its own (when
    * wired). The index reload runs after the commit, when `work` says rows
    * changed, and is awaited before the caller answers.
    */
@@ -669,7 +669,7 @@ export class RoomAccess {
         ...after,
       },
     };
-    // ADR 0481 — inside a step the row commits with the change: a failed
+    // ADR 0482 — inside a step the row commits with the change: a failed
     // write fails the step instead of being logged.
     if (tx) {
       if (this.deps.audit) await this.deps.audit(entry, tx);

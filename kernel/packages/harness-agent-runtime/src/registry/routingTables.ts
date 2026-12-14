@@ -111,7 +111,7 @@ export class RoutingTables {
   }
 
   /** Creates or replaces the entry for exactly this (principal, channel) scope.
-   *  Handed a step's `tx` (ADR 0481), it commits or rolls back with the step. */
+   *  Handed a step's `tx` (ADR 0482), it commits or rolls back with the step. */
   async upsertDefaultEntry(input: DefaultAgentEntryInput, tx?: StepTransaction): Promise<DefaultAgentEntryRow> {
     const { rows } = await (tx?.db ?? this.pool).query<DefaultEntryDbRow>(
       `INSERT INTO agent_default_entries (principal, channel_type, agent_id, updated_by, updated_at)
@@ -190,7 +190,7 @@ export class RoutingTables {
 
   /**
    * Replaces an agent's availability in one transaction: everyone or not, the
-   * channels (null = all) and the named people and groups. ADR 0481 — with
+   * channels (null = all) and the named people and groups. ADR 0482 — with
    * `tx` the statements join the caller's step instead of a transaction of
    * their own.
    */

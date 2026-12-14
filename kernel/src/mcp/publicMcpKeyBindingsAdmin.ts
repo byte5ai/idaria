@@ -124,7 +124,7 @@ export interface PublicMcpKeyBindingAdminStore {
   list(): Promise<readonly PublicMcpKeyBindingAdminRow[]>;
   /** With `tx` the read joins the step and locks the row (`FOR UPDATE`). */
   get?(keyId: string, tx?: Transaction): Promise<PublicMcpKeyBindingAdminRow | undefined>;
-  /** ADR 0481 — holds a per-key lock until the step ends, so a check for an
+  /** ADR 0482 — holds a per-key lock until the step ends, so a check for an
    *  existing binding and the write after it cannot race another save of the
    *  same key (a missing row gives `FOR UPDATE` nothing to lock). */
   lock?(keyId: string, tx: Transaction): Promise<void>;

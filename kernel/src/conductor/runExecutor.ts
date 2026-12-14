@@ -188,7 +188,7 @@ export class ConductorRunExecutor {
   private readonly notifyRunEnded?: (run: ConductorRun) => void;
   /** ADR 0438 — the flow rule at the run's egresses the executor owns (a human step). */
   private readonly discretion?: RunDiscretion;
-  /** ADR 0481 — runs an administrator's cancel and a human's answer as one step.
+  /** ADR 0482 — runs an administrator's cancel and a human's answer as one step.
    *  Absent (tests with in-memory stores): each write runs on its own, as before. */
   private readonly transaction?: RunInTransaction;
   private readonly log: (msg: string) => void;
@@ -215,7 +215,7 @@ export class ConductorRunExecutor {
     this.log = deps.log ?? (() => undefined);
   }
 
-  /** One business step (ADR 0481): in a transaction when one is wired, else write by write. */
+  /** One business step (ADR 0482): in a transaction when one is wired, else write by write. */
   private inStep<T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> {
     return this.transaction ? this.transaction((tx) => work(tx)) : work(undefined);
   }
@@ -671,7 +671,7 @@ export class ConductorRunExecutor {
    * {@link RunAlreadyEndedError} (409 at the route).
    */
   async cancelRun(runId: string, requestedBy: string): Promise<ConductorRun> {
-    // ADR 0481 — the flag, the closed awaits, the lease and the synthetic step commit
+    // ADR 0482 — the flag, the closed awaits, the lease and the synthetic step commit
     // together; run-ended (the webhook fan-out) fires only after the commit.
     const outcome = await this.inStep(async (tx) => {
       const flagged = await this.runStore.requestCancel(runId, requestedBy, tx);
@@ -777,7 +777,7 @@ export class ConductorRunExecutor {
       if (!check.ok) throw new AwaitResponseInvalidError(awaitId, check.problems);
     }
 
-    // ADR 0481 — the responses, the closed await, the lease and the step record commit
+    // ADR 0482 — the responses, the closed await, the lease and the step record commit
     // together; the run drives on (agent turns, actions) only after the commit.
     const outcome = await this.inStep(async (tx) => {
       // Serialises two answers to one await (see `lockWaiting`); a closed await stops here.
@@ -1182,7 +1182,7 @@ export class ConductorRunExecutor {
     labelled?: LabelledStepRecord,
     /** ADR 0438 — a cause recorded on a step that completed (a refused `say`). */
     stepError?: ConductorRunError,
-    /** ADR 0481 — the step's transaction, when the decision is part of one (an answered await). */
+    /** ADR 0482 — the step's transaction, when the decision is part of one (an answered await). */
     tx?: Transaction,
   ): Promise<string | null> {
     if (decision.kind === 'advance') {

@@ -48,7 +48,7 @@ export class ConductorGroupStore {
     return () => this.changeListeners.delete(listener);
   }
 
-  /** ADR 0481 — inside a step the listeners wait for the commit; a rolled-back step fires none. */
+  /** ADR 0482 — inside a step the listeners wait for the commit; a rolled-back step fires none. */
   private changedAfter(tx: Transaction | undefined): void {
     if (tx) tx.afterCommit(() => this.changed());
     else this.changed();
@@ -117,7 +117,7 @@ export class ConductorGroupStore {
 
   /**
    * Lock the group row and run `mutate` on it. Handed a step's transaction
-   * (ADR 0481), it runs on that client and the step commits; without one it
+   * (ADR 0482), it runs on that client and the step commits; without one it
    * opens its own transaction, as before.
    */
   private async withLockedGroup<T>(

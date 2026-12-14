@@ -572,7 +572,7 @@ export class ChatSessionStore {
   async save(session: ChatSession): Promise<void> {
     if (!ID_RE.test(session.id)) throw new InvalidSessionIdError(session.id);
     const virtualPath = this.pathFor(session.id);
-    // ADR 0481 — the document and the dropped journal commit together where
+    // ADR 0482 — the document and the dropped journal commit together where
     // the store can: a failed save neither loses journaled deliveries nor
     // leaves them to be merged in a second time.
     await writeFileAndDropFile(

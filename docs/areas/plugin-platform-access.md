@@ -41,9 +41,9 @@ transaction and put back when it fails (a failed restore is logged). After the c
 routing registry takes the committed set, the MCP reach policy is refreshed, a revoked `kernel:sandbox` tears
 the plugin's sandbox down, then the grant views refresh and the plugin re-activates; none of them runs for a
 rolled-back change.
-*Source: ADR 0050; ADR 0052; ADR 0481.*
+*Source: ADR 0050; ADR 0052; ADR 0482.*
 Tested by: `test/runtimeGrantsRoute.test.ts` › a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were · a ledger owned by another plugin rolls back the paths written in the same request · the routing registry learns the committed set only after the commit
-Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0481 — a failing audit write answers 500 and takes the trust it wrote back out of the registry
+Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry
 
 <a id="plg-137"></a>**PLG-137** — Consent does not outlive the installation. `DELETE /api/v1/admin/install/installed/:id`
 first removes, in one transaction ([AUT-59](auth-api.md#aut-59)), the plugin's `agent_plugins` rows, its public-path,
@@ -56,7 +56,7 @@ drops the kernel-capability grants, access-scope bindings (with their `access_sc
 direct-message grant an earlier installation left in one transaction before the sandbox, vault or registry is
 touched; a failure fails the job with `install.write_failed`. Without a database the same deletes run one by one,
 best effort. The `plugin.install` row records the activation outcome in the registry file and stays best effort.
-*Source: ADR 0050; ADR 0481.*
+*Source: ADR 0050; ADR 0482.*
 Tested by: `test/installService.test.ts` › uninstall: a failing audit row leaves the grants, the bindings and the plugin as they were · uninstall: the caller's row is written in the step, before the plugin is stopped · configure: a failing clean-up audit row fails the install before the vault and the registry are written
 
 <a id="plg-43"></a>**PLG-43** — The kernel runs a plugin's migrations before `activate()`: the whole batch

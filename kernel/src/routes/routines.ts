@@ -40,7 +40,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAIL
 const ADMIN_SCOPE: RoutineActorScope = { kind: 'admin' };
 
 /** The audit row of a routine change: in the step when there is one
- *  (ADR 0481, a failure rolls the change back), else best effort. */
+ *  (ADR 0482, a failure rolls the change back), else best effort. */
 async function auditRoutineChange(
   deps: RoutinesRouterDeps,
   req: Request,
@@ -56,7 +56,7 @@ export interface RoutinesRouterDeps {
   runsStore: RoutineRunsStore;
   runner: RoutineRunner;
   audit?: Pick<AdminAuditLog, 'record'>;
-  /** ADR 0481 — a routine change and its audit row commit together; the
+  /** ADR 0482 — a routine change and its audit row commit together; the
    *  scheduler follows after the commit. Absent (no database in tests): the
    *  change runs as before and its audit row stays best effort. */
   transaction?: RunInTransaction;
@@ -295,7 +295,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         // #1025 — cross-tenant on purpose, same rationale as the list
         // above: this router sits behind requireAuth. The
         // scope is stated rather than omitted so it reads as a decision.
-        // ADR 0481 — status, deadline and the audit row commit together;
+        // ADR 0482 — status, deadline and the audit row commit together;
         // the scheduler and a run in flight follow after the commit.
         const updated = await runStep(deps.transaction, async (tx) => {
           const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
@@ -515,7 +515,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         template = parsed.value;
       }
       try {
-        // ADR 0481 — the template and its audit row commit together.
+        // ADR 0482 — the template and its audit row commit together.
         const updated = await runStep(deps.transaction, async (tx) => {
           const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
           const written = await deps.store.setOutputTemplate(id, template, tx);
@@ -600,7 +600,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
     const id = typeof idRaw === 'string' ? idRaw : '';
     try {
       // #1025 — cross-tenant by design on this router (see PATCH).
-      // ADR 0481 — the delete and its audit row commit together; the
+      // ADR 0482 — the delete and its audit row commit together; the
       // scheduler, the run in flight and the transcripts follow the commit.
       const ok = await runStep(deps.transaction, async (tx) => {
         const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;

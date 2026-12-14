@@ -201,7 +201,7 @@ export class ConductorWebhookEndpointStore {
    * Create a new inbound endpoint. Returns the plaintext secret ONCE — the caller
    * (the admin route) must show it to the administrator now; it is never retrievable again.
    *
-   * ADR 0481 — the vault is not part of a database transaction, so the secret is
+   * ADR 0482 — the vault is not part of a database transaction, so the secret is
    * written FIRST and the row after it, through `inStep`: the route runs the INSERT
    * together with its audit row in one step. When that step fails, the secret is
    * deleted again, so a failed create leaves neither a row nor a secret. (A secret
@@ -248,7 +248,7 @@ export class ConductorWebhookEndpointStore {
     return r.rows.map(toEndpoint);
   }
 
-  /** Metadata only — NEVER returns the secret. `lockIn` (ADR 0481): read inside that
+  /** Metadata only — NEVER returns the secret. `lockIn` (ADR 0482): read inside that
    *  step under `FOR UPDATE`, so the row the step changes cannot change under it. */
   async get(endpointId: string, lockIn?: Transaction): Promise<ConductorWebhookEndpoint | null> {
     const r = await (lockIn?.db ?? this.pool).query<EndpointRow>(
@@ -284,7 +284,7 @@ export class ConductorWebhookEndpointStore {
     endpointId: string,
     graceMs = 0,
     /**
-     * ADR 0481 — runs inside the lock's transaction after the deadline is written and
+     * ADR 0482 — runs inside the lock's transaction after the deadline is written and
      * BEFORE the current vault key is swapped (the route writes its audit row here).
      * A failure rolls the deadline back and leaves the current secret as it was, so the
      * sender keeps working and no secret exists that nobody was shown.
@@ -438,7 +438,7 @@ export class ConductorWebhookEndpointStore {
 
   /**
    * Delete the row. Without `tx` the secrets go with it at once. Handed a step's
-   * transaction (ADR 0481), only the row is deleted; the caller removes the secrets
+   * transaction (ADR 0482), only the row is deleted; the caller removes the secrets
    * with `deleteSecrets` after the commit — the vault is no part of the transaction.
    */
   async delete(endpointId: string, tx?: Transaction): Promise<void> {

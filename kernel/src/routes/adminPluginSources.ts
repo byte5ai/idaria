@@ -45,7 +45,7 @@ export interface PluginSourceListItem extends StoredPluginSource {
  * The bearer `token` is write-only: it is stored in the encrypted vault and is
  * never echoed back — the listing only reports `has_token`. An admin_audit row
  * records who changed which source (#1487); it commits with the stored list
- * in one step (ADR 0481), so a failed row leaves the list as it was. After
+ * in one step (ADR 0482), so a failed row leaves the list as it was. After
  * the commit the live `PluginSourceClient` is reloaded from the store.
  */
 export function createAdminPluginSourcesRouter(deps: AdminPluginSourcesDeps): Router {
@@ -57,7 +57,7 @@ export function createAdminPluginSourcesRouter(deps: AdminPluginSourcesDeps): Ro
   };
 
   /** The audit row of a change, written in the list's step. Without a
-   *  database (no step) it stays best effort, as before ADR 0481. */
+   *  database (no step) it stays best effort, as before ADR 0482. */
   const recordWith =
     (req: Request, action: AuditEntryInput['action'], name: string): PluginSourceChangeRecorder =>
     async ({ before, after }, tx) => {

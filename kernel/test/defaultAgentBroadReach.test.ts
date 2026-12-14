@@ -29,7 +29,7 @@ interface Harness {
   base: string;
   audits: AuditEntryInput[];
   upserts: Array<{ agentId: string | null }>;
-  /** ADR 0481 — how often the registry reloaded. */
+  /** ADR 0482 — how often the registry reloaded. */
   reloads: number;
   close(): Promise<void>;
 }
@@ -106,7 +106,7 @@ async function harness(
         return Promise.resolve();
       },
       reachSources: () => ({ catalog, installed }),
-      // ADR 0481 — the step puts the fakes back when it throws.
+      // ADR 0482 — the step puts the fakes back when it throws.
       transaction: inMemoryTransaction(() => {
         const upserted = upserts.length;
         const audited = audits.length;
@@ -141,7 +141,7 @@ async function put(h: Harness, body: Record<string, unknown>) {
 const CHANNEL = { principal: null, channel_type: 'teams', agent_slug: 'mira' };
 const INSTANCE = { principal: null, channel_type: null, agent_slug: 'mira' };
 
-describe('ADR 0481 — a default-agent entry commits with its audit rows', () => {
+describe('ADR 0482 — a default-agent entry commits with its audit rows', () => {
   it('a failing broad-reach row answers 500: no entry, no row, no reload', async () => {
     const h = await harness([ODOO, SEARCH], { failAuditAction: 'agent.broad_reach_default' });
     try {

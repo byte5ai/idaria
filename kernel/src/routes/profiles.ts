@@ -112,7 +112,7 @@ interface ProfilesDeps {
    *  Required for `GET /health` and `GET /:id/health`; routes 503 when
    *  absent (matches snapshot-service guard semantics). */
   driftSweepPool?: Pool;
-  /** ADR 0481 — the live-state writes of a rollback or a bundle import, and
+  /** ADR 0482 — the live-state writes of a rollback or a bundle import, and
    *  a snapshot's deploy-ready flag, commit as one step with their audit row.
    *  Absent (tests without a database): written one after the other, the
    *  audit row best effort. */
@@ -596,7 +596,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                 ...(bundleSlots !== null ? { slots: bundleSlots } : {}),
               });
 
-              // ADR 0481 — agent.md and the knowledge files commit as one
+              // ADR 0482 — agent.md and the knowledge files commit as one
               // step. The draft (its own store) was created first; a failed
               // step removes it again rather than leaving a half-imported draft.
               try {
@@ -631,7 +631,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
             }
 
             // target === 'profile' — write into Bootstrap-Profile live state.
-            // ADR 0481 — the divergence check and the writes are one step.
+            // ADR 0482 — the divergence check and the writes are one step.
             await runStep(deps.transaction, async (tx) => {
               const liveAgent = await liveStorage!.getAgentMd(manifestProfileId, tx);
               const liveKnowledge = await liveStorage!.listKnowledge(
@@ -1024,7 +1024,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
   ): Promise<void> => {
     if (!auditLog) return;
     if (tx) {
-      // ADR 0481 — in the step: a failed row rolls the change back.
+      // ADR 0482 — in the step: a failed row rolls the change back.
       await auditLog.record({ actor: auditActorFromRequest(req), action, target, after }, tx);
       return;
     }
@@ -1066,7 +1066,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         createdBy: admin,
         ...(notes !== undefined ? { notes } : {}),
         vendorPlugins: vendor,
-        // ADR 0481 — the audit row commits with the snapshot's rows.
+        // ADR 0482 — the audit row commits with the snapshot's rows.
         onCreated: (created, tx) =>
           writeAudit(
             'profile_snapshot.create',
@@ -1235,7 +1235,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
           });
           return;
         }
-        // ADR 0481 — the flag and its audit row commit together.
+        // ADR 0482 — the flag and its audit row commit together.
         const summary = await runStep(deps.transaction, async (tx) => {
           const marked = await snapshotService!.markDeployReady({ snapshotId: sid, admin }, tx);
           await writeAudit(
@@ -1302,7 +1302,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       });
       const payload = captured.payload;
       if (!payload) throw new Error('snapshot rollback produced no payload');
-      // ADR 0481 — agent.md, the knowledge files and the audit row commit
+      // ADR 0482 — agent.md, the knowledge files and the audit row commit
       // together. Strategy: write each captured file, then delete any live
       // file not present in the snapshot, so the knowledge dir matches the
       // snapshot exactly once the step commits.

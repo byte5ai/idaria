@@ -356,7 +356,7 @@ export class ConductorAwaitStore {
   }
 
   /**
-   * ADR 0481 — lock the await row for the step that answers it and report whether it is
+   * ADR 0482 — lock the await row for the step that answers it and report whether it is
    * still waiting. Two answers to one await then run one after the other: the second
    * sees the first's committed response, so a quorum='all' await cannot stall because
    * each answer counted only itself.

@@ -113,7 +113,7 @@ export class ConductorWebhookSubscriptionStore {
    * Create a subscription. Returns the plaintext signing secret ONCE — receivers
    * configure it out of band to verify the `X-idaria-Signature` header.
    *
-   * ADR 0481 — the id is minted here, the secret written to the vault FIRST, and the
+   * ADR 0482 — the id is minted here, the secret written to the vault FIRST, and the
    * row inserted through `inStep`, which the route runs together with its audit row.
    * When that step fails the secret is deleted again: a failed create leaves neither
    * a row nor a secret. (The dispatcher only ever reads secrets of existing rows.)
@@ -166,7 +166,7 @@ export class ConductorWebhookSubscriptionStore {
     return r.rows.map(toSubscription);
   }
 
-  /** `lockIn` (ADR 0481): read inside that step under `FOR UPDATE`, so the row the
+  /** `lockIn` (ADR 0482): read inside that step under `FOR UPDATE`, so the row the
    *  step changes cannot change under it. */
   async get(id: string, lockIn?: Transaction): Promise<ConductorWebhookSubscription | null> {
     const r = await (lockIn?.db ?? this.pool).query<SubscriptionRow>(
@@ -224,7 +224,7 @@ export class ConductorWebhookSubscriptionStore {
 
   /**
    * Delete the row. Without `tx` the secret goes with it at once. Handed a step's
-   * transaction (ADR 0481), only the row is deleted; the caller removes the secret
+   * transaction (ADR 0482), only the row is deleted; the caller removes the secret
    * with `deleteSecret` after the commit — the vault is no part of the transaction.
    */
   async delete(id: string, tx?: Transaction): Promise<void> {

@@ -1,5 +1,5 @@
 /**
- * ADR 0481 — the stores the admin routes now hand a step's transaction to
+ * ADR 0482 — the stores the admin routes now hand a step's transaction to
  * really run on it: a step that throws after its writes and its audit row
  * leaves neither behind, a step that returns commits both, and the effects
  * registered with `afterCommit` run only after a commit.
@@ -41,7 +41,7 @@ const MIGRATIONS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'migra
 const SCHEMA = `admin_steps_${String(process.pid)}`;
 const ACTOR = { id: null, email: 'admin@example.com' };
 
-describe('admin steps on Postgres (ADR 0481)', { skip: !pgAvailable }, () => {
+describe('admin steps on Postgres (ADR 0482)', { skip: !pgAvailable }, () => {
   let pool: Pool;
   let audit: AdminAuditLog;
   let tmpRoot: string;

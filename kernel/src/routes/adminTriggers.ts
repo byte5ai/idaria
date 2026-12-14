@@ -51,10 +51,10 @@ export interface AdminTriggersDeps {
    * names no `delivery_ref`. Undefined = not known.
    */
   readonly knownChatRef?: (channel: string, chatId: string) => Promise<unknown>;
-  /** `tx` = the step the row commits with (ADR 0481); a failure must throw. */
+  /** `tx` = the step the row commits with (ADR 0482); a failure must throw. */
   readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0481 (AUT-59) — a pause, resume, end, profile or grant and its admin
+   * ADR 0482 (AUT-59) — a pause, resume, end, profile or grant and its admin
    * audit row commit together. Absent (no database seam) = one after the other.
    */
   readonly transaction?: RunInTransaction;
@@ -78,7 +78,7 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
     res.status(400).json({ code: 'triggers.invalid_id', message: 'id must be a trigger id' });
     return undefined;
   };
-  /** ADR 0481 — the admin audit row of a change, inside its step: never swallowed. */
+  /** ADR 0482 — the admin audit row of a change, inside its step: never swallowed. */
   const audit = async (
     req: Request,
     action: AuditEntryInput['action'],
@@ -88,7 +88,7 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
   ): Promise<void> => {
     await deps.audit?.({ actor: auditActorFromRequest(req), action, target, after }, tx);
   };
-  /** ADR 0481 — one step; the stores join through `tx`. */
+  /** ADR 0482 — one step; the stores join through `tx`. */
   const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
     deps.transaction ? deps.transaction(work) : work(undefined);
 

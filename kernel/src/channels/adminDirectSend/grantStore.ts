@@ -39,7 +39,7 @@ export interface DirectMessageGrantStore {
   /**
    * A deleted agent leaves every grant that names it; a grant left with no
    * agent is deleted (it could send for nobody). Returns the plugin ids whose
-   * grant changed. Throws on failure. ADR 0481 — `tx` = the caller's step:
+   * grant changed. Throws on failure. ADR 0482 — `tx` = the caller's step:
    * the statements join it instead of running in a transaction of their own.
    */
   removeAgent?(agentSlug: string, tx?: Transaction): Promise<string[]>;

@@ -406,7 +406,7 @@ describe('DraftStore', () => {
     assert.equal((await store.list('a@x', { scope: 'deleted' })).length, 0);
     assert.ok(await store.load('a@x', active.id));
   });
-  it('ADR 0481: updateWithAudit commits the draft write with its audit row', async () => {
+  it('ADR 0482: updateWithAudit commits the draft write with its audit row', async () => {
     const draft = await store.create('alice@example.com', 'Audited');
     const updated = await store.updateWithAudit(
       'alice@example.com',
@@ -427,7 +427,7 @@ describe('DraftStore', () => {
     );
   });
 
-  it('ADR 0481: a failed audit write rolls the draft update back', async () => {
+  it('ADR 0482: a failed audit write rolls the draft update back', async () => {
     const draft = await store.create('alice@example.com', 'Audited');
     await assert.rejects(
       () =>
@@ -441,7 +441,7 @@ describe('DraftStore', () => {
     assert.equal((await store.listAudit('alice@example.com', draft.id)).events.length, 0);
   });
 
-  it('ADR 0481: createWith creates and fills a draft in one transaction', async () => {
+  it('ADR 0482: createWith creates and fills a draft in one transaction', async () => {
     const created = await store.createWith('alice@example.com', 'Clone', { slots: { a: '1' }, codegenModel: 'haiku' });
     assert.equal(created?.slots['a'], '1');
     assert.equal(created?.codegenModel, 'haiku');

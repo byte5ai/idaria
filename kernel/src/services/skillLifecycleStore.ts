@@ -139,7 +139,7 @@ export class PgSkillOwnershipLifecycleStore {
   constructor(private readonly pool: Pool) {}
 
   /**
-   * One skill's ownership row. With `tx` the read joins the step (ADR 0481)
+   * One skill's ownership row. With `tx` the read joins the step (ADR 0482)
    * and locks the row (`FOR UPDATE`), so a check made on it holds until the
    * step commits.
    */
@@ -281,7 +281,7 @@ export class PgSkillOwnershipLifecycleStore {
   ): Promise<SkillOwnershipLifecycleRow> {
     assertHumanActor(opts.actorScope);
     // With `tx` the row is locked until the step commits: the published-only
-    // check below cannot race a concurrent transition (ADR 0481).
+    // check below cannot race a concurrent transition (ADR 0482).
     const row = await this.getSkill(skillId, tx);
     if (!row) throw new SkillPromotionRefusedError('not_found', `skill ${skillId} not found`);
     if (row.ownerScope === null) {

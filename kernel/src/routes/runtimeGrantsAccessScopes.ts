@@ -293,7 +293,7 @@ export async function auditAccessScopeChanges(
     })),
   ];
   for (const row of rows) {
-    // Inside a step (ADR 0481) the row commits with the bindings, and a failed
+    // Inside a step (ADR 0482) the row commits with the bindings, and a failed
     // write rolls them back.
     if (tx) {
       await audit.record({ actor, target: `plugin:${pluginId}`, ...row }, tx);

@@ -664,7 +664,7 @@ export class ExecutionScopeStore {
 
   /**
    * Set a switch. Setting one that is already set returns the existing one.
-   * ADR 0481 — the conflict is answered by ON CONFLICT, not by a caught
+   * ADR 0482 — the conflict is answered by ON CONFLICT, not by a caught
    * unique violation, so the statement can run inside a step (`tx`) without
    * aborting it.
    */

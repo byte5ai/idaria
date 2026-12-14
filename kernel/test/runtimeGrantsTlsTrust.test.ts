@@ -76,7 +76,7 @@ interface Harness {
 async function makeHarness(opts: {
   network?: Record<string, unknown>;
   config?: Record<string, unknown>;
-  /** ADR 0481 — the audit write rejects, so the consent step rolls back. */
+  /** ADR 0482 — the audit write rejects, so the consent step rolls back. */
   failAudit?: boolean;
 } = {}): Promise<Harness> {
   const registry = new InMemoryInstalledRegistry();
@@ -247,7 +247,7 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
     }
   });
 
-  it('ADR 0481 — a failing audit write answers 500 and takes the trust it wrote back out of the registry', async () => {
+  it('ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry', async () => {
     const h = await makeHarness({ failAudit: true });
     try {
       const res = await putGrants(h, { tls_trust: [{ host: 'erp.internal.example', ca_pem: ca.caPem }] });

@@ -2356,7 +2356,7 @@ export class AgentGraphStore {
       }
       return out;
     };
-    // ADR 0481 — inside the caller's step the statements join its transaction;
+    // ADR 0482 — inside the caller's step the statements join its transaction;
     // the step owns BEGIN/COMMIT.
     if (tx) return write(tx.db);
     const client = await this.pool.connect();
@@ -2688,7 +2688,7 @@ export class AgentGraphStore {
         await db.query('DELETE FROM agent_tool_grants WHERE id = $1', [id]);
       }
     };
-    // ADR 0481 — inside the caller's step the statements join its transaction;
+    // ADR 0482 — inside the caller's step the statements join its transaction;
     // the step owns BEGIN/COMMIT.
     if (tx) {
       await write(tx.db);

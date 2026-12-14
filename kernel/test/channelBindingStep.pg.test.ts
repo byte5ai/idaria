@@ -11,7 +11,7 @@ import { withTransaction } from '../src/platform/transaction.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 /**
- * ADR 0481 — a channel rebind is delete + insert + audit in one step. With a
+ * ADR 0482 — a channel rebind is delete + insert + audit in one step. With a
  * real transaction a failure after the delete leaves the old binding, and
  * the canvas position writes join the step too.
  */

@@ -229,7 +229,7 @@ describe('#2320 admin credentials route', () => {
     assert.ok((await store.getCredential(service.id))?.revokedAt);
   });
 
-  it('ADR 0481 — a failed audit write answers 500 and revokes nothing', async () => {
+  it('ADR 0482 — a failed audit write answers 500 and revokes nothing', async () => {
     const store = newStore();
     const { personal, grant } = await seed(store);
     const audit: AuditEntryInput[] = [];

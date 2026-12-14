@@ -22,7 +22,7 @@ interface AdminAuthDeps {
   settings: PlatformSettingsStore;
   audit: AdminAuditLog;
   /**
-   * ADR 0481 — the stored active set and its audit row commit together; the
+   * ADR 0482 — the stored active set and its audit row commit together; the
    * in-memory registry follows only after the commit.
    */
   transaction: RunInTransaction;

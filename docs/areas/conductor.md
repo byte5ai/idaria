@@ -43,7 +43,7 @@ keys are removed after the commit (a failure there is logged and the delete stan
 audit row inside its lock transaction before the current key is swapped, so a failed write leaves the sender's secret
 working. A subscription rotation changes only the vault: its audit row follows it and a failure is only logged.
 Accepted: a discussion start (`POST /conductors/discussions`) creates and starts its run in one call and is not one step.
-*Source: ADR 0481.*
+*Source: ADR 0482.*
 
 ## Webhooks
 

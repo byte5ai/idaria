@@ -61,7 +61,7 @@ export interface IdentityAgent {
 }
 
 /**
- * ADR 0481 — what the caller writes with the row (its audit row), inside the
+ * ADR 0482 — what the caller writes with the row (its audit row), inside the
  * row's step. Throwing rolls the row back.
  */
 export type AgentBotStepWrite = (tx: Transaction | undefined, record: AgentBotRecord) => Promise<void>;
@@ -76,7 +76,7 @@ export interface AgentBotServiceDeps {
   readonly providers: AgentIdentityProviders;
   readonly store: AgentBotStore;
   /**
-   * ADR 0481 — the row and what the caller writes with it commit together.
+   * ADR 0482 — the row and what the caller writes with it commit together.
    * Absent (no database seam) = one after the other.
    */
   readonly transaction?: RunInTransaction;
@@ -320,7 +320,7 @@ export function createAgentBotService(deps: AgentBotServiceDeps) {
       return pluginFailed('provision', err);
     }
     if ((started as { ok?: unknown } | null)?.ok !== true) return refusalOf(started, credentials, channelType);
-    // ADR 0481 — the plugin started the bot (outside Postgres, first); the
+    // ADR 0482 — the plugin started the bot (outside Postgres, first); the
     // row and the caller's audit row are one step. When the step fails, the
     // bot nobody owns is stopped again.
     let record: AgentBotRecord;
@@ -358,7 +358,7 @@ export function createAgentBotService(deps: AgentBotServiceDeps) {
     if (released === 'failed') {
       return refusal(502, 'unreachable', 'the channel plugin could not stop the bot — nothing was removed');
     }
-    // ADR 0481 — the plugin stopped the bot (outside Postgres, first); the
+    // ADR 0482 — the plugin stopped the bot (outside Postgres, first); the
     // row goes with the caller's audit row in one step.
     await step(async (tx) => {
       await deps.store.delete(agent.id, channelType, tx);

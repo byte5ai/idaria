@@ -295,7 +295,7 @@ async function startHarness(opts: {
   rollbackKnowledge?: Array<{ filename: string; content: Buffer }>;
   draftStore?: DraftStore;
   onDraftRestored?: (userEmail: string, draftId: string) => void;
-  /** ADR 0481 — run the steps in a fake transaction; a failing audit row. */
+  /** ADR 0482 — run the steps in a fake transaction; a failing audit row. */
   inStep?: boolean;
   failAudit?: boolean;
 }): Promise<Harness> {
@@ -657,7 +657,7 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
     }
   });
 
-  describe('ADR 0481 — live-state writes commit with their audit row', () => {
+  describe('ADR 0482 — live-state writes commit with their audit row', () => {
     it('mark-deploy-ready: a failing audit row answers 500', async () => {
       const detail = makeDetail();
       const local = await startHarness({ detail, inStep: true, failAudit: true });

@@ -566,7 +566,7 @@ export async function wireConductor(deps: {
   // it) and read late by the terminal hook below.
   const workflowTrigger: { router?: ConductorWorkflowCompletionRouter } = {};
 
-  // ADR 0481 — one transaction per business step on the conductor's pool: an
+  // ADR 0482 — one transaction per business step on the conductor's pool: an
   // administrator's cancel, a human's answer, and the admin routes' writes with
   // their audit row.
   const transaction = transactionRunner(deps.pool);

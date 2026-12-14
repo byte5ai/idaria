@@ -26,7 +26,7 @@ user's own upload here") hold. The web chat's routes (`POST /api/chat`, `/api/ch
 `web-chat/<sessionId>/<uuid>/<file name>` and bound to this chat, else the whole turn is `400
 chat_upload.unknown_attachment` before the stream (a missing binding store refuses too); the kernel states name and type
 from the key, never from the request. `POST /api/chat/uploads` binds the key to the chat at upload and files it in the
-`generated_objects` ledger (producer `web-chat-upload`); both rows are one transaction (ADR 0481), and if it fails the
+`generated_objects` ledger (producer `web-chat-upload`); both rows are one transaction (ADR 0482), and if it fails the
 object, written before it, is deleted. No floor check
 runs at upload (one-account room); reads keep it. The route appends the `[attachments-info]` note and sets
 `turnUploadKeys`, so ingest, masking, `read_attachment` and [PRV-19](privacy-exemptions.md#prv-19) apply as for a channel

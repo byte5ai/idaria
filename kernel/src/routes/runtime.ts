@@ -160,7 +160,7 @@ interface RuntimeDeps {
   tearDownPluginSandbox?: PluginSandboxTeardown;
   /** #1347 — consent changes land in the admin audit trail. */
   audit?: Pick<AdminAuditLog, 'record'>;
-  /** ADR 0481 — see `GrantRouteDeps.transaction`. */
+  /** ADR 0482 — see `GrantRouteDeps.transaction`. */
   transaction?: RunInTransaction;
   /** #1453 — the plugins' pushed `ctx.status`, so `GET /installed` can report
    *  a refused credential next to the registry's own view. Without it the
@@ -693,7 +693,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
     }
     // Everything past this point — the "consent cannot exceed the declaration"
     // gate, the syntactic re-check, the one transaction for the rows and their
-    // audit row (ADR 0481), the registry update after the commit — is
+    // audit row (ADR 0482), the registry update after the commit — is
     // `commitGrants`. This route only translates the old
     // body in and the old body out.
     //

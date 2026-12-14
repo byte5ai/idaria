@@ -143,7 +143,7 @@ describe('a binding gives its room the agent (ADR-0389 item 12)', () => {
   });
 });
 
-describe('ADR 0481 · a binding change is one step', () => {
+describe('ADR 0482 · a binding change is one step', () => {
   it('a failed audit write on a rebind answers 500, keeps the old agent and runs no follow-up', async () => {
     let bindings: Array<{ channelType: string; channelKey: string; agentId: string }> = [
       { channelType: 'teams', channelKey: CHAT, agentId: 'a-mgmt' },

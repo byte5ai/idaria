@@ -37,7 +37,7 @@ export type GeneratedObjectFilter =
   | { readonly all: true };
 
 export interface GeneratedObjectStore {
-  /** ADR 0481 — with `tx` the row joins the caller's step. */
+  /** ADR 0482 — with `tx` the row joins the caller's step. */
   insert(row: GeneratedObjectRow, tx?: Transaction): Promise<void>;
   select(filter: GeneratedObjectFilter): Promise<GeneratedObjectRow[]>;
   /** Keys (per producer) that keep a row outside `rows`. */

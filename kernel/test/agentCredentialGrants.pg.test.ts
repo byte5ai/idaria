@@ -91,7 +91,7 @@ describe('agent credential grants (pg, migration 0125)', { skip: !pgAvailable },
     assert.equal(await grants.remove(agent, cred), false);
   });
 
-  it('ADR 0481 — put and remove inside a failed step roll back', async () => {
+  it('ADR 0482 — put and remove inside a failed step roll back', async () => {
     const agent = await insertId(`INSERT INTO agents (slug) VALUES ('clara') RETURNING id`);
     const kept = await insertId(`INSERT INTO credentials (name) VALUES ('kept') RETURNING id`);
     const added = await insertId(`INSERT INTO credentials (name) VALUES ('added') RETURNING id`);

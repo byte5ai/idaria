@@ -25,7 +25,7 @@
  * admin role).
  *
  * Every revocation is written to the admin audit trail (ADR-0100) in the
- * same transaction as the revocation (ADR 0481): when the row cannot be
+ * same transaction as the revocation (ADR 0482): when the row cannot be
  * written, the revocation rolls back and the route answers 500.
  */
 
@@ -47,12 +47,12 @@ import { sessionOf } from '../auth/requestIdentity.js';
 export interface AdminCredentialsRouteDeps {
   /** Metadata reads and the two revocations — never `getSecretMaterial`. */
   readonly store: Pick<CredentialStore, 'listCredentials' | 'getCredential' | 'listGrantsForCredential' | 'getGrant'> & {
-    /** With `tx` the update joins the step (ADR 0481); the in-memory store ignores it. */
+    /** With `tx` the update joins the step (ADR 0482); the in-memory store ignores it. */
     revokeCredential(id: string, revokedBy: string, tx?: Transaction): Promise<boolean>;
     revokeGrant(id: string, revokedBy: string, tx?: Transaction): Promise<boolean>;
   };
   readonly adminAudit?: Pick<AdminAuditLog, 'record'>;
-  /** ADR 0481 — the revocation and its audit row commit together. Absent without a pool. */
+  /** ADR 0482 — the revocation and its audit row commit together. Absent without a pool. */
   readonly transaction?: RunInTransaction;
 }
 

@@ -498,7 +498,7 @@ import {
   PlatformSettingsStore,
   SETTING_AUTH_ACTIVE_PROVIDERS,
 } from './auth/platformSettings.js';
-import { initSetupToken, isDesktopLoopbackKernel, PgSetupTokenStore } from './auth/setupToken.js';
+import { initSetupToken, PgSetupTokenStore } from './auth/setupToken.js';
 import {
   describeTrustedProxies,
   parseTrustedProxies,
@@ -2208,7 +2208,7 @@ async function main(): Promise<void> {
   // questions: does the asking agent lead the asked one, and which pairs is
   // `consult` offered for.
   const agentTeamStore = new AgentTeamStore(() => serviceRegistry.get<Pool>('graphPool'));
-  // ADR 0481 — the step transaction of the agent administration routes and
+  // ADR 0482 — the step transaction of the agent administration routes and
   // the services behind them, on the pool their stores, the config store and
   // the audit log use. Late-bound like those stores: without a database a
   // step fails like the store it would have run.
@@ -2897,7 +2897,7 @@ async function main(): Promise<void> {
     kernelCapabilityGrantStore,
     accessScopeGrantStore,
     audit: () => pluginAdminAudit.current,
-    // ADR 0481 — install clean-up and uninstall purge, each one step.
+    // ADR 0482 — install clean-up and uninstall purge, each one step.
     transaction: () => {
       const pool = serviceRegistry.get<Pool>('graphPool');
       return pool ? transactionRunner(pool) : undefined;
@@ -5328,7 +5328,7 @@ async function main(): Promise<void> {
       store: () => attachmentStore.store,
       bindings: attachmentBindings,
       recordUpload: (key, owner, tx) => generatedObjects.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner, tx),
-      // ADR 0481 — binding and ledger row in one step; both stores sit on the graph pool.
+      // ADR 0482 — binding and ledger row in one step; both stores sit on the graph pool.
       ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       uploadsOf: async (owner) =>
         (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }))
@@ -5608,7 +5608,7 @@ async function main(): Promise<void> {
         ? {
             registry: new PostgresSandboxRegistry(graphPool),
             adminAudit: new AdminAuditLog(graphPool),
-            // ADR 0481 — the registry row and the audit row of a teardown.
+            // ADR 0482 — the registry row and the audit row of a teardown.
             transaction: transactionRunner(graphPool),
           }
         : {},
@@ -6606,7 +6606,7 @@ async function main(): Promise<void> {
       // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       getAudit: () => adminAudit,
-      // ADR 0481 — delete, insert and audit row of a binding change commit together.
+      // ADR 0482 — delete, insert and audit row of a binding change commit together.
       ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       getConfigStore: () =>
         serviceRegistry.get<AgentConfigStore>('configStore'),
@@ -6632,7 +6632,7 @@ async function main(): Promise<void> {
     audit: async (entry: AuditEntryInput, tx?: Transaction) => {
       await adminAudit?.record(entry, tx);
     },
-    // ADR 0481 — a default-agent entry commits with its audit rows.
+    // ADR 0482 — a default-agent entry commits with its audit rows.
     ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
   };
   app.use(
@@ -6759,7 +6759,7 @@ async function main(): Promise<void> {
         if (adminAudit) await adminAudit.record(entry, tx);
         else console.log(`[security-audit] ${entry.action} ${entry.target}`);
       },
-      // ADR 0481 — one transaction per business step on the graph pool.
+      // ADR 0482 — one transaction per business step on the graph pool.
       ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       getGraphStore: () =>
         graphPool ? new AgentGraphStore(graphPool) : undefined,
@@ -6819,12 +6819,6 @@ async function main(): Promise<void> {
         ? {
             mcpOAuth: mcpOAuthService,
             mcpOAuthUserKey,
-            // #1908 (ADR-0175) — desktop only: the OS browser that finishes the
-            // flow has no session; the loopback kernel's caller is its user.
-            mcpOAuthSessionlessCallback: isDesktopLoopbackKernel({
-              desktopEmbedded: config.IDARIA_DESKTOP_EMBEDDED,
-              host: config.HOST,
-            }),
           }
         : {}),
       ...(mcpConfigService ? { mcpConfig: mcpConfigService } : {}),
@@ -6837,7 +6831,7 @@ async function main(): Promise<void> {
       auditMcpStdioServerSaved: async (entry, tx) => {
         // #775 lesson — the SUB is an email and must NEVER land in the uuid
         // actor_id column; the uuid rides separately when the session has one.
-        // ADR 0481 — with `tx` the row joins the save's step.
+        // ADR 0482 — with `tx` the row joins the save's step.
         await adminAudit?.record({
           actor: {
             ...(entry.actorUserId ? { id: entry.actorUserId } : {}),
@@ -7585,7 +7579,7 @@ async function main(): Promise<void> {
       // #759 — baton changes land in the admin audit trail. Closure, not the
       // instance: `adminAudit` is constructed further down this block, and the
       // route handler only dereferences it at request time.
-      // ADR 0481 — `tx` is the route's step: the audit row commits with the change.
+      // ADR 0482 — `tx` is the route's step: the audit row commits with the change.
       auditGroupChange: async (entry, tx) => {
         // #775 — the mapping lives in groupChangeAuditEntry so it is testable:
         // the previous inline version put an EMAIL into the uuid actor_id
@@ -7880,7 +7874,7 @@ async function main(): Promise<void> {
     console.log('[kernel] provenance verify/export wired at /api/v1/admin/provenance (auth-gated)');
 
     const userStore = new UserStore(graphPool);
-    // ADR 0481 — a business step commits its rows, audit row included, together.
+    // ADR 0482 — a business step commits its rows, audit row included, together.
     const adminTransaction = transactionRunner(graphPool);
     sessionRevocation.attach(userStore);
     purgeSessionUserStore = userStore;
@@ -7911,13 +7905,10 @@ async function main(): Promise<void> {
     });
     // Administrator authorisation for the /setup wizard (auth/setupToken.ts):
     // ADMIN_SETUP_TOKEN, else a generated token shared via platform_settings
-    // and printed once per boot. Only the desktop kernel on a loopback bind is
-    // exempt.
+    // and printed once per boot. No boot is exempt.
     const setupToken = await initSetupToken({
       configured: config.ADMIN_SETUP_TOKEN,
       setupRequired: bootstrapResult.setupRequired,
-      desktopEmbedded: config.IDARIA_DESKTOP_EMBEDDED,
-      host: config.HOST,
       store: new PgSetupTokenStore(graphPool),
       log: (m) => console.log(m),
     });
@@ -8259,7 +8250,7 @@ async function main(): Promise<void> {
   const pluginSourceConfigStore = new VaultBackedPluginSourceConfigStore({
     settings: pluginSourceSettings,
     vault: secretVault,
-    // ADR 0481 — a source list change commits with its audit row.
+    // ADR 0482 — a source list change commits with its audit row.
     ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
   });
   await seedPluginSourcesOnFirstBoot(
@@ -8429,7 +8420,7 @@ async function main(): Promise<void> {
         runsStore: routinesHandle.runsStore,
         runner: routinesHandle.runner,
         ...(adminAudit ? { audit: adminAudit } : {}),
-        // ADR 0481 — a routine change commits with its audit row.
+        // ADR 0482 — a routine change commits with its audit row.
         ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
         log: (msg) => console.log(msg),
       }),
@@ -8739,7 +8730,7 @@ async function main(): Promise<void> {
         editor: nonPersonalFieldsEditor,
         // ADR 0430 — the columns plugins declare not personal, read live.
         declaringTools: nativeToolRegistry,
-        // ADR 0481 — decision rows and their audit rows in one step.
+        // ADR 0482 — decision rows and their audit rows in one step.
         ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       }),
     );
@@ -8800,7 +8791,7 @@ async function main(): Promise<void> {
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
-      // ADR 0481 — a consent change and its audit rows commit together.
+      // ADR 0482 — a consent change and its audit rows commit together.
       ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       // #2574 (ADR 0425) — plugin data inventory, preview and purge.
       pluginData,
@@ -9229,7 +9220,7 @@ async function main(): Promise<void> {
       ...(snapshotService ? { snapshotService } : {}),
       ...(graphPool && snapshotService ? { driftSweepPool: graphPool } : {}),
       ...(adminAudit ? { auditLog: adminAudit } : {}),
-      // ADR 0481 — live-state writes commit with their audit row.
+      // ADR 0482 — live-state writes commit with their audit row.
       ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       // Phase 2.4 — Profile-Bundle import (OB-66). DraftStore is always
       // present; uploadedPackageStore is the catalog-of-uploads index.

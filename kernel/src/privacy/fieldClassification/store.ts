@@ -161,7 +161,7 @@ export interface FieldClassificationStore {
   saveClassification(id: string, update: CandidateClassificationUpdate): Promise<void>;
   /** Set (or with `null` clear) the decision and the shown status. With
    *  `expected`, compare-and-set: written only while the stored decision and
-   *  fingerprint still match it. True when the row was written. ADR 0481 —
+   *  fingerprint still match it. True when the row was written. ADR 0482 —
    *  with `tx` the write joins the caller's step. */
   saveDecision(
     id: string,
@@ -192,7 +192,7 @@ export interface FieldClassificationStore {
   latestOpenBulkBatch(): Promise<BulkBatch | undefined>;
   /** Mark a batch undone; false when it already was (or does not exist). */
   markBulkBatchUndone(id: string, by: string, at: Date, tx?: Transaction): Promise<boolean>;
-  /** ADR 0481 — compensation: take back this undo mark (`by` at `at`) when
+  /** ADR 0482 — compensation: take back this undo mark (`by` at `at`) when
    *  the undo could not change the setting after claiming the batch. */
   reopenBulkBatch(id: string, by: string, at: Date): Promise<void>;
 }

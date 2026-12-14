@@ -195,7 +195,7 @@ export async function writeTlsTrust(
 }
 
 /**
- * ADR 0481 — put back the TLS trust a failed consent step had already written.
+ * ADR 0482 — put back the TLS trust a failed consent step had already written.
  * The trust lives in the installed-registry file, outside the step's
  * transaction, so it is written before the step and undone here when the step
  * rolls back. Only `http_tls_trust` is restored; the rest of the entry stays

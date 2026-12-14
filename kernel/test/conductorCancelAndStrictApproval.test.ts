@@ -64,7 +64,7 @@ function makeHarness(opts: {
   /** #1698 — let effects RUN (recording the step ids) instead of throwing, so a test can
    *  assert that the gated action did or did not execute. */
   recordEffects?: boolean;
-  /** ADR 0481 — run cancel / answer as one step over an in-memory transaction. */
+  /** ADR 0482 — run cancel / answer as one step over an in-memory transaction. */
   transaction?: boolean;
   /** Make the step record (the last write of the step) fail. */
   recordThrows?: boolean;
@@ -218,7 +218,7 @@ describe('#759 ConductorRunExecutor.cancelRun', () => {
   });
 });
 
-describe('ADR 0481 — cancel and answer are one step', () => {
+describe('ADR 0482 — cancel and answer are one step', () => {
   it("a failed step record rolls back a waiting run's cancel and fires no run-ended", async () => {
     const run = { ...WAITING_RUN };
     const h = makeHarness({ graph: humanGraph(false), run, transaction: true, recordThrows: true });
@@ -575,7 +575,7 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
       next();
     });
     const deps = {
-      // ADR 0481 — the member change and its audit row are one step; a throw undoes
+      // ADR 0482 — the member change and its audit row are one step; a throw undoes
       // the recorded member call, as a rollback would.
       transaction: inMemoryTransaction(() => {
         const length = memberCalls.length;
@@ -678,7 +678,7 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
     });
   });
 
-  it('group create, relabel and delete commit with their audit row, or neither does (ADR 0481)', async () => {
+  it('group create, relabel and delete commit with their audit row, or neither does (ADR 0482)', async () => {
     const audited: string[] = [];
     const ok = await serve({ auditGovernanceChange: async (entry) => { audited.push((entry as { action: string }).action); } });
     const json = { 'content-type': 'application/json' };
@@ -696,7 +696,7 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
     assert.deepEqual(failing.memberCalls, []);
   });
 
-  it('an audit-sink failure fails the request and rolls the member change back (ADR 0481)', async () => {
+  it('an audit-sink failure fails the request and rolls the member change back (ADR 0482)', async () => {
     const { baseUrl, memberCalls } = await serve({
       auditGroupChange: async () => { throw new Error('audit db down'); },
     });

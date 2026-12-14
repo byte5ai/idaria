@@ -98,7 +98,7 @@ export function createMemoryOwnerlessRouter(deps: MemoryOwnerlessDeps): Router {
     const body = DeleteBodySchema.safeParse(req.body ?? {});
     const reason = body.success ? body.data.reason : undefined;
 
-    // ADR 0481 — the refusals are checked before the audit row, so a 404/409
+    // ADR 0482 — the refusals are checked before the audit row, so a 404/409
     // leaves no record of a delete that never happened. The row stays first:
     // the graph cannot take the kernel's transaction, and a delete that
     // cannot be recorded does not run.

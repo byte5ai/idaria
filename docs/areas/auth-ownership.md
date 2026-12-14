@@ -128,13 +128,13 @@ kind, owner, broker declaration, created, revoked) and its grants (principal, mo
 with `can_revoke` / `can_revoke_grants`; the reads need `idaria_user_id` in the session (`401 auth.required` without).
 Known deviation: see [#2846](https://github.com/byte5ai/idaria/issues/2846). No body carries the secret, sealed material or fingerprint (the route cannot read
 secret material). Revocations are audited `credential.revoke` and `credential.grant_revoke`, names and principals only,
-in the transaction of the revocation (ADR 0481): a failed audit write answers `500 credential.revoke_failed` and
+in the transaction of the revocation (ADR 0482): a failed audit write answers `500 credential.revoke_failed` and
 revokes nothing.
 Other answers: `404 credential.not_found` / `credential.grant_not_found`, `409 credential.already_revoked` /
 `credential.grant_already_revoked`, `500 credential.list_failed` / `credential.revoke_failed`. Accepted: a grant's
 purpose is visible to all administrators; an owner who left blocks revocation of their personal credential.
 *Source: ADR 0360.*
-Tested by: `test/adminCredentialsRoute.test.ts` › refuses a non-owner revoking a personal credential or its grant, without an audit row · lets the owner revoke a grant and the credential, audited, and 409s a second revoke · lets any administrator revoke a service credential · lists metadata only, with can_revoke following the owner rule · lists the grants of a credential and 404s an unknown id · 401s without a session · ADR 0481 — a failed audit write answers 500 and revokes nothing
+Tested by: `test/adminCredentialsRoute.test.ts` › refuses a non-owner revoking a personal credential or its grant, without an audit row · lets the owner revoke a grant and the credential, audited, and 409s a second revoke · lets any administrator revoke a service credential · lists metadata only, with can_revoke following the owner rule · lists the grants of a credential and 404s an unknown id · 401s without a session · ADR 0482 — a failed audit write answers 500 and revokes nothing
 
 ## Request identity
 

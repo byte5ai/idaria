@@ -40,10 +40,10 @@ export interface BlueprintSettingsDto {
 export interface AdminAgentBlueprintSettingsDeps {
   readonly getAgent: (slug: string) => Promise<{ readonly id: string; readonly blueprint?: string } | undefined>;
   readonly getStore: () => AgentBlueprintSettingsStore | undefined;
-  /** `tx` = the step the audit row commits with (ADR 0481); a failure must throw. */
+  /** `tx` = the step the audit row commits with (ADR 0482); a failure must throw. */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0481 (AUT-59) — the settings and their audit row commit together.
+   * ADR 0482 (AUT-59) — the settings and their audit row commit together.
    * Absent (no database seam) = they are written one after the other.
    */
   readonly transaction?: RunInTransaction;
@@ -120,7 +120,7 @@ export function createAdminAgentBlueprintSettingsRouter(deps: AdminAgentBlueprin
         res.status(422).json({ error: 'invalid_blueprint_settings', issues: checked.issues });
         return;
       }
-      // ADR 0481 — the read it diffs against, the merge and the audit row:
+      // ADR 0482 — the read it diffs against, the merge and the audit row:
       // one step. An audit row that cannot be written leaves the settings
       // as they were.
       const work = async (tx: Transaction | undefined): Promise<BlueprintSettingsDto | undefined> => {

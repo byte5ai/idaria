@@ -192,7 +192,7 @@ export interface GrantRouteDeps extends DirectMessageGrantDeps {
    *  the granted set before and after, so the record of who opened an
    *  unauthenticated path survives the revoke that DELETEs its grant row. */
   audit?: Pick<AdminAuditLog, 'record'>;
-  /** ADR 0481 — every consent row of one PUT and its audit rows commit
+  /** ADR 0482 — every consent row of one PUT and its audit rows commit
    *  together. Absent (no database): the stores are the null ones and the
    *  writes run as before. */
   transaction?: RunInTransaction;
@@ -541,7 +541,7 @@ function checkGrantRequest(
 }
 
 /**
- * Write the requested consent rows inside one step (ADR 0481, AUT-59).
+ * Write the requested consent rows inside one step (ADR 0482, AUT-59).
  *
  * Every Postgres row of the change — public paths, kernel capabilities, MCP
  * tool lists, the direct-message policy, access-scope bindings and the SQL
@@ -698,7 +698,7 @@ export async function readGrantSnapshot(
  * something. Re-reads the stores rather than trusting the request, so the
  * row says what is on record, not what was asked for.
  *
- * ADR 0481 — runs inside the consent step: the re-read sees the step's own
+ * ADR 0482 — runs inside the consent step: the re-read sees the step's own
  * writes, and the row commits with them. A failed re-read or audit write
  * throws and rolls the whole change back; nothing changes without its record.
  * The log line is written only once the step committed.
@@ -944,7 +944,7 @@ function isGrantError(value: GrantRequest | GrantError): value is GrantError {
  * ONE CONSENT CHANGE PER PLUGIN AT A TIME, and a second one is REFUSED rather
  * than queued.
  *
- * {@link applyGrants} is one transaction (ADR 0481), but the change around it
+ * {@link applyGrants} is one transaction (ADR 0482), but the change around it
  * is a read-modify-write across the stores, the TLS trust file and the
  * in-memory routing registry. Two overlapping PUTs for the
  * same plugin can interleave so that one request's `revoke` deletes a row while
@@ -1059,7 +1059,7 @@ async function commitGrantsExclusively(
     }
   }
 
-  // ADR 0481 — every consent row and its audit rows commit together, or none
+  // ADR 0482 — every consent row and its audit rows commit together, or none
   // of them: an error means nothing changed, and a retry starts from the old
   // consent.
   try {

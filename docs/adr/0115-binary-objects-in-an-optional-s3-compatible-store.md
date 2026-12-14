@@ -33,7 +33,7 @@ itself.
 
 The kernel offers one object store with a small contract (exists, put, stream, no listing). At
 boot it uses an S3-compatible bucket when the four bucket settings are present, else a local
-directory when one is configured (the desktop app), else nothing; `/health` says which. Running
+directory when one is configured (a single-machine install), else nothing; `/health` says which. Running
 without a store is supported: the features that persist objects stay off. Postgres keeps only the
 object key and metadata, never the bytes. One bucket carries one 90-day lifecycle rule, and
 consumers separate themselves by key prefix. The Compose overlay stands in for the hosted bucket

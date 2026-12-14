@@ -94,7 +94,7 @@ interface Harness {
   audits: string[];
   auditAfter: unknown[];
   pluginOnlyWrites: boolean[];
-  /** ADR 0481 — epoch bumps inside the step, and follow-ups after the commit. */
+  /** ADR 0482 — epoch bumps inside the step, and follow-ups after the commit. */
   bumps: string[];
   afterCommits: number;
   /** The servers as stored (a rolled-back step puts them back). */
@@ -296,7 +296,7 @@ describe('POST /mcp-servers/from-catalog', () => {
   });
 });
 
-describe('ADR 0481 · a catalog write is one step', () => {
+describe('ADR 0482 · a catalog write is one step', () => {
   it('a failed audit write answers 500: no server, no switch, no refresh', async () => {
     const created = await start({ servers: [], failAudit: true });
     const r = await post(`${created.base}/mcp-servers/from-catalog`, { catalogId: 'pleo' });

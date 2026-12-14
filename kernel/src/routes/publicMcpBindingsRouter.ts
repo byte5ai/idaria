@@ -107,7 +107,7 @@ export interface PublicMcpBindingsRouterOptions {
    *  pre-#571 behaviour. Wired, it turns a typo'd `agent_id` into a 400 and a
    *  typo'd `key_id` into a warning. */
   readonly existence?: BindingExistenceCheck;
-  /** ADR 0481 — the locked read, the write and the audit row of a save,
+  /** ADR 0482 — the locked read, the write and the audit row of a save,
    *  revoke or restore commit together. Absent (no pool, tests) ⇒ the steps
    *  run without a transaction. */
   readonly transaction?: RunInTransaction;
@@ -129,7 +129,7 @@ export function createPublicMcpBindingsRouter(
     };
   }
 
-  /** One step: the locked read, the write and the audit row (ADR 0481). */
+  /** One step: the locked read, the write and the audit row (ADR 0482). */
   function step<T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> {
     return options.transaction ? options.transaction(work) : work(undefined);
   }
@@ -410,7 +410,7 @@ export function createPublicMcpBindingsRouter(
       // replaces agent, tools and budget. That needs the administrator's explicit
       // `replace: true`; without it the save is a 409 naming what is stored, so
       // a mistyped or already-bound key id cannot silently wipe a colleague's
-      // binding. ADR 0481 — check and write run in one step under a per-key
+      // binding. ADR 0482 — check and write run in one step under a per-key
       // lock, so two administrators saving the same key cannot both pass the
       // check: the second waits and then sees the first one's row.
       const saved = await step(async (tx) => {

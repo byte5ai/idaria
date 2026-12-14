@@ -316,7 +316,7 @@ export class DiscretionStore implements DiscretionPort {
   }
 
   /**
-   * ADR 0481 — the snapshot reads the table, so a readership written inside
+   * ADR 0482 — the snapshot reads the table, so a readership written inside
    * a step (`tx` handed to upsert/delete) is not refreshed there: the caller
    * awaits this once the step has committed, before it answers, so no turn
    * after the answer reads the old readership. Without `tx` the write

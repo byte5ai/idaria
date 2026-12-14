@@ -330,7 +330,7 @@ export class UserStore {
    * exists. NOT for the first principal of an install — that is
    * `createFirstAdmin`, whose emptiness check and INSERT are one atomic step.
    * Handed the step's `tx`, the row commits with the rest of the step and the
-   * change listeners hear of it after the commit (ADR 0481).
+   * change listeners hear of it after the commit (ADR 0482).
    */
   async create(input: CreateUserInput, tx?: Transaction): Promise<UserRecord> {
     const res = await (tx?.db ?? this.pool).query<UserRow>(INSERT_USER_SQL, [

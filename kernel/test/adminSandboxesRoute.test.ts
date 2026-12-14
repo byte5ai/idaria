@@ -164,7 +164,7 @@ describe('#2320 admin sandboxes route', () => {
     assert.deepEqual(audit.map((e) => [e.action, e.target]), [['sandbox.teardown', 'sandbox:personal:kept']]);
   });
 
-  it('ADR 0481 — a failing audit row answers 500 and keeps the registry row', async () => {
+  it('ADR 0482 — a failing audit row answers 500 and keeps the registry row', async () => {
     const registry = new InMemorySandboxRegistry();
     await seed(registry);
     const docker = dockerStub();

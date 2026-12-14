@@ -69,7 +69,7 @@ processes have opaque ids instead ([MEM-29](memory-files.md#mem-29)). `tenant_id
 default `team`); curated memory's owners are `properties->'acl_owners'` (GIN index), owner changes logged in
 `memory_acl_audit` (no foreign key). Bulk and structured data go to sidecar tables: `datasets` and `dataset_rows` (rows
 are never nodes; exactly one `PluginEntity` node per dataset, written with its rows and their link in one transaction
-per table, ADR 0481), `processes` with append-only `process_history`, fact-check,
+per table, ADR 0482), `processes` with append-only `process_history`, fact-check,
 token-usage, Teams attachment and chat-reference tables in the graph series. Only datasets exist in the
 in-memory graph. Known deviation: see [#2869](https://github.com/byte5ai/idaria/issues/2869). A sidecar does its own access checks; the node filter covers only the
 linking node. Accepted: the database enforces little about a node's shape; table-wide operations hit all tenants;

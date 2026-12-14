@@ -42,7 +42,7 @@ export interface AgentCredentialGrantStore {
    *  in-memory store has no credentials to look at and returns all. */
   listAll(): Promise<readonly AgentCredentialGrant[]>;
   /** Idempotent: `created` is false when the grant already existed. */
-  /** With `tx` the write joins the caller's step (ADR 0481). */
+  /** With `tx` the write joins the caller's step (ADR 0482). */
   put(
     agentId: string,
     credentialId: string,

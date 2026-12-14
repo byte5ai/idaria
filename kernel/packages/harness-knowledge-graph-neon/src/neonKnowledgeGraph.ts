@@ -707,7 +707,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     return this.inTransaction((client) => this.ingestEntitiesInTransaction(client, entities));
   }
 
-  /** `ingestEntities` inside the caller's transaction (ADR 0481). */
+  /** `ingestEntities` inside the caller's transaction (ADR 0482). */
   private async ingestEntitiesInTransaction(
     client: PoolClient,
     entities: EntityIngest[],
@@ -806,7 +806,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
   }
 
   async ingestDataset(input: DatasetIngest): Promise<DatasetIngestResult> {
-    // ADR 0481 — the `datasets` row, its `dataset_rows`, the Dataset graph
+    // ADR 0482 — the `datasets` row, its `dataset_rows`, the Dataset graph
     // node and the link between them commit together: a failure leaves no
     // dataset without its node (or a node pointing at nothing).
     return this.inTransaction(async (client) => {
@@ -3079,7 +3079,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
   // ─── Slice 3 — ACL mutations + audit ──────────────────────────────────
 
   /**
-   * ADR 0481 — run `work` as one transaction on one client from the graph's
+   * ADR 0482 — run `work` as one transaction on one client from the graph's
    * pool: every statement commits together or none does. A failed ROLLBACK
    * destroys the client instead of returning it to the pool.
    */
@@ -3104,7 +3104,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
   }
 
   /**
-   * ADR 0481 — lock an open review pair (Inconsistency, MergeCandidate,
+   * ADR 0482 — lock an open review pair (Inconsistency, MergeCandidate,
    * ExcerptMergeCandidate) inside the resolving transaction and refuse it
    * when a concurrent resolution closed it in between.
    */
@@ -3327,7 +3327,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
   }
 
   /**
-   * `deleteMemory` inside the caller's transaction (ADR 0481): the owner
+   * `deleteMemory` inside the caller's transaction (ADR 0482): the owner
    * check, the ACL audit row and the node deletion join the caller's step,
    * so a resolution that deletes the losing side commits with its own pair.
    */
@@ -4724,7 +4724,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     };
     const validated = validateNodeProps('Inconsistency', nextProps);
 
-    // ADR 0481 — the loser's deletion (with its ACL audit row) and the
+    // ADR 0482 — the loser's deletion (with its ACL audit row) and the
     // pair's terminal status commit together: a failure leaves the
     // inconsistency open and both entries in place. The pair is locked
     // first, so a concurrent resolution of the same pair gets
@@ -5072,7 +5072,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     };
     const validated = validateNodeProps('MergeCandidate', nextProps);
 
-    // ADR 0481 — deleting the loser and closing the pair are one step.
+    // ADR 0482 — deleting the loser and closing the pair are one step.
     await this.inTransaction(async (client) => {
       await this.lockOpenPair(client, 'MergeCandidate', externalId, 'merge_candidate_not_found');
       // ADR-0190 (#1862) — never delete the other side when the keeper is gone.
@@ -5400,7 +5400,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     };
     const validated = validateNodeProps('ExcerptMergeCandidate', nextProps);
 
-    // ADR 0481 — deleting the loser excerpt and closing the pair are one step.
+    // ADR 0482 — deleting the loser excerpt and closing the pair are one step.
     await this.inTransaction(async (client) => {
       await this.lockOpenPair(
         client,
@@ -5466,7 +5466,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     );
   }
 
-  /** `deleteExcerpt` inside the caller's transaction (ADR 0481). */
+  /** `deleteExcerpt` inside the caller's transaction (ADR 0482). */
   private async deleteExcerptInTransaction(
     client: PoolClient,
     memorableKnowledgeNodeId: string,

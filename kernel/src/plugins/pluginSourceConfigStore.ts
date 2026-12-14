@@ -51,12 +51,12 @@ export interface StoredPluginSource {
 export interface PluginSourceSettingsKV {
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown, tx?: Transaction): Promise<void>;
-  /** ADR 0481 — read the value inside a step and lock it until the step ends. */
+  /** ADR 0482 — read the value inside a step and lock it until the step ends. */
   getForUpdate?<T>(key: string, tx: Transaction): Promise<T | null>;
 }
 
 /**
- * ADR 0481 — writes the record of a source change (the admin audit row) in
+ * ADR 0482 — writes the record of a source change (the admin audit row) in
  * the step that writes the list: `tx` is the step's transaction, `undefined`
  * without a database. A throw rolls the list write back.
  */
@@ -98,7 +98,7 @@ export interface PluginSourceConfigStore {
 export interface VaultBackedPluginSourceConfigStoreDeps {
   settings: PluginSourceSettingsKV;
   vault: SecretVault;
-  /** ADR 0481 — the list write and its record run as one step. Absent (no
+  /** ADR 0482 — the list write and its record run as one step. Absent (no
    *  database, in-memory list): they run one after the other, as before. */
   transaction?: RunInTransaction;
 }
@@ -155,7 +155,7 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
   }
 
   /**
-   * ADR 0481 — the token goes to the vault BEFORE the step (the list must not
+   * ADR 0482 — the token goes to the vault BEFORE the step (the list must not
    * claim a token the vault does not hold), and is deleted again when the
    * step fails. The list write and its record are one step.
    */
@@ -192,7 +192,7 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
   }
 
   /**
-   * ADR 0481 — a new token goes to the vault before the step and the old one
+   * ADR 0482 — a new token goes to the vault before the step and the old one
    * is put back when the step fails; a cleared token leaves the vault only
    * after the commit (a stored token the list no longer names is inert).
    */
@@ -233,7 +233,7 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
     if (clearToken) await this.forgetToken(name);
   }
 
-  /** ADR 0481 — the list write and its record are one step; the token leaves
+  /** ADR 0482 — the list write and its record are one step; the token leaves
    *  the vault after the commit. */
   async remove(name: string, record?: PluginSourceChangeRecorder): Promise<void> {
     await runStep(this.deps.transaction, async (tx) => {

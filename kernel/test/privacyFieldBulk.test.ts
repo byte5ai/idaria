@@ -33,12 +33,12 @@ interface Harness {
   readonly audits: Array<Record<string, unknown>>;
   readonly writes: number[];
   recomputes: number;
-  /** ADR 0481 — the next audit writes fail while set. */
+  /** ADR 0482 — the next audit writes fail while set. */
   auditFails: boolean;
   close(): Promise<void>;
 }
 
-/** ADR 0481 — a rollback of the in-memory store: its rows and batches as they were. */
+/** ADR 0482 — a rollback of the in-memory store: its rows and batches as they were. */
 function captureStore(store: InMemoryFieldClassificationStore): () => () => void {
   return () => {
     const s = store as unknown as { rows: Map<string, unknown>; batches: Map<string, unknown> };
@@ -391,7 +391,7 @@ describe('bulk accept', () => {
     assert.equal((await post('/bulk/0f5c1c3a-1111-4222-8333-444455556666/undo')).status, 404);
   });
 
-  it('ADR 0481: a failed audit row rolls the bulk confirm back — no batch, no decision, no entry', async () => {
+  it('ADR 0482: a failed audit row rolls the bulk confirm back — no batch, no decision, no entry', async () => {
     h = await makeHarness({ non_personal_fields: 'keep_me' });
     const team = await seed('team_id', 'crm.team');
     const stage = await seed('stage_id', 'crm.stage');
@@ -405,7 +405,7 @@ describe('bulk accept', () => {
     assert.equal(h.audits.length, 0);
   });
 
-  it('ADR 0481: a failed audit row rolls the decision back and takes its setting change back', async () => {
+  it('ADR 0482: a failed audit row rolls the decision back and takes its setting change back', async () => {
     h = await makeHarness({ non_personal_fields: 'keep_me' });
     const team = await seed('team_id', 'crm.team');
     h.auditFails = true;
@@ -417,7 +417,7 @@ describe('bulk accept', () => {
     assert.equal(row?.status, 'suggested');
   });
 
-  it('ADR 0481: undo claims the batch first; a failed revert step keeps the batch undone and the entries out', async () => {
+  it('ADR 0482: undo claims the batch first; a failed revert step keeps the batch undone and the entries out', async () => {
     h = await makeHarness({ non_personal_fields: 'keep_me' });
     const team = await seed('team_id', 'crm.team');
     const batch = await json<{ batchId: string }>(await post('/bulk/confirm', { ids: [team.id] }));
@@ -433,7 +433,7 @@ describe('bulk accept', () => {
     assert.equal(again.status, 409);
   });
 
-  it('ADR 0481: undo reopens the batch when the setting cannot be changed', async () => {
+  it('ADR 0482: undo reopens the batch when the setting cannot be changed', async () => {
     h = await makeHarness({ non_personal_fields: 'keep_me' });
     const team = await seed('team_id', 'crm.team');
     const batch = await json<{ batchId: string }>(await post('/bulk/confirm', { ids: [team.id] }));

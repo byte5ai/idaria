@@ -256,7 +256,7 @@ describe('PgSkillOwnershipLifecycleStore (pg)', { skip: !pgAvailable }, () => {
     assert.equal(promoted.ownerScope, 'group:team-a');
   });
 
-  it('ADR 0481 — a promotion inside a step that fails afterwards rolls back', async () => {
+  it('ADR 0482 — a promotion inside a step that fails afterwards rolls back', async () => {
     const id = await seedDraftSkill('promote-rollback');
     await store.assignPersonalOwner(id, { kind: 'personal', userId: 'u-1' }, { kind: 'personal', userId: 'u-actor' });
     await store.transition(id, 'reviewed', { granted: new Set(), signingKey: KEY, actorScope: { kind: 'personal', userId: 'u-actor' } });

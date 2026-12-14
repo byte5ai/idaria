@@ -227,7 +227,7 @@ export class PostgresCredentialStore implements CredentialStore {
     return result.rows.map(rowToCredential);
   }
 
-  /** With `tx` the update joins the caller's step (ADR 0481). */
+  /** With `tx` the update joins the caller's step (ADR 0482). */
   async revokeCredential(id: CredentialId, revokedBy: string, tx?: Transaction): Promise<boolean> {
     const result = await (tx?.db ?? this.pool).query(
       `UPDATE credentials SET revoked_at = now(), revoked_by = $2
@@ -307,7 +307,7 @@ export class PostgresCredentialStore implements CredentialStore {
     return result.rows.map(rowToGrant);
   }
 
-  /** With `tx` the update joins the caller's step (ADR 0481). */
+  /** With `tx` the update joins the caller's step (ADR 0482). */
   async revokeGrant(id: CredentialGrantId, revokedBy: string, tx?: Transaction): Promise<boolean> {
     const result = await (tx?.db ?? this.pool).query(
       `UPDATE credential_grants SET revoked_at = now(), revoked_by = $2

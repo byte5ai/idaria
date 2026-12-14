@@ -15,7 +15,7 @@ export interface AgentBlueprintSettingsStore {
   /**
    * Merge `changes` into the stored object: a value sets the key, `null`
    * removes it. Returns the stored object afterwards; `undefined` when the
-   * agent does not exist. `tx` = the step it belongs to (ADR 0481).
+   * agent does not exist. `tx` = the step it belongs to (ADR 0482).
    */
   merge(
     agentId: string,

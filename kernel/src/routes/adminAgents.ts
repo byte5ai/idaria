@@ -1648,7 +1648,7 @@ function deriveBotSlug(agentSlug: string): string {
 
 /** Structural subset of `AgentIdentityStore` — the router never learns `pg`. */
 export interface AdminAgentIdentityStore {
-  /** ADR 0481 — `tx` on these methods = the step the statement belongs to. */
+  /** ADR 0482 — `tx` on these methods = the step the statement belongs to. */
   getByAgentId(agentId: string, tx?: Transaction): Promise<AgentIdentityRecord | undefined>;
   /** Every identity row (metadata, no avatar bytes), for the agent list. */
   listAll?(): Promise<readonly AgentIdentityRecord[]>;
@@ -1980,12 +1980,12 @@ export interface AdminAgentsRouterOptions {
   readonly removeAgentFromDirectMessageGrants?: (agentSlug: string, tx?: Transaction) => Promise<string[]>;
   /**
    * The admin audit; absent = no database for it, the change is logged only.
-   * ADR 0481 — `tx` is the step the row belongs to: it commits with the
+   * ADR 0482 — `tx` is the step the row belongs to: it commits with the
    * change, and a failed write rolls the step back.
    */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0481 (AUT-59) — one business step: the rows of a change, its
+   * ADR 0482 (AUT-59) — one business step: the rows of a change, its
    * revision claim and its audit row commit together or not at all. Absent
    * (unit seams without a database) = the writes run one after another, as
    * before.
@@ -2281,14 +2281,14 @@ export function createAdminAgentsRouter(
   });
   const retentionDays = (): number => options.tombstoneRetentionDays ?? 30;
   /**
-   * ADR 0481 — run `work` as one transaction when the router has one; the
+   * ADR 0482 — run `work` as one transaction when the router has one; the
    * stores join through `tx`. Reloads and other follow-ups run after it
    * returns, i.e. after the commit.
    */
   const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
     options.transaction ? options.transaction(work) : work(undefined);
   /**
-   * ADR 0481 — the audit row of a Postgres change, inside its step. Does not
+   * ADR 0482 — the audit row of a Postgres change, inside its step. Does not
    * swallow: a failed write fails the step, and nothing of it commits.
    */
   const auditInStep = async (entry: AuditEntryInput, tx: Transaction | undefined): Promise<void> => {
@@ -2557,7 +2557,7 @@ export function createAdminAgentsRouter(
 
   /**
    * ADR-0384 — drop the team edges of a deleted agent and audit each on the
-   * agent that stays. ADR 0481 — part of the delete's step: a failure rolls
+   * agent that stays. ADR 0482 — part of the delete's step: a failure rolls
    * the delete back. Returns whether an edge went (`onTeamChanged` is due
    * after the commit).
    */
@@ -2808,7 +2808,7 @@ export function createAdminAgentsRouter(
       });
       if (refusedBroadReach(res, gate)) return;
       if (await refuseSlugWithState(res, agentRef.slug)) return;
-      // ADR 0481 — the agent, its grants and their audit rows: one step.
+      // ADR 0482 — the agent, its grants and their audit rows: one step.
       const agent = await step(async (tx) => {
         const created = await live.store.createAgent({
           slug: agentRef.slug,
@@ -3053,7 +3053,7 @@ export function createAdminAgentsRouter(
         });
         return;
       }
-      // ADR 0481 — the bots are released above (outside Postgres, first);
+      // ADR 0482 — the bots are released above (outside Postgres, first);
       // the purge and its audit row commit together.
       const purged = await step(async (tx) => {
         const removed = await live.store.purgeAgent(tombstone.id, tx);
@@ -3114,7 +3114,7 @@ export function createAdminAgentsRouter(
         return;
       }
       if (await refuseSlugWithState(res, body.slug)) return;
-      // ADR 0481 — the row, its memory mode, the engine grant and the audit
+      // ADR 0482 — the row, its memory mode, the engine grant and the audit
       // row: one step.
       const created = await step(async (tx) => {
         const row = await live.store.createAgent({
@@ -3183,7 +3183,7 @@ export function createAdminAgentsRouter(
       const endOfService = disabling
         ? await options.endOfService?.run(existing, 'agent_disabled', actor)
         : undefined;
-      // ADR 0481 — end of service (above) reaches outside Postgres and stays
+      // ADR 0482 — end of service (above) reaches outside Postgres and stays
       // first; the row and its audit rows are one step.
       await step(async (tx) => {
         const updated = await live.store.updateAgent(existing.id, {
@@ -3253,7 +3253,7 @@ export function createAdminAgentsRouter(
       if (options.removeAgentFromDirectMessageGrants) {
         const removeFromGrants = options.removeAgentFromDirectMessageGrants;
         try {
-          // ADR 0481 — the grants and their audit row: one step of its own,
+          // ADR 0482 — the grants and their audit row: one step of its own,
           // committed before end of service reaches outside Postgres.
           await step(async (tx) => {
             const changed = await removeFromGrants(existing.slug, tx);
@@ -3293,7 +3293,7 @@ export function createAdminAgentsRouter(
         console.error('[agent-teams] could not end the coupled rooms of a deleted agent:', err instanceof Error ? err.message : err);
       }
       const endOfService = await options.endOfService?.run(existing, 'agent_deleted', actor);
-      // ADR 0481 — the tombstone, the end of its teams (edges, revision
+      // ADR 0482 — the tombstone, the end of its teams (edges, revision
       // claims, their audit rows) and the delete's audit row: one step. What
       // reaches outside Postgres ran above or follows the commit.
       const { tombstone, teamsEnded } = await step(async (tx) => {
@@ -3426,7 +3426,7 @@ export function createAdminAgentsRouter(
           return;
         }
       }
-      // ADR 0481 — revision, column and audit row: one step.
+      // ADR 0482 — revision, column and audit row: one step.
       const revision = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'context_memory', expected, tx);
         await live.store.updateAgent(agent.id, { contextMemory: body.mode }, tx);
@@ -3826,7 +3826,7 @@ export function createAdminAgentsRouter(
       }
       const vision = await validateModelPolicy(policy, ctx);
       const previous = parseModelPolicy(agent.modelPolicy ?? DEFAULT_MODEL_POLICY);
-      // ADR 0481 — revision, policy, its audit row and the recompiled
+      // ADR 0482 — revision, policy, its audit row and the recompiled
       // personality: one step.
       const revision = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'model_policy', expected, tx);
@@ -3940,7 +3940,7 @@ export function createAdminAgentsRouter(
           return;
         }
         if (body.enabled) assertBlueprintAllows(agent, 'agent_to_agent');
-        // ADR 0481 — the policy row and its audit row: one step.
+        // ADR 0482 — the policy row and its audit row: one step.
         const { previous, row } = await step(async (tx) => {
           const before = await live.store.getAgentChannelPolicy(
             channelType,
@@ -3993,7 +3993,7 @@ export function createAdminAgentsRouter(
           res.status(404).json({ error: 'not_found' });
           return;
         }
-        // ADR 0481 — the delete and its audit row: one step.
+        // ADR 0482 — the delete and its audit row: one step.
         const removed = await step(async (tx) => {
           const previous = options.recordAudit
             ? await live.store.getAgentChannelPolicy(channelType, channelKey, agent.id, tx)
@@ -4155,7 +4155,7 @@ export function createAdminAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      // ADR 0481 — the read it builds on, the save, its audit row and the
+      // ADR 0482 — the read it builds on, the save, its audit row and the
       // recompiled prompt: one step. The reload and the Teams re-publish
       // follow the commit.
       const { before, language, quality, composed, current } = await step(async (tx) => {
@@ -4511,7 +4511,7 @@ export function createAdminAgentsRouter(
       if (refusedBroadReach(res, gate)) return;
       // #2315 — a single-plugin flip changes the set a replace-style editor
       // holds: it moves the revision (unchecked — the flip is not stale-prone).
-      // ADR 0481 — revision, grant row and the audit rows: one step.
+      // ADR 0482 — revision, grant row and the audit rows: one step.
       await step(async (tx) => {
         await claimRevision(live.store, existing.id, 'plugins', undefined, tx);
         await live.store.upsertAgentPlugin(existing.id, {
@@ -5743,7 +5743,7 @@ export function createAdminAgentsRouter(
         instanceDefault: live.registry.instanceDefaultSlug() === existing.slug,
       });
       if (refusedBroadReach(res, gate)) return;
-      // ADR 0481 — the revision, every removed and written grant and their
+      // ADR 0482 — the revision, every removed and written grant and their
       // audit rows: one step. A failure leaves the old set as it was.
       const desired = new Set(plugins.map((p) => p.id));
       const revision = await step(async (tx) => {
@@ -5834,7 +5834,7 @@ export function createAdminAgentsRouter(
       const desired = new Set(
         body.bindings.map((b) => `${b.channel_type}|${b.channel_key}`),
       );
-      // ADR 0481 — the revision, every removed and created binding, the end
+      // ADR 0482 — the revision, every removed and created binding, the end
       // of a removed binding's room access and the audit rows: one step. The
       // room access a NEW binding gives reads the roster: after the commit.
       // The room-access index reloads of removed bindings, awaited after the
@@ -6117,7 +6117,7 @@ export function createAdminAgentsRouter(
         res.status(teamGate.status).json(teamGate.body);
         return;
       }
-      // ADR 0481 — revision, availability rows and both audit rows: one
+      // ADR 0482 — revision, availability rows and both audit rows: one
       // step; the registry reloads after the commit.
       const { revision, after } = await step(async (tx) => {
         const claimed = await claimRevision(live.store, existing.id, 'availability', expected, tx);

@@ -187,7 +187,7 @@ describe('#2319 · administrator credential grant routes', () => {
   });
 });
 
-describe('ADR 0481 · administrator credential grant routes in one step', () => {
+describe('ADR 0482 · administrator credential grant routes in one step', () => {
   it('a failed audit write answers 500, keeps the grants as they were and skips the refresh', async () => {
     const credentials = new InMemoryCredentialStore(seal, unseal);
     const grants = new InMemoryAgentCredentialGrantStore();

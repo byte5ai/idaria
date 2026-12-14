@@ -191,7 +191,7 @@ export class RoomAccessStore {
   /**
    * Cover these people in one statement (a room may hold hundreds): a new
    * row, or a row that ended or was given by somebody else taken over by this
-   * giver. Returns the rows as stored. `tx` = the step it belongs to (ADR 0481).
+   * giver. Returns the rows as stored. `tx` = the step it belongs to (ADR 0482).
    */
   async cover(inputs: readonly RoomAccessInput[], tx?: Transaction): Promise<readonly RoomAccessRow[]> {
     if (inputs.length === 0) return [];

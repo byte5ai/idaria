@@ -125,7 +125,7 @@ export function registerBuilderEditRoutes(
 
     let updated;
     try {
-      // ADR 0481 — the draft write and its `builder_audit` row commit together.
+      // ADR 0482 — the draft write and its `builder_audit` row commit together.
       updated = await deps.draftStore.updateWithAudit(
         email,
         draftId,
@@ -181,7 +181,7 @@ export function registerBuilderEditRoutes(
     }
 
     const nextSlots: Record<string, string> = { ...draft.slots, [slotKey]: source };
-    // ADR 0481 — the draft write and its `builder_audit` row commit together.
+    // ADR 0482 — the draft write and its `builder_audit` row commit together.
     const updated = await deps.draftStore.updateWithAudit(
       email,
       draftId,

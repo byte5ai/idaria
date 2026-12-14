@@ -328,7 +328,7 @@ export class RoutineStore {
     }
   }
 
-  /** `forUpdate` inside a step (ADR 0481) locks the row until it ends. */
+  /** `forUpdate` inside a step (ADR 0482) locks the row until it ends. */
   async get(id: string, tx?: Transaction, forUpdate = false): Promise<Routine | null> {
     const result = await (tx?.db ?? this.pool).query<RoutineRow>(
       `SELECT ${SELECT_COLUMNS} FROM routines WHERE id = $1${tx && forUpdate ? ' FOR UPDATE' : ''}`,

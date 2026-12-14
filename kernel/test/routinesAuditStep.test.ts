@@ -15,7 +15,7 @@ import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
 /**
- * ADR 0481 — a routine change (status, template, delete) commits with its
+ * ADR 0482 — a routine change (status, template, delete) commits with its
  * `routine.*` audit row, and the scheduler follows only after the commit.
  * The runner here is a stub that registers its scheduler effect with the
  * step, as the real one does (`routineRunner.test.ts` covers that side).
@@ -126,7 +126,7 @@ async function harness(failAudit: boolean): Promise<Harness> {
   };
 }
 
-describe('ADR 0481 — a routine change commits with its audit row', () => {
+describe('ADR 0482 — a routine change commits with its audit row', () => {
   let h: Harness;
   let consoleError: typeof console.error;
   beforeEach(() => {

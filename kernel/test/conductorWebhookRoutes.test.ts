@@ -56,7 +56,7 @@ function fakeEndpointStore(): {
   const rotate: Array<{ endpointId: string; graceMs: number }> = [];
   let seq = 0;
   const store: ConductorWebhookEndpointStore = {
-    // Mirrors the real store (ADR 0481): the secret first, the row through `inStep`,
+    // Mirrors the real store (ADR 0482): the secret first, the row through `inStep`,
     // and the secret removed again when the step fails.
     async create(
       input: { eventId: string; description?: string | null; createdBy: string },
@@ -285,7 +285,7 @@ async function makeHarness(opts?: {
   let auditThrows = opts?.auditThrows === true;
 
   const deps = {
-    // ADR 0481 — the routes run their writes and audit row as one step; a throw
+    // ADR 0482 — the routes run their writes and audit row as one step; a throw
     // restores both fakes, as a rollback would.
     transaction: inMemoryTransaction(() => {
       const restoreEndpoints = endpoints.snapshot();
@@ -691,7 +691,7 @@ describe('webhook admin hardening (#1707)', () => {
     assert.deepEqual(entry?.before, { eventId: 'orders.created', enabled: true });
   });
 
-  // ADR 0481 — the audit row commits with the change or neither does.
+  // ADR 0482 — the audit row commits with the change or neither does.
   it('a failed audit write fails the create and leaves neither a row nor a secret', async () => {
     const h = await makeHarness({ auditThrows: true });
     const res = await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' });

@@ -19,7 +19,7 @@ import { MCP_TOOL_NAME_RE } from './mcpDependencies.js';
 
 /** The store the consent surface writes through. Each write refreshes the
  *  runtime reach policy before it resolves (wired in `index.ts`); handed a
- *  step's transaction (ADR 0481), the write joins it and the refresh runs
+ *  step's transaction (ADR 0482), the write joins it and the refresh runs
  *  after the commit. */
 export interface PluginMcpToolGrantStore {
   listServers(): Promise<readonly McpServerRow[]>;
@@ -292,7 +292,7 @@ export interface PluginMcpGrantGraph {
  * The store over `plugin_mcp_grants`. `onChange` runs after every write and
  * before it resolves — the kernel passes the reach-policy refresh, so the call
  * guard never answers from a tool list older than the one on record. A write
- * inside a step (ADR 0481) refreshes after the commit instead: the refresh
+ * inside a step (ADR 0482) refreshes after the commit instead: the refresh
  * reads the table, and before the commit it would read the old rows.
  */
 export function createPluginMcpToolGrantStore(

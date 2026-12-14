@@ -476,7 +476,7 @@ export async function recordAdminAudit(
 }
 
 /**
- * Record an administrator mutation inside its step's transaction (ADR 0481,
+ * Record an administrator mutation inside its step's transaction (ADR 0482,
  * AUT-59): the row commits with the change, and a failed write rolls the
  * whole step back. For a change stored in Postgres use this, not
  * `recordAdminAudit`, which swallows the failure and is only for changes
@@ -543,7 +543,7 @@ export class AdminAuditLog {
 
   /**
    * Write one row. Handed the step's `tx`, the row commits or rolls back with
-   * the change it records (ADR 0481); without it, the row is its own statement.
+   * the change it records (ADR 0482); without it, the row is its own statement.
    */
   async record(entry: AuditEntryInput, tx?: Transaction): Promise<void> {
     const { text, values } = auditInsertStatement(entry);

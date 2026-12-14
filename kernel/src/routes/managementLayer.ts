@@ -42,9 +42,9 @@ export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
   readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   /** Writes an admin audit row; handed the step's `tx`, it commits with it
-   *  and a failure rolls the step back (ADR 0481). */
+   *  and a failure rolls the step back (ADR 0482). */
   readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
-  /** ADR 0481 — a default-agent change and its audit rows commit together.
+  /** ADR 0482 — a default-agent change and its audit rows commit together.
    *  Absent (no database): written one after the other. */
   readonly transaction?: RunInTransaction;
   /** #2054 — what an agent's reach is computed from (spec 2042 §5.7):
@@ -232,7 +232,7 @@ export function createAdminDefaultAgentsRouter(options: ManagementLayerRouterOpt
       const previous = (await svc.store.routing.listDefaultEntries()).find(
         (e) => e.principal === principal && e.channelType === body.channel_type,
       );
-      // ADR 0481 — the entry, its audit row and the broad-reach row commit
+      // ADR 0482 — the entry, its audit row and the broad-reach row commit
       // together; the registry reloads after the commit.
       const entry = await runStep(options.transaction, async (tx) => {
         const written = await svc.store.routing.upsertDefaultEntry(
@@ -269,7 +269,7 @@ export function createAdminDefaultAgentsRouter(options: ManagementLayerRouterOpt
     if (!svc) return unavailable(res);
     try {
       const id = z.string().uuid().parse(req.params['id']);
-      // ADR 0481 — the delete and its audit row commit together.
+      // ADR 0482 — the delete and its audit row commit together.
       const removed = await runStep(options.transaction, async (tx) => {
         if (!(await svc.store.routing.deleteDefaultEntry(id, tx))) return false;
         await options.audit?.(

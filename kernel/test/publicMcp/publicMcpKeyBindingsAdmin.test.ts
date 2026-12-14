@@ -669,7 +669,7 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
     });
   });
 
-  // ADR 0481 — the stored row is read inside the revoke's step (under its
+  // ADR 0482 — the stored row is read inside the revoke's step (under its
   // lock), so a failed read fails the step: nothing is revoked without the
   // audit row that says what it was before.
   it('HTTP: a failed read of the stored binding answers 500 and revokes nothing', async () => {

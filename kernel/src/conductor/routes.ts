@@ -77,7 +77,7 @@ function paramStr(v: string | string[] | undefined): string {
 }
 
 export interface ConductorRouterDeps {
-  /** ADR 0481 — runs a route's writes and its audit row as one transaction. Absent
+  /** ADR 0482 — runs a route's writes and its audit row as one transaction. Absent
    *  (tests with in-memory stores): each write runs on its own. */
   transaction?: RunInTransaction;
   workflowStore: ConductorWorkflowStore;
@@ -129,7 +129,7 @@ export interface ConductorRouterDeps {
   publishedWorkflowGraphs?: () => Promise<PublishedWorkflowGraph[]>;
   isAdminAccountId?: (id: string) => Promise<boolean>;
   hasOtherActiveAdmin?: (actor: AuditEntryInput['actor'], subject: string) => Promise<boolean>;
-  /** Governance audit sink. `tx`: the route's step (ADR 0481) — the row commits with the change. */
+  /** Governance audit sink. `tx`: the route's step (ADR 0482) — the row commits with the change. */
   auditGovernanceChange?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /** ADR 0419 — open workflow incidents (unattended runs that failed). Optional:
    *  absent on hosts without Postgres; the list then carries no `incident`. */
@@ -153,7 +153,7 @@ export interface ConductorRouterDeps {
    * member is a security-relevant event (any administrator can make themselves an
    * approver — a single-role system has no finer permission today), so it
    * must land in the admin audit trail. Optional so tests and hosts without
-   * an audit log keep working. Written inside the route's step (ADR 0481): an
+   * an audit log keep working. Written inside the route's step (ADR 0482): an
    * audit-write failure rolls the member change back and fails the request.
    */
   auditGroupChange?: (entry: {
@@ -172,7 +172,7 @@ export interface ConductorRouterDeps {
    * deleting an inbound endpoint or an outbound subscription decides what may start a
    * workflow run and where run data is sent; before this, `admin_audit` held no row
    * matching `%webhook%` at all. Optional like `auditGroupChange` (tests and hosts
-   * without an audit log keep working). `tx`: the route's step (ADR 0481) — the row
+   * without an audit log keep working). `tx`: the route's step (ADR 0482) — the row
    * commits with the change it describes.
    */
   auditWebhookChange?: (entry: WebhookAuditEntryInput, tx?: Transaction) => Promise<void>;
@@ -294,7 +294,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         return;
       }
       const incidents = deps.incidentStore;
-      // ADR 0481 — the acknowledgement and its audit row commit together.
+      // ADR 0482 — the acknowledgement and its audit row commit together.
       const incident = await runConductorStep(deps, async (tx) => {
         // users.id, as the audit actor (ADR 0100), never the session's display subject.
         const acked = await incidents.acknowledge(wf.id, auditActorFromRequest(req).id ?? null, tx);
@@ -664,7 +664,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     try {
       const key = paramStr(req.params.key);
       // #759 — baton moves decide who may approve; they belong in the audit
-      // trail. ADR 0481 — the move and its audit row commit together: a failed
+      // trail. ADR 0482 — the move and its audit row commit together: a failed
       // audit write rolls the move back and the request fails.
       const members = await runConductorStep(deps, async (tx) => {
         if (action === 'remove') await deps.groupStore.removeMember(key, memberId, tx);

@@ -74,7 +74,7 @@ export interface SkillPromotionRouteDeps {
   readonly signingKey: string;
   /** #2320 — ADR-0100 trail for promotions; absent in tests and without a pool. */
   readonly adminAudit?: Pick<AdminAuditLog, 'record'>;
-  /** ADR 0481 — the locked read, the promotion and its audit row commit together. */
+  /** ADR 0482 — the locked read, the promotion and its audit row commit together. */
   readonly transaction: RunInTransaction;
 }
 
@@ -116,7 +116,7 @@ export function createSkillPromotionRouter(deps: SkillPromotionRouteDeps): Route
     }
 
     try {
-      // ADR 0481 — one step: the row is read under `FOR UPDATE`, re-signed and
+      // ADR 0482 — one step: the row is read under `FOR UPDATE`, re-signed and
       // audited together; a failed audit write rolls the promotion back.
       const updated = await deps.transaction(async (tx) => {
         // #2320 — the owner scope before the move, for the audit row only;

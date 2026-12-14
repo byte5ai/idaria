@@ -92,7 +92,7 @@ describe('#1829 · owner-less memory admin route', () => {
     assert.equal((await invoke(h.app, 'DELETE', `/o/${encodeURIComponent(ids.owned)}`)).status, 409);
     assert.notEqual(await h.kg.getMemorableKnowledge(ids.owned, SESSION.idaria_user_id), null);
     assert.equal((await invoke(h.app, 'DELETE', '/o/mk%3Anope')).status, 404);
-    // ADR 0481 — a refused delete is checked before the audit row: no row.
+    // ADR 0482 — a refused delete is checked before the audit row: no row.
     assert.equal(h.audits.length, 0);
   });
 

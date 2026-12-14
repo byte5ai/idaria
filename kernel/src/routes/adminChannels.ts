@@ -37,7 +37,7 @@ import { answerInternalError, failedText } from './internalErrorAnswer.js';
  * per-Agent editor uses, so the registry's hot-reload pipeline picks
  * the change up automatically (no separate reload trigger needed).
  *
- * ADR 0481 — a binding change is one step: the delete, the insert and the
+ * ADR 0482 — a binding change is one step: the delete, the insert and the
  * `channel.binding_change` audit row commit together, so a failed insert
  * never leaves the channel unbound. Registry reload and room access run
  * after the commit.
@@ -80,7 +80,7 @@ export interface AdminChannelsRouterOptions {
   readonly getAudit?: () => Pick<AdminAuditLog, 'record'> | undefined;
   /** ADR-0389 item 12 — a binding gives the people of the chat the agent there. */
   readonly roomAccess?: () => BindingRoomAccess | undefined;
-  /** ADR 0481 — one transaction per binding change. Absent (tests) ⇒ the
+  /** ADR 0482 — one transaction per binding change. Absent (tests) ⇒ the
    *  step runs without one. */
   readonly transaction?: RunInTransaction;
 }
@@ -376,7 +376,7 @@ export function createAdminChannelsRouter(
         return;
       }
 
-      // Remove + add in one step (ADR 0481). We don't have a direct "move
+      // Remove + add in one step (ADR 0482). We don't have a direct "move
       // binding" primitive in the ConfigStore; the trigger fires on each row
       // change anyway. A failed insert or audit write rolls the delete back,
       // so the channel keeps its old agent.

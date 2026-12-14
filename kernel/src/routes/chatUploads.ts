@@ -146,11 +146,11 @@ export interface ChatUploadDeps {
   bindings: AttachmentBindingStore;
   /**
    * Files the key in the ADR-0187 ledger under account and chat. May throw.
-   * ADR 0481 — with `tx` the row joins the upload's step.
+   * ADR 0482 — with `tx` the row joins the upload's step.
    */
   recordUpload: (storageKey: string, owner: UploadOwner, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0481 — runs the binding row and the ledger row as one step. Absent
+   * ADR 0482 — runs the binding row and the ledger row as one step. Absent
    * without Postgres (in-memory stores): the two writes run one after the
    * other.
    */
@@ -343,7 +343,7 @@ async function storeUpload(req: Request, deps: ChatUploadDeps): Promise<WebChatU
     await deps.recordUpload(storageKey, uploadOwner, tx);
   };
   try {
-    // ADR 0481 — the binding row and the ledger row commit together: a failed
+    // ADR 0482 — the binding row and the ledger row commit together: a failed
     // ledger write leaves no binding behind for a file that is deleted below.
     if (deps.transaction) await deps.transaction((tx) => writeRows(tx));
     else await writeRows();

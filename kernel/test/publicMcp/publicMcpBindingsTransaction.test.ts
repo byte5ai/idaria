@@ -16,7 +16,7 @@ import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 
 /**
- * ADR 0481 — a binding save, revoke or restore commits the row and its
+ * ADR 0482 — a binding save, revoke or restore commits the row and its
  * `mcp_server.public_binding_change` audit row together. The fake store is
  * the in-memory writer behind a holder the rollback can swap back.
  */
@@ -93,7 +93,7 @@ async function mount(
 const post = (url: string, body: unknown) =>
   fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-describe('ADR 0481 · public MCP key bindings in one step', () => {
+describe('ADR 0482 · public MCP key bindings in one step', () => {
   it('a failed audit write answers 500 and leaves no binding behind; a retry starts fresh', async () => {
     const { store, capture, locks } = restorableStore();
     const audit = { fail: true, rows: [] as AuditEntryInput[] };

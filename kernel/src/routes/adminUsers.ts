@@ -31,7 +31,7 @@ interface AdminUsersDeps {
   userStore: UserStore;
   audit: AdminAuditLog;
   /**
-   * ADR 0481 — each change and its audit row commit together or not at all.
+   * ADR 0482 — each change and its audit row commit together or not at all.
    * The in-memory follow-ups (session announce, device cookies, sign-in
    * backoff) run only after the commit.
    */

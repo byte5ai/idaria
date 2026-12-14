@@ -136,7 +136,7 @@ export class LabelledMemoryStore implements MemoryStore {
   }
 
   /**
-   * ADR 0481 — labelled like a write; the inner store writes and drops in
+   * ADR 0482 — labelled like a write; the inner store writes and drops in
    * one transaction where it can. The dropped file's labels go after.
    */
   async writeFileAndDropFile(virtualPath: string, content: string, dropVirtualPath: string): Promise<boolean> {

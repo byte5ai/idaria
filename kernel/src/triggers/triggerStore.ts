@@ -283,7 +283,7 @@ export class TriggerStore {
   constructor(private readonly pool: Pool) {}
 
   /**
-   * `work` in one transaction. ADR 0481 — with `tx` it runs on the caller's
+   * `work` in one transaction. ADR 0482 — with `tx` it runs on the caller's
    * step instead (no BEGIN or COMMIT of its own): the trigger's rows and its
    * `agent_trigger_audit` row then commit with the caller's audit row.
    */

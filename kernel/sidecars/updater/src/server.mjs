@@ -244,8 +244,8 @@ export function createServer(deps = {}) {
  * module URL through realpath while leaving argv[1] alone, so a symlinked
  * WORKDIR breaks it too. Either way the guard goes false, `server.listen` is
  * never reached, and the container exits 0 as if all were well. The same
- * comparison was silently disabling `desktop/scripts/set-desktop-version.mjs`
- * on every Windows CI run — see `desktop/scripts/isEntryPoint.mjs`. Kept local
+ * comparison once silently disabled a release script of the (since dropped)
+ * desktop build on every Windows CI run. Kept local
  * rather than imported: the Dockerfile ships only this `src/` tree.
  */
 function isEntryPoint(moduleUrl) {

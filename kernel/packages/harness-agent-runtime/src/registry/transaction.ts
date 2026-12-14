@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 
 /**
- * The kernel's step transaction as the registry stores see it (ADR 0481).
+ * The kernel's step transaction as the registry stores see it (ADR 0482).
  *
  * Structurally the same as the kernel's `Transaction`
  * (`kernel/src/platform/transaction.ts`), which this package cannot import:

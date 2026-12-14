@@ -43,7 +43,7 @@ export interface McpCatalogRouteDeps {
     before?: unknown,
     after?: unknown,
   ) => Promise<void>;
-  /** ADR 0481 — one business step: the rows, their audit row and the epoch
+  /** ADR 0482 — one business step: the rows, their audit row and the epoch
    *  bumps commit together. */
   readonly step: <T>(work: (tx: Transaction | undefined) => Promise<T>) => Promise<T>;
   /** The audit row inside a step: a failed write rolls the step back. */
@@ -195,7 +195,7 @@ export function registerMcpCatalogRoutes(router: Router, deps: McpCatalogRouteDe
         res.status(409).json({ error: 'mcp_server_exists', code: 'name_taken', name });
         return;
       }
-      // ADR 0481 — the catalog was read and verified above; the row, its
+      // ADR 0482 — the catalog was read and verified above; the row, its
       // audit row and (for a reserved server) the epoch bumps commit together.
       const row = await deps.step(async (tx) => {
         const created = await graph.createMcpServer({
@@ -247,7 +247,7 @@ export function registerMcpCatalogRoutes(router: Router, deps: McpCatalogRouteDe
         }
       }
       if ((server.pluginOnly === true) !== pluginOnly) {
-        // ADR 0481 — the switch, its audit row and the epoch bumps in one step;
+        // ADR 0482 — the switch, its audit row and the epoch bumps in one step;
         // policy refresh and reload after the commit.
         await deps.step(async (tx) => {
           await graph.setMcpServerPluginOnly(id, pluginOnly, tx);

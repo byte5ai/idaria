@@ -346,7 +346,7 @@ export function createTopicClusteringService(
     const components = partitions.map((p) => connectedComponents(p, threshold));
 
     // 4. Name every cluster first (model calls), then 5. wipe + rebuild in
-    // one short run of writes (ADR 0481: no model call between the writes).
+    // one short run of writes (ADR 0482: no model call between the writes).
     // Before, the old topics were deleted first and the page showed none
     // for as long as the naming took; a failed naming run now leaves the old
     // topics in place. The KnowledgeGraph contract has no single "replace

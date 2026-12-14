@@ -82,7 +82,7 @@ Tested by: none for the no-break-glass and vendor-header risks
 `credential_request` and `credential_ask`, never as a global tool, offered only to an agent holding at least one
 administrator grant of named credentials (`agent_credential_grants`, PK `(agent_id, credential_id)`, no wildcard),
 re-read on every call. Grant and revoke are audited `agent.credential_grant_change`, the grant row and its audit row
-in one transaction (ADR 0481; a failed audit write answers 500, changes nothing, and the offer snapshot is refreshed
+in one transaction (ADR 0482; a failed audit write answers 500, changes nothing, and the offer snapshot is refreshed
 only after a commit); every broker decision
 `credential.broker_use` (decision, principal, host, method, pathname, the compared agent id and the grant; never a
 query string, body or secret). The agent's reach lists its granted credentials and hosts. Every call runs as

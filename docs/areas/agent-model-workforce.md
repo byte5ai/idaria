@@ -42,7 +42,7 @@ change (`agent.broad_reach_grant`, `agent.broad_reach_default` with `target` in 
 /api/v1/admin/default-agents`) writes its entry, `agent.default_entry.set|delete` and `agent.broad_reach_default` in one
 transaction ([AUT-59](auth-api.md#aut-59)): a failed row answers 500 with no entry written, and the routing registry
 reloads only after the commit.
-*Source: ADR 0388 items 5–7; ADR 0410 items 2–3; ADR 0481.*
+*Source: ADR 0388 items 5–7; ADR 0410 items 2–3; ADR 0482.*
 
 <a id="agt-120"></a>**AGT-120** — Every caller passes `confirmToken` to the gate: the agents router's
 plugin grant and availability routes, the team member route, the default-agent table, and the Agent
@@ -180,7 +180,7 @@ the row locked `FOR UPDATE` for the audit's `before`) and its `routine.*` audit 
 ([AUT-59](auth-api.md#aut-59)): a failed row answers 500 and the routine is as it was. The scheduler, a run in flight
 and the transcript purge follow only after the commit. `POST /routines/:id/trigger` starts a run, not a row change; its
 `routine.trigger` row stays best effort.
-*Source: ADR 0038; ADR 0481.*
+*Source: ADR 0038; ADR 0482.*
 Tested by: `test/routinesAuditStep.test.ts` › pause: a failing audit row answers 500, the routine stays active and armed · delete: a failing audit row answers 500, the routine stays and stays armed
 Tested by: `test/routineRunner.test.ts` › touches the scheduler only after the commit, never for a rolled-back step
 

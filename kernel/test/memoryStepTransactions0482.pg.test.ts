@@ -1,5 +1,5 @@
 /**
- * ADR 0481 — the knowledge graph, the Postgres memory store and the field
+ * ADR 0482 — the knowledge graph, the Postgres memory store and the field
  * classification store keep one business step in one transaction on real
  * Postgres. A failure is injected with a trigger on the LAST write of the
  * step; every earlier write of the step must roll back with it.
@@ -34,11 +34,11 @@ import { PgFieldClassificationStore } from '../src/privacy/fieldClassification/s
 import { applyAdminRenameMigration } from './_helpers/adminRenameMigration.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-const TENANT = 'step-transactions-0481';
+const TENANT = 'step-transactions-0482';
 const OWNER = '44444444-4444-4444-8444-444444444444';
 
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
-  label: 'memoryStepTransactions0481',
+  label: 'memoryStepTransactions0482',
   vars: ['GRAPH_PG_TEST_URL', 'KG_PG_TEST_URL', 'MEMORY_PG_TEST_URL'],
   requireVector: true,
 });
@@ -61,12 +61,12 @@ async function failing<T>(
   // A WHEN on OLD is a DELETE trigger here, on NEW an UPDATE trigger.
   const event = when.includes('OLD.') ? 'DELETE' : 'UPDATE';
   await p.query(`
-    CREATE OR REPLACE FUNCTION step0481_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+    CREATE OR REPLACE FUNCTION step0482_fail() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN RAISE EXCEPTION 'injected step failure'; END $$`);
-  await p.query(`DROP TRIGGER IF EXISTS step0481_fail ON ${table}`);
+  await p.query(`DROP TRIGGER IF EXISTS step0482_fail ON ${table}`);
   await p.query(
-    `CREATE TRIGGER step0481_fail BEFORE ${event} ON ${table}
-       FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION step0481_fail()`,
+    `CREATE TRIGGER step0482_fail BEFORE ${event} ON ${table}
+       FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION step0482_fail()`,
   );
   try {
     await run();
@@ -74,11 +74,11 @@ async function failing<T>(
   } catch (err) {
     return err;
   } finally {
-    await p.query(`DROP TRIGGER IF EXISTS step0481_fail ON ${table}`);
+    await p.query(`DROP TRIGGER IF EXISTS step0482_fail ON ${table}`);
   }
 }
 
-describe('ADR 0481 — memory and graph steps on real Postgres', { skip: !pool }, () => {
+describe('ADR 0482 — memory and graph steps on real Postgres', { skip: !pool }, () => {
   const ready = (async () => {
     if (!pool) return undefined;
     await runGraphMigrations(pool);
@@ -165,7 +165,7 @@ describe('ADR 0481 — memory and graph steps on real Postgres', { skip: !pool }
     assert.ok(pool);
     await ready;
     const store = new PostgresMemoryStore(pool);
-    const id = 'step0481-chat';
+    const id = 'step0482-chat';
     const doc = `/memories/chat-sessions/${id}.json`;
     const journalPath = `/memories/chat-sessions/${id}.deliveries.jsonl`;
     await pool.query(`DELETE FROM memory_files WHERE virtual_path IN ($1, $2)`, [doc, journalPath]);
@@ -194,29 +194,29 @@ describe('ADR 0481 — memory and graph steps on real Postgres', { skip: !pool }
     await store.delete(doc);
 
     // The primitive itself, on plain files.
-    await store.writeFile('/memories/step0481-a.md', 'a');
-    await store.writeFile('/memories/step0481-b.md', 'b');
+    await store.writeFile('/memories/step0482-a.md', 'a');
+    await store.writeFile('/memories/step0482-b.md', 'b');
     const err = await failing(
       pool,
       'memory_files',
-      `OLD.virtual_path = '/memories/step0481-b.md'`,
-      () => store.writeFileAndDropFile('/memories/step0481-a.md', 'A2', '/memories/step0481-b.md'),
+      `OLD.virtual_path = '/memories/step0482-b.md'`,
+      () => store.writeFileAndDropFile('/memories/step0482-a.md', 'A2', '/memories/step0482-b.md'),
     );
     assert.match(String((err as Error | undefined)?.message), /injected step failure/);
-    assert.equal(await store.readFile('/memories/step0481-a.md'), 'a');
-    assert.equal(await store.fileExists('/memories/step0481-b.md'), true);
-    assert.equal(await store.writeFileAndDropFile('/memories/step0481-a.md', 'A2', '/memories/step0481-b.md'), true);
-    assert.equal(await store.readFile('/memories/step0481-a.md'), 'A2');
-    assert.equal(await store.fileExists('/memories/step0481-b.md'), false);
-    assert.equal(await store.writeFileAndDropFile('/memories/step0481-a.md', 'A3', '/memories/step0481-b.md'), false);
-    await store.delete('/memories/step0481-a.md');
+    assert.equal(await store.readFile('/memories/step0482-a.md'), 'a');
+    assert.equal(await store.fileExists('/memories/step0482-b.md'), true);
+    assert.equal(await store.writeFileAndDropFile('/memories/step0482-a.md', 'A2', '/memories/step0482-b.md'), true);
+    assert.equal(await store.readFile('/memories/step0482-a.md'), 'A2');
+    assert.equal(await store.fileExists('/memories/step0482-b.md'), false);
+    assert.equal(await store.writeFileAndDropFile('/memories/step0482-a.md', 'A3', '/memories/step0482-b.md'), false);
+    await store.delete('/memories/step0482-a.md');
   });
 });
 
 const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
-const SCHEMA = `step0481_fields_${String(process.pid)}`;
+const SCHEMA = `step0482_fields_${String(process.pid)}`;
 
-describe('ADR 0481 — field classification store joins a step', { skip: !pool }, () => {
+describe('ADR 0482 — field classification store joins a step', { skip: !pool }, () => {
   it('rolls a batch back with its step and reopens an undo claim', async () => {
     assert.ok(PG_URL);
     const bootstrap = new Pool({ connectionString: PG_URL, max: 1 });

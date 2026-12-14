@@ -87,7 +87,7 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
   ): Promise<void> {
     // ADR-0415 — the upload facts go in with the row or not at all: a second
     // sighting (a quoted file, a re-entry) neither re-binds nor re-attributes.
-    // ADR 0481 — with `tx` the row joins the caller's step.
+    // ADR 0482 — with `tx` the row joins the caller's step.
     await (tx?.db ?? this.pool).query(
       `INSERT INTO attachment_scope_bindings
          (storage_key, scope_kind, scope_ref, upload_id, sender_principal, turn_key,

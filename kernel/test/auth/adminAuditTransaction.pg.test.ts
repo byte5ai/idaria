@@ -1,5 +1,5 @@
 /**
- * ADR 0481, AUT-59, #2998 — a change and its audit row commit together, against
+ * ADR 0482, AUT-59, #2998 — a change and its audit row commit together, against
  * a real Postgres.
  *
  * The failure from the issue is reproduced the way the issue does it: a

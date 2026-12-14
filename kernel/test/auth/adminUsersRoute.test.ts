@@ -118,7 +118,7 @@ class InMemoryUserStore {
 
 class InMemoryAuditLog {
   entries: AuditEntry[] = [];
-  /** ADR 0481 — make the next write fail, as a failed INSERT would. */
+  /** ADR 0482 — make the next write fail, as a failed INSERT would. */
   failNext = false;
   async record(input: {
     actor: { id?: string; email?: string };
@@ -177,7 +177,7 @@ describe('/api/v1/admin/users router', () => {
     announced = [];
     clearedAccounts = [];
     forgottenAccounts = [];
-    // Rolls the user rows and the audit rows back when a step throws (ADR 0481).
+    // Rolls the user rows and the audit rows back when a step throws (ADR 0482).
     const transaction = inMemoryTransaction(() => {
       const rows = [...store.rows];
       const entries = audit.entries.length;
@@ -633,7 +633,7 @@ describe('/api/v1/admin/users router', () => {
     routinesFailFor.delete(doomed.id);
   });
 
-  // ── ADR 0481 / #2998 — a change and its audit row, together or not at all ──
+  // ── ADR 0482 / #2998 — a change and its audit row, together or not at all ──
   describe('when the audit row cannot be written', () => {
     function counters(): { announced: number; cleared: number; forgotten: number; rows: number } {
       return {

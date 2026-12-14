@@ -258,7 +258,7 @@ describe('#2090 administrator routes: open scopes and the kill switch', () => {
     haltRefreshes = 0;
   });
 
-  it('ADR 0481: a switch whose audit row cannot be written is not set, and the gateway is not told', async () => {
+  it('ADR 0482: a switch whose audit row cannot be written is not set, and the gateway is not told', async () => {
     auditFails = true;
     const res = await call('POST', '/kill-switches', { level: 'instance', reason: 'incident' });
     assert.equal(res.status, 500);
@@ -269,7 +269,7 @@ describe('#2090 administrator routes: open scopes and the kill switch', () => {
     assert.equal(haltRefreshes, 1);
   });
 
-  it('ADR 0481: a clear or a release whose audit row cannot be written changes nothing', async () => {
+  it('ADR 0482: a clear or a release whose audit row cannot be written changes nothing', async () => {
     const id = (await call('POST', '/kill-switches', { level: 'instance' })).json['kill_switch'].id as string;
     auditFails = true;
     assert.equal((await call('DELETE', `/kill-switches/${id}`)).status, 500);

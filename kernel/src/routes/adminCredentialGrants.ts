@@ -12,7 +12,7 @@
  * anyone use it: the broker still needs the account's own credential grant
  * (ADR-0102, ADR-0355). Every change is audited as
  * `agent.credential_grant_change` with the administrator as actor (ADR-0100).
- * The grant row and its audit row commit in one transaction (ADR 0481); the
+ * The grant row and its audit row commit in one transaction (ADR 0482); the
  * offering snapshot is refreshed after the commit.
  */
 
@@ -37,7 +37,7 @@ export interface AdminCredentialGrantRouterOptions {
   readonly refresh: () => Promise<void>;
   /** Writes the audit row; with `tx` it joins the step and a failure rolls the grant back. */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
-  /** ADR 0481 — the grant change and its audit row commit together. Absent without a pool. */
+  /** ADR 0482 — the grant change and its audit row commit together. Absent without a pool. */
   readonly transaction?: RunInTransaction;
 }
 

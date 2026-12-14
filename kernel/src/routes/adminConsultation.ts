@@ -45,10 +45,10 @@ export interface AdminConsultationRouterOptions {
   >;
   /** Re-read the broker's offering snapshot after a change. */
   readonly refreshBroker: () => Promise<void>;
-  /** `tx` = the step the audit row commits with (ADR 0481); a failure must throw. */
+  /** `tx` = the step the audit row commits with (ADR 0482); a failure must throw. */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0481 (AUT-59) — a switch, grant or readership and its audit rows
+   * ADR 0482 (AUT-59) — a switch, grant or readership and its audit rows
    * commit together. Absent (no database seam) = one after the other.
    */
   readonly transaction?: RunInTransaction;
@@ -104,17 +104,17 @@ function grantView(grant: ConsultationGrant, slugs: ReadonlyMap<string, string>)
 export function createAdminConsultationRouter(options: AdminConsultationRouterOptions): Router {
   const router = Router();
 
-  /** ADR 0481 — one step; the stores join through `tx`, the broker refreshes after it. */
+  /** ADR 0482 — one step; the stores join through `tx`, the broker refreshes after it. */
   const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
     options.transaction ? options.transaction(work) : work(undefined);
-  /** ADR 0481 — the audit row of a change, inside its step: never swallowed. */
+  /** ADR 0482 — the audit row of a change, inside its step: never swallowed. */
   const recordAudit = async (entry: AuditEntryInput, tx: Transaction | undefined): Promise<void> => {
     if (options.recordAudit) await options.recordAudit(entry, tx);
     else console.warn(`[security-audit] ${entry.action} ${entry.target}`);
   };
 
   /**
-   * ADR 0481 — a readership written in a step is not in the store's snapshot
+   * ADR 0482 — a readership written in a step is not in the store's snapshot
    * yet: refresh it after the commit and before the answer (without a step
    * the store's write refreshed it already).
    */
@@ -359,7 +359,7 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
       }
       const body = ReadershipSchema.parse(req.body);
       const actor = auditActorFromRequest(req);
-      // ADR 0481 — the row and its audit row: one step; the store's
+      // ADR 0482 — the row and its audit row: one step; the store's
       // snapshot is refreshed after the commit, before the answer.
       const row = await step(async (tx) => {
         const before = (await options.discretionStore.listReaderships(tx)).find((r) => r.integration === integration);

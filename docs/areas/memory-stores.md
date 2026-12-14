@@ -43,7 +43,7 @@ the graph pool). Accepted: up to 50 MB per snapshot with no retention; one healt
 with its flag, and a rollback's `agent.md` writes, knowledge writes and deletes with `profile_snapshot.rollback`; a
 Builder draft's spec and slots (their own store) are written only after that commit. A bundle import writes `agent.md`
 and the knowledge files as one step; a draft it created is removed again when that step fails.
-*Source: ADR 0122; ADR 0481.*
+*Source: ADR 0122; ADR 0482.*
 Tested by: `test/profilesSnapshotsRouter.test.ts` › rollback: a failing audit row answers 500, the live state and the draft stay as they were
 Tested by: `test/adminStepTransactions.pg.test.ts` › a snapshot whose audit row fails is not stored; one whose row succeeds stores both
 
@@ -115,7 +115,7 @@ dry-run count), and changes nothing when the write fails (`500 chats.audit_faile
 chats.audit_unavailable`). Accepted by the owner: all orphans go to one account.
 *Source: ADR 0184.*
 
-<a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (set by the desktop shell) every Postgres connection the
+<a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (an operator option; the dropped desktop app set it) every Postgres connection the
 kernel opens authenticates with SCRAM-SHA-256 or fails: the core pools, migrations, the knowledge-graph pool and
 blueprint plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal code `IDARIA_SCRAM_REQUIRED`, bounded
 connect timeout). Known deviation: see [#2943](https://github.com/byte5ai/idaria/issues/2943).

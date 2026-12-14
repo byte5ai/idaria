@@ -17,7 +17,7 @@ import { ConductorWebhookSubscriptionStore } from '../src/conductor/webhookSubsc
 import { InMemorySecretVault } from '../src/secrets/vault.js';
 import { transactionRunner, withTransaction } from '../src/platform/transaction.js';
 
-// ADR 0481 — the Conductor's admin steps against a real Postgres: a store that
+// ADR 0482 — the Conductor's admin steps against a real Postgres: a store that
 // opens its own transaction joins the step's when handed one, a rolled-back step
 // leaves no row and fires no listener, and the vault is ordered so a failed step
 // leaves no secret nobody was shown.
@@ -48,7 +48,7 @@ const boom = (): never => {
   throw new Error('audit write failed');
 };
 
-describe('Conductor admin steps commit together (pg, ADR 0481)', { skip: !pgAvailable }, () => {
+describe('Conductor admin steps commit together (pg, ADR 0482)', { skip: !pgAvailable }, () => {
   let pool: Pool;
   let vault: InMemorySecretVault;
 

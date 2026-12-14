@@ -57,7 +57,7 @@ export interface CreateSnapshotInput {
   notes?: string;
   vendorPlugins?: boolean;
   /**
-   * ADR 0481 — runs inside the transaction that writes a new snapshot, after
+   * ADR 0482 — runs inside the transaction that writes a new snapshot, after
    * its rows (the route writes `profile_snapshot.create` here). A failure
    * rolls the snapshot back. Not called when the bundle already had one.
    */

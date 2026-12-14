@@ -55,15 +55,15 @@ assignment suffices; otherwise `reason` ∈ `lead_is_default_agent`, `lead_not_a
 `member_not_active`, `blueprint`; only for the default agent as lead do a grant and both switches
 make it ready (`by: 'grant'`). It cannot know the turn's person or room. The edge, the revision and
 both audit rows commit as one step: an audit row that cannot be written answers 500 and leaves no
-edge, no revision and no co-invitation behind (ADR 0481).
-*Source: ADR 0384 items 2c, 5; ADR 0481.*
-Tested by: `test/adminAgentTeamsRouter.test.ts` › ADR 0481 — add: an audit row that cannot be written leaves no edge, no revision, no coupling · ADR 0481 — remove: an audit row that cannot be written keeps the edge and the revision
+edge, no revision and no co-invitation behind (ADR 0482).
+*Source: ADR 0384 items 2c, 5; ADR 0482.*
+Tested by: `test/adminAgentTeamsRouter.test.ts` › ADR 0482 — add: an audit row that cannot be written leaves no edge, no revision, no coupling · ADR 0482 — remove: an audit row that cannot be written keeps the edge and the revision
 
 <a id="agt-84"></a>**AGT-84** — A deleted agent leads no team and belongs to none: the delete route
 removes its edges at soft delete and audits each on the agent that stays, in the step that writes
-the tombstone (ADR 0481); reads list edges between live agents only; the next write drops an edge a
+the tombstone (ADR 0482); reads list edges between live agents only; the next write drops an edge a
 tombstone left. Edges are keyed by agent id and the purge removes the rest.
-*Source: ADR 0384 item 6; ADR 0481.*
+*Source: ADR 0384 item 6; ADR 0482.*
 Tested by: `test/adminAgentsTransaction.test.ts` › DELETE: tombstone, team edges and audit rows in one step; the team notice after the commit · DELETE: a failed audit row → 500, no tombstone, the team edges stay, no notice
 
 <a id="agt-85"></a>**AGT-85** — Under a lead available to everyone, whatever a member holds beyond the

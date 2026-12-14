@@ -84,7 +84,7 @@ interface FakeTemplateStore {
   store: ConductorTemplateStore;
   instantiations: Array<{ templateId: string; templateName: string; version: number; workflowSlug: string }>;
   stamps: Array<{ workflowId: string; templateId: string; version: number }>;
-  /** ADR 0481 — capture every row's status and reviewer; the returned function restores them. */
+  /** ADR 0482 — capture every row's status and reviewer; the returned function restores them. */
   snapshot: () => () => void;
 }
 
@@ -269,7 +269,7 @@ async function makeHarness(opts?: {
         });
 
   const deps = {
-    // ADR 0481 — a status change and its audit row are one step.
+    // ADR 0482 — a status change and its audit row are one step.
     transaction: inMemoryTransaction(() => fake.snapshot()),
     workflowStore,
     runStore: {},
@@ -838,7 +838,7 @@ describe('review gate: POST /templates/:id/{submit,approve,reject}', () => {
     assert.equal(((await res.json()) as { code: string }).code, 'conductor.template_forbidden');
   });
 
-  it('a failed audit write rolls back submit and approve (ADR 0481)', async () => {
+  it('a failed audit write rolls back submit and approve (ADR 0482)', async () => {
     const h = await makeHarness({ auditThrows: true });
     await h.templateStore.create(fixtureManifest('mine'), 'admin-a');
     const submitted = await post(`${h.baseUrl}/templates/mine/submit`, {}, 'admin-a');

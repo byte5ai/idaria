@@ -2,7 +2,7 @@ import type { Queryable, RunInTransaction, Transaction } from '../../src/platfor
 
 /**
  * A `RunInTransaction` for route tests whose stores are in-memory fakes
- * (ADR 0481). `capture` is called when the step begins and returns the
+ * (ADR 0482). `capture` is called when the step begins and returns the
  * function that puts the fakes back as they were; it runs when the step
  * throws, so a test sees what a rollback leaves behind. `afterCommit` effects
  * run only when the step succeeds, as in `withTransaction`.

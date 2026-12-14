@@ -265,7 +265,7 @@ export class DraftStore {
   }
 
   /**
-   * ADR 0481 — create a draft and fill it in one SQLite transaction (the
+   * ADR 0482 — create a draft and fill it in one SQLite transaction (the
    * clone from an installed plugin): a failed fill leaves no empty draft
    * behind. `onUpdated` runs after the commit, as for `update`.
    */
@@ -280,7 +280,7 @@ export class DraftStore {
   }
 
   /**
-   * ADR 0481 — `update` and its `builder_audit` row in one SQLite
+   * ADR 0482 — `update` and its `builder_audit` row in one SQLite
    * transaction. `auditOf` sees the draft before and after the write and
    * names the audit event (or none, when nothing changed); a failed audit
    * write rolls the update back. `onUpdated` runs after the commit.

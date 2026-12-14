@@ -10,7 +10,7 @@ import { createAgentBuilderRouter, type AgentBuilderRouterOptions } from '../src
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 /**
- * ADR 0481 — the Agent Builder and MCP Control Center routes run each
+ * ADR 0482 — the Agent Builder and MCP Control Center routes run each
  * business step in one transaction: the rows, their audit row and the epoch
  * bumps commit together. These tests fail the audit write and check that the
  * answer is 500, nothing stored changed (the fake rollback puts the state
@@ -202,7 +202,7 @@ const send = (url: string, method: string, body?: unknown) =>
     ...(body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
 
-describe('ADR 0481 · Agent Builder steps', () => {
+describe('ADR 0482 · Agent Builder steps', () => {
   it('a helper whose audit row fails is not created and nothing is reloaded', async () => {
     const h = await start();
     const res = await send(`${h.url}/agents/sales/helpers`, 'POST', { name: 'research' });
@@ -240,7 +240,7 @@ describe('ADR 0481 · Agent Builder steps', () => {
   });
 });
 
-describe('ADR 0481 · MCP Control Center steps', () => {
+describe('ADR 0482 · MCP Control Center steps', () => {
   it('PATCH /mcp-servers/:id: a failed audit row keeps the status and bumps no epoch', async () => {
     const h = await start();
     const res = await send(`${h.url}/mcp-servers/${SERVER_ID}`, 'PATCH', { status: 'disabled' });

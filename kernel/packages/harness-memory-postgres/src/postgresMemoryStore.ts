@@ -163,7 +163,7 @@ export class PostgresMemoryStore implements MemoryStore {
   }
 
   /**
-   * ADR 0481 — overwrite `virtualPath` and delete the FILE `dropVirtualPath`
+   * ADR 0482 — overwrite `virtualPath` and delete the FILE `dropVirtualPath`
    * in one transaction: a chat document and its dropped delivery journal
    * (`ChatSessionStore.save`) commit together or not at all. Resolves `true`
    * when a file was dropped. Outside the `MemoryStore` contract; callers

@@ -290,7 +290,7 @@ export class AgentTeamStore {
    * revision, and a revision conflict writes no edge. `revision` is then the
    * claimed revision.
    *
-   * ADR 0481 — with `tx` the statements join the caller's step (no BEGIN or
+   * ADR 0482 — with `tx` the statements join the caller's step (no BEGIN or
    * COMMIT of their own); a refused add then throws and the step rolls back,
    * the clean-up of dead edges with it.
    */

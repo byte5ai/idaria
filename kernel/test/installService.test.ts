@@ -1045,7 +1045,7 @@ describe('InstallService.create — the plugin boundary (spec 2042 criterion 15)
   });
 });
 
-describe('InstallService — clean-up and purge are one step each (ADR 0481)', () => {
+describe('InstallService — clean-up and purge are one step each (ADR 0482)', () => {
   const failingAudit = {
     record: async (): Promise<void> => {
       throw new Error('admin_audit is unwritable');

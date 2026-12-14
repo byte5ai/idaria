@@ -8,7 +8,7 @@
 **Decisions:** [ADR-0100](../adr/REDIRECTS.md#0100) audit trail, [ADR-0104](../adr/REDIRECTS.md#0104) error shape,
 [ADR-0062](../adr/REDIRECTS.md#0062) dev endpoints, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup,
 [ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code,
-[ADR-0481](../adr/0481-a-business-step-commits-its-rows-and-its-audit-row-together.md) a step and its audit row commit together
+[ADR-0482](../adr/0482-a-business-step-commits-its-rows-and-its-audit-row-together.md) a step and its audit row commit together
 
 ## The admin audit trail
 
@@ -74,7 +74,7 @@ account, password, sessions and provider set as they were (#2998). `DELETE /api/
 account's routines before the step (`after: { routines_owned }`, `null` when the count failed) and deletes them after
 the commit, since that stops schedules and purges transcripts; a failure there is logged and the account stays
 deleted.
-*Source: ADR 0481.*
+*Source: ADR 0482.*
 Tested by: `test/platform/transaction.test.ts` › runs every statement on one client between BEGIN and COMMIT, then the effects · rolls back, skips the effects and rethrows the original error · rolls back when the COMMIT itself fails · destroys the client when the ROLLBACK fails, and still reports the first error · a failing effect does not undo the commit or stop the later effects · reports a COMMIT that Postgres turned into a ROLLBACK as a failure, and runs no effect
 Tested by: `test/auth/adminAuditTransaction.pg.test.ts` › commits the account and its row together, then tells the listeners · a blocked audit insert leaves no account and tells no listener · a blocked audit insert leaves the password and the session version unchanged · a blocked audit insert leaves the account undeleted · a failed statement caught inside the step does not pass as a commit · a blocked audit insert leaves the stored provider set as it was
 Tested by: `test/auth/adminUsersRoute.test.ts` › POST / answers 500, creates no account, and the retry succeeds · PATCH /:id answers 500 and leaves the account as it was · POST /:id/reset-password answers 500 and keeps the old password and sessions · DELETE /:id answers 500, keeps the account and its routines, and the retry succeeds
@@ -143,9 +143,9 @@ Tested by: `test/sandboxListenGuard.test.ts` › refuses to skip on EPERM when C
 `403 auth.setup_token_invalid`, before the body is validated; no header spelling. The token is `ADMIN_SETUP_TOKEN` (16–512
 characters, empty = unset, never logged; out of range fails the boot), else a generated 24-byte base64url value stored
 set-if-absent in `platform_settings` `auth.setup_token` (shared by replicas and restarts), printed once per boot, deleted
-in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. Only the pair
-`IDARIA_DESKTOP_EMBEDDED=true` and a literal loopback `HOST`, decided at boot, opens the wizard without a token; neither
-half alone, no header, no `PUBLIC_BASE_URL`. Known deviation: see [#2843](https://github.com/byte5ai/idaria/issues/2843). `resolveSetupState` (`available`,
+in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. Nothing opens the
+wizard without a token: no bind address, no header, no `PUBLIC_BASE_URL` (the desktop app's exemption went with it,
+ADR 0481). Known deviation: see [#2843](https://github.com/byte5ai/idaria/issues/2843). `resolveSetupState` (`available`,
 `disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` on `GET /api/v1/auth/providers`
 and for the handler's `410 auth.setup_disabled` / `auth.setup_no_local_provider` / `auth.setup_locked`.
 `createFirstAdmin` runs in one transaction: `lock_timeout` 2 s, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`, count,
@@ -153,10 +153,10 @@ insert (role `admin`), audit `auth.first_admin_create`, token delete, commit; th
 past 2 s is `409 auth.setup_in_progress`; a writer that won first, `410 auth.setup_locked`. The env seed
 (`ADMIN_BOOTSTRAP_*`) uses the same path, so replicas seed one administrator and the loser logs a skip. The wizard's argon2 takes
 a slot of the sign-in limiter's capacity (`503 auth.busy` with `Retry-After`). Accepted: a generated token stays in the
-log; log or database readers can finish setup first; a desktop kernel accepts the wizard from any local process.
-*Source: ADR 0103.*
+log; log or database readers can finish setup first.
+*Source: ADR 0103; ADR 0481.*
 Tested by: `test/auth/setupRoute.test.ts` › a missing token is refused with 403 before the store is touched or the body is read · a wrong, truncated or non-string token is refused with 403 · the token travels in the body only — a header copy is not a second credential · setupAllowed=false, table emptied since boot: discovery says no setup AND the handler refuses · setupAllowed=false with a user present: 410 auth.setup_locked, not auth.setup_disabled · a user already exists: both report locked, and the fast path answers before the lock · no local provider: discovery says no setup and the handler answers 410 auth.setup_no_local_provider · a writer that won between the fast path and the lock → 410 auth.setup_locked, no session · lock_timeout (55P03) → 409 auth.setup_in_progress, no session · after setup, the right token still cannot create a second admin
-Tested by: `test/auth/setupToken.test.ts` › accepts exactly the expected value · refuses everything else · is base64url, 32 characters, and fresh every call · generated: persists the token, logs it exactly once, and gates the wizard with it · generated: a token another replica already stored wins over this boot’s candidate · generated: a store failure still gates the wizard, with a replica-local token · env: gates with the configured token and never prints it · not needed: clears a token left over from a finished setup · an empty ADMIN_SETUP_TOKEN= line means unset instead of failing boot · a token shorter than 16 characters fails boot and names the variable · a token longer than the matcher accepts fails boot instead of never matching · the desktop kernel (flag + literal loopback bind) is exempt · the desktop flag WITHOUT a loopback bind still requires a token · a loopback bind WITHOUT the desktop flag still requires a token · isDesktopLoopbackKernel needs both halves · desktop exempt: no token, nothing persisted
+Tested by: `test/auth/setupToken.test.ts` › accepts exactly the expected value · refuses everything else · is base64url, 32 characters, and fresh every call · generated: persists the token, logs it exactly once, and gates the wizard with it · generated: a token another replica already stored wins over this boot’s candidate · generated: a store failure still gates the wizard, with a replica-local token · env: gates with the configured token and never prints it · not needed: clears a token left over from a finished setup · an empty ADMIN_SETUP_TOKEN= line means unset instead of failing boot · a token shorter than 16 characters fails boot and names the variable · a token longer than the matcher accepts fails boot instead of never matching · every open wizard generates a token · a valid token parses through; the dropped desktop flag is ignored, not an error
 Tested by: `test/auth/userStoreFirstAdmin.test.ts` › created: BEGIN → bounded wait → lock → COUNT → INSERT user → audit → token delete → COMMIT · the lock is requested after the wait is bounded and before the emptiness check · not_empty: the COUNT sees a user → ROLLBACK, nothing written · lock timeout: rolls back, releases, and rethrows the 55P03 error
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › writes the audit row and consumes a persisted setup token in the same transaction · replicas claiming concurrently all end up with the same token · a restart keeps the stored token instead of rotating it · ${N} concurrent calls with distinct emails create exactly one admin · ${N} concurrent calls with the same email: one admin, no unique violation · waits for an uncommitted OIDC first sign-in, then reports not_empty · a lock held past ${FIRST_ADMIN_LOCK_WAIT_MS}ms fails fast with 55P03
 Tested by: `test/auth/setupRouteConcurrency.pg.test.ts` › ${N} parallel requests with distinct emails create exactly one admin · ${N} parallel requests with the same email: one admin, never a 500
