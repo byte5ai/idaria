@@ -3060,6 +3060,44 @@ interface ToolDispatchMeta {
   /** #1920 / ADR-0272 — images the tool loop attaches to this call's
    *  `tool_result`. Only set together with `unmaskedMcpResult`. */
   modelImages?: readonly McpModelImage[];
+  /** #2859 / ADR 0241 — the routine-list smart card, parsed from the RAW
+   *  `manage_routine` result. Under a privacy handle the model copy drops the
+   *  `_pendingRoutineList` sidecar, so the card never reads the model-facing
+   *  `tool_result`. */
+  routineList?: PendingRoutineList;
+}
+
+/**
+ * The routine-list smart card of one tool batch: the in-band
+ * `_pendingRoutineList` sidecar of `manage_routine.list`, captured by the
+ * dispatch from the RAW result (#2859). The most recent payload wins if
+ * several calls carry one (submission order). The caller keeps it in a
+ * variable of its own turn loop, never on the instance: a card must not
+ * survive a degraded or card-terminated exit into another turn (#3027).
+ */
+function routineListOfBatch(
+  metas: ReadonlyArray<ToolDispatchMeta | undefined>,
+  isError: (index: number) => boolean,
+): PendingRoutineList | undefined {
+  let out: PendingRoutineList | undefined;
+  metas.forEach((meta, index) => {
+    // Only a call that settled as a success contributes its card (#3027).
+    if (meta?.routineList !== undefined && !isError(index)) out = meta.routineList;
+  });
+  return out;
+}
+
+/**
+ * The card a completion may release: none when someone in the room may not
+ * know personal fields NOW (criteria 3c / 18, as the answer). The card shows
+ * routine prompts in clear, and the audience can narrow mid-turn, so this is
+ * asked at release, not at capture (#3027).
+ */
+async function releasableRoutineList(
+  card: PendingRoutineList | undefined,
+): Promise<PendingRoutineList | undefined> {
+  if (card === undefined) return undefined;
+  return (await personalFieldsWithheld()) ? undefined : card;
 }
 
 /** The call's input asks the memory tool to read (`view`), not to write. */
@@ -3603,14 +3641,6 @@ export class AgentRuntime {
    */
   private readonly verificationContexts = new WeakMap<ChatTurnInput, VerificationContext>();
   private readonly nativeTools: NativeToolRegistry;
-  /**
-   * Per-turn scratchpad for the routine list smart-card emitted in-band by
-   * `manage_routine.list`. Set by `extractToolEmittedRoutineList` when a
-   * `_pendingRoutineList` marker is seen on a tool_result; drained into
-   * the `done` block at turn end. Sidecar — does NOT short-circuit the
-   * turn.
-   */
-  private pendingRoutineList: PendingRoutineList | undefined;
 
   constructor(options: AgentRuntimeOptions) {
     this.agentId = options.agentId ?? 'default';
@@ -4579,35 +4609,6 @@ export class AgentRuntime {
     return this.findFreeSlotsTool?.takePendingCard();
   }
 
-  /**
-   * Scan tool_result content blocks for an in-band `_pendingRoutineList`
-   * sidecar payload (emitted by the routines plugin's `manage_routine.list`
-   * action). The most recent payload wins if multiple tool_results carry
-   * one (deterministic with submission order). Sidecar — never aborts the
-   * turn loop; the routine list flows out alongside the natural-language
-   * answer at done time.
-   */
-  private extractToolEmittedRoutineList(
-    toolResults: Array<{ type: string; content?: unknown; is_error?: boolean }>,
-  ): void {
-    for (const block of toolResults) {
-      if (block.type !== 'tool_result') continue;
-      if (block.is_error) continue;
-      const content = block.content;
-      if (typeof content !== 'string') continue;
-      const parsed = parseToolEmittedRoutineList(content);
-      if (parsed) {
-        this.pendingRoutineList = parsed;
-      }
-    }
-  }
-
-  /** Return + clear the routine-list scratchpad. */
-  private drainPendingRoutineList(): PendingRoutineList | undefined {
-    const out = this.pendingRoutineList;
-    this.pendingRoutineList = undefined;
-    return out;
-  }
 
   /**
    * Return `true` when either calendar tool hit `consent_required` during
@@ -7843,6 +7844,8 @@ export class AgentRuntime {
     turnMemory: TurnMemoryBinding | undefined,
     progress: { beforeTurnFired: boolean },
   ): Promise<ChatTurnResult> {
+    // #2859 / #3027 — this turn's routine-list card; never on the instance.
+    let turnRoutineList: PendingRoutineList | undefined;
     // #361 — mask the wire-bound prompt BEFORE anything LLM-adjacent sees
     // it. `wireUserMessage` is the LLM-facing variant (pseudonyms for
     // detected PII spans when the administrator flag is on; the original text
@@ -8371,7 +8374,7 @@ export class AgentRuntime {
             this.drainFollowUps(),
           );
           const pendingSlotCard = this.drainPendingSlotCard();
-          const pendingRoutineList = this.drainPendingRoutineList();
+          const pendingRoutineList = await releasableRoutineList(turnRoutineList);
           const pendingOAuthConsent = this.drainConsentRequired();
           const mcpConnectRequired = drainMcpConnects();
           // Fresh-Check gate (Teams "🔄 Fresh Check" button). Memory influenced
@@ -8568,9 +8571,11 @@ export class AgentRuntime {
         // OB-29-4 — same short-circuit applies when a plugin-tool returns
         // an in-band `_pendingClarifyingQuestion` payload (cf. extractToolEmittedClarifyingQuestion).
         // Sidecar scan: routine list smart-card may piggyback on any
-        // plugin-tool result this batch. Stored on the agent runtime until
-        // the done block drains it. Doesn't affect short-circuit decisions.
-        this.extractToolEmittedRoutineList(toolResults);
+        // plugin-tool result this batch. Kept in this turn's own variable
+        // until the done block releases it. Doesn't affect short-circuit decisions.
+        turnRoutineList =
+          routineListOfBatch(metas, (i) => (toolResults[i] as { is_error?: boolean }).is_error === true) ??
+          turnRoutineList;
         // #361 — the choice card is user-facing AND its question is
         // persisted in the session log; restore surrogates → real values.
         // The question as the model wrote it goes into the row's masked view.
@@ -8608,10 +8613,8 @@ export class AgentRuntime {
           // Ditto for the slot-picker card — if the model still wants
           // clarification, booking is clearly not ready yet.
           this.drainPendingSlotCard();
-          // Same logic for the routine list — discard so it doesn't leak
-          // into the next clarification answer. User can ask again after
-          // resolving the choice.
-          this.drainPendingRoutineList();
+          // The routine list is not sent with a choice card; it lives in
+          // this turn's `turnRoutineList` and ends with it.
           // #1500 — the card carries its own question; no preamble lead-in.
           const answer = answerText.keptParts().join('\n\n').trim();
           // #361 — persisted + user-facing: restore surrogates → real values.
@@ -8664,7 +8667,6 @@ export class AgentRuntime {
           this.drainAttachments();
           this.drainFollowUps();
           this.drainPendingSlotCard();
-          this.drainPendingRoutineList();
           const card = toPendingMcpInputCard(pendingMcpInputCard);
           // #1500 — the card carries its own question; no preamble lead-in.
           const answer = answerText.keptParts().join('\n\n').trim();
@@ -9403,6 +9405,8 @@ export class AgentRuntime {
      *  the caller did not start one (see `startPriorContextRecall`). */
     startedRecall?: Promise<PriorContextRecall>,
   ): AsyncGenerator<ChatStreamEvent> {
+    // #2859 / #3027 — this turn's routine-list card; never on the instance.
+    let turnRoutineList: PendingRoutineList | undefined;
     // #361 — wire-bound prompt masking; see chatInContextInner for the full
     // rationale. Same seam, streaming path.
     const privacyForPrompt = turnContext.current()?.privacyHandle;
@@ -10005,7 +10009,6 @@ export class AgentRuntime {
             this.drainFollowUps(),
           );
           const pendingSlotCard = this.drainPendingSlotCard();
-          const pendingRoutineList = this.drainPendingRoutineList();
           const pendingOAuthConsent = this.drainConsentRequired();
           const mcpConnectRequired = drainMcpConnects();
           // Slice 4a — the excerpt rides the `done` event (the save-as-memory
@@ -10054,6 +10057,9 @@ export class AgentRuntime {
           // & guarded; emitted before `done` so it lands with the final turn.
           yield* await this.toKgInsertAnnotationEvents(autoPromotedMkId);
           const finalAgentsConsulted = deriveAgentsConsulted(runTrace);
+          // After the last wait before `done`: the room may narrow during the
+          // excerpt and promotion waits above.
+          const pendingRoutineList = await releasableRoutineList(turnRoutineList);
           yield {
             type: 'done',
             answer: restoredAnswer,
@@ -10266,9 +10272,13 @@ export class AgentRuntime {
         // OB-29-4 — same short-circuit applies when a plugin-tool returns
         // an in-band `_pendingClarifyingQuestion` payload (cf. extractToolEmittedClarifyingQuestion).
         // Sidecar scan: routine list smart-card may piggyback on any
-        // plugin-tool result this batch. Stored on the agent runtime until
-        // the done block drains it. Doesn't affect short-circuit decisions.
-        this.extractToolEmittedRoutineList(toolResults);
+        // plugin-tool result this batch. Kept in this turn's own variable
+        // until the done block releases it. Doesn't affect short-circuit decisions.
+        turnRoutineList =
+          routineListOfBatch(
+            slots.map((slot: ParallelSlot) => slot.meta),
+            (i) => slots[i]?.isError === true,
+          ) ?? turnRoutineList;
         // #361 — the choice card is user-facing AND its question is
         // persisted in the session log; restore surrogates → real values.
         // The question as the model wrote it goes into the row's masked view.
@@ -11169,6 +11179,15 @@ export class AgentRuntime {
     // may install a callback that stashes the raw result keyed by tool
     // name; later template rendering uses it as the source of truth for
     // data sections. Absent callback ⇒ no capture.
+    // #2859 / ADR 0241 — the routine-list card reads the RAW result: under a
+    // privacy handle the model copy below drops `_pendingRoutineList`. Taken
+    // synchronously right after the deadline check above, so a discarded late
+    // result never leaves a card; the field-rights gate runs where the card
+    // is released (`releasableRoutineList`).
+    if (meta !== undefined && name === 'manage_routine' && typeof result === 'string') {
+      const routineList = parseToolEmittedRoutineList(result);
+      if (routineList !== undefined) meta.routineList = routineList;
+    }
     const capture = turnContext.current()?.captureRawToolResult;
     if (capture !== undefined && typeof result === 'string') {
       try {
