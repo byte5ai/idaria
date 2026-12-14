@@ -1,7 +1,6 @@
 import { createPublicKey, verify as verifySignature } from 'node:crypto';
-import type { webcrypto } from 'node:crypto';
-
-type JsonWebKey = webcrypto.JsonWebKey;
+// node:crypto's own JsonWebKey (what createPublicKey accepts), not webcrypto's.
+import type { JsonWebKey } from 'node:crypto';
 
 /**
  * Teams-tab SSO token verification for `auth: 'teams-sso'` plugin routes

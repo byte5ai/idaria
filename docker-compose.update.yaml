@@ -123,7 +123,7 @@ services:
     # kernel it updates, so a self-hoster needs no source checkout.
     #
     # To run a locally built one instead, build it under the same name first:
-    #   docker build -t ghcr.io/byte5ai/idaria-updater:latest \
+    #   docker build --pull -t ghcr.io/byte5ai/idaria-updater:latest \
     #     kernel/sidecars/updater
     # (deliberately NOT a `build:` section here: this service is also absent
     # from docker-compose.build.yaml, so that overlay cannot accidentally
