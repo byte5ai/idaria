@@ -496,7 +496,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       const skipped: CandidateKey[] = [];
       const skippedPersonal: LegacyCoveredField[] = [];
       const converted: FieldCandidate[] = [];
-      const change = await editor.edit((before) => {
+      const convert = (before: string): string => {
         const legacy = legacyEntries(before).find((l) => l.entry === entry);
         if (legacy === undefined) throw new ConfigEditConflict({ error: 'legacy_entry_not_found', entry });
         for (const c of candidates.filter((x) => legacyEntryCovers(legacy, x))) {
@@ -515,33 +515,34 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         const after = replaceLegacyEntry(before, entry, added);
         if (after === undefined) throw new ConfigEditConflict({ error: 'legacy_entry_not_found', entry });
         return after;
-      });
+      };
 
       const actor = auditActorFromRequest(req);
       const at = now().toISOString();
       const conflicts: string[] = [];
-      const decisions: Array<{ candidate: FieldCandidate; decision: CandidateDecision | null; status: FieldStatus }> = [];
-      for (const candidate of converted) {
-        const shownBefore = liveStatus(candidate, configBefore, verdicts);
-        const decision: CandidateDecision | null =
-          shownBefore.status === 'confirmed'
-            ? {
-                action: 'confirm',
-                fingerprint: candidate.fingerprint,
-                byId: actor.id ?? null,
-                byEmail: actor.email ?? null,
-                at,
-              }
-            : candidate.decision;
-        if (shownBefore.status === 'confirmed_conflict') conflicts.push(candidate.id);
-        const shownAfter = liveStatus(candidate, change.after, verdicts, decision);
-        decisions.push({ candidate, decision, status: shownAfter.status });
-      }
-
       // ADR 0482 — the decision rows and the audit row are one step. The
-      // setting (installed-plugin registry file) changed before it; when the step fails
-      // the conversion is taken back, unless the setting moved on meanwhile.
-      try {
+      // setting (installed-plugin registry file) changes before it, and the
+      // step runs under the setting's lock: when it fails the conversion is
+      // taken back whole, with no other decision's entry in between.
+      await editor.editThen(convert, async (change) => {
+        const decisions: Array<{ candidate: FieldCandidate; decision: CandidateDecision | null; status: FieldStatus }> = [];
+        for (const candidate of converted) {
+          const shownBefore = liveStatus(candidate, configBefore, verdicts);
+          const decision: CandidateDecision | null =
+            shownBefore.status === 'confirmed'
+              ? {
+                  action: 'confirm',
+                  fingerprint: candidate.fingerprint,
+                  byId: actor.id ?? null,
+                  byEmail: actor.email ?? null,
+                  at,
+                }
+              : candidate.decision;
+          if (shownBefore.status === 'confirmed_conflict') conflicts.push(candidate.id);
+          const shownAfter = liveStatus(candidate, change.after, verdicts, decision);
+          decisions.push({ candidate, decision, status: shownAfter.status });
+        }
+
         await runStep(async (tx) => {
           for (const d of decisions) {
             await deps.store.saveDecision(d.candidate.id, d.decision, d.status, undefined, tx);
@@ -564,14 +565,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
             tx,
           );
         });
-      } catch (err) {
-        await editor
-          .edit((current) => (current === change.after ? change.before : current))
-          .catch((undoErr: unknown) => {
-            console.error('[privacy-fields] undoing the conversion after a failed step failed:', errorText(undoErr));
-          });
-        throw err;
-      }
+      });
       res.json({ entry, added, skipped, skippedPersonal, conflicts });
     } catch (err) {
       if (err instanceof ConfigEditConflict) {

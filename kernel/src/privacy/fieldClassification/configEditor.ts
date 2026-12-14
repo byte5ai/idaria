@@ -41,6 +41,14 @@ export interface NonPersonalFieldsEditor {
    *  Throws `ConfigEditConflict({ error: 'privacy_shield_not_installed' })`
    *  without a shield. */
   edit(edit: (before: string) => string | Promise<string>): Promise<ConfigChange>;
+  /** `edit`, then `step` under the same plugin lock: no other write of this
+   *  editor lands between the setting change and the end of `step`. When
+   *  `step` throws, the value goes back to what it was before the edit (a
+   *  failed put-back is logged) and the error is rethrown. */
+  editThen<T>(
+    edit: (before: string) => string | Promise<string>,
+    step: (change: ConfigChange) => Promise<T>,
+  ): Promise<{ change: ConfigChange; result: T }>;
   /** The shield's auto-approval settings, read now. */
   autoApproveSettings(): AutoApproveSettings;
 }
@@ -52,23 +60,60 @@ export function createNonPersonalFieldsEditor(deps: {
   const withPluginLock = createKeyedMutex();
   const notInstalled = (): ConfigEditConflict =>
     new ConfigEditConflict({ error: 'privacy_shield_not_installed' });
+  const valueOf = (config: Record<string, unknown>): string => {
+    const current = config[NON_PERSONAL_FIELDS_KEY];
+    return typeof current === 'string' ? current : '';
+  };
+  const store = async (shieldId: string, config: Record<string, unknown>, value: string): Promise<void> => {
+    const nextConfig: Record<string, unknown> = { ...config };
+    if (value.length === 0) delete nextConfig[NON_PERSONAL_FIELDS_KEY];
+    else nextConfig[NON_PERSONAL_FIELDS_KEY] = value;
+    await deps.installedRegistry.updateConfig(shieldId, nextConfig);
+  };
+  /** Caller holds the plugin lock. */
+  const apply = async (
+    shieldId: string,
+    edit: (before: string) => string | Promise<string>,
+  ): Promise<ConfigChange> => {
+    const entry = deps.installedRegistry.get(shieldId);
+    if (entry === undefined) throw notInstalled();
+    const before = valueOf(entry.config);
+    const after = await edit(before);
+    if (after !== before) await store(shieldId, entry.config, after);
+    return { before, after, shieldId };
+  };
+  const shield = (): string => {
+    const shieldId = privacyShieldInstalledId(deps.installedRegistry, deps.catalog);
+    if (shieldId === undefined) throw notInstalled();
+    return shieldId;
+  };
   return {
     async edit(edit) {
-      const shieldId = privacyShieldInstalledId(deps.installedRegistry, deps.catalog);
-      if (shieldId === undefined) throw notInstalled();
+      const shieldId = shield();
+      return withPluginLock(shieldId, () => apply(shieldId, edit));
+    },
+    async editThen(edit, step) {
+      const shieldId = shield();
       return withPluginLock(shieldId, async () => {
-        const entry = deps.installedRegistry.get(shieldId);
-        if (entry === undefined) throw notInstalled();
-        const current = entry.config[NON_PERSONAL_FIELDS_KEY];
-        const before = typeof current === 'string' ? current : '';
-        const after = await edit(before);
-        if (after !== before) {
-          const nextConfig: Record<string, unknown> = { ...entry.config };
-          if (after.length === 0) delete nextConfig[NON_PERSONAL_FIELDS_KEY];
-          else nextConfig[NON_PERSONAL_FIELDS_KEY] = after;
-          await deps.installedRegistry.updateConfig(shieldId, nextConfig);
+        const change = await apply(shieldId, edit);
+        try {
+          return { change, result: await step(change) };
+        } catch (err) {
+          if (change.after !== change.before) {
+            // The settings form writes this key without the lock: a value
+            // it stored meanwhile is not overwritten.
+            const entry = deps.installedRegistry.get(shieldId);
+            if (entry !== undefined && valueOf(entry.config) === change.after) {
+              await store(shieldId, entry.config, change.before).catch((undoErr: unknown) => {
+                console.error(
+                  '[privacy-fields] putting the setting back after a failed step failed:',
+                  undoErr instanceof Error ? undoErr.message : String(undoErr),
+                );
+              });
+            }
+          }
+          throw err;
         }
-        return { before, after, shieldId };
       });
     },
     autoApproveSettings() {

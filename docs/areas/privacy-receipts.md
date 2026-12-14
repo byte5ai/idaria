@@ -32,8 +32,8 @@ needs an explicit override; the privacy evidence lists cleared fields with scope
 500 per call; only the latest batch can be undone (`409 not_latest_batch` / `already_undone`). ADR 0482: a decision,
 a legacy conversion and a bulk accept write their decision rows, batch row and audit rows in one transaction after the
 `non_personal_fields` write (plugin registry file, outside it); a failed step answers 500 and takes that write back,
-best effort: a take-back that fails is only logged and the entries then stand without decision or audit rows, and a
-conversion is taken back only while the setting is still as the conversion left it. An
+best effort: a take-back that fails is only logged and the entries then stand without decision or audit rows. A
+conversion runs its step under the setting's lock, so it is taken back whole; undos run one at a time. An
 undo claims the batch first, then removes the entries (a failed removal reopens the batch), then writes the reverts and
 their audit rows as one step; if that step fails the entries stay out (masked) and the batch stays undone. Auto-approval
 `auto_approve_non_personal` is on by default (only unset or an explicit yes counts): eligible when every relation target

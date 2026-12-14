@@ -35,6 +35,8 @@ interface Harness {
   recomputes: number;
   /** ADR 0482 — the next audit writes fail while set. */
   auditFails: boolean;
+  /** The next audit write settles as this promise does. */
+  nextAudit?: Promise<void>;
   close(): Promise<void>;
 }
 
@@ -95,7 +97,7 @@ async function makeHarness(
   const harness = {
     recomputes: 0,
     auditFails: false,
-  } as { recomputes: number; auditFails: boolean };
+  } as { recomputes: number; auditFails: boolean; nextAudit?: Promise<void> };
   app.use(
     '/fc',
     createFieldClassificationRoutes({
@@ -105,6 +107,9 @@ async function makeHarness(
       serviceRegistry: { get: () => undefined },
       audit: {
         record: async (entry) => {
+          const gate = harness.nextAudit;
+          harness.nextAudit = undefined;
+          if (gate !== undefined) await gate;
           if (harness.auditFails) throw new Error('audit down');
           audits.push(entry as unknown as Record<string, unknown>);
         },
@@ -482,6 +487,27 @@ describe('bulk undo · an older batch while the latest undo is open', () => {
     assert.equal(res.status, 409);
     assert.deepEqual(await res.json(), { error: 'not_latest_batch' });
     assert.equal(npf(), 'keep_me\nodoo_execute:sale.order/team_id\nodoo_execute:sale.order/stage_id');
+  });
+});
+
+describe('legacy conversion · another decision while its step is open', () => {
+  it('a failed conversion is taken back whole and the other decision keeps its entry', async () => {
+    h = await makeHarness({ non_personal_fields: 'odoo_execute:team_id' });
+    await seed('team_id', 'crm.team');
+    const stage = await seed('stage_id', 'crm.stage');
+    let fail: () => void = () => undefined;
+    h.nextAudit = new Promise<void>((_resolve, reject) => {
+      fail = () => reject(new Error('audit down'));
+    });
+    const conversion = post('/legacy/convert', { entry: 'odoo_execute:team_id' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(npf(), 'odoo_execute:sale.order/team_id', 'the conversion is waiting for its audit row');
+    const confirm = post(`/${stage.id}/decision`, { action: 'confirm', fingerprint: stage.fingerprint });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fail();
+    assert.equal((await conversion).status, 500);
+    assert.equal((await confirm).status, 200);
+    assert.equal(npf(), 'odoo_execute:team_id\nodoo_execute:sale.order/stage_id');
   });
 });
 
