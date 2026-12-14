@@ -74,8 +74,8 @@ Tested by: `test/auth/adminUsersRoute.test.ts` › POST /:id/reset-password clea
 
 <a id="aut-67"></a>**AUT-67** — The device cookie value is `v3.<id>.<exp>.<ep>.<tag>`: `ep` fingerprints the credential
 epoch (SHA-256 over the `users` row id and password hash of an active row; none for a disabled, missing or hash-less
-row), `tag` is an HMAC-SHA256 over the device key (the stored address, ASCII letters lower-cased:
-`loginDeviceAccountKey`, not the limiter's fold), id, expiry and `ep`; both keys derive from the session signing key,
+row), `tag` is an HMAC-SHA256 over the device key (`<providerId>:` plus the stored address, ASCII letters
+lower-cased: `loginDeviceAccountKey`, not the limiter's fold), id, expiry and `ep`; both keys derive from the session signing key,
 so rotating it voids every device cookie. The cookie is HttpOnly, `SameSite=Lax`, `Path=/`, `Secure` by
 `requestIsSecure`; `v2` cookies no longer read. A request is a known browser only when its typed address has the
 cookie's device key and the lookup lands on the row and epoch it was minted under. The epoch is looked up only for a

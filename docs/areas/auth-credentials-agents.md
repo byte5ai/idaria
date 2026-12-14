@@ -30,7 +30,7 @@ base64), the WHATWG query form (`'` as `%27`), a long enough `basic-password` se
 a padded secret; after truncation the tail that could hold a cut secret prefix is dropped. Secrets under 8 characters
 (`MIN_SCRUBBABLE_SECRET_LENGTH`) are never scrubbed, and the broker refuses them at use ([AUT-14](auth-credentials.md#aut-14)).
 The `allow` audit event is emitted before dispatch; a dispatch that fails then emits `deny` with `upstream-timeout` or
-`upstream-unreachable` (read the pair as "the secret left, no usable answer"); the allow metric counts only a completed
+`upstream-unreachable` (read the pair as "dispatch attempted, no usable answer": the secret may have left, or, e.g. on a DNS failure, not); the allow metric counts only a completed
 dispatch. The audit write is not awaited: a failed write is logged and the request goes on, so either row can be missing. Denials carry no `cause`. Accepted: an upstream that decodes `%2F` and normalises again can be walked out of a
 prefix with `..%2F`; JSON `\u` escapes, partial URL encodings, base64 of the password segment alone and hashes are not
 scrubbed; upstream `set-cookie` passes the broker (the agent tool drops it); the fingerprint

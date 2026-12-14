@@ -115,8 +115,9 @@ Tested by: none for the `nosniff` header
 validation, `json_file` errors) carry a stable code plus the parameters the client cannot know, and the client renders
 the text from its catalog; `message` stays as fallback (in German for `current_step`). `InstallJob.step_code` stands beside `current_step`;
 `install.validation_failed` `details[]` are `{ key, code, message, params? }` (`invalid_host` → `host`); upload
-refusals carry `IngestFailure.params`; `json_file` params name path, target and expected value, never an extracted
-value. Exception: `POST /installed/:id/secrets/from-json` answers a `json_file` failure with `code`, `message` and
+refusals carry `IngestFailure.params`; `json_file` params name key, path, target, expected value and the actual scalar at a
+mismatched `expect` key; that scalar (also in `message`) is an extracted value when the manifest asserts on a key it
+also extracts, which the loader does not forbid. Exception: `POST /installed/:id/secrets/from-json` answers a `json_file` failure with `code`, `message` and
 `field` only, without params. A new text on these paths gets a code and params.
 *Source: #1401 (no ADR).*
 Tested by: `test/setupJsonFile.test.ts` › #1401 — failures carry params for the UI, and never a secret
