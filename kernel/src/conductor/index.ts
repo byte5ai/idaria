@@ -314,9 +314,9 @@ export async function wireConductor(deps: {
   /** ADR-0018 — mutual consultation grants, checked on every discussion
    *  start path and per discussion utterance. */
   mutualGrant?: ConductorSayDeps['mutualGrant'];
-  /** #2881 — the agents whose bot is present in a chat; every discussion
-   *  start path requires each participant's bot there. */
-  presentAgents?: DiscussionServiceDeps['presentAgents'];
+  /** #2881 — the channel keys of the bots present in a chat; every discussion
+   *  start path requires each participant's speaking bot among them. */
+  presentBotKeys?: DiscussionServiceDeps['presentBotKeys'];
   /** Per-agent-scoped secret vault (issue #437) — inbound endpoint secrets and outbound
    *  subscription signing secrets live here under the `core:conductor` namespace, never
    *  in a Postgres column or an API response body beyond their one-time creation reply. */
@@ -750,7 +750,7 @@ export async function wireConductor(deps: {
     // rule must answer "can this agent speak as itself" identically, or a
     // discussion passes the gate and then goes half-silent.
     identityFor: agentBot,
-    ...(deps.presentAgents ? { presentAgents: deps.presentAgents } : {}),
+    ...(deps.presentBotKeys ? { presentBotKeys: deps.presentBotKeys } : {}),
     ...(deps.chatReservations ? { reservations: deps.chatReservations } : {}),
     ...(deps.peerGate ? { peerGate: deps.peerGate } : {}),
     ...(deps.mutualGrant ? { mutualGrant: deps.mutualGrant } : {}),

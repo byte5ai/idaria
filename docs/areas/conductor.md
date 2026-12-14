@@ -100,23 +100,25 @@ administrator authority whoever triggered the run; only `webhook.post` has a def
 transcript is the bus: each utterance is appended to `ctx.transcript` (40 entries, rendered text at most 12,000
 characters trimmed from the front), also when delivery failed, and the next prompt interpolates `{{ctx.transcriptText}}`;
 both keys are executor-owned and stripped from start payloads; the pattern tells speakers to treat the transcript as data.
-The floor is run-derived: the chat's ephemeral attachment must belong to this run's workflow or be `pending`
-(no workflow yet, before the first `attachToWorkflow`); a lookup failure or none refuses (`no_attachment`), another
-workflow's refuses (`foreign_workflow`). A `pending` row is accepted only by the discussion run that claimed it: the run's
-discussion cast (`ctx.participants` with the discussion authorization) holds both the speaking agent and the agent that
-claimed the row; any other run is refused (`foreign_pending`). One chat hosts one discussion (`409
+The floor is run-derived: the chat's ephemeral attachment must belong to this run's workflow; a lookup failure or
+none refuses (`no_attachment`), another workflow's refuses (`foreign_workflow`), a `pending` row refuses
+(`foreign_pending`). The discussion start binds its claimed row to its own workflow after the workflow is created and
+before its run starts; a bind that does not take refuses the start, and a run that then fails to start releases the
+row. One chat hosts one discussion (`409
 conductor.discussion_chat_busy`). A dry run or preview never speaks. An agent posts only through its own bot, or
 the default bot when that resolves to it; otherwise `no_identity`; no speaker prefix, no borrowed bot. Every say outcome is
 recorded on the step (`said`, `sayError`); a failed delivery never fails the run, except `not_granted`.
+Tested by: `test/conductorSayStep.test.ts` › #2880 — refuses a pending attachment: the claiming discussion binds it before its run starts · refuses when the chat belongs to ANOTHER workflow; `test/conductorDiscussion.test.ts` › #2880 — binds the floor to its own workflow before the run starts · #2880 — refuses the start when the bind does not take, and starts no run · #2880 — releases the bound floor when the run fails to start
 *Source: ADR 0126.*
 
 <a id="con-9"></a>**CON-9** — Every start path checks that each participant has an identity (`400
 conductor.discussion_agent_has_no_identity`), the peer gate of each (the agent's `agent_to_agent` switch and an enabled
 `agent_channel_policies` row for that chat; an unreadable store answers false) and mutual consultation grants of every
 pair (`403 conductor.discussion_not_granted` / `conductor.discussion_peer_disabled`; a failed lookup refuses); the chat
-start and the administrator route `POST /conductors/discussions` both require every participant's bot to be present in
-the chat (`teams_chat_refs` for Teams; `400 conductor.discussion_agent_not_present`; a failed lookup refuses), checked
-in the discussion service before the floor is claimed. `conductorDiscussions@1` takes neither a
+start and the administrator route `POST /conductors/discussions` both require the bot each participant speaks as (its
+own, or the default bot when that resolves to it) to be present in the chat (`teams_chat_refs` for Teams;
+`400 conductor.discussion_agent_not_present`; a failed lookup refuses), checked in the discussion service before the
+floor is claimed. `conductorDiscussions@1` takes neither a
 chat nor an opener: the kernel derives both from the inbound turn, and outside a channel turn the start is
 refused. A discussion run is marked `authorization: 'mutual_consultation_grants'`; before every contribution the
 speaker's peer gate and grants are checked again (`peer_disabled`; a missing grant ends the run). The same gate
@@ -125,4 +127,5 @@ through `ctx.participants`; a speaker ends it by declaring `converged`; `ctx.max
 lives 2 hours. Administrators see and stop running discussions in the execution view; the workflow library hides them.
 Accepted: in practice Teams only; one discussion per chat, and a stale scaffold blocks the chat until its TTL or
 an administrator stop; the transcript is continuous where the chat missed a turn.
+Tested by: `test/conductorDiscussion.test.ts` › #2881 — REFUSES to start when a participant's bot is not in the chat · #2881 — a failed presence lookup refuses the start · #2881 — an agent speaking through the configured default bot counts as present when that bot is; `test/conductorDiscussionRoutes.test.ts` › #2881 — answers 400 naming the agent whose bot is not in the chat
 *Source: ADR 0126 (with errata).*

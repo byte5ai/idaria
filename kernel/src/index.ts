@@ -7333,6 +7333,21 @@ async function main(): Promise<void> {
       }
       return bots;
     };
+    // #2881 — the channel keys of every bot present in a chat, the configured
+    // default bot included: the discussion start compares each participant's
+    // speaking identity against them, so presence and delivery agree.
+    const presentBotKeys = async (channelType: string, chatId: string): Promise<readonly string[]> => {
+      if (channelType === 'teams') return (await botPresence.botAppIdsIn(chatId)).map((appId) => `28:${appId}`);
+      const provider = agentIdentityProviderRegistry.get(channelType);
+      if (!provider?.presentIn) return [];
+      let timer: NodeJS.Timeout | undefined;
+      return Promise.race([
+        provider.presentIn(chatId),
+        new Promise<readonly string[]>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('presence lookup timed out')), AGENT_BOT_PRESENCE_TIMEOUT_MS);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
     const listenUrl = directDatabaseUrl(config.DATABASE_URL, config.DATABASE_URL_DIRECT);
     if (isPooledDatabaseUrl(config.DATABASE_URL) && config.CHAT_MESSAGES_LISTEN) {
       console.log(
@@ -7424,7 +7439,7 @@ async function main(): Promise<void> {
       workflowStepTurns,
       mutualGrant: discussionMutualGrant,
       // #2881 — every discussion start path requires each participant's bot in the chat.
-      presentAgents: presentBots,
+      presentBotKeys,
       // ADR 0438 — a run carries a discretion label set; its steps are
       // checked against it. The agent egress check runs in the phase the
       // switch names (default audit).

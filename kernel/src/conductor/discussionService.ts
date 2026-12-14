@@ -11,6 +11,7 @@ import type { ConductorEphemeralAttachmentsStore } from './ephemeralAttachmentsS
 import type { ConductorEphemeralRunService, EphemeralRunHandle } from './ephemeralRunService.js';
 import { DiscussionNotGrantedError, DiscussionPeerDisabledError } from './discussionHere.js';
 import type { AgentBotResolver } from './sayService.js';
+import { channelBotKey } from './channelBotOwnership.js';
 import type { LabelSet } from '@idaria/orchestrator';
 
 export const DISCUSSION_PATTERN_ID = 'discussion';
@@ -104,16 +105,18 @@ export interface StartDiscussionInput {
 
 export interface DiscussionServiceDeps {
   ephemeralRuns: Pick<ConductorEphemeralRunService, 'createEphemeralRun'>;
-  attachments: Pick<ConductorEphemeralAttachmentsStore, 'getByChat' | 'upsertPending' | 'attachToWorkflow'>;
+  attachments: Pick<ConductorEphemeralAttachmentsStore, 'getByChat' | 'upsertPending' | 'attachToWorkflow' | 'delete'>;
   /** Resolves the bot an agent speaks as — the same resolver the say service
    *  uses, so the start gate and the delivery rule cannot drift apart. */
   identityFor?: AgentBotResolver;
   /**
-   * #2881 — the agents whose bot is present in the chat (`teams_chat_refs`
-   * for Teams). Every participant must be listed; a failed lookup refuses.
+   * #2881 — the channel keys of every bot present in the chat
+   * (`teams_chat_refs` for Teams, `agentIdentities@1.presentIn` elsewhere),
+   * the configured default bot included. Each participant's speaking identity
+   * (`identityFor`) must be among them; a failed lookup refuses.
    * Absent = no check (test harness without a store); production wires it.
    */
-  presentAgents?: (channelType: string, chatId: string) => Promise<readonly { slug: string }[]>;
+  presentBotKeys?: (channelType: string, chatId: string) => Promise<readonly string[]>;
   /**
    * #2090 (spec 2043 §5.3) — the reservation a chat's one running
    * process holds, shared with native moderations. A discussion takes it
@@ -198,11 +201,19 @@ export class ConductorDiscussionService {
       }
     }
 
-    // ...and must be heard there: its bot is present in the chat.
-    if (this.deps.presentAgents) {
-      const present = await this.deps.presentAgents(channelType, chatId).catch(() => []);
+    // ...and must be heard there: the bot it speaks as is present in the chat.
+    // Checked against the same speaking identity delivery uses, so an agent
+    // that speaks through the configured default bot counts as present when
+    // that bot is.
+    if (this.deps.presentBotKeys) {
+      const present = new Set(
+        (await this.deps.presentBotKeys(channelType, chatId).catch(() => [] as readonly string[])).map(channelBotKey),
+      );
       for (const slug of participants) {
-        if (!present.some((p) => p.slug === slug)) throw new DiscussionAgentNotPresentError(slug, channelType);
+        const identity = this.deps.identityFor?.(slug, channelType, chatId);
+        if (!identity || !present.has(channelBotKey(identity.channelKey))) {
+          throw new DiscussionAgentNotPresentError(slug, channelType);
+        }
       }
     }
 
@@ -267,56 +278,59 @@ export class ConductorDiscussionService {
     const ttlMs = input.ttlMs && input.ttlMs > 0 ? input.ttlMs : DISCUSSION_DEFAULT_TTL_MS;
     const expiresAt = new Date(now.getTime() + ttlMs);
 
-    // Claim the floor BEFORE the run starts. `createEphemeralRun` creates and
-    // starts atomically, so the first `say` can fire before we could attach a
-    // workflow id — a pending row owned by this chat is what the say
-    // service accepts in that window.
+    // Claim the floor BEFORE the run starts, then bind it to the discussion's
+    // own workflow before that workflow's run can speak (#2880): `say` accepts
+    // only an attached row whose workflow is the speaking run's, never a
+    // pending one. A bind that does not take (the row was re-claimed or is
+    // gone) refuses the start; the scaffold is reaped with it.
     await this.deps.attachments.upsertPending({ agentSlug: agentA, channelType, channelKey: chatId, expiresAt });
 
-    const handle = await this.deps.ephemeralRuns.createEphemeralRun({
-      agentId: agentA,
-      patternId: DISCUSSION_PATTERN_ID,
-      ...(input.discretionLabels ? { discretionLabels: input.discretionLabels } : {}),
-      slots: {
-        channels: { discussion: channelType },
+    let boundId: string | undefined;
+    const handle = await this.deps.ephemeralRuns.createEphemeralRun(
+      {
+        agentId: agentA,
+        patternId: DISCUSSION_PATTERN_ID,
+        ...(input.discretionLabels ? { discretionLabels: input.discretionLabels } : {}),
+        slots: {
+          channels: { discussion: channelType },
+        },
+        // `participants` is the cast the floor rotates through; `speaker` is who
+        // holds it right now, advanced by the executor after every utterance;
+        // `closer` writes the summary. The graph names none of them — that is how
+        // one pattern serves two voices or five.
+        payload: {
+          topic,
+          guidingQuestion,
+          chatId,
+          channelType,
+          participants,
+          authorization: DISCUSSION_AUTHORIZATION,
+          speaker: agentA,
+          closer: agentA,
+          maxTurns,
+        },
+        ttlMs,
       },
-      // `participants` is the cast the floor rotates through; `speaker` is who
-      // holds it right now, advanced by the executor after every utterance;
-      // `closer` writes the summary. The graph names none of them — that is how
-      // one pattern serves two voices or five.
-      payload: {
-        topic,
-        guidingQuestion,
-        chatId,
-        channelType,
-        participants,
-        authorization: DISCUSSION_AUTHORIZATION,
-        speaker: agentA,
-        closer: agentA,
-        maxTurns,
+      {
+        beforeStart: async (workflowId, workflowExpiresAt) => {
+          const bound = await this.deps.attachments.attachToWorkflow({
+            agentSlug: agentA,
+            channelType,
+            channelKey: chatId,
+            workflowId,
+            groupKey: null,
+            expiresAt: workflowExpiresAt,
+          });
+          if (!bound) throw new DiscussionChatBusyError('', 'the chat floor was claimed by another start');
+          boundId = bound.id;
+        },
       },
-      ttlMs,
+    ).catch(async (err: unknown) => {
+      // A run that never started must not leave the chat bound to its reaped
+      // workflow, or every later start reads the chat as busy until expiry.
+      if (boundId) await this.deps.attachments.delete(boundId).catch(() => undefined);
+      throw err;
     });
-
-    // Best-effort narrowing of the floor from "this chat" to "this
-    // workflow in this chat". A failure here leaves the pending row,
-    // which still scopes delivery to exactly this chat and expires on
-    // its own — worth a loud log, not worth killing a started discussion.
-    await this.deps.attachments
-      .attachToWorkflow({
-        agentSlug: agentA,
-        channelType,
-        channelKey: chatId,
-        workflowId: handle.workflowId,
-        groupKey: null,
-        expiresAt: new Date(handle.expiresAt),
-      })
-      .catch((err: unknown) => {
-        this.deps.log?.(
-          `[conductor] discussion ${handle.workflowSlug}: attaching the chat binding failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        return undefined;
-      });
 
     this.deps.log?.(
       `[conductor] discussion started in ${channelType}/${chatId}: ${participants.join(' × ')} (max ${String(maxTurns)} turns) on "${topic}" (run ${handle.runId})`,

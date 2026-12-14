@@ -17,10 +17,10 @@
 // AUTHORITY. This is not a bypass of the agent-ownership check — it replaces it
 // with a STRICTER, run-derived one: the target chat's attachment must
 // belong to THIS run's workflow. Every participant of this run may speak;
-// nobody else may. A `pending` attachment (no workflow yet) is accepted for the
-// discussion run that claimed it, because `createEphemeralRun` creates and
-// starts the run atomically — the first `say` can legitimately fire before
-// `attachToWorkflow` has run. Any other run is refused (#2880).
+// nobody else may. A `pending` attachment (no workflow yet) is refused: the
+// discussion service binds the floor to its own workflow before that
+// workflow's run starts, so the run it created never sees a pending row, and
+// any other run must not speak into a floor it did not claim (#2880).
 
 import type { TargetedDeliveryOutcome } from '@idaria/channel-sdk';
 
@@ -77,7 +77,7 @@ export type ConductorSayOutcome =
         | 'empty_text'
         | 'no_attachment'
         | 'foreign_workflow'
-        /** #2880 — a pending floor this run's discussion cast does not hold. */
+        /** #2880 — a floor that is claimed but not bound to this run's workflow. */
         | 'foreign_pending'
         | 'no_provider'
         | 'no_identity'
@@ -135,13 +135,6 @@ export function stripFencedJson(text: string): string {
  */
 export function formatUtterance(text: string): string {
   return text.length > SAY_TEXT_MAX_CHARS ? `${text.slice(0, SAY_TEXT_MAX_CHARS)}…` : text;
-}
-
-/** #2880 — a pending floor belongs to the discussion whose cast holds both
- *  the speaking agent and the agent that claimed it. */
-function pendingFloorIsOurs(input: ConductorSayInput, attachment: EphemeralAttachment): boolean {
-  const cast = input.participants;
-  return cast !== undefined && cast.includes(input.agentSlug) && cast.includes(attachment.agentSlug);
 }
 
 export class ConductorSayService {
@@ -265,15 +258,15 @@ export class ConductorSayService {
         message: `${input.channelType}/${chatId} is bound to another workflow — refusing to speak into a foreign moderation`,
       };
     }
-    // #2880 — a `pending` row carries no workflow, so the workflow comparison
-    // above cannot tell whose it is. Only a discussion run may use it, and only
-    // one whose cast holds both the speaker and the agent that claimed the row:
-    // that is the run the discussion service created for this chat.
-    if (attachment.workflowId === null && !pendingFloorIsOurs(input, attachment)) {
+    // #2880 — a `pending` row carries no workflow, so the comparison above
+    // cannot tell whose it is. The discussion service binds the floor to its
+    // workflow before the run starts; a run that still finds it pending is
+    // not the one that claimed it.
+    if (attachment.workflowId === null) {
       return {
         said: false,
         reason: 'foreign_pending',
-        message: `${input.channelType}/${chatId} is claimed by a discussion this run is not part of — refusing to speak into it`,
+        message: `${input.channelType}/${chatId} is claimed by a discussion that has not bound it to this run — refusing to speak into it`,
       };
     }
 
