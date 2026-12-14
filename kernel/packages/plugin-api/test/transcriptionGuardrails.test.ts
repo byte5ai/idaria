@@ -344,4 +344,70 @@ describe('withTranscriptionGuardrails', () => {
     assert.throws(() => refusing.transcribeStream(emptyAudio(), { signal: caller.signal }), /refused/);
     assert.equal(getEventListeners(caller.signal, 'abort').length, 0);
   });
+
+  it('#2836 — the caller listener is removed when the provider iterator cannot be created', async () => {
+    const caller = new AbortController();
+    const service = withTranscriptionGuardrails(
+      {
+        ...fakeProvider({}),
+        transcribeStream: () => ({
+          [Symbol.asyncIterator]() {
+            throw new Error('no iterator');
+          },
+        }),
+      },
+      { maxCallMinutes: 1 },
+    );
+    await assert.rejects(async () => {
+      for await (const _ of service.transcribeStream(emptyAudio(), { signal: caller.signal })) {
+        // consume
+      }
+    }, /no iterator/);
+    assert.equal(getEventListeners(caller.signal, 'abort').length, 0);
+  });
+
+  it('#2836 — a consumer that returns before the first next() releases the listener and the session', async () => {
+    const caller = new AbortController();
+    const { provider, state } = scriptedStream([delta('d0')]);
+    const service = withTranscriptionGuardrails(provider, { maxCallMinutes: 1 });
+    const it = service.transcribeStream(emptyAudio(), { signal: caller.signal })[Symbol.asyncIterator]();
+    assert.equal((await it.return?.(undefined))?.done, true);
+    assert.equal(getEventListeners(caller.signal, 'abort').length, 0);
+    assert.equal(state.signal?.aborted, true, 'the provider session is aborted');
+  });
+
+  it('#2836 — a provider return() that throws synchronously does not stall the cap', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let sent = false;
+      const silent: AsyncIterable<TranscriptDelta> = {
+        [Symbol.asyncIterator]() {
+          return {
+            next: () => {
+              if (sent) return new Promise<IteratorResult<TranscriptDelta>>(() => undefined);
+              sent = true;
+              return Promise.resolve({ done: false, value: delta('d0') });
+            },
+            return: () => {
+              throw new Error('close failed');
+            },
+          };
+        },
+      };
+      const metered: number[] = [];
+      const service = withTranscriptionGuardrails(
+        { ...fakeProvider({}), transcribeStream: () => silent },
+        { maxCallMinutes: 1, onMinutesMetered: (_k, m) => metered.push(m), now: () => 0 },
+      );
+      const it = service.transcribeStream(emptyAudio())[Symbol.asyncIterator]();
+      assert.equal((await it.next()).done, false);
+      const second = it.next();
+      await Promise.resolve();
+      mock.timers.tick(60_000);
+      assert.equal((await second).done, true, 'the pending read ends at the cap');
+      assert.deepEqual(metered, [1]);
+    } finally {
+      mock.timers.reset();
+    }
+  });
 });

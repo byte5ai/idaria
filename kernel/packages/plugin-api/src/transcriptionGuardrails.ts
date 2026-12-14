@@ -133,10 +133,12 @@ export function withTranscriptionGuardrails(
         throw err;
       }
 
+      let started = false;
       async function* metered(): AsyncGenerator<TranscriptDelta> {
+        started = true;
         const startedAt = now();
         let lastMeteredMs = 0;
-        const iterator = source[Symbol.asyncIterator]();
+        let iterator: AsyncIterator<TranscriptDelta> | undefined;
         let exhausted = false;
         let stopped = false;
         let meteredOnce = false;
@@ -146,8 +148,14 @@ export function withTranscriptionGuardrails(
           stopped = true;
           controller.abort(new Error('transcription stream stopped'));
           // Not awaited: an async generator queues `return()` behind its
-          // pending `next()`, which may never settle.
-          void Promise.resolve(iterator.return?.()).catch(() => undefined);
+          // pending `next()`, which may never settle. A `return()` that throws
+          // synchronously must not skip what follows a stop (metering, the
+          // release of the pending read, cleanup).
+          try {
+            void Promise.resolve(iterator?.return?.()).catch(() => undefined);
+          } catch {
+            // the provider's close failed; the abort above already ended its session
+          }
         };
         const meterOnce = (ms: number): void => {
           if (meteredOnce) return;
@@ -195,6 +203,9 @@ export function withTranscriptionGuardrails(
           if (meterFailed) throw meterError;
         };
         try {
+          // Inside the try: a provider whose iterator cannot even be created
+          // still reaches the cleanup in `finally`.
+          iterator = source[Symbol.asyncIterator]();
           for (;;) {
             if (capped) return endAtCap();
             const pending = iterator.next();
@@ -233,7 +244,26 @@ export function withTranscriptionGuardrails(
           meterOnce(lastMeteredMs);
         }
       }
-      return metered();
+      const stream = metered();
+      // A consumer that ends the stream before its first `next()` never runs
+      // the generator body, so its `finally` does not run either: release the
+      // caller's listener and end the provider session here.
+      const endBeforeStart = (): void => {
+        if (started) return;
+        detach();
+        controller.abort(new Error('transcription stream stopped'));
+      };
+      const ret = stream.return.bind(stream);
+      const thr = stream.throw.bind(stream);
+      stream.return = (value) => {
+        endBeforeStart();
+        return ret(value);
+      };
+      stream.throw = (err: unknown) => {
+        endBeforeStart();
+        return thr(err);
+      };
+      return stream;
     },
   };
 }
