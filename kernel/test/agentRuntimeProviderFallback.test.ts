@@ -386,3 +386,74 @@ describe('pinned primary unavailable (#1877)', () => {
     assert.match(text('fallback_unavailable', 'de'), /auch das Ersatzmodell ist nicht verfügbar/);
   });
 });
+
+// ── #2831 — which failures a same-provider fallback takes ──────────────────
+
+describe('same-provider fallback reasons (#2831)', () => {
+  /** The primary model fails with `kind`; the sibling model on the same wire answers. */
+  function sameWire(kind: 'auth' | 'rate_limit', seen: string[]): LlmProvider {
+    const err = Object.assign(new Error(`primary failed (${kind})`), { status: kind === 'auth' ? 401 : 429 });
+    const sibling = 'claude-sonnet-4-6';
+    return {
+      id: 'anthropic',
+      capabilities: CAPS,
+      complete: async (req: LlmRequest) => {
+        seen.push(req.model);
+        if (req.model !== sibling) throw err;
+        return answer('from sibling', sibling);
+      },
+      stream: (req: LlmRequest) => ({
+        async *[Symbol.asyncIterator]() {
+          seen.push(req.model);
+          if (req.model !== sibling) throw err;
+          yield { type: 'text_delta', text: 'from sibling' } as LlmStreamEvent;
+          yield { type: 'final', response: answer('from sibling', sibling) } as LlmStreamEvent;
+        },
+      }),
+      classifyError: () => ({ retryable: false, kind }),
+    } as unknown as LlmProvider;
+  }
+
+  function build(provider: LlmProvider): AgentRuntime {
+    return new AgentRuntime({
+      provider,
+      model: 'claude-opus-4-8',
+      maxTokens: 64,
+      maxToolIterations: 2,
+      domainTools: [],
+      nativeToolRegistry: new NativeToolRegistry(),
+      agentId: 'fb-same',
+      providerPool: {
+        get: async (id: string) => (id === 'anthropic' ? provider : undefined),
+        health: createProviderHealth({ now: () => 1_000 }),
+      },
+      fallbackRef: { provider: 'anthropic', model: 'claude-sonnet-4-6' },
+    } as never);
+  }
+
+  it('buffered: a rejected key does not hop to another model of the same provider', async () => {
+    const seen: string[] = [];
+    await assert.rejects(build(sameWire('auth', seen)).runTurn({ userMessage: 'hallo', sessionScope: 's-a' }), /stage model/);
+    assert.deepEqual(seen, ['claude-opus-4-8']);
+  });
+
+  it('streamed: a rejected key does not hop to another model of the same provider', async () => {
+    const seen: string[] = [];
+    let text = '';
+    try {
+      for await (const ev of build(sameWire('auth', seen)).chatStream({ userMessage: 'hallo', sessionScope: 's-b' })) {
+        if (ev.type === 'text_delta') text += ev.text;
+      }
+    } catch {
+      // the primary's failure propagates
+    }
+    assert.equal(text.includes('from sibling'), false);
+    assert.deepEqual(seen, ['claude-opus-4-8']);
+  });
+
+  it('buffered: a spent rate limit still hops to the sibling model', async () => {
+    const seen: string[] = [];
+    const result = await build(sameWire('rate_limit', seen)).runTurn({ userMessage: 'hallo', sessionScope: 's-c' });
+    assert.equal(result.answer, 'from sibling');
+  });
+});

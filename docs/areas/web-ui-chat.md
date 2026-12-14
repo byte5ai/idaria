@@ -12,13 +12,14 @@ pinned commit, kernel paths to `kernel/`. -->
 it shows on the session's own chat tab as a marker, and errors render inline in the turn. The stream store keeps at
 most 12 records (active plus recently ended); over capacity the oldest ended records go first, and an ended record is
 collected 5 minutes after it ends, so a marker is still there when the user comes back. A polite live region on the tab
-strip announces exactly what the marker shows, including records that had already ended when the strip mounted. Every
+strip announces when a background stream ends (`done` or `error`), including records that had already ended when
+the strip mounted; it does not announce a running stream. Every
 transition that changes the active session (select, create, close) runs the dismissal rule: close drops the session's
 record; the unread marker clears on select only, and select forgets only a `done` record (`error`, `aborted` and
 running records stay, because the recovery banner and the inline error read them and a running record drives the stop
 button and the composer lock), so a background error re-flags its tab after a view-and-leave. The marker states
 differ without colour: running shows the agent dot, done the word "ready", error a danger dot with a title and
-screen-reader text. Known deviation: see [#2919](https://github.com/byte5ai/idaria/issues/2919). Accepted by the maintainers: background-stream state is
+screen-reader text; an `aborted` record shows no marker. Accepted by the maintainers: background-stream state is
 visible only on the chat page (the floating chat bubble shows only the active session's running state); stopping a
 background stream takes an extra click (open the tab, then stop).
 *Source: ADR 0006.*

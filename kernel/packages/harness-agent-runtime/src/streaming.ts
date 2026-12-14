@@ -68,6 +68,19 @@ export function isProviderWideFailure(reason: string): boolean {
   return reason !== 'model_not_found';
 }
 
+/** #2831 — the reasons a same-provider fallback of the agent runtime takes. */
+const SAME_PROVIDER_FALLBACK_REASONS: ReadonlySet<string> = new Set(['model_not_found', 'rate_limit', 'overloaded']);
+
+/**
+ * #2831 — the agent runtime's filter for a fallback on the SAME provider: an
+ * unknown model, or a model that stays rate-limited or overloaded after the
+ * retry budget (another model may have its own capacity). A rejected key or
+ * an unreachable endpoint would fail the second model just the same.
+ */
+export function acceptsSameProviderFallback(reason: string): boolean {
+  return SAME_PROVIDER_FALLBACK_REASONS.has(reason);
+}
+
 export function fallbackReasonFor(
   provider: Pick<LlmProvider, 'classifyError'>,
   err: unknown,
@@ -407,7 +420,13 @@ function recordResponseUsage(response: LlmResponse, providerId: string, source: 
 export async function completeWithFallback(args: {
   provider: LlmProvider;
   request: LlmRequest;
-  fallback?: { provider: LlmProvider; request: LlmRequest; health?: ProviderHealth };
+  fallback?: {
+    provider: LlmProvider;
+    request: LlmRequest;
+    health?: ProviderHealth;
+    /** See {@link StreamFallback.accepts}. */
+    accepts?: (reason: string) => boolean;
+  };
   streamLabel: string;
 }): Promise<{ response: LlmResponse; fallbackUsed?: { providerId: string; model: string; reason: string } }> {
   const { fallback, streamLabel } = args;
@@ -429,7 +448,7 @@ export async function completeWithFallback(args: {
     // The SDK has already spent its retry budget by the time `complete`
     // throws, so a rate-limit/overload here counts as "retries exhausted".
     const reason = fallback ? fallbackReasonFor(args.provider, err, MAX_STREAM_ATTEMPTS) : undefined;
-    if (!fallback || reason === undefined) throw err;
+    if (!fallback || reason === undefined || !(fallback.accepts?.(reason) ?? true)) throw err;
     if (isProviderWideFailure(reason)) fallback.health?.markFailed(args.provider.id, reason);
     console.warn(
       `[${streamLabel}] provider '${args.provider.id}' failed (${reason}) — completing on fallback '${fallback.provider.id}':`,

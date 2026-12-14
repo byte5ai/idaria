@@ -822,7 +822,10 @@ This keeps the supply chain explicit:
   switched on only with an explicit confirmation and is written to the admin
   audit (`mcp_server.sign_in_mode_change`, ADR-0208). Reading a server's OAuth
   status never registers a client at the provider; an automatically acquired
-  client and its vault secret are removed with the last server of its issuer.
+  client and its vault secret are removed with the last server of its issuer,
+  best effort (a failed issuer lookup skips it; a failed vault delete leaves the secret);
+  an administrator-entered (manual) OAuth client and its secret are kept (MCP-28, accepted by the
+  owner on 2026-12-14). An explicit admin action to delete a manual client is follow-up work.
   Binary MCP content never reaches a model as base64 text, and a result the
   shield does not intern is capped at the shield's intern size (ADR-0207).
   Conductor human steps treat an absent or malformed response as approval
@@ -8691,7 +8694,9 @@ plugin now lives in its own repository (`byte5ai/idaria-ui-support`) and is
 installed from the Hub or as a ZIP, so nothing reserves the id any more. The
 mirror therefore runs only when the installed registry holds the id: keys are
 never pre-seeded into the scope of a plugin the administrator has not installed.
-The built-in `@idaria/fast-path` target is unchanged.
+The built-in `@idaria/fast-path` target is unchanged. Since #2787 `ctx.llm` does
+not read these copies: a plugin's `ctx.llm` on a provider other than the Anthropic
+default is served from the kernel's provider pool, never from the plugin's vault.
 
 Residual: the mirror runs at boot, so a freshly installed canvas plugin gets its
 keys on the next restart, and whoever the administrator installs under that id
