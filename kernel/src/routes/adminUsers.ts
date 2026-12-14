@@ -213,8 +213,6 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       }
     }
 
-    // A patch that names only values the account already has is not an
-    // update: nothing is written, no follow-up runs and no row claims one.
     // Decided from the row read above, so this request never takes credit for
     // a change another request made in between.
     if (!patchChangesUser(before, patch)) {
@@ -225,8 +223,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
 
     // Disabling ends the user's sessions now, not at their next renewal, and
     // moves the version so a later re-enable cannot revive an old cookie.
-    // Re-enabling and renaming leave sessions alone, and so does a status the
-    // account already has.
+    // Re-enabling and renaming leave sessions alone.
     const revokes = statusChanges && patch.status === 'disabled';
     const updated = await deps.userStore.update(
       id,
@@ -401,10 +398,6 @@ function toPublicUser(u: UserRecord): PublicUser {
   };
 }
 
-/**
- * Whether the patch names a value the account does not already have.
- * Only then does the route write, run its follow-ups and record `user.update`.
- */
 function patchChangesUser(before: UserRecord, patch: UserPatch): boolean {
   return (
     (patch.displayName !== undefined && patch.displayName !== before.displayName) ||
