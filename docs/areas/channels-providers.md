@@ -59,16 +59,21 @@ administrators read codes, not the platform's words (the log has them); the shap
 Microsoft 365 connector); the kernel makes no Graph or ARM call itself. `agent_teams_identities` holds one row per agent
 (globally unique `bot_slug`, `state` checked against `pending`, `app_registered`, `bot_created`, `package_built`,
 `catalog_uploaded`, `installed`, `failed`) and no secret: the bot password stays in the connector's vault, referred to as
-`teams_bot_password:<appId>`, and the accessor strips cleartext-looking fields a provider returns. The messaging endpoint
-is `https://<TEAMS_PUBLIC_BASE_URL ?? PUBLIC_BASE_URL>/api/teams/<botSlug>/messages`; a non-https or malformed base, or a
-slug that reshapes the path, is refused. `POST /api/v1/admin/agents/:slug/teams-identity` checks the body and the agent
+`teams_bot_password:<appId>`, and the accessor strips top-level `secretText` and `clientSecret` from a
+`createAppRegistration` result (nothing else). The messaging endpoint is the base `TEAMS_PUBLIC_BASE_URL ?? PUBLIC_BASE_URL`
+(trailing slashes trimmed) plus `/api/teams/<botSlug>/messages`; a non-https or malformed base, one with credentials, query
+or fragment, or a slug that reshapes the path, is refused. `POST /api/v1/admin/agents/:slug/teams-identity` checks the body and the agent
 first (400, `404 not_found`), then answers `503 teams_provisioner_unavailable` without the connector; a different target
-than an installed or running one is `409 team_install_conflict`, a taken slug `409 bot_slug_taken`; else `202 { ok, agent,
+than a running one, or than an installed one when no installs store (migration 0051) is bound, is `409
+team_install_conflict` (with the store, a second team gets its own row), a taken slug `409 bot_slug_taken`; else `202 { ok, agent,
 team_id, target_kind, bot_slug, state, running }` (`running` true only when the runner holds a run). `GET …` answers `404
 teams_identity_not_found` without a row. One run per agent: an enqueue for the same target joins it, for another target
-is `rejected`. `ConsentMissingError` is terminal (`failed`, missing scopes recorded); `ArmNotConfiguredError` keeps
-`app_registered` with the missing setup fields; throttling and a missing connector retry with backoff; other errors retry
-boundedly, then `failed`. At boot, rows neither `installed` nor `failed` with a team target resume (never for a deleted
+is `rejected`. Terminal on the first attempt (`failed`): `ConsentMissingError` (missing scopes recorded), a taken bot
+handle, a retired bot app id, a refused device-code flow, any other deterministic 4xx. A missing, expired or unconsented
+delegated sign-in parks the run (`halted`, state kept); `ArmNotConfiguredError` keeps `app_registered` with the missing
+setup fields. A 403 on a just-created app registration and a reasonless install 4xx after the catalog upload wait boundedly
+for replication; throttling and a missing connector retry with backoff and keep the state when exhausted; other errors
+retry boundedly, then `failed`. At boot, rows neither `installed` nor `failed` with a team target resume (never for a deleted
 agent). A half install (the install reports `already-existed` where this process's install failed) is removed once per run
 and installed again, retried while Graph still lists it; without the connector's uninstall methods it stays `installed`
 with a log line.
@@ -77,12 +82,13 @@ Tested by: `test/agentTeamsIdentityStore.pg.test.ts` › the CHECK constraint en
 *Source: ADR 0134.*
 
 <a id="chn-43"></a>**CHN-43** — A provisioning failure is written as `last_error` (an English sentence) together with
-`error_code` and `error_detail` (JSONB) in one update; every clear empties all three. `error_code` is the closed
+`error_code` and `error_detail` (JSONB) in one update, and the store's clear empties all three; an older build after a
+rollback writes and clears `last_error` alone, which the seal below catches. `error_code` is the closed
 `TeamsProvisioningErrorCode` union, deliberately without a database `CHECK`; `error_detail` always carries
-`sentenceSha256` of the sentence it was written with. `GET …/teams-identity` answers `last_error_detail` `{ code, scopes?,
-fields?, retryAfterSeconds?, adminConsentUrl?, reason?, raw }`: a known code whose seal matches the current sentence is read
+`sentenceSha256` of the sentence it was written with. `GET …/teams-identity` answers `identity.last_error_detail`, `null`
+without `last_error`, else `{ code, scopes?, fields?, retryAfterSeconds?, adminConsentUrl?, reason?, raw }`: a known code whose seal matches the current sentence is read
 from the columns and validated (consent URL absolute https only, lists of strings only, retry-after finite ≥ 0); anything
-else (no code, an unknown code, a seal that does not match) is classified from the sentence. Nobody parses `last_error`;
-the UI renders from `code` and its arguments.
+else (no code, an unknown code, a seal that does not match) is classified from the sentence. The UI never parses `last_error`;
+it renders from `code` and its arguments.
 Tested by: `test/agentTeamsIdentityStore.pg.test.ts` › a coded write never stores a NULL error_detail — the seal is always there (#897) · an older build rewriting last_error alone leaves a code that no reader trusts (#897)
 *Source: ADR 0134.*

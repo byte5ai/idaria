@@ -94,8 +94,9 @@ agent's bot with status. `PUT …/bots/:channelType` `{ credentials }` answers `
 `409 preview_draft_agent` (the draft agent of a builder preview), `422 invalid_credentials`, `502 unreachable`, `502
 invalid_key` (unusable key from the plugin), `503 agent_bots_unavailable`. A plugin refusal keeps only the codes
 `invalid_credentials`, `invalid_input`, `already_in_use`, `unreachable` (anything else is `unreachable`); its text is scrubbed
-of the entered credentials (also URL-encoded) and bounded ([CHN-19](channels-providers.md#chn-19)). A refused `PUT` other
-than `invalid_input` is audited `agent.bot.set` with the code only; `agent.bot.set` otherwise records the routing key,
+of each entered credential of 4+ characters (also URL-encoded) and bounded ([CHN-19](channels-providers.md#chn-19)). A
+`PUT` the service refuses other than `invalid_input` is audited `agent.bot.set` with the code only (the route's own
+refusals, `preview_draft_agent`, an invalid channel type, an unknown agent, are not); `agent.bot.set` otherwise records the routing key,
 `agent.bot.delete` the channel type, key and `released`, never a credential; a release error is logged by its class only. A bot provisioned but not stored is released unless an
 agent owns it now. `DELETE …/bots/:channelType` stops the bot first (`502 unreachable`, nothing removed, when the plugin
 cannot), then removes the row; `released: false` when the plugin was inactive (it may still hold the token; the administrator
@@ -119,7 +120,7 @@ unknown type with the same 400. Without the catalog wiring nothing is checked.
 through as `asChannelKey` on the routine delivery reference and posts a proactive send through that bot, with
 `speaker`. `ownBotRefusal`: a reference naming a bot is delivered only while that bot is the agent's own on that channel;
 the trigger gate drops it before any model turn (`bot_no_longer_agents`) and at send; the routine runner refuses before the
-turn and pauses the routine (also on "run now"). A reference without a bot (shared bot, Teams, web) is never refused
+turn and pauses the routine (also on "run now"; a failed pause is logged, the cron stays and the next fire tries again). A reference without a bot (shared bot, Teams, web) is never refused
 here. A hook whose delivery reference names a bot hears only events with that `receivedByChannelKey`; an event whose author
 is the receiving bot counts as no chat activity, and an agent's hooks ignore events its own bot wrote. A turn with
 `conductorBinding: false` (groups, agent bots) binds no Conductor reminder target. `publishProactiveSend` returns a disposer that removes only its own sender.
@@ -153,7 +154,8 @@ channel type, the first to activate holds it until it deactivates.
 registry key (`canvasChatAgent`, never `…@1`), resolved per turn; without it the turn goes to `chatAgent` and per-binding
 routing. Addressing by `metadata.agentId` comes first ([AGT-157](agent-model-runtime-agent.md#agt-157)). A bound agent whose
 text is no `/agent` command goes to the named service inside that agent's `agent_turn` execution context and envelope
-(`agentEnvelope@1`), with `locale` and the sender kept for its consultations; `/agent` stays with the management layer. An explicit
+(`agentEnvelope@1`), with `locale` and the sender kept for its consultations; without that service the agent's own chat agent takes the text
+turn; `/agent` stays with the management layer. An explicit
 `dispatch_service` is never re-routed by the binding resolver. A structured canvas turn (an action, no text)
 never runs as a model turn at an agent: without the channel's service it is refused (`error` `canvas_helper_unavailable`).
 `canvasSessionId`, `action`, `canvasRefresh` and `canvasState` pass from the turn metadata into `ChatTurnInput`; classic
