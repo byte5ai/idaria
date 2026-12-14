@@ -4,9 +4,23 @@
 `packages/harness-agent-runtime/src`. The image and Compose halves of the stdio rules are in the deployment spec. -->
 
 **Code:** `src/services/{mcpStaticHeaders,mcpConfigService,mcpStdioConfigSchema,mcpOutboundHostGuard,mcpStdioIsolationProbe,mcpSourceClient}.ts`,
-`src/routes/agentBuilder.ts`, `orch/mcp/stdioIsolation.ts`, `src/config.ts`
+`src/routes/{agentBuilder,mcpServerInput}.ts`, `src/agents/helperToolHydration.ts`, `orch/mcp/stdioIsolation.ts`, `src/config.ts`
 **Decisions:** [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust,
 [ADR-0473](../adr/0473-an-administrators-yes-to-a-risk-is-an-acknowledgement-in-code.md) acknowledgement in code
+
+## Route input
+
+<a id="mcp-51"></a>**MCP-51** — The administrator MCP routes check input before anything is stored
+(`src/routes/mcpServerInput.ts`). `POST /api/v1/admin/mcp-servers` answers `400 invalid_mcp_server` with `code`:
+`name_required`, `name_too_long` (trimmed name over 120 characters), `invalid_transport` (not `stdio`, `http` or
+`sse`), `invalid_status` (not `enabled` or `disabled`; default `enabled`), `endpoint_required`, `endpoint_invalid` (an
+`http`/`sse` endpoint that is no http(s) URL with a host once its `{placeholder}` segments are filled). An MCP source
+takes the same name check (`invalid_mcp_source`) and needs an http(s) URL (`400 invalid_source`, `url_invalid`). A
+taken name is `409` with `code: name_taken` (`mcp_server_exists` for a server, also on import from a source or the
+catalog; `invalid_source` for a source). Under `/mcp-servers/…` and `/mcp-sources/…` a first path segment that is
+neither a UUID nor a literal route (`rescan-all`, `from-source`, `from-catalog`) is
+`404 { error: 'mcp_not_found', code: 'not_found' }` before any handler.
+*Source: #1955 (no ADR).*
 
 ## Static headers and secret config
 
@@ -56,6 +70,18 @@ source and actor, never the command line. Accepted by the maintainers: redirects
 transports' same-origin default is not an idaria control).
 *Source: ADR 0139; ADR 0211; ADR 0108.*
 
+<a id="mcp-52"></a>**MCP-52** — How the administrator outbound rule ([AUT-11](auth.md#aut-11)) and the connect guard
+answer. On save only `blocked_host` is refused (`400 mcp_endpoint_refused` for a server endpoint, `400 invalid_source`
+for a source URL, both `code: blocked_host`); an endpoint still holding `{placeholder}` segments is checked once filled,
+at connect. The connect guard runs before anything is dialled or spawned on Discover, Re-scan all, the periodic
+re-scan, runtime tool calls and plugin `ctx.mcp` calls. Discover answers its refusals as
+`502 { error: 'mcp_discover_failed', code }` (`blocked_host`, `stdio_disabled`, `stdio_isolation_unavailable`,
+`config_env_unavailable`) without the OAuth fallback; `GET …/auth-status` and `POST …/authorize` refuse a blocked host
+with `502 mcp_endpoint_refused` (`blocked_host`) before fetching OAuth metadata; a failed source fetch answers
+`502 mcp_source_unreachable` with the source error's `code`. A re-scan records a refusal as that server's failure and
+goes on with the others.
+*Source: ADR 0108; ADR 0139.*
+
 ## stdio servers
 
 <a id="mcp-18"></a>**MCP-18** — Trust: with `MCP_STDIO_RUN_AS` unset (from-source run, or an administrator who
@@ -96,6 +122,15 @@ retire grace of [MCP-2](mcp.md#mcp-2); without `/proc` only the signal path appl
 positional (`"$@"`); the shell re-parses nothing. Accepted: one extra `sh` process (and a polling subshell on Linux)
 per stdio child.
 *Source: ADR 0270; ADR 0317.*
+
+<a id="mcp-62"></a>**MCP-62** — A stdio command line is split into arguments first, and non-secret config values are
+substituted into each argument afterwards (`stdioArgvFromRow` → `McpServerConfig.argv`): a value with spaces, quotes
+or shell characters stays one argument and cannot add, remove or split arguments, an argument only the substitution
+left empty is dropped, and the transport spawns `argv` without splitting again. A value in its own argument is still
+read by the server as what it says (a leading `-` is an option). Secret values are passed only as environment
+variables, never in `argv`. When the config environment cannot be resolved (a Vault or database error) no process is
+started (`config_env_unavailable`); a child already running keeps its environment.
+*Source: ADR 0211; ADR 0402.*
 
 <a id="mcp-21"></a>**MCP-21** — A key of a stdio config field is a portable variable name `[A-Za-z_][A-Za-z0-9_]*`
 (either case, at most 128 characters) or a `{placeholder}` of the command line; at most 50 fields, no duplicates,

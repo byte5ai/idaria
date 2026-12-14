@@ -96,6 +96,14 @@ the agents' tool surface. Accepted by the owner: a `plugin_only` server cannot s
 wants both lifts the mark for the whole server or connects the service a second time.
 *Source: ADR 0418.*
 
+<a id="mcp-60"></a>**MCP-60** — `PUT /api/v1/admin/plugin-mcp-grants` writes only a server-wide plugin grant on an
+open server: a `plugin_only` server is `409 mcp_server_plugin_only`, a grant that already names tools
+`409 plugin_grant_has_tool_list` (both `code: use_plugin_grants`); named tools go through the plugin's consent route
+([PLG-88](plugin-platform-scopes.md#plg-88)). The `409 mcp_server_has_other_holders` of MCP-46 carries `agents[]`
+(slugs), `workflows[{ slug, name }]`, `helperGrants` and `skillBindings` (counts) and `serverWidePluginGrants[]`
+(plugin ids). The server list carries `catalogId` and `pluginOnly` per server.
+*Source: ADR 0418.*
+
 <a id="mcp-50"></a>**MCP-50** — Where MCP servers are looked up is an MCP source in code: table `mcp_sources`,
 column `mcp_servers.mcp_source_id` (not `source_id`: `mcp_servers.source` is the origin of the row), field
 `mcpSourceId`, `mcpSourceClient`, routes `/api/v1/admin/mcp-sources` and `/mcp-servers/from-source`, codes
