@@ -82,7 +82,6 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'test/sourceRenameMigration.pg.test.ts': 'seeds registry-shaped rows for migration 0159',
   'test/pluginSourceStoredNames.test.ts': 'seeds old-shaped stored names',
   'test/pluginSourceVocabularyGuard.test.ts': 'this guard',
-  'test/rebrand/migrateInstance.pg.test.ts': 'seeds an instance of the time before the rebrand, which holds the list under the old settings key',
   // False friends.
   'test/turnDateFallback2379.test.ts': '`mcpRegistry` is a local McpToolRegistry fixture',
   'packages/harness-agent-runtime/src/registry/applyDiff.ts': '`[registry]` is the log prefix of the agent registry',

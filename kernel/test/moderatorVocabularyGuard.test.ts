@@ -29,8 +29,7 @@ const GUARD: WordGuard = {
   word: /facilitat/i,
   frozen: [
     // Frozen name: the plugin id and what is derived from it (npm name,
-    // repository, schema `plg_idaria_agent_facilitator`, its two roles), also
-    // under the former brand in the fixtures of the instance migration.
+    // repository, schema `plg_idaria_agent_facilitator`, its two roles).
     /agent[-_]facilitator/g,
     // Frozen name: the audit action of rows the removed Conductor lens wrote.
     /conductor\.facilitation_terminate/g,
