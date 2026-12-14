@@ -100,7 +100,9 @@ export interface BulkPromotionService {
    * #2295 (1.109.0) — let a retired turn be promoted again (administrator act).
    * `not_found` when no retired turn has this id; `no_person_owner` when the
    * turn has no person to own an entry (ADR-0190, #1864: it would only be
-   * retired again). Optional.
+   * retired again); `reason_not_liftable` when the stored reason is neither
+   * `memory_deleted` nor `discretion` (#2874, ADR-0263: `hygiene`, a missing
+   * reason or any other stays retired). Optional.
    */
   unretire?(turnId: string): Promise<UnretireOutcome>;
 }
@@ -115,7 +117,7 @@ export interface RetiredTurn {
   readonly agentSlug?: string;
 }
 
-export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner';
+export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner' | 'reason_not_liftable';
 
 export const BULK_PROMOTION_SERVICE_NAME = 'bulkPromotion';
 export const BULK_PROMOTION_CAPABILITY = 'bulkPromotion@1';

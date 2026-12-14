@@ -49,6 +49,7 @@ import {
   promoteTurnIfSignificant,
   retireTurnFromPromotion,
   type PromoteTurnResult,
+  type PromotionRetiredReason,
 } from './promotion.js';
 
 export interface BulkPromotionDeps {
@@ -73,6 +74,8 @@ export interface BulkPromotionDeps {
 }
 
 const HARD_CAP = 1000;
+/** #2874 / ADR-0263 — the retirement reasons an administrator may lift. */
+const LIFTABLE_RETIRED_REASONS: ReadonlySet<string> = new Set<PromotionRetiredReason>(['memory_deleted', 'discretion']);
 const DEFAULT_LIMIT = 100;
 const DEFAULT_THRESHOLD = 0.7;
 
@@ -421,10 +424,14 @@ export function createBulkPromotionService(
   /**
    * #2295 — drop the retirement mark so the turn is a candidate again. A
    * turn no person owns stays retired: it would only be retired again.
+   * #2874 / ADR-0263 — only a `memory_deleted` or `discretion` retirement is
+   * liftable; any other stored reason (`hygiene`, none) stays, whatever the
+   * caller sends.
    */
   async function unretire(turnId: string): Promise<UnretireOutcome> {
-    const found = await deps.pool.query<{ person: boolean }>(
-      `SELECT (t.user_id ${IDARIA_USER_ID_SQL}) AS person
+    const found = await deps.pool.query<{ person: boolean; reason: string | null }>(
+      `SELECT (t.user_id ${IDARIA_USER_ID_SQL}) AS person,
+              t.properties->'${PROMOTION_RETIRED_PROP}'->>'reason' AS reason
          FROM graph_nodes t
         WHERE t.tenant_id = $1 AND t.external_id = $2 AND t.type = 'Turn'
           AND t.properties ? '${PROMOTION_RETIRED_PROP}'`,
@@ -433,6 +440,7 @@ export function createBulkPromotionService(
     const row = found.rows[0];
     if (!row) return 'not_found';
     if (!row.person) return 'no_person_owner';
+    if (row.reason === null || !LIFTABLE_RETIRED_REASONS.has(row.reason)) return 'reason_not_liftable';
     await deps.pool.query(
       `UPDATE graph_nodes
           SET properties = properties - '${PROMOTION_RETIRED_PROP}'
