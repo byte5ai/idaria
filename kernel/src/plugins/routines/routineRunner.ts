@@ -52,6 +52,7 @@ import {
   timeoutSignal,
 } from './routineRunControl.js';
 import { WEB_ROUTINE_CHANNEL } from './webChatProactiveSender.js';
+import type { Transaction } from '../../platform/transaction.js';
 
 /**
  * Structural subset of `JobScheduler` the runner depends on. Typed as a
@@ -226,6 +227,12 @@ function routineTurnScope(routine: Routine): {
     mcpUnattended: true,
     ...(routine.mcpUserKey ? { mcpUserKey: routine.mcpUserKey } : {}),
   };
+}
+
+/** ADR 0481 — run an in-memory effect after the step's commit, or now. */
+function afterCommit(tx: Transaction | undefined, effect: () => void): void {
+  if (tx) tx.afterCommit(effect);
+  else effect();
 }
 
 function ownerFilter(scope: RoutineActorScope): RoutineOwner | undefined {
@@ -795,49 +802,60 @@ export class RoutineRunner {
     return this.store.listForUser(tenant, userId);
   }
 
-  async pauseRoutine(id: string, scope: RoutineActorScope): Promise<Routine> {
+  /** Handed a step's `tx` (ADR 0481), the row joins it and the scheduler
+   *  and the run in flight are touched only after the commit. */
+  async pauseRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<Routine> {
     const updated = await this.store.setStatus(
       id,
       'paused',
       ownerFilter(scope),
+      tx,
     );
     // A scoped miss and a genuinely missing id both land here, and both
     // raise the same error: telling a caller "exists, but not yours" would
     // confirm the id.
     if (!updated) throw new RoutineNotFoundError(id);
-    this.unregisterFromScheduler(id);
-    // #1746 — a run in flight stops at its next step and delivers nothing.
-    this.inFlight.cancel(id, 'paused');
+    afterCommit(tx, () => {
+      this.unregisterFromScheduler(id);
+      // #1746 — a run in flight stops at its next step and delivers nothing.
+      this.inFlight.cancel(id, 'paused');
+    });
     return updated;
   }
 
-  async resumeRoutine(id: string, scope: RoutineActorScope): Promise<Routine> {
+  /** Handed a step's `tx` (ADR 0481), status and deadline join it and the
+   *  routine is scheduled only after the commit. */
+  async resumeRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<Routine> {
     // #1746 — resuming a routine that is already active and armed changes
     // nothing: re-registering would settle and re-create its trigger under a
     // run that is in flight.
-    const before = await this.store.get(id);
+    const before = await this.store.get(id, tx, true);
     const alreadyRunning = before?.status === 'active' && this.disposers.has(id);
     let updated = await this.store.setStatus(
       id,
       'active',
       ownerFilter(scope),
+      tx,
     );
     if (!updated) throw new RoutineNotFoundError(id);
     if (alreadyRunning && !(updated.until && updated.until.getTime() <= Date.now())) return updated;
     // #2082 — resuming a routine past its deadline is its owner's choice to
     // go on: a new period starts when it is scheduled.
     if (updated.until && updated.until.getTime() <= Date.now()) {
-      updated = (await this.store.setUntil(id, null)) ?? updated;
+      updated = (await this.store.setUntil(id, null, tx)) ?? updated;
     }
-    if (!this.senders.get(updated.channel)) {
-      // Resume the row but report the misconfiguration; trigger will
-      // record an error each time it fires until a sender exists.
-      this.log(
-        `[routines/runner] resumed routine ${id} but no sender for channel '${updated.channel}'`,
-      );
-    }
-    this.registerInScheduler(updated);
-    return updated;
+    const resumed = updated;
+    afterCommit(tx, () => {
+      if (!this.senders.get(resumed.channel)) {
+        // Resume the row but report the misconfiguration; trigger will
+        // record an error each time it fires until a sender exists.
+        this.log(
+          `[routines/runner] resumed routine ${id} but no sender for channel '${resumed.channel}'`,
+        );
+      }
+      this.registerInScheduler(resumed);
+    });
+    return resumed;
   }
 
   /**
@@ -862,16 +880,26 @@ export class RoutineRunner {
    * while the row survived: the routine then looked active in `list` and
    * never fired again, which is harder to notice than a deleted row.
    */
-  async deleteRoutine(id: string, scope: RoutineActorScope): Promise<boolean> {
-    const deleted = await this.store.delete(id, ownerFilter(scope));
-    if (deleted) {
-      this.unregisterFromScheduler(id);
-      // #1746 — the run in flight stops spending; its history row goes with
-      // the routine (`routine_runs` cascades), like the rest of its history.
-      this.inFlight.cancel(id, 'deleted');
-      await this.removeTranscripts(id);
+  async deleteRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<boolean> {
+    const deleted = await this.store.delete(id, ownerFilter(scope), tx);
+    if (!deleted) return false;
+    // ADR 0481 — inside a step the scheduler, the run in flight and the
+    // transcripts are touched only after the commit; the transcript purge
+    // then runs on its own (it logs its failure).
+    if (tx) {
+      tx.afterCommit(() => {
+        this.unregisterFromScheduler(id);
+        this.inFlight.cancel(id, 'deleted');
+        void this.removeTranscripts(id);
+      });
+      return true;
     }
-    return deleted;
+    this.unregisterFromScheduler(id);
+    // #1746 — the run in flight stops spending; its history row goes with
+    // the routine (`routine_runs` cascades), like the rest of its history.
+    this.inFlight.cancel(id, 'deleted');
+    await this.removeTranscripts(id);
+    return true;
   }
 
   /**

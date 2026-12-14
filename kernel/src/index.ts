@@ -8397,6 +8397,8 @@ async function main(): Promise<void> {
         runsStore: routinesHandle.runsStore,
         runner: routinesHandle.runner,
         ...(adminAudit ? { audit: adminAudit } : {}),
+        // ADR 0481 — a routine change commits with its audit row.
+        ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
         log: (msg) => console.log(msg),
       }),
     );
