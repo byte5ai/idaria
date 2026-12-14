@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 /**
  * Tiny key→JSON KV that survives a process restart but is not scoped to
  * any single agent. The per-agent SecretVault is the wrong shape for
@@ -26,8 +28,9 @@ export class PlatformSettingsStore {
     return row ? (row.value as T) : null;
   }
 
-  async set(key: string, value: unknown): Promise<void> {
-    await this.pool.query(
+  /** Handed the step's `tx`, the write commits or rolls back with it (ADR 0481). */
+  async set(key: string, value: unknown, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO platform_settings (key, value, updated_at)
        VALUES ($1, $2::jsonb, NOW())
        ON CONFLICT (key) DO UPDATE SET

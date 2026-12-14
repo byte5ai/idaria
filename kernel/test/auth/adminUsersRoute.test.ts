@@ -18,6 +18,7 @@ import type {
   UserStore,
 } from '../../src/auth/userStore.js';
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
+import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { signIn } from '../_helpers/requestIdentity.js';
 
@@ -117,6 +118,8 @@ class InMemoryUserStore {
 
 class InMemoryAuditLog {
   entries: AuditEntry[] = [];
+  /** ADR 0481 — make the next write fail, as a failed INSERT would. */
+  failNext = false;
   async record(input: {
     actor: { id?: string; email?: string };
     action: string;
@@ -124,6 +127,10 @@ class InMemoryAuditLog {
     before?: unknown;
     after?: unknown;
   }): Promise<void> {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error('admin_audit insert blocked');
+    }
     this.entries.push({
       id: `audit-${this.entries.length + 1}`,
       actorId: input.actor.id ?? null,
@@ -170,6 +177,15 @@ describe('/api/v1/admin/users router', () => {
     announced = [];
     clearedAccounts = [];
     forgottenAccounts = [];
+    // Rolls the user rows and the audit rows back when a step throws (ADR 0481).
+    const transaction = inMemoryTransaction(() => {
+      const rows = [...store.rows];
+      const entries = audit.entries.length;
+      return () => {
+        store.rows = rows;
+        audit.entries.length = entries;
+      };
+    });
 
     // Pre-seed an existing local admin so list/edit/delete tests have a
     // target without exercising create-side every time.
@@ -196,6 +212,7 @@ describe('/api/v1/admin/users router', () => {
       createAdminUsersRouter({
         userStore: store as unknown as UserStore,
         audit: audit as unknown as AdminAuditLog,
+        transaction,
         passwordPolicy: createPasswordPolicy({
           mode: 'strict',
           commonPasswords: commonPasswordsOf(['correcthorsebatterystaple']),
@@ -207,6 +224,7 @@ describe('/api/v1/admin/users router', () => {
       createAdminUsersRouter({
         userStore: store as unknown as UserStore,
         audit: audit as unknown as AdminAuditLog,
+        transaction,
         passwordPolicy: relaxedPasswordPolicy(),
         sessions: {
           announce: (who) => {
@@ -585,7 +603,7 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(res.status, 204);
     assert.equal(store.rows.find((r) => r.id === other.id), undefined);
     assert.equal(audit.entries.at(-1)?.action, 'user.delete');
-    assert.deepEqual(audit.entries.at(-1)?.after, { routines_deleted: 2 }, '#1765 — its routines went with it');
+    assert.deepEqual(audit.entries.at(-1)?.after, { routines_owned: 2 }, '#1765 — the row names the routines that go with it');
     assert.equal(routinesByUser.has(other.id), false);
     // No bump possible (the row is gone) — its absence revokes; still announced.
     assert.deepEqual(announced.slice(announcedBefore), [
@@ -593,7 +611,7 @@ describe('/api/v1/admin/users router', () => {
     ]);
     assert.equal(forgottenAccounts.at(-1), 'local:new@example.com', 'its device cookies with it');
   });
-  it('DELETE /:id reports a failed routine cleanup instead of zero (#1765)', async () => {
+  it('DELETE /:id records an unknown routine count as unknown, not zero (#1765)', async () => {
     setSession(adminSession());
     const doomed = await store.create({
       email: 'doomed@example.com',
@@ -610,8 +628,111 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(preview.routine_count, null, 'an unknown count is not reported as zero');
     const res = await fetch(`${baseUrl}/api/v1/admin/users/${doomed.id}`, { method: 'DELETE' });
     assert.equal(res.status, 204);
-    assert.deepEqual(audit.entries.at(-1)?.after, { routines_deleted: 0, routines_delete_failed: true });
+    assert.equal(store.rows.some((r) => r.id === doomed.id), false, 'the account is gone regardless');
+    assert.deepEqual(audit.entries.at(-1)?.after, { routines_owned: null });
     routinesFailFor.delete(doomed.id);
+  });
+
+  // ── ADR 0481 / #2998 — a change and its audit row, together or not at all ──
+  describe('when the audit row cannot be written', () => {
+    function counters(): { announced: number; cleared: number; forgotten: number; rows: number } {
+      return {
+        announced: announced.length,
+        cleared: clearedAccounts.length,
+        forgotten: forgottenAccounts.length,
+        rows: audit.entries.length,
+      };
+    }
+    function assertNoFollowUps(before: ReturnType<typeof counters>): void {
+      const now = counters();
+      assert.equal(now.rows, before.rows, 'no audit row');
+      assert.equal(now.announced, before.announced, 'no session announced as ended');
+      assert.equal(now.cleared, before.cleared, 'no sign-in backoff cleared');
+      assert.equal(now.forgotten, before.forgotten, 'no device cookies forgotten');
+    }
+    async function seed(email: string): Promise<UserRecord> {
+      return store.create({
+        email,
+        provider: LOCAL_PROVIDER_ID,
+        providerUserId: email,
+        passwordHash: await hashPassword('seed-pass-9'),
+        displayName: email,
+        role: 'admin',
+      });
+    }
+
+    it('POST / answers 500, creates no account, and the retry succeeds', async () => {
+      setSession(adminSession());
+      const before = counters();
+      audit.failNext = true;
+      const body = JSON.stringify({ email: 'audit-fail@example.com', password: 'a-long-enough-pass-1' });
+      const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      assert.equal(res.status, 500);
+      assert.equal(store.rows.some((r) => r.email === 'audit-fail@example.com'), false, 'the account rolled back');
+      assertNoFollowUps(before);
+      const retry = await fetch(`${baseUrl}/api/v1/admin/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      assert.equal(retry.status, 201, 'the retry is not refused as email_in_use');
+      assert.equal(audit.entries.at(-1)?.action, 'user.create');
+    });
+
+    it('PATCH /:id answers 500 and leaves the account as it was', async () => {
+      setSession(adminSession());
+      const target = await seed('audit-patch@example.com');
+      const before = counters();
+      audit.failNext = true;
+      const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'disabled', display_name: 'Renamed' }),
+      });
+      assert.equal(res.status, 500);
+      const row = store.rows.find((r) => r.id === target.id)!;
+      assert.equal(row.status, 'active');
+      assert.equal(row.displayName, 'audit-patch@example.com');
+      assert.equal(row.sessionVersion, target.sessionVersion, 'its sessions were not ended');
+      assertNoFollowUps(before);
+    });
+
+    it('POST /:id/reset-password answers 500 and keeps the old password and sessions', async () => {
+      setSession(adminSession());
+      const target = await seed('audit-reset@example.com');
+      const before = counters();
+      audit.failNext = true;
+      const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}/reset-password`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: 'another-long-pass-2' }),
+      });
+      assert.equal(res.status, 500);
+      const row = store.rows.find((r) => r.id === target.id)!;
+      assert.equal(row.sessionVersion, target.sessionVersion, 'its sessions were not ended');
+      assert.equal(row, target, 'the stored row is the one before the reset');
+      assertNoFollowUps(before);
+    });
+
+    it('DELETE /:id answers 500, keeps the account and its routines, and the retry succeeds', async () => {
+      setSession(adminSession());
+      const target = await seed('audit-delete@example.com');
+      routinesByUser.set(target.id, 1);
+      const before = counters();
+      audit.failNext = true;
+      const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, { method: 'DELETE' });
+      assert.equal(res.status, 500);
+      assert.equal(store.rows.some((r) => r.id === target.id), true, 'the account rolled back');
+      assert.equal(routinesByUser.get(target.id), 1, 'its routines were not touched');
+      assertNoFollowUps(before);
+      const retry = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, { method: 'DELETE' });
+      assert.equal(retry.status, 204, 'the retry is not answered 404');
+      assert.equal(routinesByUser.has(target.id), false);
+    });
   });
 
   // ── #1314 — PATCH refuses what it cannot apply ────────────────────────────

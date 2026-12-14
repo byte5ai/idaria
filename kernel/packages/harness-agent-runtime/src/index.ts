@@ -132,6 +132,7 @@ export type {
   RoutingView,
 } from './routing/managementRouter.js';
 export { RoutingTables } from './registry/routingTables.js';
+export type { StepTransaction } from './registry/transaction.js';
 export type {
   AgentSelectionRow,
   AvailabilityPrincipalRow,

@@ -28,6 +28,7 @@ import type { RequestHandler } from 'express';
 import cookieParser from 'cookie-parser';
 import { config, pluginSourceSeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
+import { transactionRunner } from './platform/transaction.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
 import type { AttachmentBindingStore, AttachmentStoreUrls } from '@idaria/orchestrator';
@@ -7840,6 +7841,8 @@ async function main(): Promise<void> {
     console.log('[kernel] provenance verify/export wired at /api/v1/admin/provenance (auth-gated)');
 
     const userStore = new UserStore(graphPool);
+    // ADR 0481 — a business step commits its rows, audit row included, together.
+    const adminTransaction = transactionRunner(graphPool);
     sessionRevocation.attach(userStore);
     purgeSessionUserStore = userStore;
     linkableUsers.current = userStore;
@@ -8120,6 +8123,7 @@ async function main(): Promise<void> {
       createAdminUsersRouter({
         userStore,
         audit: adminAudit,
+        transaction: adminTransaction,
         passwordPolicy,
         // #1765 — a deleted account takes its routines with it.
         // The account resolves to the person's routine owner ids (their
@@ -8175,6 +8179,7 @@ async function main(): Promise<void> {
         catalog: providerCatalog,
         settings: platformSettings,
         audit: adminAudit,
+        transaction: adminTransaction,
         passwordPolicy,
       }),
     );

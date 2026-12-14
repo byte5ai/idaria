@@ -14,12 +14,18 @@ import type {
 import type { PlatformSettingsStore } from '../auth/platformSettings.js';
 import { SETTING_AUTH_ACTIVE_PROVIDERS } from '../auth/platformSettings.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import type { RunInTransaction } from '../platform/transaction.js';
 
 interface AdminAuthDeps {
   registry: ProviderRegistry;
   catalog: ProviderCatalog;
   settings: PlatformSettingsStore;
   audit: AdminAuditLog;
+  /**
+   * ADR 0481 — the stored active set and its audit row commit together; the
+   * in-memory registry follows only after the commit.
+   */
+  transaction: RunInTransaction;
   /** The active password policy (ADR 0396). Absent → the strict policy. */
   passwordPolicy?: PasswordPolicy;
 }
@@ -50,7 +56,9 @@ interface ProviderRow {
  *
  * Toggle persists immediately and mutates the in-memory registry, so
  * the next /api/v1/auth/providers call reflects the new state without
- * a process restart.
+ * a process restart. The stored set and the audit row commit first, in one
+ * transaction; the registry changes only after that commit, so a failed
+ * write leaves the provider as it was everywhere.
  *
  * Self-lock-out: an admin can never disable the provider their own
  * session was minted by (`sessionOf(req).provider`) — without that gate
@@ -103,14 +111,19 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       res.json({ ok: true, already_active: true });
       return;
     }
-    deps.registry.register(provider);
-    await persistActive(deps);
-    await deps.audit.record({
-      actor: auditActorFromRequest(req),
-      action: 'auth.provider_enable',
-      target: `provider:${id}`,
-      after: { id, active: true },
+    await deps.transaction(async (tx) => {
+      await deps.settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, [...activeIds(deps), id], tx);
+      await deps.audit.record(
+        {
+          actor: auditActorFromRequest(req),
+          action: 'auth.provider_enable',
+          target: `provider:${id}`,
+          after: { id, active: true },
+        },
+        tx,
+      );
     });
+    if (!deps.registry.has(id)) deps.registry.register(provider);
     res.json({ ok: true });
   });
 
@@ -144,27 +157,35 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       });
       return;
     }
-    const removed = deps.registry.unregister(id);
-    if (!removed) {
+    if (!deps.registry.has(id)) {
       res.json({ ok: true, already_inactive: true });
       return;
     }
-    await persistActive(deps);
-    await deps.audit.record({
-      actor: auditActorFromRequest(req),
-      action: 'auth.provider_disable',
-      target: `provider:${id}`,
-      after: { id, active: false },
+    await deps.transaction(async (tx) => {
+      await deps.settings.set(
+        SETTING_AUTH_ACTIVE_PROVIDERS,
+        activeIds(deps).filter((active) => active !== id),
+        tx,
+      );
+      await deps.audit.record(
+        {
+          actor: auditActorFromRequest(req),
+          action: 'auth.provider_disable',
+          target: `provider:${id}`,
+          after: { id, active: false },
+        },
+        tx,
+      );
     });
+    deps.registry.unregister(id);
     res.json({ ok: true });
   });
 
   return router;
 }
 
-async function persistActive(deps: AdminAuthDeps): Promise<void> {
-  const ids = deps.registry.list().map((p) => p.id);
-  await deps.settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, ids);
+function activeIds(deps: AdminAuthDeps): string[] {
+  return deps.registry.list().map((p) => p.id);
 }
 
 function readParam(req: Request, key: string): string | undefined {

@@ -7,7 +7,8 @@
 `kernel/test/devEndpoints/`
 **Decisions:** [ADR-0100](../adr/REDIRECTS.md#0100) audit trail, [ADR-0104](../adr/REDIRECTS.md#0104) error shape,
 [ADR-0062](../adr/REDIRECTS.md#0062) dev endpoints, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup,
-[ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code
+[ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code,
+[ADR-0481](../adr/0481-a-business-step-commits-its-rows-and-its-audit-row-together.md) a step and its audit row commit together
 
 ## The admin audit trail
 
@@ -36,7 +37,9 @@ Tested by: none for append-only and the closed vocabulary (compile time)
 secret, token, hash or password in a row; a failed sign-in names the account only as the `users` row it resolves to.
 Where the row is the guarantee it comes first or in the same transaction: `auth.session_renew` before the renewed cookie
 (a failed write answers 500 and sets no cookie), `auth.first_admin_create` in the transaction that creates the user.
-Elsewhere the write is best-effort and loud (logged as an error, the action stands). `GET /api/v1/admin/audit` is behind
+A change stored in Postgres commits with its row in one transaction ([AUT-59](#aut-59)). A change stored outside
+Postgres (plugin registry file, vault) and a route not yet moved to AUT-59 keep the best-effort write: logged as an
+error, the action stands. `GET /api/v1/admin/audit` is behind
 the session gate and readable by every signed-in user; filters `action` (exact, or prefix ending in `.`, pattern
 `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\.?$`, at most 64 characters) and `actor_id` (uuid) are validated and bound as
 parameters; `limit` 1–200 (default 50), `offset` at most 100,000; a bad query is `400 admin_audit.invalid_query`.
@@ -48,6 +51,26 @@ Tested by: `test/auth/renewRoute.test.ts` › answers 500 without a cookie when 
 Tested by: `test/auth/userStoreFirstAdmin.test.ts` › a failing audit write rolls the user back with it
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › writes the audit row and consumes a persisted setup token in the same transaction
 Tested by: `test/runtimeSecretsRoute.test.ts` › a failing audit write leaves the change whole: config and secret written, no cause in the answer
+
+<a id="aut-59"></a>**AUT-59** — A request that changes several rows in Postgres, its `admin_audit` row included, runs them
+in one `withTransaction` (`kernel/src/platform/transaction.ts`): one pooled client, `BEGIN` … `COMMIT`, `ROLLBACK` and
+the original error on any failure, a client whose `ROLLBACK` failed is destroyed. A store joins only when handed the
+`Transaction` (`tx` argument; `AdminAuditLog.record`, `UserStore.create`/`update`/`deleteById`,
+`PlatformSettingsStore.set`); nothing patches the shared pool. In-memory effects run after the commit
+(`tx.afterCommit`, or after `withTransaction` returns); a failing one is logged and the commit stands. No external
+call (HTTP, vault, docker, a model) runs inside a transaction. Moved so far: `POST /api/v1/admin/users`,
+`PATCH`/`DELETE /api/v1/admin/users/:id`, `POST /api/v1/admin/users/:id/reset-password` (sessions announced, device
+cookies and sign-in backoff cleared after the commit), and `POST /api/v1/admin/auth/providers/:id/enable`|`disable`
+(stored set and row first, the in-memory registry after the commit). A failed audit write answers 500 and leaves the
+account, password, sessions and provider set as they were (#2998). `DELETE /api/v1/admin/users/:id` counts the
+account's routines before the step (`after: { routines_owned }`, `null` when the count failed) and deletes them after
+the commit, since that stops schedules and purges transcripts; a failure there is logged and the account stays
+deleted. Other admin routes still write their rows one after another and move to this rule area by area.
+*Source: ADR 0481.*
+Tested by: `test/platform/transaction.test.ts` › runs every statement on one client between BEGIN and COMMIT, then the effects · rolls back, skips the effects and rethrows the original error · rolls back when the COMMIT itself fails · destroys the client when the ROLLBACK fails, and still reports the first error · a failing effect does not undo the commit or stop the later effects
+Tested by: `test/auth/adminAuditTransaction.pg.test.ts` › commits the account and its row together, then tells the listeners · a blocked audit insert leaves no account and tells no listener · a blocked audit insert leaves the password and the session version unchanged · a blocked audit insert leaves the account undeleted · a blocked audit insert leaves the stored provider set as it was
+Tested by: `test/auth/adminUsersRoute.test.ts` › POST / answers 500, creates no account, and the retry succeeds · PATCH /:id answers 500 and leaves the account as it was · POST /:id/reset-password answers 500 and keeps the old password and sessions · DELETE /:id answers 500, keeps the account and its routines, and the retry succeeds
+Tested by: `test/auth/adminAuthProvidersRoute.test.ts` › POST /providers/entra/disable changes nothing when the audit row cannot be written (#2998) · POST /providers/entra/enable changes nothing when the audit row cannot be written (#2998)
 Tested by: `test/auth/adminAuditRoute.test.ts` › refuses malformed paging and filters with 400 · binds an exact action, an escaped prefix and the actor as parameters · passes an action prefix and an actor uuid through · pages newest-first entries and reports has_more by reading one row ahead
 Tested by: none for the session gate on the audit route
 

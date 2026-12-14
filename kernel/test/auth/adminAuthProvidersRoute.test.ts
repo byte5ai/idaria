@@ -15,7 +15,9 @@ import {
 } from '../../src/auth/providerRegistry.js';
 import { createPasswordPolicy } from '../../src/auth/passwordPolicy.js';
 import type { AuthProvider } from '../../src/auth/providers/AuthProvider.js';
+import type { RunInTransaction } from '../../src/platform/transaction.js';
 import { createAdminAuthRouter } from '../../src/routes/adminAuth.js';
+import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { signIn } from '../_helpers/requestIdentity.js';
 
@@ -64,6 +66,8 @@ class InMemorySettings {
 
 class InMemoryAuditLog {
   entries: AuditEntry[] = [];
+  /** ADR 0481 — make the next write fail, as a failed INSERT would. */
+  failNext = false;
   async record(input: {
     actor: { id?: string; email?: string };
     action: string;
@@ -71,6 +75,10 @@ class InMemoryAuditLog {
     before?: unknown;
     after?: unknown;
   }): Promise<void> {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error('admin_audit insert blocked');
+    }
     this.entries.push({
       id: `audit-${this.entries.length + 1}`,
       actorId: input.actor.id ?? null,
@@ -100,6 +108,8 @@ describe('/api/v1/admin/auth/providers router', () => {
   let settings: InMemorySettings;
   let audit: InMemoryAuditLog;
   let session: ForgedSession;
+  /** Rolls the settings and the audit rows back when a step throws (ADR 0481). */
+  let transaction: RunInTransaction;
 
   before(async () => {
     catalog = new ProviderCatalog();
@@ -109,6 +119,14 @@ describe('/api/v1/admin/auth/providers router', () => {
     registry.replaceActive([fakeLocal, fakeEntra]);
     settings = new InMemorySettings();
     audit = new InMemoryAuditLog();
+    transaction = inMemoryTransaction(() => {
+      const stored = new Map(settings.store);
+      const rows = audit.entries.length;
+      return () => {
+        settings.store = stored;
+        audit.entries.length = rows;
+      };
+    });
     session = {
       sub: 'admin@example.com',
       email: 'admin@example.com',
@@ -131,6 +149,7 @@ describe('/api/v1/admin/auth/providers router', () => {
         catalog,
         settings: settings as unknown as PlatformSettingsStore,
         audit: audit as unknown as AdminAuditLog,
+        transaction,
       }),
     );
     server = await listenLoopback(app);
@@ -166,6 +185,7 @@ describe('/api/v1/admin/auth/providers router', () => {
         catalog,
         settings: settings as unknown as PlatformSettingsStore,
         audit: audit as unknown as AdminAuditLog,
+        transaction: inMemoryTransaction(),
         passwordPolicy: createPasswordPolicy({ mode: 'relaxed', modeSource: 'setting' }),
       }),
     );
@@ -228,6 +248,35 @@ describe('/api/v1/admin/auth/providers router', () => {
       (settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS) as string[]).sort(),
       ['entra', 'local'],
     );
+  });
+
+  // ── ADR 0481 — the stored set, its audit row and the registry move together ──
+  it('POST /providers/entra/disable changes nothing when the audit row cannot be written (#2998)', async () => {
+    const stored = settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS);
+    const rows = audit.entries.length;
+    audit.failNext = true;
+    const res = await fetch(`${baseUrl}/api/v1/admin/auth/providers/entra/disable`, { method: 'POST' });
+    assert.equal(res.status, 500);
+    assert.equal(registry.has('entra'), true, 'the provider stays active');
+    assert.deepEqual(settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS), stored, 'the stored set rolled back');
+    assert.equal(audit.entries.length, rows);
+  });
+
+  it('POST /providers/entra/enable changes nothing when the audit row cannot be written (#2998)', async () => {
+    registry.unregister('entra');
+    settings.store.set(SETTING_AUTH_ACTIVE_PROVIDERS, ['local']);
+    const rows = audit.entries.length;
+    audit.failNext = true;
+    const res = await fetch(`${baseUrl}/api/v1/admin/auth/providers/entra/enable`, { method: 'POST' });
+    assert.equal(res.status, 500);
+    assert.equal(registry.has('entra'), false, 'the provider stays inactive');
+    assert.deepEqual(settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS), ['local']);
+    assert.equal(audit.entries.length, rows);
+    // The retry an admin would make succeeds, with one row.
+    const retry = await fetch(`${baseUrl}/api/v1/admin/auth/providers/entra/enable`, { method: 'POST' });
+    assert.equal(retry.status, 200);
+    assert.equal(registry.has('entra'), true);
+    assert.equal(audit.entries.length, rows + 1);
   });
 
   it('POST /providers/google/enable refuses with 409 not_in_whitelist', async () => {

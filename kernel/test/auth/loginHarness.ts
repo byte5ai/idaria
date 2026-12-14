@@ -49,6 +49,7 @@ import type {
   UserStore,
 } from '../../src/auth/userStore.js';
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
+import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
 import { invoke, type InvokeResult } from '../_helpers/httpInvoke.js';
 import { signIn } from '../_helpers/requestIdentity.js';
@@ -297,6 +298,7 @@ export async function harness(opts: HarnessOptions = {}): Promise<Harness> {
     createAdminUsersRouter({
       userStore: store as unknown as UserStore,
       audit: { record: async () => undefined } as unknown as AdminAuditLog,
+      transaction: inMemoryTransaction(),
       passwordPolicy: relaxedPasswordPolicy(),
       loginLimiter: limiter,
       loginDevices: devices,

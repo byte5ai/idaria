@@ -6896,6 +6896,32 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   werden bei jedem Lesen geprüft, nicht erst beim Sweep). Folge: Ein Logo aus `/memories/_brand/`
   lässt sich nur im Chat einsetzen, in dem es hochgeladen wurde (Prompt-Regel 13).
 
+### Ein fachlicher Schritt, eine Transaktion: `withTransaction` (ADR 0481, AUT-59, #2998)
+
+`kernel/src/platform/transaction.ts` führt einen Request, der mehrere Zeilen in Postgres ändert,
+in einer Transaktion aus: `withTransaction(pool, async (tx) => …)` bzw. `transactionRunner(pool)`
+als Router-Dependency (`transaction`). Ein Client aus dem Pool, `BEGIN` … `COMMIT`, bei jedem
+Fehler `ROLLBACK` und der ursprüngliche Fehler; scheitert der `ROLLBACK`, wird der Client verworfen.
+Der Audit-Eintrag gehört in dieselbe Transaktion.
+
+- **Stores nehmen teil, wenn sie `tx` bekommen:** optionales letztes Argument
+  (`AdminAuditLog.record(entry, tx)`, `UserStore.create/update/deleteById(…, tx)`,
+  `PlatformSettingsStore.set(key, value, tx)`), intern `(tx?.db ?? this.pool).query(…)`. Der
+  gemeinsame Pool wird nicht gepatcht (kein AsyncLocalStorage): Plugin-Code auf demselben Pool
+  landet nie ungefragt in einer Kernel-Transaktion, und ein Store mit eigenem `pool.connect()`
+  wartet nicht auf eine Sperre des eigenen Schritts.
+- **Seiteneffekte im Speicher erst nach dem Commit:** `tx.afterCommit(() => …)` (z. B.
+  `UserStore`-Listener) oder Code nach dem `await` des Schritts (Session-Notice, Device-Cookies,
+  Login-Backoff, Provider-Registry). Ein fehlschlagender Effekt wird geloggt, der Commit bleibt.
+- **Nichts Externes in der Transaktion:** Vault, Registry-Datei, Docker, HTTP, Modelle laufen vor
+  oder nach dem Schritt.
+- **Tests:** `test/_helpers/inMemoryTransaction.ts` für Route-Tests mit In-Memory-Fakes (stellt
+  die Fakes bei einem Fehler zurück); echte Transaktionen in `*.pg.test.ts`.
+
+Umgestellt sind bisher die Benutzer-Routen (`/api/v1/admin/users…`) und das Ein- und Ausschalten
+der Login-Provider. Die übrigen Admin-Routen folgen bereichsweise; bis dahin gilt für sie AUT-33
+(best-effort Audit nach der Änderung).
+
 ## 4. Migration Managed Agents → Lokal
 
 ### Warum migriert
