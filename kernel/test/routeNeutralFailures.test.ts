@@ -32,6 +32,7 @@ import { createAdminExecutionRouter } from '../src/routes/adminExecution.js';
 import { createAdminTriggersRouter } from '../src/routes/adminTriggers.js';
 import { createProfilesRouter } from '../src/routes/profiles.js';
 import { createRoutinesRouter } from '../src/routes/routines.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { createSkillPromotionRouter } from '../src/routes/skillPromotion.js';
 import { createTopicsRouter } from '../src/routes/topics.js';
 import { signIn } from './_helpers/requestIdentity.js';
@@ -140,7 +141,7 @@ const CASES: readonly Case[] = [
   { router: () => createProfilesRouter({ registry: { list: throwsNow }, catalog: unused } as never), request: 'GET /export', code: 'profiles.export_failed', text: READ_FAILED_TEXT },
   { router: () => createProfilesRouter({ registry: { get: throwsNow, has: throwsNow }, catalog: unused } as never), request: 'POST /production/apply', code: 'profiles.apply_failed', text: CHANGE_FAILED_TEXT },
   { router: profiles, request: 'GET /sample/snapshots', code: 'profile_snapshot.internal', text: READ_FAILED_TEXT },
-  { router: () => createSkillPromotionRouter({ store: failing } as never), request: 'POST /s1/promote', body: { targetScope: { kind: 'org', orgId: 'sample' } }, code: 'skill_promotion.failed', text: CHANGE_FAILED_TEXT },
+  { router: () => createSkillPromotionRouter({ store: failing, transaction: inMemoryTransaction() } as never), request: 'POST /s1/promote', body: { targetScope: { kind: 'org', orgId: 'sample' } }, code: 'skill_promotion.failed', text: CHANGE_FAILED_TEXT },
   { router: () => createAdminTriggersRouter({ triggers: () => ({ service: failing, store: failing, profiles: failing, grants: failing }) }), request: 'GET /', code: 'triggers.failed', text: READ_FAILED_TEXT },
   { router: () => createChatSessionsRouter({ getStore: getFailing } as never), request: 'GET /sessions', code: 'internal_error', text: READ_FAILED_TEXT, extra: { error: 'internal_error' } },
   { router: () => createBuilderRouter({ store: failing, quota: failing }), request: 'GET /drafts', code: 'builder.list_failed', text: READ_FAILED_TEXT },

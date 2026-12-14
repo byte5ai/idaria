@@ -168,7 +168,9 @@ nobody anything); covered is the chat's complete roster, read through the agent'
 else the channel's default bot; later joiners per AGT-108; how = `bound`. The route answers
 `roomAccess: { status, covered, notCovered, detail? }`. It ends when the binding is removed or names
 another agent; invitation access in the room is independent. A binding still routes only to an
-agent the sender may use; covered people count there. No backfill for existing bindings.
+agent the sender may use; covered people count there. No backfill for existing bindings. The binding change itself
+(delete, insert and its `channel.binding_change` audit row) commits in one transaction (ADR 0481); room access and
+the registry reload run after the commit, and a failed write answers 500 with the previous binding in place.
 *Source: ADR 0389 item 12.*
 
 ## Accepted residual risks

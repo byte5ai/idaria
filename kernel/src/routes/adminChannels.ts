@@ -12,7 +12,8 @@ import {
 } from '@idaria/orchestrator';
 
 import type { ChannelDirectoryRegistry } from '../channels/channelDirectoryRegistry.js';
-import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { respondModeratorRefusal } from '../platform/moderatorGuard.js';
 import { endBoundRoom, giveBoundRoom, roomAccessView, type BindingRoomAccess } from './bindingRoomAccess.js';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
@@ -35,6 +36,11 @@ import { answerInternalError, failedText } from './internalErrorAnswer.js';
  * mutates `channel_bindings` through the same `ConfigStore` that the
  * per-Agent editor uses, so the registry's hot-reload pipeline picks
  * the change up automatically (no separate reload trigger needed).
+ *
+ * ADR 0481 — a binding change is one step: the delete, the insert and the
+ * `channel.binding_change` audit row commit together, so a failed insert
+ * never leaves the channel unbound. Registry reload and room access run
+ * after the commit.
  */
 
 /**
@@ -74,6 +80,9 @@ export interface AdminChannelsRouterOptions {
   readonly getAudit?: () => Pick<AdminAuditLog, 'record'> | undefined;
   /** ADR-0389 item 12 — a binding gives the people of the chat the agent there. */
   readonly roomAccess?: () => BindingRoomAccess | undefined;
+  /** ADR 0481 — one transaction per binding change. Absent (tests) ⇒ the
+   *  step runs without one. */
+  readonly transaction?: RunInTransaction;
 }
 
 interface AdminChannelDto {
@@ -106,17 +115,26 @@ export function createAdminChannelsRouter(
   options: AdminChannelsRouterOptions,
 ): Router {
   const router = Router();
-  const auditBinding = (
+  const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
+    options.transaction ? options.transaction(work) : work(undefined);
+  /** The audit row, inside the step: a failed write rolls the binding change back. */
+  const auditBinding = async (
     req: Request,
     channel: { channel_type: string; channel_key: string },
     before: string | null,
     after: string | null,
-  ) => recordAdminAudit(options.getAudit?.(), req, {
-    action: 'channel.binding_change',
-    target: channel.channel_type + ':' + channel.channel_key,
-    before: { agentId: before },
-    after: { agentId: after },
-  });
+    tx: Transaction | undefined,
+  ): Promise<void> => {
+    const audit = options.getAudit?.();
+    if (!audit) return;
+    await audit.record({
+      action: 'channel.binding_change',
+      target: channel.channel_type + ':' + channel.channel_key,
+      before: { agentId: before },
+      after: { agentId: after },
+      actor: auditActorFromRequest(req),
+    }, tx);
+  };
 
   function svc(): {
     store: ConfigStore;
@@ -286,14 +304,13 @@ export function createAdminChannelsRouter(
 
       if (body.agent_slug === null) {
         if (existing) {
-          await live.store.removeChannelBinding(
-            body.channel_type,
-            body.channel_key,
-          );
-          await auditBinding(req, body, existing.agentId, null);
-          await endBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, existing.agentId);
+          await step(async (tx) => {
+            await live.store.removeChannelBinding(body.channel_type, body.channel_key, tx);
+            await auditBinding(req, body, existing.agentId, null, tx);
+          });
         }
         await live.registry.reload();
+        if (existing) await endBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, existing.agentId);
         res.json({ ok: true, cleared: !!existing });
         return;
       }
@@ -359,24 +376,19 @@ export function createAdminChannelsRouter(
         return;
       }
 
-      // Remove + add. We don't have a direct "move binding" primitive in
-      // the ConfigStore; the trigger fires on each row change anyway.
-      if (existing) {
-        await live.store.removeChannelBinding(
-          body.channel_type,
-          body.channel_key,
+      // Remove + add in one step (ADR 0481). We don't have a direct "move
+      // binding" primitive in the ConfigStore; the trigger fires on each row
+      // change anyway. A failed insert or audit write rolls the delete back,
+      // so the channel keeps its old agent.
+      await step(async (tx) => {
+        if (existing) await live.store.removeChannelBinding(body.channel_type, body.channel_key, tx);
+        await live.store.createChannelBinding(
+          target.id,
+          { channelType: body.channel_type, channelKey: body.channel_key },
+          tx,
         );
-      }
-      try {
-        await live.store.createChannelBinding(target.id, {
-          channelType: body.channel_type,
-          channelKey: body.channel_key,
-        });
-      } catch (err) {
-        if (existing) await auditBinding(req, body, existing.agentId, null);
-        throw err;
-      }
-      await auditBinding(req, body, existing?.agentId ?? null, target.id);
+        await auditBinding(req, body, existing?.agentId ?? null, target.id, tx);
+      });
       await live.registry.reload();
       // ADR-0389 item 12 — the binding went to another agent: its access there ends.
       if (existing) await endBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, existing.agentId);
@@ -397,11 +409,10 @@ export function createAdminChannelsRouter(
         options.getAudit?.() || options.roomAccess?.()
           ? await live.store.resolveBinding(body.channel_type, body.channel_key)
           : undefined;
-      await live.store.removeChannelBinding(
-        body.channel_type,
-        body.channel_key,
-      );
-      if (existing) await auditBinding(req, body, existing.agentId, null);
+      await step(async (tx) => {
+        await live.store.removeChannelBinding(body.channel_type, body.channel_key, tx);
+        if (existing) await auditBinding(req, body, existing.agentId, null, tx);
+      });
       await live.registry.reload();
       // ADR-0389 item 12 — the binding is gone: its access there ends.
       if (existing) await endBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, existing.agentId);

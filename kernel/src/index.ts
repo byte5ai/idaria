@@ -6576,6 +6576,8 @@ async function main(): Promise<void> {
       // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       getAudit: () => adminAudit,
+      // ADR 0481 — delete, insert and audit row of a binding change commit together.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       getConfigStore: () =>
         serviceRegistry.get<AgentConfigStore>('configStore'),
       getRegistry: () =>

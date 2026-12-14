@@ -19,6 +19,7 @@ import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegist
 import type { BindingRoomAccess, BindingRoomAccessResult } from '../src/routes/bindingRoomAccess.js';
 import { createAdminChannelsRouter } from '../src/routes/adminChannels.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const CHAT = '19:chat@thread.v2';
 
@@ -139,5 +140,83 @@ describe('a binding gives its room the agent (ADR-0389 item 12)', () => {
     });
     assert.equal(res.status, 200);
     assert.equal(calls.at(-1), `unbound ${CHAT} a-mgmt`);
+  });
+});
+
+describe('ADR 0481 · a binding change is one step', () => {
+  it('a failed audit write on a rebind answers 500, keeps the old agent and runs no follow-up', async () => {
+    let bindings: Array<{ channelType: string; channelKey: string; agentId: string }> = [
+      { channelType: 'teams', channelKey: CHAT, agentId: 'a-mgmt' },
+    ];
+    const calls: string[] = [];
+    let reloads = 0;
+    const store = {
+      listAgents: async () => [],
+      listChannelBindings: async () => bindings,
+      resolveBinding: async (channelType: string, channelKey: string) =>
+        bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey),
+      getAgentBySlug: async (slug: string) =>
+        slug === 'management' ? { id: 'a-mgmt', slug } : slug === 'hr' ? { id: 'a-hr', slug } : undefined,
+      createChannelBinding: async (agentId: string, input: { channelType: string; channelKey: string }) => {
+        bindings = [...bindings, { ...input, agentId }];
+      },
+      removeChannelBinding: async (channelType: string, channelKey: string) => {
+        bindings = bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
+      },
+      listBots: async () => [],
+    } as unknown as ConfigStore;
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      signIn(req, { email: 'marta@example.org' });
+      next();
+    });
+    app.use(
+      '/api/v1/admin/channels',
+      createAdminChannelsRouter({
+        getConfigStore: () => store,
+        getRegistry: () => ({ reload: async () => { reloads += 1; } }) as unknown as AgentRuntimeRegistry,
+        getDirectoryRegistry: () => new ChannelDirectoryRegistry(),
+        getAudit: () => ({ record: async () => { throw new Error('audit down'); } }),
+        roomAccess: () => ({
+          onBound: async (place) => {
+            calls.push(`bound ${place.chatId}`);
+            return { status: 'granted', covered: 0, notCovered: 0 };
+          },
+          onUnbound: async (_type, chatId) => {
+            calls.push(`unbound ${chatId}`);
+          },
+        }),
+        transaction: inMemoryTransaction(() => {
+          const saved = bindings;
+          return () => {
+            bindings = saved;
+          };
+        }),
+      }),
+    );
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/channels/binding`;
+    try {
+      const rebind = await fetch(url, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ channel_type: 'teams', channel_key: CHAT, agent_slug: 'hr' }),
+      });
+      assert.equal(rebind.status, 500);
+      const drop = await fetch(url, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ channel_type: 'teams', channel_key: CHAT }),
+      });
+      assert.equal(drop.status, 500);
+      assert.deepEqual(bindings, [{ channelType: 'teams', channelKey: CHAT, agentId: 'a-mgmt' }]);
+      assert.deepEqual(calls, []);
+      assert.equal(reloads, 0);
+    } finally {
+      server.close();
+    }
   });
 });
