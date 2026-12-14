@@ -19,13 +19,15 @@ out-of-range value still stops the boot. Rule DEP-18 in `docs/areas/deployment.m
 For twelve settings 0 is allowed and has a meaning of its own. An instance that left one of
 them blank ran with that meaning and gets the default after the update. Ten of them loosen
 something the blank had closed, with an effect on security, retention or cost; the last two
-tighten. `docs/upgrading.md` has the same table and the two effects that a later correction
-does not undo (a rotated webhook secret's grace deadline, spend already caused).
+tighten. `docs/upgrading.md` has the same table and the three effects that a later correction
+does not undo (a rotated webhook secret's grace deadline, spend already caused, fact-check
+values stored at first install). Settings read outside the config schema, such as
+`MCP_RESCAN_INTERVAL_MS`, are unchanged.
 
 | Setting | A blank used to mean | A blank now means | Keep the old behaviour with |
 |---|---|---|---|
 | `CONDUCTOR_WEBHOOK_SECRET_GRACE_SECONDS` | rotating a webhook secret cut over at once | the superseded secret stays valid for 3,600 s | `=0`, or `?immediate=true` on the rotation |
-| `CHAT_MESSAGES_GRACE_MS` | events of an ended subscription went at the next cleanup run | they are kept six more hours (21,600,000 ms) | `=0` |
+| `CHAT_MESSAGES_GRACE_MS` | events of an ended subscription went at the next cleanup run | they are kept up to six more hours (21,600,000 ms); an event older than `CHAT_MESSAGES_MAX_AGE_DAYS` still goes at the next run | `=0` |
 | `TRIGGER_MONTHLY_USD_PER_AGENT` | no firing with a budget above 0 could reserve spend | up to 25 USD per agent and month | `=0` |
 | `TRIGGER_MONTHLY_USD_PER_INSTANCE` | no firing with a budget above 0 could reserve spend | up to 200 USD per instance and month | `=0` |
 | `TRIGGER_MAX_USD_PER_FIRING` | a trigger asking for a budget above 0 per firing was refused (`budget_too_high`) | up to 1 USD per firing | `=0` |
