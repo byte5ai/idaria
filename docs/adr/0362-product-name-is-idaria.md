@@ -71,3 +71,5 @@ The rules that implement this decision: [DOC-2](../areas/product-docs.md#doc-2),
 [DOC-7](../areas/product-docs.md#doc-7), [DOC-21](../areas/product-docs.md#doc-21).
 
 ## Changes
+- 2026-12-14, #3079: the one-time instance migration and its runbook are deleted, because every instance has run it
+  (owner confirmation); an instance still on the old names needs the tool from git history.
