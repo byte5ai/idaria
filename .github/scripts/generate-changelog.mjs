@@ -205,6 +205,15 @@ export function insertUnderHeading(content, heading, entries) {
   return `${content.slice(0, lineEnd + 1)}\n${block}${content.slice(lineEnd + 1).replace(/^\n+/, '')}`;
 }
 
+/**
+ * A fragment's relative links start in docs/changelog.d/; the changelog sits one
+ * directory up, so `](../adr/x.md)` becomes `](adr/x.md)`.
+ * @param {string} body
+ */
+export function rebaseFragmentLinks(body) {
+  return body.replace(/\]\(\.\.\//g, '](');
+}
+
 function fold() {
   const names = readdirSync(FRAGMENT_DIR)
     .map((name) => path.posix.join(FRAGMENT_DIR, name))
@@ -232,7 +241,7 @@ function fold() {
 
   let content = readChangelog();
   for (const [heading, files] of bySection) {
-    content = insertUnderHeading(content, heading, files.map((f) => readFileSync(f, 'utf8')));
+    content = insertUnderHeading(content, heading, files.map((f) => rebaseFragmentLinks(readFileSync(f, 'utf8'))));
   }
   writeFileSync(CHANGELOG_PATH, content);
   for (const file of names) rmSync(file);

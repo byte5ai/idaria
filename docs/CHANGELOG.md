@@ -40,8 +40,8 @@ if they differ, the GitHub Releases are authoritative.
 
 The hand-written entries from 2026-07-06 to 2026-12-03 (v0.143.0 to v0.257.0)
 sat under `[Unreleased]` because the mirror was not refreshed in that span.
-They are kept verbatim only in git history
-(`docs/changelog-journal-2026-07-06-to-2026-12-03.md`, removed on 2026-12-14);
+They are kept verbatim in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`
+as of commit 77df970a6;
 the version sections for those releases are generated from the commit subjects.
 
 ---
@@ -1106,7 +1106,7 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
 
 ### Removed — the desktop app; idaria ships as a server only (2026-12-11)
 
-The Electron desktop app is discontinued ([ADR 0481](../adr/0481-idaria-ships-as-a-server-only.md)). Recent releases showed five or six installer downloads each, about what the release pipeline's own smoke test fetches, while the app cost a second Node major for the kernel, an Intel macOS build, two security exceptions in the kernel and a reserved GitHub latest flag. Removed: `desktop/`, the `desktop-apps.yml` and `desktop-upgrade-smoke.yml` workflows and their scripts, the `desktop (typecheck + test)` CI job, the `audit (high+critical block) (desktop)` leg and the `/desktop` Dependabot block. In the kernel, `IDARIA_DESKTOP_EMBEDDED` is gone: the first-admin wizard always asks for the setup token (an `ADMIN_BOOTSTRAP_*` env seed still creates the first admin without one), an MCP OAuth flow started from a session never completes in a browser without a signed-in session (user keys are compared, MCP-23; Teams SSO flows keep their own route), and the update platform is `fly` or `unknown`; a leftover `IDARIA_DESKTOP_EMBEDDED` in an env file is ignored. `IDARIA_EMBEDDED_DB` is gone too: the knowledge graph reads its DSN from the vault only, as servers always did. After publishing, the release workflow now moves GitHub's latest flag to the highest published version (best effort: a failure warns and leaves the flag where it was, see DEP-6). ADRs 0153 and 0154 and the desktop area spec are retired (`docs/adr/REDIRECTS.md`); ADR 0158 and rules AUT-36, MCP-23, MCP-24, DEP-2, DEP-4, DEP-6, DEP-13, CIP-1, CIP-5, CIP-6, CIP-9, CIP-10, CIP-12, MCP-17, MCP-18, MEM-1 and MEM-41 changed. Generic options built for the desktop stay (`IDARIA_DB_REQUIRE_SCRAM`, the filesystem attachment store, `IDARIA_EMBEDDING_MODEL_DIR`, mDNS). **For desktop users:** installed apps keep running their version but get no further updates; move to a server install (Docker Compose). **For admins:** the required checks of the `main` ruleset are now `middleware`, `schema` and `audit (high+critical block) (middleware)`; the two desktop checks have to be removed there, or every pull request waits for checks that never report.
+The Electron desktop app is discontinued ([ADR 0481](adr/0481-idaria-ships-as-a-server-only.md)). Recent releases showed five or six installer downloads each, about what the release pipeline's own smoke test fetches, while the app cost a second Node major for the kernel, an Intel macOS build, two security exceptions in the kernel and a reserved GitHub latest flag. Removed: `desktop/`, the `desktop-apps.yml` and `desktop-upgrade-smoke.yml` workflows and their scripts, the `desktop (typecheck + test)` CI job, the `audit (high+critical block) (desktop)` leg and the `/desktop` Dependabot block. In the kernel, `IDARIA_DESKTOP_EMBEDDED` is gone: the first-admin wizard always asks for the setup token (an `ADMIN_BOOTSTRAP_*` env seed still creates the first admin without one), an MCP OAuth flow started from a session never completes in a browser without a signed-in session (user keys are compared, MCP-23; Teams SSO flows keep their own route), and the update platform is `fly` or `unknown`; a leftover `IDARIA_DESKTOP_EMBEDDED` in an env file is ignored. `IDARIA_EMBEDDED_DB` is gone too: the knowledge graph reads its DSN from the vault only, as servers always did. After publishing, the release workflow now moves GitHub's latest flag to the highest published version (best effort: a failure warns and leaves the flag where it was, see DEP-6). ADRs 0153 and 0154 and the desktop area spec are retired (`docs/adr/REDIRECTS.md`); ADR 0158 and rules AUT-36, MCP-23, MCP-24, DEP-2, DEP-4, DEP-6, DEP-13, CIP-1, CIP-5, CIP-6, CIP-9, CIP-10, CIP-12, MCP-17, MCP-18, MEM-1 and MEM-41 changed. Generic options built for the desktop stay (`IDARIA_DB_REQUIRE_SCRAM`, the filesystem attachment store, `IDARIA_EMBEDDING_MODEL_DIR`, mDNS). **For desktop users:** installed apps keep running their version but get no further updates; move to a server install (Docker Compose). **For admins:** the required checks of the `main` ruleset are now `middleware`, `schema` and `audit (high+critical block) (middleware)`; the two desktop checks have to be removed there, or every pull request waits for checks that never report.
 
 ### Changed — dependency refresh within the declared ranges (2026-12-11)
 
@@ -2208,7 +2208,7 @@ update confirmation (`adds_turn_uploads`).
 
 ### Docs — ADR 0440: personnel data in Odoo is reached only behind `hr.records` (2026-12-08)
 
-New record, status Accepted: [ADR-0440](../adr/REDIRECTS.md#0440).
+New record, status Accepted: [ADR-0440](adr/REDIRECTS.md#0440).
 It states the rule of `@idaria/integration-odoo` that ADR 0424 and ADR 0439 rely on. HR records
 and payroll from Odoo are served by `@idaria/agent-odoo-hr` behind `hr.records` and by nothing
 else: not by the integration's generic read tools, the accounting or CRM toolkit, the entity
@@ -4451,7 +4451,7 @@ plugin on the plugin's consent surface, next to `sql` and `public_paths`
 (`GET|PUT /api/v1/admin/runtime/installed/:id/grants`, field `kernel_capabilities`, audited as
 `plugin.grants_change`). Only the code sandbox (`kernel:sandbox`) can be granted for now; other
 entries are dropped with a warning when the manifest is read
-([ADR-0407](../adr/REDIRECTS.md#0407),
+([ADR-0407](adr/REDIRECTS.md#0407),
 #2417).
 
 An update whose new version asks for a capability the installed one did not needs the update
@@ -4574,7 +4574,7 @@ an earlier state:
 
 A plugin's `ctx.tools.invoke` ran handlers of the kernel-wide tool registry without a grant
 check, so the grant model of ADR-0016 and ADR-0366 did not hold on that path (#2417). The
-accessor now decides per call ([ADR-0393](../adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md),
+accessor now decides per call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md),
 `middleware/src/platform/toolInvokeGrant.ts`): the plugin's own tool always runs; a call that
 runs for an agent is covered only by what that agent itself may call (`Orchestrator.isToolGranted`,
 base-only for the instance default); a call that runs for no agent reaches no kernel tool
@@ -4699,7 +4699,7 @@ No migration, no new environment variable.
 Local accounts sign in with a password alone, and every account is an
 administrator, yet every setter accepted any password of 8 characters. The
 password policy now has two modes (#2463,
-[ADR-0396](../adr/REDIRECTS.md#0396),
+[ADR-0396](adr/REDIRECTS.md#0396),
 which supersedes the policy clause of ADR-0113).
 
 `strict` needs at least 15 characters, refuses commonly used passwords and
@@ -4949,7 +4949,7 @@ model. Both answer `{ plan, issues, steps }`. The steps are calls of the existin
 (create agent, identity, area, one grant per capability, consultation switches and grants, team
 membership, availability last); the kernel applies none of them. The operator's client makes the
 calls after confirmation, and compiling again after a partial run lists only what is missing
-([ADR-0385](../adr/REDIRECTS.md#0385)).
+([ADR-0385](adr/REDIRECTS.md#0385)).
 
 A plan names capabilities the instance has or its store offers; what a prompt asks for beyond
 that is an open point. Each capability carries a `state` (the store's readiness). A system that
