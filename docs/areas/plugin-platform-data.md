@@ -183,3 +183,25 @@ the public default", "the kernel config does not load while one is set, and load
 the index path, its top-level key and the catalog path"), `pluginSourceVocabularyGuard.test.ts` ("the vault owners
 and the hub wire format are spelled where the kernel reads them"), `sourceRenameMigration.pg.test.ts`.
 *Source: ADR 0474.*
+
+## Records an uninstall keeps
+
+<a id="plg-169"></a>**PLG-169** — Before `@idaria/channel-teams` is uninstalled, and before a config change
+replaces its effective attachment prefix, the prefix that stops being current is recorded in
+`plugin_kept_object_key_prefixes` (migration 0150; trimmed, at most 1,024 characters, only a prefix that names a
+key space); a failed write refuses the change or the uninstall (`503 install.write_failed`), and the boot records
+the current prefix best effort. Both data deletions read the recorded prefixes next to the current one
+([PLG-101](#plg-101)).
+*Source: ADR 0446; ADR 0425.*
+Tested by: `test/keptObjectKeyPrefixes.test.ts`, `test/installService.test.ts`
+
+<a id="plg-170"></a>**PLG-170** — A real uninstall (not a reactivation) deletes every `provider:<id>/<leaf>` key of
+the provider plugin's `llm_provider.id` from `LLM_CREDENTIAL_SCOPES` (`@idaria/orchestrator`, `@idaria/fact-check`,
+`@idaria/orchestrator-extras`), matching exactly one leaf under exactly that id. Kept when the id is a built-in
+provider id (bundled or experimental) or another installed plugin declares the same `llm_provider.id`
+(`providerCredentialPurgeBlocker`). An unreadable scope is logged and the others are cleaned; the uninstall
+completes; only key names are logged. `PATCH /api/v1/admin/runtime/installed/:scope/secrets` with `delete`
+removes a `provider:<id>/<leaf>` key from the vault whenever the vault holds it, declared or not; other undeclared
+keys keep their manifest routing. Accepted: a key save racing the uninstall can outlive it.
+*Source: ADR 0215.*
+Tested by: `test/providerCredentialPurge.test.ts`

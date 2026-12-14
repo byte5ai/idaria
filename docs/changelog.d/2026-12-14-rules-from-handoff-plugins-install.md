@@ -1,0 +1,3 @@
+### Plugin install and sandbox rules move from the handoff into the area specs
+
+The binding statements of the handoff's plugin sections and §4/§10s of the security architecture that no spec held yet are now rules: PLG-137 to PLG-154 in the new part `plugin-platform-install.md` (readiness and connection checks, versions, store, grants to agents, templates), PLG-155 to PLG-164 in `plugin-platform-access.md` (egress guard, `ctx.http` redirects, system-function and channel services, reserved tool names, `invoke('memory')`, tool results), PLG-165 to PLG-168 in `plugin-platform-io.md` and PLG-169 to PLG-170 in `plugin-platform-data.md`. No behaviour change.
