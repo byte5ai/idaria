@@ -35,7 +35,7 @@ writes no cache. Once an installation is confirmed, other installations' caches 
 `/auth/me` names the account, other accounts' caches are removed, and signing out removes every chat cache. Every chat
 `PUT` carries `X-Idaria-Instance: <instanceId>`; the UI reloads the page when a successful `PUT` names another account
 or the kernel answers `409 instance_mismatch`, at most once a minute per tab. The kernel half is
-[CHN-26](channels-turns.md#chn-26). Known deviation: see [#2920](https://github.com/byte5ai/idaria/issues/2920).
+[CHN-26](channels-turns.md#chn-26).
 *Source: ADR 0397.*
 
 <a id="wui-10"></a>**WUI-10** — A cached chat records `ackedBy` (the installation that stored it, from the `PUT` answer
