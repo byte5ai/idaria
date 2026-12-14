@@ -746,6 +746,18 @@ describe('POST /api/v1/auth/setup — administrator setup token', () => {
     assert.equal(res.code, 'auth.setup_locked');
     assert.equal(h.store.rows.length, 1);
   });
+
+  it('after setup, the token gate stays: no token is 403, not 410, and discovery still asks for it', async () => {
+    // The process keeps the token it got at boot (AUT-36). A script must not
+    // read 410 as the only sign of a finished setup.
+    const res = await postSetup(h, { ...VALID_SETUP, email: 'late@example.com' });
+    assert.equal(res.status, 403);
+    assert.equal(res.code, 'auth.setup_token_invalid');
+    const providers = await getProviders(h);
+    assert.equal(providers.setup_required, false);
+    assert.equal(providers.setup_token_required, true);
+    assert.equal(h.store.rows.length, 1);
+  });
 });
 
 describe('POST /api/v1/auth/setup — boot without a token gate', () => {

@@ -81,9 +81,16 @@ interface AuthDeps {
   setupAllowed: boolean;
   /**
    * Administrator setup token `POST /setup` demands in its `setup_token` body
-   * field, checked before anything else (`auth/setupToken.ts`). Undefined =
-   * no token gate on this boot, which only a boot without a wizard has. Optional so harnesses that never set up keep
-   * compiling.
+   * field, checked before anything else (`auth/setupToken.ts`), so before the
+   * setup state too. Undefined = no token gate on this boot, which only a boot
+   * without a wizard and without `ADMIN_SETUP_TOKEN` has. The value is read
+   * once at boot and never dropped by the running process: a generated token
+   * stays set after the first admin exists (only its stored row is deleted)
+   * until the next restart, and a configured `ADMIN_SETUP_TOKEN` is set on
+   * every boot. In both cases `/providers` reports `setup_token_required:
+   * true` next to `setup_required: false`, and `/setup` without the token
+   * answers 403 `auth.setup_token_invalid`, with it 410 `auth.setup_locked`.
+   * Optional so harnesses that never set up keep compiling.
    */
   setupToken?: string;
   /**

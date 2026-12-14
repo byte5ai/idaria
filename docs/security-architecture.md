@@ -7224,6 +7224,17 @@ below. The token comes from one of two places:
   store is unreachable the token is replica-local, and the log says so. The
   wizard stays gated either way.
 
+The process reads its token once at boot and keeps it. Creating the first admin
+deletes the stored row, but the running process (and every other replica)
+still checks against the generated value until it restarts; a configured
+`ADMIN_SETUP_TOKEN` is active on every boot, also on an instance that has
+users. Because the token check comes first, such an instance answers a request
+without the valid token with 403 `auth.setup_token_invalid`, and one with it
+with 410 `auth.setup_locked`. `GET /providers` then reports
+`setup_token_required: true` next to `setup_required: false`. Setup is closed
+in all of these cases; the kernel is only stricter than a caller who expects
+410 assumes.
+
 The token is transported in the body only. A header copy would be a second
 spelling of the same credential with no caller that needs it.
 

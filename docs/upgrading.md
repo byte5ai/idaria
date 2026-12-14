@@ -2900,12 +2900,22 @@ Two behaviour changes worth knowing:
 
 - **Scripted setup** (`curl … /api/v1/auth/setup`) must send the token as the
   `setup_token` JSON field. Without it the answer is 403
-  `auth.setup_token_invalid`. There is no header variant.
+  `auth.setup_token_invalid`. There is no header variant. The token is
+  checked before the setup state, and the running process keeps its token:
+  a generated one until the next restart after the first admin was created,
+  a configured `ADMIN_SETUP_TOKEN` on every boot. In that time a request
+  without the valid token gets 403 on an instance that is already set up,
+  not 410, and `GET /api/v1/auth/providers` reports
+  `setup_token_required: true` next to `setup_required: false`. A script
+  that wants to know whether setup is done reads `setup_required`, or sends
+  the token and gets 410 `auth.setup_locked`.
 - **Emptying the `users` table does not reopen the wizard on the running
   process any more.** A process that started with users answers 410
   `auth.setup_locked` while any exist, as before, and 410
   `auth.setup_disabled` once the table is empty, until the middleware
-  restarts. It used to create an admin anyway. Restart, then open the wizard.
+  restarts. With `ADMIN_SETUP_TOKEN` set, both 410 answers need the token in
+  the request; without it the answer is 403, as above. It used to create an
+  admin anyway. Restart, then open the wizard.
 
 Parallel wizard submissions now create exactly one admin. A late one gets 410
 `auth.setup_locked`, and one that collides with a slow database gets 409
