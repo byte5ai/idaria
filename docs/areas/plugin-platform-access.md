@@ -105,7 +105,7 @@ test: today `@idaria/channel-teams` router `/attachments` and `@idaria/ui-channe
 refused and logged `[security-audit]`. Everything else a channel serves without a session goes through
 `ctx.routes`. Order per mount: active flag (503 `channel.inactive`, naming no channel) → caller cleared →
 listed path, a stated session or the session check → handler. `registerRoute` and `registerRouter`
-leave with the next `channel-sdk` major. Known deviation: see [#2797](https://github.com/byte5ai/idaria/issues/2797). Accepted: the transition
+are `@deprecated` since `channel-sdk` 0.5.1 and leave with `channel-sdk` 1.0.0. Accepted: the transition
 list is ungranted surface until empty; a route on a kernel public path still authenticates itself; an
 older kernel does not apply the rule; a broad channel router now answers 401 where it passed requests on.
 *Source: ADR 0452 items 1–6.*
