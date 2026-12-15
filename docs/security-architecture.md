@@ -8410,7 +8410,8 @@ The command line is split into arguments before non-secret config values are
 substituted, each into its own argument (`McpServerConfig.argv`, #2531): a value
 cannot add, remove or split arguments, though a value in a standalone slot is
 still read by the server as whatever it says (a leading `-` is an option).
-Secret values never reach the command line; they are passed as variables only.
+Values sent as `secrets` never reach the command line; they are passed as variables only. A
+secret-declared field stored in `config` is substituted like any other (MCP-62).
 When the config environment cannot be resolved (Vault or database error), no
 child is spawned (`config_env_unavailable`, #2530); a child already running
 keeps its environment and keeps serving.
