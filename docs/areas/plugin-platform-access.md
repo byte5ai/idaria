@@ -233,7 +233,8 @@ Tested by: `test/pluginContextToolsInvokeMemory.test.ts`
 limitSignal?, postcondition?, structured? }`; a `postcondition` reaches the run trace of both tool loops and the
 fact check; callers other than the model loop read `nativeToolResultText`. Any other value is refused on both model-loop
 dispatch paths (`nativeToolDispatchText`: a fixed notice, never passed on); `nativeToolResultText` (e.g.
-`ctx.tools.invoke`) returns its JSON text (`''` where `JSON.stringify` yields `undefined`, e.g. `undefined`, a symbol, a function; a BigInt or cycle throws). Known gap: on the CLI path
-(`ToolDispatchService`) no run trace exists, so a `postcondition` does not reach the fact check there.
+`ctx.tools.invoke`) returns its JSON text (`''` where `JSON.stringify` yields `undefined`, e.g. `undefined`, a symbol, a function; a BigInt or cycle throws). On the CLI path
+(`ToolDispatchService`) no run trace exists and the fact check does not run ([TRN-5](turn-pipeline.md#trn-5)), so a
+`postcondition` reaches no check there.
 *Source: ADR 0014; ADR 0065.*
 Tested by: `test/nativeToolResult.test.ts`
