@@ -21,7 +21,10 @@ store in every case (also when the provider throws); kernel names say `signOut`.
 answers `cleared`, `remote`, `tenantGrant: 'unchanged'` and the validated `adminConsentUrl` (absolute https only; `note`
 cut at 1,000 characters and dropped when it quotes a token). `getDelegatedSignInStatus` describes the token set handed to
 it (`signedIn: true` means a secret is stored, not that Microsoft accepts it); the kernel answers status from its own
-store. A provider sets `recoverableByRefresh` on every `DelegatedTokenExpiredError`; only a literal `true` refreshes
+store. `GET /api/v1/admin/teams/sign-in` answers `supported` and `unsupportedReason`:
+`teams_provisioner_unavailable` (no provisioner published: install the connector), `delegated_sign_in_unsupported` (one
+published without the five methods: upgrade it) or `null` when supported, the codes `POST` refuses with. A provider sets
+`recoverableByRefresh` on every `DelegatedTokenExpiredError`; only a literal `true` refreshes
 silently, anything else needs a human (`reason` is diagnostic, no fallback). Every kernel/integration pairing works (old
 kernel with 0.15.0 by alias; new kernel with 0.6.0–0.14.x by fallback; older or none: store cleared, no call). A
 device-code flow is not resumed after a restart. Accepted by the owner: sign-out leaves the tenant-wide consent and a
