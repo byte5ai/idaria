@@ -89,14 +89,14 @@ catalog as a digest (at most 30 templates: id, `en` name and use case, version, 
 slugs (at most 60, sanitised). It may answer `templateProposals` (`{ templateId, version, reason, prefill, personNames? }`;
 the field is absent without proposals): unknown or invisible ids are dropped, duplicates keep the first, at most 3, `version`
 taken from the catalog, `prefill` kept only for declared slots and refs that resolve against live known refs (`channels`
-and `events` structurally: any non-empty string stays). It also answers `missingCapabilities` (at most 20). A failing catalog or ref read gives a turn without
-templates. The chat proposes and prefills only; instantiating stays on the `resolve`/`instantiate` routes.
+and `events` structurally: any non-empty string stays). It also answers `missingCapabilities` (at most 20). A failing catalog or template-ref read gives a turn
+without templates; a failing event or workflow ref read is `500 conductor.builder_failed`. The chat proposes and prefills only; instantiating stays on the `resolve`/`instantiate` routes.
 *Source: ADR 0132.*
 
 ## People directory
 
 <a id="con-60"></a>**CON-60** — `GET /conductors/people?q=&channel=&limit=`: `q` trimmed, at least 2 characters (`400
-conductor.invalid_input`); `limit` default 10, clamped 1–25; 60 searches a minute per signed-in administrator (`429
+conductor.invalid_input`); `limit` default 10, clamped 1–25; 60 requests a minute per signed-in administrator, counted before validation (`429
 conductor.rate_limited`); without a provider `200 { people: [], partial: false, channelTypes }`. The registry keeps one
 provider per channel type (first registrant, released on deactivation), unions and de-duplicates by (`channelType`,
 `principalRef`), caps at 25, treats a provider silent for 4 s as `unavailable`/`source_error` and drops entries without a
@@ -137,8 +137,8 @@ payload, state }` of running or waiting, unexpired, unreaped, uncancelled runs, 
 `state` a plain object without U+0000, at most 16 KiB serialised, also a schema CHECK; else
 `EphemeralInvalidInputError`). `cancelOwnRun` re-checks ownership and calls `cancelRun(runId, 'agent:<id>')` → `{
 cancelled, reason?: 'not_found' | 'already_ended' }`, every outcome logged. The state is deleted in the statement that reaps
-the workflow (writes hold `FOR SHARE OF w`), and `purgeReapedRunState` sweeps stragglers every reaper tick. `agentId` is at
-most 256 characters; caller text is stripped of control characters and capped before it is logged.
+the workflow (writes hold `FOR SHARE OF w`), and `purgeReapedRunState` sweeps stragglers every reaper tick. List, save and cancel
+cap `agentId` at 256 characters; caller text is stripped of control characters and capped before it is logged.
 Tested by: `test/conductorEphemeralRunsCapability.test.ts`, `test/conductorEphemeralRunStateStore.test.ts`, `test/conductorEphemeralRunService.test.ts`
 *Source: ADR 0129.*
 
