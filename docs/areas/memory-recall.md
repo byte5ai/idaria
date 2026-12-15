@@ -4,7 +4,7 @@
 
 **Code:** `packages/harness-knowledge-graph-neon/src/neonKnowledgeGraph.ts`, `…/harness-agent-runtime/src/{graphNodeAccess,knowledgeGraphTool,turnAudience,sessionLogger}.ts`,
 `…/harness-agent-runtime/src/tools/processMemoryTool.ts`, `…/harness-agent-runtime-extras/src/{contextRetriever,promotion,bulkPromotion,mergeCandidateDetector,inconsistencyDetector}.ts`,
-`packages/harness-knowledge-graph-neon/src/gateReevaluation.ts`
+`packages/harness-knowledge-graph-neon/src/gateReevaluation.ts`, `src/routes/memory.ts`, `…/harness-agent-runtime-extras/src/graphBackfill.ts`
 
 ## The recall boundary
 
@@ -60,10 +60,10 @@ people own memorable knowledge: a turn whose user or owners are not idaria user 
 promoted and is left out of bulk candidates. Bulk promotion uses the live inputs (excerpts masked through the stored-text
 privacy scope, `origin_agent` from the turn's scope, the turn's member owners); a skipped turn counts `skipped`, never
 `failed`. Auto-merge (`kg_auto_merge_enabled`, default on; `KG_AUTO_MERGE_ENABLED` only when the config lacks the field;
-off = flag only) flags pairs from cosine 0.90 and resolves only at ≥ `kg_auto_merge_threshold` (default 0.98) with the same
-kind, summary and rationale after dropping case, whitespace and punctuation; it retires only a machine-made, uncorrected
-entry (a hand-saved, corrected or `manuallyAuthored` entry always wins, a pair of two such stays open; of two machine-made
-copies the older wins); its `systemActor` changes only the audit. Deleting an entry dismisses its open contradiction and
+off = flag only, from cosine 0.95) flags pairs from cosine `min(0.90, kg_auto_merge_threshold)` and resolves only at
+≥ `kg_auto_merge_threshold` (default 0.98) with the same kind, summary and rationale joined into one text, lowercased,
+each run of punctuation and whitespace one space (`a-b` ≠ `ab`; a word moved between fields still matches); it retires only a machine-made, uncorrected entry (a hand-saved, corrected or `manuallyAuthored` entry
+always wins, a pair of two such stays open; of two machine-made copies the older wins); its `systemActor` changes only the audit. Deleting an entry dismisses its open contradiction and
 merge pairs (`closed_reason: 'memory_deleted'`); a resolution keeping a missing side is `409 …keeper_missing` before any
 delete. The contradiction judge gets 500 output tokens; a lost verdict leaves the entry unchecked and counted, never-tried
 entries go first, and after 3 lost passes it is marked `verdict_lost`. Accepted: paraphrased auto-saved duplicates below
@@ -110,3 +110,71 @@ enforces it beyond the automatic memory switch. `discretion` is a bundled-only s
 can neither resolve the label store nor publish or wrap it; `@idaria/fast-path` loads its answer cache and learned plans in
 `activate`, so the first triage turn after a restart is not labelled with every room's labels.
 *Source: ADR 0390 (item 2); ADR 0280; ADR 0300; ADR 0194 (item 2); ADR 0415; ADR 0426; ADR 0433; ADR 0421 (rule 8); ADR 0436.*
+
+## Graph tool views
+
+<a id="mem-46"></a>**MEM-46** — `query_knowledge_graph` is answered in `dispatchToolInner` before any registered handler,
+under one view (`KnowledgeGraphToolView`); no turn reaches the whole tenant graph. A context-bound turn of an
+`enforce-strict` agent (`isolation.kind = 'chat'`) sees only its own graph scope `<agent>::<scope>` by exact equality in
+every query (`stats`, `list_sessions`, `find_entity`, `session_summary`, searches); another chat's `session_summary`
+answers as missing; no `sessionScope` → nothing, and recall (`retrievePriorContext`, `restrictToScope`) is limited the
+same way. A `members` turn sees this agent's turns whose owners include everyone present; unknown audience → nothing.
+Otherwise the kernel's turn boundary decides: `user` = this agent's turns the user sent plus the own chat in full; no
+user → nothing. Other chats are read without tail-only turns. If `MemoryBinder.forOrigin` throws, a strict or `members`
+agent's turn that carried an origin keeps its isolation (`[security-audit]` log).
+*Source: ADR 0116; ADR 0040.*
+Tested by: `test/knowledgeGraphToolStrictView.test.ts` › search_turns finds only the own chat, exact scope not prefix · session_summary of another chat answers like a missing one · a turn without a chat sees nothing at all · session_summary leaves tail-only turns out under the members view; `test/agentRuntime/strictContextIsolation.test.ts` › enforce-strict: no recall, no graph hit and no transcript from the Teams chat
+
+<a id="mem-47"></a>**MEM-47** — `members` ownership: `resolveTurnAudience` gives `known` canonical ids or `unknown`. A web
+account turn, a `personal` scope or an `api` key is the sender alone; a group is every human of the roster plus the
+sender, only when the provider sets `completeRoster: true` (agents left out; Teams roster entries resolve by AAD id);
+no graph, no channel, an unresolvable sender or member, an incomplete or empty roster → `unknown`. Each turn written in
+`members` carries `owners` = the audience (`[]` when unknown: owned by nobody); auto-promotion and MCP ingest set
+`acl_owners` from them and do not promote without owners. Reads pass `audienceOwners`: a turn is admitted only when its
+owners contain everyone present (no `userId` filter); curated memory when `acl_owners` contain everyone present, or it
+is `manuallyAuthored` and not `auto:`-created. Turns without `owners` are invisible; plans, processes and the session
+briefing are not offered. Graph decorators must forward `getSession(scope, options)`. Accepted: a person's channel
+identities share knowledge only once in one user cluster (a Telegram identity without e-mail stays apart until linked).
+*Source: ADR 0116; ADR 0261.*
+Tested by: `test/turnAudience.test.ts` › a group with a complete roster is every member, sender included, as canonical ids · is unknown when identity resolution fails; `test/memberScopedOwners.pg.test.ts` › searchTurns: a subset of the owners sees it; a superset or stranger does not · memorable knowledge: owned by the room, or administrator-authored; `test/agentRuntime/memberScopedMemory.test.ts` › a group without a complete member list gets nothing, and owns nothing
+
+## Entity lookup, memory routes, merge, backfill
+
+<a id="mem-48"></a>**MEM-48** — `findEntities({ model, id })` (plugin-api 1.21.0) returns the records with that source id
+(`props.id`) and model, of either system (no system filter): both backends compare as strings, the requested id
+`trim()`med and the stored one not (`7` ≡ `'7'`, a stored `' 7'` never matches); an empty id returns `[]`; with
+`nameContains` both conditions apply. `nameContains` is a substring search, never identity; Neon passes it to `ILIKE`
+unescaped (`_`, `%` are wildcards), in-memory matches it literally. Only `OdooEntity` and `ConfluencePage` nodes are
+reachable; `PluginEntity` is not.
+*Source: ADR 0004.*
+
+<a id="mem-49"></a>**MEM-49** — `/api/v1/memory` (session `idaria_user_id`, else `401 auth.required`): `GET /?limit=&cursor=`
+pages with `limit` 1–500 (default 50) and an opaque `cursor` (`^\d{1,9}$`); the answer carries `nextCursor`, `null`
+when nothing follows (a full page is probed with one more row). An entry the caller does not own answers `404
+memory.not_found`, as an unknown id, on every route (read, owners, audit, delete; formerly `403 memory.not_an_owner`;
+an invalid body is `400 memory.invalid_request`, an invalid query `400 memory.invalid_query`, both before the ownership
+check; on `PATCH /:id/excerpts/:position` a position other than an integer 0–4 is `400 memory.invalid_position`, checked before the body),
+except that the audit trail of a deleted entry stays readable for its owners at deletion (latest row's `afterOwners`,
+else `beforeOwners`); removing the last owner is `409 memory.cannot_remove_last_owner`.
+*Source: ADR 0019; ADR 0181.*
+Tested by: `test/memoryRoutePagingAndOwner1853.test.ts` › pages through every entry with nextCursor · an exactly full last page offers no further cursor · GET /:id/audit of another user’s entry is 404, not 403 · DELETE /:id of another user’s entry is 404, not 403
+
+<a id="mem-50"></a>**MEM-50** — Auto-merge counts an entry as machine-made only when `created_by` starts `auto:`, `system:` or
+`scratch-reaper`, it has no `corrected_at` and is not `manuallyAuthored`. On, the detector flags from cosine
+`min(0.90, kg_auto_merge_threshold)`; off (`kg_auto_merge_enabled` false, or `KG_AUTO_MERGE_ENABLED=false` when the config
+lacks the field) it only flags, from 0.95. A resolution is audited as `system:auto-merge` (`AclMutationOptions.systemActor`:
+nil uuid plus label, `resolved_by: null`) with the cosine. Deleting an excerpt closes its open excerpt pairs
+(`closed_reason: 'excerpt_deleted'`).
+*Source: ADR 0190.*
+
+<a id="mem-51"></a>**MEM-51** — Transcript blocks (`SessionLogger`): `### HH:MM:SS.mmmZ`, `<!-- tail-only -->` directly under
+the heading for a tail-only turn, user message, answer, `*Telemetrie: …*`, captured entity refs as `<!-- entities: […]
+-->`. The graph backfill (`backfillGraph`) runs at boot only with `BACKFILL_AT_STARTUP=1`, as a model-gateway maintenance
+run; it never rewrites a turn the graph holds (matched by chat and time in the bare or any `<agent>::` scope; its Neon
+`getSession` read of every listed session marks all its turns accessed, matched or not; a decay run, if `graph_decay_enabled`, then flushes
+`access_count`/`accessed_at` and lifts a COLD turn to WARM; a failed flush drops the marks, logged) and
+restores a missing turn tail-only, without entity anchors and `unprotected`, under the bare directory scope; it logs
+`scopes files turns existing skipped`. Accepted: with `IDARIA_INJECTIVE_SCOPE_KEYS=1` a lossy scope's stored turns are
+not recognised and get a restored copy.
+*Source: ADR 0123; ADR 0428; ADR 0097.*
+Tested by: `test/graphBackfill.test.ts` › restores the session and its turns, tail-only and without entities (#2724) · no replayed turn reaches cross-session recall, marked or not (#2724) · touches no field of a stored turn but its id
