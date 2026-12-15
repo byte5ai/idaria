@@ -1,12 +1,14 @@
-# Authentication and secrets — rules (secrets at rest, MCP client metadata)
+# Authentication and secrets — rules (secrets at rest, MCP client metadata, API-key internals, ADMIN_TOKEN)
 
 <!-- Part 3 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
 **Code:** `kernel/src/secrets` (`fileVault.ts`, `vault.ts`, `vaultWriteEvents.ts`, `vaultBackup.ts`),
 `kernel/src/credentials/crypto.ts`, `kernel/src/auth/coreAuthScope.ts`, `kernel/src/routes/vaultStatus.ts`,
-`kernel/src/services/mcpCimd.ts`
+`kernel/src/services/mcpCimd.ts`, `kernel/src/platform/{providerPoolInvalidation,sharedAnthropicClientRefresher}.ts`,
+`kernel/src/routes/{admin,adminTokenMount,adminTokenThrottle}.ts`, `kernel/src/mcp/wirePublicMcp.ts`
 **Decisions:** [ADR-0112](../adr/0112-secret-vault-and-credential-keychain-two-master-keys.md) secrets at rest,
-[ADR-0007](../adr/0007-mcp-client-id-metadata-documents.md) client ID metadata documents
+[ADR-0007](../adr/0007-mcp-client-id-metadata-documents.md) client ID metadata documents,
+[ADR-0101](../adr/0101-api-keys-as-second-authentication-method.md) API keys
 
 ## Secrets at rest
 
@@ -45,6 +47,15 @@ Tested by: `test/vaultStatusRoute.test.ts` › VAULT_KEY set, CREDENTIAL_KEYCHAI
 Tested by: `test/secretVaultWriteEvents.test.ts` › set, setMany and deleteKey emit the touched keys; purge emits purged · the in-memory map already changed, so derived caches must still drop
 Tested by: none for the session gate on `vault-status` and the backup content
 
+<a id="aut-100"></a>**AUT-100** — No credential (bearer token, API key, password, OAuth secret, database URL) is written
+into an agent config, a plugin `manifest.yaml` or a system prompt; credentials live in the deployment vault
+or the environment, and a `secret` setup field goes to the vault ([AUT-22](#aut-22)), never into a model's context. A
+credential found in a prompt or config counts as leaked and is rotated before the fix merges.
+*Source: ADR 0112.*
+Tested by: none
+
+## Agent bot credentials
+
 ## MCP client metadata
 
 <a id="aut-12"></a>**AUT-12** — The CIMD document `GET /.well-known/idaria-mcp-client` is served without a session
@@ -65,3 +76,46 @@ namespace (one fixed vault key, at most 200 entries), never in a database table;
 `secrets.runtime_write`. Accepted: no SQL over keys or usage.
 *Source: ADR 0141.*
 Tested by: none
+
+<a id="aut-103"></a>**AUT-103** — `requireApiKey` checks in this order: bearer, `verify()`, rate limit, scope; a request
+over its budget is 429 before the scope check, so probing scopes costs quota. A present but malformed persisted
+`scopes` field logs `[api-key-auth] malformed persisted scopes`. The usage log keeps a per-key `lastUsed` stamp beside
+the capped entries (same vault entry), so a quiet key does not look unused once the cap pushed its entries out; deleting
+a key drops its stamp and keeps its entries until the cap ages them out. `GET /api/public/v1/admin/keys/:id/usage`
+reads one key's entries (administrator session). The public MCP endpoint writes the same log through a writer that may
+set only the usage-log key of the namespace (anything else throws); both writers share one process-wide queue.
+*Source: ADR 0101; ADR 0141.*
+Tested by: `test/auth/requireApiKey.test.ts` › burns quota before the scope check, so scope probing is not free · 403s a key whose PERSISTED scopes field is malformed, instead of granting it the legacy default
+Tested by: `test/channelApi/apiKeyLifecycle.test.ts` › forKey() returns one key's entries newest first; lastUsed() survives the cap · forget() drops a key's last-used stamp but keeps its entries as evidence · GET /:id/usage returns that key's entries; GET / carries lastUsedAt
+Tested by: `test/publicMcp/publicMcpUsageLog.test.ts` › writes into the channel-api usage log, interleaving safely with the chat writer · refuses to write any other key in the API-key namespace
+
+## The ADMIN_TOKEN surface
+
+<a id="aut-104"></a>**AUT-104** — `/api/admin/*` (`routes/admin.ts`: memory priming and inspection,
+`security/screening`, `run-trace`) authenticates with `Authorization: Bearer <ADMIN_TOKEN>` through
+`mountAdminTokenSurface`, mounted before the public-path mount and the `/api` session gate. `ADMIN_TOKEN` unset, empty or
+whitespace mounts nothing. Only a request presenting a bearer (scheme case-insensitive) is claimed; others meet the session
+gate unchanged (`/api/admin/domains` stays session-gated). A claimed request is terminal: wrong token `401 unauthorized`
+(logged each time, `admin_token.refused` at most once a minute); right token → audit `admin_token.use` (actor
+`system:admin-token`, target `admin-api:<METHOD> <path>`) before the route runs, a failed write `503
+audit_unavailable`, no trail (no database) logs the use; an unserved path `404 not_found`; a handler error the
+terminal handler. It never opens `/api/admin/domains` or `/api/v1/admin/*`. The compare is `timingSafeEqual` over
+SHA-256 digests. Wrong tokens fill a per-client leaky bucket (10 failures, one drained every 6 s, at most 10,000 clients,
+in memory per process); a full bucket answers `429 too_many_requests` with `Retry-After` before the compare, the right
+token included. Clients are keyed by `AUTH_LOGIN_CLIENT_ADDRESS`/`AUTH_LOGIN_IPV6_PREFIX`; the shared TCP peer
+(`socket`) is never braked, and boot warns then, and again for a token under 32 characters. Accepted: a vouched address
+shared behind NAT can be kept full and locks the administrator out until another network or a restart; a client sending
+a session cookie and an unrelated bearer to `/api/admin/domains` is claimed; the surface is no way out of an
+`ADMIN_ALLOWED_EMAILS` lockout.
+*Source: ADR 0105.*
+Tested by: `test/auth/adminTokenSurface.test.ts` › serves a bearer-only request and audits it first · refuses a wrong bearer token with 401: logged each time, one refusal row per minute · accepts the scheme case-insensitively · leaves a request without a bearer to the session gate · does not open the session-gated /api/admin/domains neighbour to the token · does not claim other admin prefixes: /api/v1/admin/* still meets the gate · refuses with 503 and does not act when the audit row cannot be written · mounts the token surface before the blanket /api session gate
+Tested by: `test/auth/adminTokenThrottle.test.ts` › brakes a client after the burst and lets one try through per drain step · never brakes the shared TCP peer · warns that the shared TCP peer is unbraked, and about a short token on top · answers 429 with Retry-After once a client sent too many wrong tokens, even with the right one
+
+## Outbound without credentials
+
+<a id="aut-105"></a>**AUT-105** — The cost dashboard makes an unauthenticated GET of `https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` (no credentials, no install
+data; 4 s timeout; at most every 6 h, 10 min after a failure; the dashboard waits at most 1.5 s for it). It is not the only non-agent outbound call (Teams SSO, for one, fetches
+Entra signing keys). `USAGE_FX_DISABLED=true` switches it off and the dashboard stays in USD ([MOD-24](models-gateway.md#mod-24)).
+*Source: #679 (no ADR).*
+Tested by: `test/usageCacheSavingsAndFx.test.ts` › caches, keeps the last good rate on failure and backs off · answers null when there never was a rate
+Tested by: none for `USAGE_FX_DISABLED`
