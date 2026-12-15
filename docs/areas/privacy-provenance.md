@@ -96,3 +96,67 @@ Tested by: `test/factCheckEvidenceJudge.test.ts` › names a snippet by its hand
 Tested by: `test/factCheckEvidenceDecisionModel.test.ts` › behind the shield: sends placeholders only, and never confirms a contradiction
 Tested by: `test/factCheckServiceEnforceChat.test.ts` › releases an unconfirmed answer — not refuted — unchanged, the state on the badge
 Tested by: none for the evidence cap and for a provider without `projectFactCheckText`
+
+## Tabular uploads, transcripts and processes
+
+<a id="prv-59"></a>**PRV-59** — A table upload (CSV or XLSX by `detectTabularFormat`) becomes a dataset or is refused with an
+`[attachment-not-ingested]` block; it is never inlined as `[attachment-content]` text, with prompt masking on or off,
+also when no graph or no resolved owner is available. `read_attachment` refuses a table with an `Error:` pointing to
+`query_dataset`. The import masks with one surrogate map per table. The `[dataset-imported]` block promises real values
+in render and export only when every table is encrypted and the turn has a privacy handle; otherwise it says exports show
+surrogates; it states whether link keys exist. The HKDF labels are `omadia/dataset-link-key/v1` and
+`omadia/dataset-cell-encryption/v1`; changing either de-links or makes stored cells unreadable. Only a caller passing no
+secret (the kernel always passes its vault key) masks irreversibly.
+*Source: ADR 0098.*
+Tested by: `test/agentRuntime/tabularUploadPrivacy.test.ts` › no cell reaches the model, through the ingest or through read_attachment
+Tested by: `test/readAttachmentTabular.test.ts` › refuses ${label} and points to query_dataset · still returns the text of a document
+Tested by: `test/agentRuntimeCsvDatasetIdentity.test.ts` › states the privacy facts of a successful import in the prompt · refuses the file WITHOUT leaking its rows as plain text when the uploading user cannot be resolved
+
+<a id="prv-60"></a>**PRV-60** — Memory jobs mask stored text whatever `mask_user_prompt` says
+(`…/harness-agent-runtime-extras/src/jobPrivacy.ts`). Inside a turn with a privacy handle the recall relevance judge and
+the session briefing mask through the turn's `maskReplayedAnswer`, booked as `maskedContextSpans`; the briefing restores
+its summary before storing it; without a handle they take the outside-turn route. Outside a turn (topic naming per owner set, the inconsistency detector, the topic detector, the significance
+scorer) a run opens one stored-text scope; with no shield installed it sends the stored text as stored unless
+`IDARIA_PRIVACY_FORCE_SHIELDED` is `true`. Otherwise anything but `masked` skips the job's model call: the judge keeps every
+candidate, the briefing writes no summary, a cluster gets its numbered fallback name, the inconsistency pass leaves the
+memory unchecked, the topic detector asks the user, and the scorer throws (the turn is stored with the default
+classification, bulk promotion counts it failed, the reaper leaves the note). A provider without `openStoredTextScope`,
+or a handle without `maskReplayedAnswer`, skips the same way. The live scorer gets the turn's masked view
+(`TurnIngest.maskedView`), stripped before storage; an empty view skips the scorer.
+*Source: ADR 0095.*
+Tested by: `test/privacyStoredTextJobs.test.ts` › skips the run without a provider call when the scope blocks, and leaves the memory unchecked · falls back to a numbered name without a provider call when the scope blocks · skips the naming call when the installed guard predates the member · asks the user without a provider call when the scope blocks · the recall judge masks its request through a stored-text scope · the session briefing masks the transcript and restores real values in the summary
+Tested by: `test/privacyPreexistingLeaksN16.test.ts` › scores the masked text through the stored-text scope · throws without a model call when the run cannot mask (a failed score, not a zero)
+Tested by: `test/captureFilter.test.ts` › WP-09: the scorer gets the masked view, the inner graph stores the turn without it · an empty masked view skips the scorer and persists with the default classification
+Tested by: none for the judge keeping every candidate and the briefing writing no summary
+
+<a id="prv-61"></a>**PRV-61** — Stamped `unprotected` besides turns: a session-briefing summary of an unprotected turn; a raw
+MCP result ingested while its bypass is in force; a memory the durable-rule promotion or the scratch reaper derives from
+a note carrying the unprotected marker (the marker line is stripped); every turn `transcribe_recording` writes. A transcript chunk (spoken text at most 1,300 characters, the marker line before it) opens with
+`[recording-transcript]` or `[recording-transcript speaker="…"]`, and every replay of stored turns (context tail and recall, session resume and
+summary, subscription-CLI history) renders it as quoted recording content, never as the user's message; the session log
+labels it `**Recording:**`.
+*Source: ADR 0097; ADR 0087.*
+Tested by: `test/recordingTranscriptRender.test.ts` › writer and reader agree on the marker · renders a marked turn as recording content · session resume and summary lines · subscription-CLI history replay · splits at whitespace, keeps every word, stays below the cap with the marker
+Tested by: `test/privacyPreexistingLeaksN16.test.ts` › the durable-rule promotion strips the marker and stamps the memory · the scratch reaper scores without the marker and stamps the memory
+Tested by: none for the briefing and transcript stamps
+
+<a id="prv-62"></a>**PRV-62** — Under a shield `write_process` answers a duplicate of an unprotected process without its id,
+title or similarity, and `edit_process` of one returns only the version; process ids are opaque `process:<uuid>`.
+*Source: ADR 0097.*
+Tested by: `test/privacyPreexistingLeaksN16.test.ts` › under a shield query, run and duplicate never show an unprotected process
+
+## Fact check placeholders
+
+<a id="prv-63"></a>**PRV-63** — The extractor's one repair request is admitted and counted again and is not sent if the wire
+view does not admit it. A claim that does not map back onto the shown answer (cut through a placeholder, an amount or
+date no single real literal can be tied to) reaches no checker and is the coverage gap `claims_not_restored`, so the answer
+is never `approved`. A real value in the judge's evidence equal to a surrogate minted earlier in the turn blocks the
+request. Unresolved placeholders are counted verbatim, case-changed, with regrouped digits, and for dates and amounts by
+value (`valueLiterals.ts`: ISO, dotted, slashed, unpadded, written months in six locales; groupings and scale words such as
+`Tsd.`, `k`, `T€`, `Mio.`); a literal whose value cannot be read counts as a placeholder of its kind. A provider without
+`countUnresolvedSurrogates` reports none. `bundle.agent` callers go through the fact-check wrapper when `factCheck@1` is
+published at the agent runtime's activation (else the bare runtime; reactivating only the fact check adds no wrapper); the subscription-CLI chat runtime is never wrapped.
+*Source: ADR 0099.*
+Tested by: `test/privacyFactCheckProjection.test.ts` › blocks a real value that collides with a surrogate minted this turn · finds surrogates verbatim, case-changed, or with regrouped digits · finds a date placeholder the model wrote back in another format · finds an amount placeholder the model wrote back with a scale word · a value it cannot read counts as a placeholder of its kind (fail closed)
+Tested by: `test/factCheckClaimExtractor.test.ts` › keeps a claim whose span only partially covers a surrogate from the checkers, as a coverage gap
+Tested by: none for the repair request's admission

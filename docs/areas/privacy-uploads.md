@@ -91,3 +91,16 @@ Tested by: `idaria-integration-odoo: tests/requestPolicy.test.ts` › refuses a 
 Tested by: `idaria-integration-odoo: tests/hrRedLine.test.ts` › refuses a sub-domain and loose forms in the HR scope as in the others · follows a path by its target model · drops red-line fields from results
 Tested by: `idaria-integration-odoo: tests/crmScope.test.ts` › keeps accounting/HR scopes closed to CRM models
 Tested by: none for the master-data reads and the process rule for new ways
+
+<a id="prv-66"></a>**PRV-66** — The fast lane passes through every turn with stored uploads (`stored_attachments`), so the
+ingest binds and marks them. On an `off` turn every block of the `[attachments-info]` builder's shape is cut, not only
+the last, and an earlier block takes the text after it along (fail closed); the builder writes name, type and key on
+one line, so a line break in a file name cannot forge a line. An agent with no stored value exports as `upload_ingest:
+off`, as its turns read it; a template with another value than `on`/`off` is rejected. The name net misses a changed
+name or one glued to a letter, digit or `_`. Without Postgres the bindings and their `withheld_from_models` mark live in
+memory for the process lifetime; on a later `on` turn the model readers refuse a marked upload either
+way (its name and key still reach the agent).
+*Source: ADR 0433.*
+Tested by: `test/uploadIngestRest.test.ts` › every block of the builder’s shape is cut, not only the last · a line break in a file name cannot forge a line of the block · off travels with the template and reads back; on is the default and left out · a template with another value is rejected
+Tested by: `test/agentTemplateExport.test.ts` › ADR-0433 — an agent without an upload_ingest value exports off, as its turns read it
+Tested by: none for the fast-lane pass-through

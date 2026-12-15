@@ -86,3 +86,24 @@ Tested by: `test/privacyInternPolicy.test.ts` › prompt-masks a transcript of a
 Tested by: `test/discretion/registeredToolEffect2338.test.ts` › Diagrams declares nothing in its manifest: its effect follows the Kroki endpoint at activation · a web-chat turn with a label from another conversation may export; an undeclared tool may not
 Tested by: `test/fastLaneAnswerCache.test.ts` › nothing personal is persisted: no slot value, no raw question · personal data outside the slots, or no privacy shield → not stored (failure-closed)
 Tested by: none for `crm.lead` as a person model and for learned-example masking
+
+<a id="prv-67"></a>**PRV-67** — `humanNames@1` is registered before plugin activation and attached to the users table once the
+database is up, which starts the first load. `UserStore.onChange` fires after `create`, `createFirstAdmin`,
+`upsertOidcIdentity`, an `update` that changes display name or status, and a successful `deleteById` (never on
+`markLoginNow`); a throwing listener is logged and never fails the committed write. An invalidation reloads at once and
+one arriving during a load triggers another; until it lands the last snapshot is served, but a failed load drops it to
+`null`. Writes to `users` outside `UserStore` (another process, manual SQL) are seen only after the 5-minute TTL.
+*Source: ADR 0036.*
+Tested by: `test/humanNamesFromUsers.test.ts` › is unknown before the first load completes · picks up a user change after invalidation · reloads again when a change lands during a running load · reloads after the TTL and serves the last snapshot meanwhile · turns unknown after a failed load and never logs a name
+Tested by: none for which `UserStore` writes notify and for the listener failure
+
+<a id="prv-68"></a>**PRV-68** — Model calls the shield does not cover, by design: embeddings of stored turns and memories
+(real values, the raw MCP results of [PRV-58](privacy.md#prv-58) included) and the recall query, which is the user's real
+message (term extraction, query embedding and full-text query must match stored real values; only the relevance judge
+gets the wire variant and the recalled block is masked before the model reads it); what the inconsistency and topic
+detectors embed; images attached to a turn, sent as image blocks (the shield masks text only); the `onBeforeTurn` payload,
+the user's message as written once its mask passed (the plan-runner's gate and planner send it through `ctx.llm`,
+inside a shielded turn the turn's masked values always, detector hits only with `mask_user_prompt`,
+[PRV-7](privacy-shield.md#prv-7)); and `ctx.llm` outside a turn. Local embedding adapters embed in-tenant.
+*Source: ADR 0095.*
+Tested by: none
