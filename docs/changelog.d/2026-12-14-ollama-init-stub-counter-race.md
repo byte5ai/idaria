@@ -1,3 +1,0 @@
-### Flaky test: the `ollama-init` stub lost its probe count under load
-
-`test/composeEmbeddingsOverlay.test.ts` › "fails with a clear message and no pull when the server never answers" failed in CI with exit status 0 instead of 1. The stub `ollama` kept its probe count by rewriting a file. That test runs with a 50 ms probe deadline, and on a busy runner the deadline killed the stub between truncating the file and writing the new number. The next probe read an empty count, its numeric comparison errored, and the stub fell through to `exit 0`, so the script saw a server that answers and pulled. The stub now appends one line per probe and counts lines, so a kill at any point leaves a valid count. Test only; the compose overlay is unchanged.
