@@ -253,6 +253,39 @@ describe('requireAuth — a revoked session is refused on the next request', () 
     assert.deepEqual(await ping(base, await token()), { status: 401, code: 'auth.revoked' });
   });
 
+  it('refuses a session whose sign-in method was disabled, and admits it again once enabled', async () => {
+    const rows = new AccountRows();
+    rows.put('local', SUB, account());
+    rows.put('entra', SUB, account());
+    const active = new Set(['local', 'entra']);
+    const guard = guardOver(rows);
+    guard.attachSignInMethods(active);
+    const base = await gatedApp(guard);
+    const local = await token();
+    assert.deepEqual(await ping(base, local), { status: 200 });
+
+    active.delete('local');
+    const lookups = rows.lookups;
+    assert.deepEqual(await ping(base, local), { status: 401, code: 'auth.revoked' });
+    assert.equal(rows.lookups, lookups, 'an inactive method is refused without an account read');
+    assert.equal(await guard.check({ provider: 'entra', sub: SUB, sv: 0, uid: ROW_ID, auth_time: 0 }), 'ok');
+
+    active.add('local');
+    assert.deepEqual(await ping(base, local), { status: 200 });
+  });
+
+  it('refuses a session of an inactive sign-in method without a users table too', async () => {
+    const guard = new SessionRevocationGuard(() => undefined);
+    guard.attachSignInMethods(new Set(['entra']));
+    const result = await evaluateSessionToken(await token(), {
+      signingKey: KEY,
+      whitelist: WHITELIST,
+      sessions: guard,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(!result.ok && result.code, 'auth.revoked');
+  });
+
   it('refuses a disabled account immediately, not at its next renewal', async () => {
     const rows = new AccountRows();
     rows.put('local', SUB, account({ status: 'disabled' }));

@@ -95,9 +95,9 @@ Tested by: none for HS512 and issuer `idaria`, the 4 h window, the signing key, 
 <a id="aut-6"></a>**AUT-6** — `evaluateSessionToken` decides validity: signature, then the allow-list gate (every
 sign-in provider except `local`), then the revocation guard. `requireAuth`, `createSessionGate` (plugin
 routes), `ctx.adminSession`, the channel WebSocket upgrade, open-socket re-checks, `GET /me` and `POST /renew` call
-it, so the heartbeat never reports a session the rest of the API refuses.
+it, so the heartbeat agrees with the API.
 Revocation is a per-user version: `users.session_version`, minted as `sv` with `uid` and `sid`; a session stands
-only while the row exists, is `active`, is the same row and has that version; no cache. Sign-out, an admin
+only while its method is active ([AUT-115](auth-sessions.md#aut-115)) and the row exists, is `active`, is the same row and has that version; no cache. Sign-out, an admin
 password reset, disabling the account and a memory purge bump the version in the same statement; deleting the row
 ends its sessions. Tokens without `sv` read as version 0; a token without `uid` is bound to its row by sign-in
 time. Status: missing, invalid or revoked → 401 (`auth.missing`, `auth.invalid`, `auth.revoked`); off the

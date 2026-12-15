@@ -6,6 +6,7 @@
 `kernel/src/auth/providers/EntraProvider.ts`, `kernel/src/routes/{auth,authLogout,authRenew,authSetup,builderEvents,builderEventsSession}.ts`,
 `kernel/src/channels/{webSocketRegistry,webSocketUpgradeAuth,channelSessionAuth,channelSessionLifetime,channelSessionCheck}.ts`
 **Decisions:** [ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) administrator sessions,
+[ADR-0483](../adr/0483-a-session-ends-when-its-sign-in-method-is-disabled.md) sessions of a disabled sign-in method,
 [ADR-0136](../adr/REDIRECTS.md#0136) channel WebSockets, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup
 
 ## Sign-out
@@ -66,6 +67,19 @@ Tested by: `test/auth/setupSessionRevocation.test.ts` › stamps the new row int
 Tested by: `test/auth/sessionRevocation.test.ts` › binds a token with uid by id alone, whenever its row was created · binds a token without uid to the row that existed when it signed in · resolves false — never throws — when the lookup fails · delivers announce() to every listener until it unsubscribes · keeps notifying the rest when one listener throws, and logs it
 Tested by: `test/auth/allowListEveryProvider.test.ts` › answers a provider refusal with its code only, never its message
 Tested by: none for "the password path stamps from the read that verified"
+
+<a id="aut-115"></a>**AUT-115** — A session stands only while the sign-in provider that minted it is active. The
+revocation guard reads the kernel process's provider registry before the account read and answers `revoked` for a
+provider that is not in it, so every caller of `evaluateSessionToken` refuses the session with `401 auth.revoked`,
+without a `users` table too. This covers a provider disabled under Access → Sign-in methods, one the stored subset
+leaves inactive after a restart, and one that is no longer whitelisted or configured. Nothing is written: enabling the
+provider again admits its unexpired sessions again; disabling the accounts or rotating the signing key ends them for
+good. `POST /renew` keeps its own provider check (`auth.renew_denied`) behind the evaluation. Accepted: the registry
+is per process, so another replica honours the sessions, like new sign-ins, until its next start; nothing announces
+the change, so an open channel socket or builder event stream ends at its next re-check ([AUT-7](auth.md#aut-7)), not
+at once.
+*Source: ADR 0483.*
+Tested by: `test/auth/sessionRevocation.test.ts` › refuses a session whose sign-in method was disabled, and admits it again once enabled · refuses a session of an inactive sign-in method without a users table too
 
 ## Live connections
 
