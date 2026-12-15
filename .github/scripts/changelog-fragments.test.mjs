@@ -101,6 +101,7 @@ test('a folded fragment links from docs/, one directory above its own', () => {
     rebaseFragmentLinks('A link `](../adr/x.md)` in code, [real](../adr/y.md).\n```\n[x](../z.md)\n```\n'),
     'A link `](../adr/x.md)` in code, [real](adr/y.md).\n```\n[x](../z.md)\n```\n',
   );
+  assert.equal(rebaseFragmentLinks('[docs](../) and [index](../#adrs)'), '[docs](./) and [index](./#adrs)');
 });
 
 test('fold files each fragment under the release that shipped it and deletes it', () => {

@@ -214,7 +214,8 @@ export function rebaseFragmentLinks(body) {
   // Odd parts are fenced blocks and code spans: an example `](../x)` stays as written.
   return body
     .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/\]\(\.\.\//g, '](')))
+    // `](../)` is docs/ itself and becomes `](./)`, not an empty link to the changelog.
+    .map((part, i) => (i % 2 ? part : part.replace(/\]\(\.\.\/(?=[)#?\s])/g, '](./').replace(/\]\(\.\.\//g, '](')))
     .join('');
 }
 
