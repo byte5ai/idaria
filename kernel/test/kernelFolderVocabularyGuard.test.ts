@@ -92,7 +92,6 @@ const OLD_PATH = /(^|[^A-Za-z0-9_-])middleware\//;
 
 /** Tracked files outside the word scan that must not name a path under the old folder. */
 const PATH_HISTORY: Readonly<Record<string, string>> = {
-  'specs/': 'feature specs are history',
   'docs/CHANGELOG.md': 'history',
   'docs/changelog.d/': 'changelog fragments are written once; the one of this move names the old folder',
   'docs/adr/': 'earlier decision records keep their text and file names; 0479 names the old folder',
@@ -101,7 +100,6 @@ const PATH_HISTORY: Readonly<Record<string, string>> = {
   'docs/terminology.md': 'the glossary names the former folder',
   'docs/creating-plugins.md': 'tells plugin repositories that the sibling path changed',
   'scripts/plugin-sdk-setup.mjs': 'says which refs it cannot build: those from before the move',
-  '.specify/': 'the spec-kit constitution of the first repository',
   'kernel/src/': 'covered by the word scan',
   'kernel/packages/': 'covered by the word scan',
   'kernel/test/': 'covered by the word scan',

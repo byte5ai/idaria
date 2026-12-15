@@ -535,8 +535,8 @@ export class PackageUploadService {
         return fail(
           'package.ui_arbitrary_tailwind_value',
           'The ui/ bundle uses Tailwind arbitrary values. Plugins may only use the ' +
-            'vocabulary core pre-generates (see plugin-ui-vocabulary.md in the ' +
-            'epic #470 spec directory); an undeclared class renders unstyled.\n' +
+            'vocabulary core pre-generates (see docs/plugin-ui-vocabulary.md); ' +
+            'an undeclared class renders unstyled.\n' +
             formatArbitraryValueOffenders(uiOffenders),
           { offenders: uiOffenders },
         );

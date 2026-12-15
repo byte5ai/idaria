@@ -22,7 +22,7 @@
 
    TO WIDEN THE VOCABULARY: edit this file, run `npm run plugin-ui:css`,
    commit the regenerated artifact, and update
-   `specs/470-dev-platform-plugin/plugin-ui-vocabulary.md`. CI regenerates
+   `docs/plugin-ui-vocabulary.md`. CI regenerates
    and diffs, so an un-regenerated edit fails the kernel job.
    ========================================================================== */
 

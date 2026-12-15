@@ -198,7 +198,7 @@ answer:
   turn that names the cause and the ways out. `agents.privacy_profile` is not a shield setting
   ([`docs/security-architecture.md`](security-architecture.md) §3a, §6b,
   §6c, §6d, §6f, §7b).
-  Spec: [`specs/001-privacy-shield-v4/`](../specs/001-privacy-shield-v4/).
+  Rules: [`docs/areas/privacy-shield.md`](areas/privacy-shield.md).
 - **Answer verification (optional)**: off by default (`fact_check_enabled`), and
   switching it on also needs an API key for the fact check's model provider. The
   fact check checks an answer only if one of its trigger patterns matches
