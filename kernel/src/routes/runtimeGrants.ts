@@ -551,7 +551,7 @@ function checkGrantRequest(
 }
 
 /**
- * Write the requested consent rows inside one step (ADR 0482, AUT-59).
+ * Write the requested consent rows inside one step (ADR 0482, AUT-114).
  *
  * Every Postgres row of the change — public paths, kernel capabilities, MCP
  * tool lists, the direct-message policy, access-scope bindings and the SQL

@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 
 /**
- * One business step, all or nothing (ADR 0482, AUT-59).
+ * One business step, all or nothing (ADR 0482, AUT-114).
  *
  * A request that changes several rows (the change and its audit row
  * included) runs them in one transaction on one checked-out client: either

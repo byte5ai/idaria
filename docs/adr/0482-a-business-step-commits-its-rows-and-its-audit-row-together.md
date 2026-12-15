@@ -65,8 +65,8 @@ route uses instead and the residual that remains.
 ## Rules
 
 The rules that implement this decision: [AUT-33](../areas/auth-api.md#aut-33),
-[AUT-59](../areas/auth-api.md#aut-59), [CON-42](../areas/conductor.md#con-42),
-[MCP-51](../areas/mcp-servers.md#mcp-51), [PLG-137](../areas/plugin-platform-access.md#plg-137),
+[AUT-114](../areas/auth-api.md#aut-114), [CON-74](../areas/conductor.md#con-74),
+[MCP-63](../areas/mcp-servers.md#mcp-63), [PLG-196](../areas/plugin-platform-access.md#plg-196),
 [MEM-23](../areas/memory-purge.md#mem-23).
 
 ## Changes

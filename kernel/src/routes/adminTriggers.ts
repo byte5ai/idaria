@@ -54,7 +54,7 @@ export interface AdminTriggersDeps {
   /** `tx` = the step the row commits with (ADR 0482); a failure must throw. */
   readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0482 (AUT-59) — a pause, resume, end, profile or grant and its admin
+   * ADR 0482 (AUT-114) — a pause, resume, end, profile or grant and its admin
    * audit row commit together. Absent (no database seam) = one after the other.
    */
   readonly transaction?: RunInTransaction;

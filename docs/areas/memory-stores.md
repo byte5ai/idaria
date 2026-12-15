@@ -40,7 +40,7 @@ profile's deploy-ready snapshot with live state and stores a drift score between
 `createSnapshot` writes for a new snapshot), the 0–100 health score and the diverged assets; the API reports health. A
 profile without a deploy-ready snapshot is skipped and one failure does not stop the others. The subsystem needs Postgres (both series run on
 the graph pool). Accepted: up to 50 MB per snapshot with no retention; one health row per profile per day;
-`is_deploy_ready` is a boolean. Each administrator change is one step with its audit row ([AUT-59](auth-api.md#aut-59)):
+`is_deploy_ready` is a boolean. Each administrator change is one step with its audit row ([AUT-114](auth-api.md#aut-114)):
 `profile_snapshot.create` commits inside the snapshot's transaction (an existing snapshot writes none), mark-deploy-ready
 with its flag, and a rollback's `agent.md` writes, knowledge writes and deletes with `profile_snapshot.rollback`; a
 Builder draft's spec and slots (their own store) are written only after that commit, without the draft's `agent.md`

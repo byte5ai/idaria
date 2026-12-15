@@ -181,7 +181,7 @@ Tested by: `test/adminChannelsBindingRoomAccess.test.ts` › clear, DELETE and r
 Tested by: `test/channelBindingStep.pg.test.ts` › a second step on the same channel key waits for the first and removes the binding that one committed
 Tested by: `test/agentBuilderTransaction.test.ts` › the access ends for the agent the removed row named, and its index reloads before the registry
 
-<a id="agt-157"></a>**AGT-157** — A write of an agent's settings compares against the row it replaces. Inside its
+<a id="agt-185"></a>**AGT-185** — A write of an agent's settings compares against the row it replaces. Inside its
 step the route takes the agent's row (`SELECT … FOR UPDATE`, or the revision claim) and then reads the agent on the
 step's connection; the audit row's `before` and the "nothing changed" check that skips the audit row use that read,
 never the row the route read before the step. This holds for `PATCH /api/v1/admin/agents/:slug` and for `PUT`

@@ -1,7 +1,7 @@
 import type { RunInTransaction, Transaction } from './transaction.js';
 
 /**
- * Run one business step (ADR 0482, AUT-59) in a transaction when the router
+ * Run one business step (ADR 0482, AUT-114) in a transaction when the router
  * has one, and as before when it has none.
  *
  * A router without a database gets no `RunInTransaction`; its stores are then

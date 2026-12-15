@@ -40,7 +40,7 @@ true` without a token confirms whatever applies at that moment. The audit entry 
 change (`agent.broad_reach_grant`, `agent.broad_reach_default` with `target` in `after`,
 `agent.broad_reach_team`) carries every check it covered. The default-agent table (`PUT|DELETE
 /api/v1/admin/default-agents`) writes its entry, `agent.default_entry.set|delete` and `agent.broad_reach_default` in one
-transaction ([AUT-59](auth-api.md#aut-59)): a failed row answers 500 with no entry written, and the routing registry
+transaction ([AUT-114](auth-api.md#aut-114)): a failed row answers 500 with no entry written, and the routing registry
 reloads only after the commit.
 *Source: ADR 0388 items 5–7; ADR 0410 items 2–3; ADR 0482.*
 
@@ -180,7 +180,7 @@ store the model does not see every offer, and an instance with thousands of agen
 routines.not_found` / `404 routines.run_not_found` (`requireUuidParam`) before any store call. `PATCH /routines/:id/status`,
 `PUT /routines/:id/template` and `DELETE /routines/:id` write the routine row (status and deadline, template, delete;
 the row locked `FOR UPDATE` for the audit's `before`) and its `routine.*` audit row in one transaction
-([AUT-59](auth-api.md#aut-59)): a failed row answers 500 and the routine is as it was. The scheduler, a run in flight
+([AUT-114](auth-api.md#aut-114)): a failed row answers 500 and the routine is as it was. The scheduler, a run in flight
 and the transcript purge follow only after the commit; a pause or resume of one routine, by an administrator or its
 owner, waits for another one's step and scheduler change (per kernel process), so a resumed routine ends armed. The
 deadline sweep pauses a routine and ends its trigger only while the row still has the deadline it read, so a resume or

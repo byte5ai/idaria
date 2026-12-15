@@ -51,7 +51,7 @@ export interface AdminExecutionDeps {
   /** `tx` = the step the row commits with (ADR 0482); a failure there must throw. */
   readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0482 (AUT-59) — setting or clearing a kill switch and releasing a
+   * ADR 0482 (AUT-114) — setting or clearing a kill switch and releasing a
    * reservation commit with their audit row. Absent = one after the other.
    */
   readonly transaction?: RunInTransaction;

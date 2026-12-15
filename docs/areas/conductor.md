@@ -31,7 +31,7 @@ conductor.webhooks_unavailable` branch; slug-shaped template ids are not guarded
 a client relying on `204` for an unknown endpoint gets `404`.
 *Source: ADR 0038.*
 
-<a id="con-42"></a>**CON-42** — An administrator step commits its rows and its `admin_audit` row in one transaction
+<a id="con-74"></a>**CON-74** — An administrator step commits its rows and its `admin_audit` row in one transaction
 or not at all; a failed audit write rolls the change back and the route answers `500`. This covers incident
 acknowledge, group create, relabel, delete and member changes, template submit, approve and reject, and webhook endpoint
 and subscription create, status, payload scope and delete (the row read under `FOR UPDATE` inside the step). A run

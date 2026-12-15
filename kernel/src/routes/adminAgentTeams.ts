@@ -63,7 +63,7 @@ export interface AdminAgentTeamsRouterOptions {
   /** `tx` = the step the audit row commits with (ADR 0482); a failure must throw. */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0482 (AUT-59) — the edge, the lead's `team` revision and the audit
+   * ADR 0482 (AUT-114) — the edge, the lead's `team` revision and the audit
    * rows commit together. Absent (no database seam) = one after the other.
    */
   readonly transaction?: RunInTransaction;

@@ -1985,7 +1985,7 @@ export interface AdminAgentsRouterOptions {
    */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0482 (AUT-59) — one business step: the rows of a change, its
+   * ADR 0482 (AUT-114) — one business step: the rows of a change, its
    * revision claim and its audit row commit together or not at all. Absent
    * (unit seams without a database) = the writes run one after another, as
    * before.

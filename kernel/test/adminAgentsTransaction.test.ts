@@ -1,5 +1,5 @@
 /**
- * ADR 0482 (AUT-59) — the agent administration routes commit a change, its
+ * ADR 0482 (AUT-114) — the agent administration routes commit a change, its
  * revision claim and its audit rows as one step. When the audit row cannot be
  * written the route answers 500, nothing it wrote stays (the in-memory
  * transaction restores the fakes like a rollback), and the registry is not

@@ -34,14 +34,14 @@ be granted; `GET` answers with the view. The ledger name is the only plugin stri
 an identifier: `^[a-z][a-z0-9_]{2,62}$`, inside `plg_<folded plugin id>_…`, unique in the grant table.
 A `PUT` (and its alias `PUT /installed/:id/public-paths`) writes every consent row it names (public paths,
 SQL, kernel capabilities, MCP tool lists, direct messages, access-scope bindings) with its
-`plugin.grants_change` and `access_scope.*` rows in one transaction ([AUT-59](auth-api.md#aut-59)): a failed
+`plugin.grants_change` and `access_scope.*` rows in one transaction ([AUT-114](auth-api.md#aut-114)): a failed
 write, re-read or audit row answers `500 runtime.update_failed` (a taken ledger `409
 runtime.ledger_already_owned`) and nothing changed. TLS trust lives in the registry file: written before the
 transaction and put back when it or the registry write itself fails (a failed restore is logged; an entry installed
 again meanwhile, read from `installed_at`, is left alone); the plugin is then re-activated, so an activation that
 ran in between does not keep the trust that was taken back. Accepted: such an activation runs with that trust until
 then. After the commit, in order: the public-path
-routing registry takes the committed set, the MCP reach policy is refreshed ([PLG-139](#plg-139)), a revoked
+routing registry takes the committed set, the MCP reach policy is refreshed ([PLG-198](#plg-198)), a revoked
 `kernel:sandbox` tears the plugin's sandbox down, then the grant views refresh and the plugin re-activates; none of
 them runs for a rolled-back change. A transaction that rolled back leaves the routing registry untouched; it is
 re-read from the table (a failed read closes every prefix of the plugin) only after a failed write without a
@@ -50,7 +50,7 @@ transaction or a commit whose outcome is unknown.
 Tested by: `test/runtimeGrantsRoute.test.ts` › a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were · a commit whose outcome is unknown re-reads the routing registry from the table · a ledger owned by another plugin rolls back the paths written in the same request · the routing registry learns the committed set only after the commit
 Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry · a plugin re-activated while a failing consent change held its trust does not keep that trust · takes the trust back out when the registry file cannot be written · a failed change does not put its earlier trust onto a plugin that was installed again meanwhile
 
-<a id="plg-139"></a>**PLG-139** — An MCP tool-list change that committed while the reach-policy refresh after it
+<a id="plg-198"></a>**PLG-198** — An MCP tool-list change that committed while the reach-policy refresh after it
 failed stays committed and is not answered as an error. The kernel drops every tool list of that plugin from the
 policy in memory, so a server reserved for plugins refuses the plugin (a revoked tool included) until a refresh
 publishes its lists again, and retries the refresh (after 1, 2, 5, 15, then every 30 s). Until then the grants view
@@ -61,8 +61,8 @@ closing and retry.
 Tested by: `test/mcpPluginOnlyReach.test.ts` › a refresh that fails after the commit closes the plugin's tool lists, reports it and retries · a failed refresh after a grant keeps the tool closed until the retry publishes it
 Tested by: `test/runtimeGrantsRoute.test.ts` › the view reports an MCP grant change the reach policy has not taken up
 
-<a id="plg-137"></a>**PLG-137** — Consent does not outlive the installation. `DELETE /api/v1/admin/install/installed/:id`
-first removes, in one transaction ([AUT-59](auth-api.md#aut-59)), the plugin's `agent_plugins` rows, its public-path,
+<a id="plg-196"></a>**PLG-196** — Consent does not outlive the installation. `DELETE /api/v1/admin/install/installed/:id`
+first removes, in one transaction ([AUT-114](auth-api.md#aut-114)), the plugin's `agent_plugins` rows, its public-path,
 SQL, kernel-capability and direct-message grants, its access-scope bindings with the kernel's `access_scope.revoke`
 row, and writes the `plugin.uninstall` row; a failure answers `500 install.write_failed` and the plugin stays
 installed, running and granted. Only after the commit is the plugin stopped, its vault namespace purged, its sandbox
@@ -84,9 +84,9 @@ Tested by: `test/installedRegistry.test.ts` › a removal whose file write fails
 Tested by: `test/installService.test.ts` › refuses an uninstall while a consent change of the plugin is applied, and a consent sees the uninstall
 Tested by: `test/runtimeGrantsRoute.test.ts` › answers 409 runtime.uninstalling and writes nothing
 
-<a id="plg-138"></a>**PLG-138** — A `POST`, `PATCH` or `DELETE` on `/api/v1/admin/plugin-sources`
+<a id="plg-197"></a>**PLG-197** — A `POST`, `PATCH` or `DELETE` on `/api/v1/admin/plugin-sources`
 ([PLG-2](plugin-platform.md#plg-2)) writes the source list and its `plugin_source.*` audit row in one transaction
-([AUT-59](auth-api.md#aut-59)); a failed audit row answers 500 and the list is as it was. A new token goes to the
+([AUT-114](auth-api.md#aut-114)); a failed audit row answers 500 and the list is as it was. A new token goes to the
 vault before the step and is taken back when the step or the vault write itself fails; a dropped token leaves the
 vault after the commit. Changes,
 with their vault clean-up, and the token read for the live client run one at a time (per kernel process), so a

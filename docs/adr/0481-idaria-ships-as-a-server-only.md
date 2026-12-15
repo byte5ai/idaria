@@ -59,7 +59,7 @@ adapter, mDNS advertising and a loopback-only listener.
 ## Rules
 
 The rules that implement this decision: [DEP-4](../areas/deployment.md#dep-4),
-[DEP-6](../areas/deployment.md#dep-6), [DEP-13](../areas/deployment.md#dep-13), [AUT-36](../areas/auth-api.md#aut-36),
+[DEP-6](../areas/deployment.md#dep-6), [DEP-13](../areas/deployment.md#dep-13), [AUT-36](../areas/auth-sessions.md#aut-36),
 [MCP-23](../areas/mcp-oauth.md#mcp-23), [CIP-1](../areas/ci-process.md#cip-1),
 [CIP-12](../areas/ci-process.md#cip-12).
 

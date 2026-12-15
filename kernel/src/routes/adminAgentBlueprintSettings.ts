@@ -43,7 +43,7 @@ export interface AdminAgentBlueprintSettingsDeps {
   /** `tx` = the step the audit row commits with (ADR 0482); a failure must throw. */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
-   * ADR 0482 (AUT-59) — the settings and their audit row commit together.
+   * ADR 0482 (AUT-114) — the settings and their audit row commit together.
    * Absent (no database seam) = they are written one after the other.
    */
   readonly transaction?: RunInTransaction;

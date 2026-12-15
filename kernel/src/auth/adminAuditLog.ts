@@ -477,7 +477,7 @@ export async function recordAdminAudit(
 
 /**
  * Record an administrator mutation inside its step's transaction (ADR 0482,
- * AUT-59): the row commits with the change, and a failed write rolls the
+ * AUT-114): the row commits with the change, and a failed write rolls the
  * whole step back. For a change stored in Postgres use this, not
  * `recordAdminAudit`, which swallows the failure and is only for changes
  * outside Postgres.

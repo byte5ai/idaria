@@ -226,8 +226,8 @@ never with content. Accepted by the owner: transitive labels make long chats pro
 stricter; administrators must declare integration readership to send restricted data out.
 *Source: ADR 0019.*
 
-<a id="agt-156"></a>**AGT-156** — A change of an agent's consultation switches, of a grant or of an integration's
-readership commits with its audit rows in one transaction ([AUT-59](auth-api.md#aut-59)). Before the audit's `before`
+<a id="agt-184"></a>**AGT-184** — A change of an agent's consultation switches, of a grant or of an integration's
+readership commits with its audit rows in one transaction ([AUT-114](auth-api.md#aut-114)). Before the audit's `before`
 is read the step locks what it changes: the agent's row for the switches, a transaction-scoped advisory lock on the pair
 for a grant and on the integration for a readership (the first write has no row to lock), so a concurrent change of
 the same target waits and its audit row names the real predecessor. After the commit and before the answer the

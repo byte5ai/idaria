@@ -177,7 +177,7 @@ its name", "frozen: an incident is acknowledged, and an agent reacts with acknow
 the renamed columns"), `skillVerdictAcknowledgementReadPath.test.ts`.
 *Source: ADR 0473.*
 
-<a id="mcp-51"></a>**MCP-51** — Every write of the MCP Control Center and the Agent Builder is one business step
+<a id="mcp-63"></a>**MCP-63** — Every write of the MCP Control Center and the Agent Builder is one business step
 (ADR 0482): the rows, their `admin_audit` row and the epoch bumps (`bumpMcpGrantEpoch`, `bumpSkillBindingEpoch`)
 commit together, so a failed audit write answers 500 and nothing changed. Policy refresh (`refreshMcpGrantPolicy`),
 registry reload, room access and connection drops run after the commit. This covers server create, patch, delete,
@@ -196,15 +196,15 @@ disconnect of a deleted server and the self-heal of a reconciled config schema s
 Tests: `agentBuilderTransaction.test.ts`, `mcpCatalogRoutes.test.ts` ("ADR 0482 · a catalog write is one step"),
 `agentGraphStoreStep.pg.test.ts`, `mcpOAuth.test.ts` ("a manual client secret ahead of its row").
 
-<a id="mcp-52"></a>**MCP-52** — A registry reload that changes anything refreshes the MCP grant policy after it loaded
+<a id="mcp-64"></a>**MCP-64** — A registry reload that changes anything refreshes the MCP grant policy after it loaded
 its snapshot and before it builds (`AgentRuntimeRegistry.setBeforeRebuild`, wired in `kernel/src/index.ts`). The epoch
-bump of MCP-51 commits before the route refreshes the policy, and the notify of that commit or the periodic reconcile
+bump of MCP-63 commits before the route refreshes the policy, and the notify of that commit or the periodic reconcile
 can reload in between; without the refresh that reload would hydrate from the new epoch and the old blocklist, and the
 route's own reload would find nothing left to rebuild. A refresh that fails is logged and the reload goes on.
 Tests: `agentRuntimeRegistryHotReload.test.ts` ("a reload refreshes outside state after loading the snapshot and
 before it rebuilds").
 
-<a id="mcp-53"></a>**MCP-53** — A step that deletes an MCP tool grant locks the grant's server row first
+<a id="mcp-65"></a>**MCP-65** — A step that deletes an MCP tool grant locks the grant's server row first
 (`AgentGraphStore.deleteToolGrant` with a transaction), the order `applyMcpToolAllowlist` and a status change take.
 The step then bumps the epoch on every grant of that server; two revokes on one server that each deleted their own
 grant first would deadlock there. Tests: `agentGraphStoreStep.pg.test.ts` ("two steps that each revoke a grant of one

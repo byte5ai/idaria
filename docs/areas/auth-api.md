@@ -1,4 +1,4 @@
-# Authentication and secrets — rules (audit trail, error shape, dev endpoints, first-user setup)
+# Authentication and secrets — rules (audit trail, error shape, dev endpoints, code names)
 
 <!-- Part 5 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
@@ -38,7 +38,7 @@ Tested by: none for append-only and the closed vocabulary (compile time)
 secret, token, hash or password in a row; a failed sign-in names the account only as the `users` row it resolves to.
 Where the row is the guarantee it comes first or in the same transaction: `auth.session_renew` before the renewed cookie
 (a failed write answers 500 and sets no cookie), `auth.first_admin_create` in the transaction that creates the user.
-A change stored in Postgres commits with its row in one transaction ([AUT-59](#aut-59)). A change stored only outside
+A change stored in Postgres commits with its row in one transaction ([AUT-114](#aut-114)). A change stored only outside
 Postgres (plugin registry file, vault) keeps the best-effort write: logged as an error, the action stands. Where the
 main effect is external and irreversible (update, memory purge, admin-token memory write, the ownerless delete and
 unretire behind the knowledge-graph contract) the row stays first and a failed write refuses. `PATCH /api/v1/admin/users/<id>`
@@ -60,18 +60,19 @@ Tested by: `test/auth/userStoreFirstAdmin.test.ts` › a failing audit write rol
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › writes the audit row and consumes a persisted setup token in the same transaction
 Tested by: `test/runtimeSecretsRoute.test.ts` › a failing audit write leaves the change whole: config and secret written, no cause in the answer
 
-<a id="aut-59"></a>**AUT-59** — A request that changes several rows in Postgres, its `admin_audit` row included, runs them
+<a id="aut-114"></a>**AUT-114** — A request that changes several rows in Postgres, its `admin_audit` row included, runs them
 in one `withTransaction` (`kernel/src/platform/transaction.ts`): one pooled client, `BEGIN` … `COMMIT`, `ROLLBACK` and
 the original error on any failure, a client whose `ROLLBACK` failed is destroyed. A store joins only when handed the
 `Transaction` (`tx` argument; `AdminAuditLog.record`, `UserStore.create`/`update`/`deleteById`,
-`PlatformSettingsStore.set`); nothing patches the shared pool. In-memory effects run after the commit
+`PlatformSettingsStore.set`); nothing patches the shared pool. A store a step calls must use that `tx`: one that writes through its own
+connection to a row the step has locked waits for the step while the step waits for it, and the request stalls. In-memory effects run after the commit
 (`tx.afterCommit`, or after `withTransaction` returns); a failing one is logged and the commit stands. No external
 call (HTTP, vault, docker, a model) runs inside a transaction; an external effect the step needs runs before it
 (with a compensation where it can be undone), one that follows from the change runs after the commit. Postgres turns
 `COMMIT` on an aborted transaction into a rollback; `withTransaction` reports that as `TransactionAbortedError`
 instead of success. A store that catches a unique violation inside a step uses `ON CONFLICT` or a savepoint instead.
 This holds for every admin route that changes Postgres rows; the area rules name each route's step and its residual
-([CON-42](conductor.md#con-42), [MCP-51](mcp-servers.md#mcp-51), [PLG-137](plugin-platform-access.md#plg-137),
+([CON-74](conductor.md#con-74), [MCP-63](mcp-servers.md#mcp-63), [PLG-196](plugin-platform-access.md#plg-196),
 [AGT-83](agent-model-teams.md#agt-83), [AGT-112](agent-model-rooms.md#agt-112), [PRV-10](privacy-receipts.md#prv-10),
 [MEM-23](memory-purge.md#mem-23), [BLD-21](builder-plugin-builder.md#bld-21)). The account routes: `POST /api/v1/admin/users`,
 `PATCH`/`DELETE /api/v1/admin/users/:id`, `POST /api/v1/admin/users/:id/reset-password` (sessions announced, device
@@ -180,38 +181,6 @@ Tested by: `test/bootstrap.test.ts` › reconciles dev_memory_endpoints_enabled 
 Tested by: `test/devEndpoints/loopbackGuard.wiring.test.ts` › passes DEV_ENDPOINTS_LOOPBACK_ONLY through resolveDevLoopbackOnly · mounts the guard before the graph browser and the plugin routes
 Tested by: `test/devEndpoints/loopbackOnly.test.ts` › refuses a non-loopback request with 403 · is not defeated by a spoofed X-Forwarded-For · accepts the whole 127.0.0.0/8 block · refuses a request with no discoverable socket address
 Tested by: `test/sandboxListenGuard.test.ts` › refuses to skip on EPERM when CI is set · refuses to skip on EPERM when IDARIA_EXPECT_LOOPBACK is set
-
-## First-user setup
-
-<a id="aut-36"></a>**AUT-36** — `POST /api/v1/auth/setup` first compares the body field `setup_token` in constant time
-(SHA-256 both sides; non-string, empty or over 512 characters refused before hashing) with this boot's token; a miss is
-`403 auth.setup_token_invalid`, before the body is validated; no header spelling. The token is `ADMIN_SETUP_TOKEN` (16–512
-characters, empty = unset, never logged; out of range fails the boot), else a generated 24-byte base64url value stored
-set-if-absent in `platform_settings` `auth.setup_token` (shared by replicas and restarts), printed once per boot, deleted
-in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. The process keeps
-the token it read at boot: a generated one until the restart after the first administrator exists, a configured one on
-every boot. Until then a set-up instance answers without the valid token `403`, with it the state's `410`
-(`auth.setup_no_local_provider` without the local provider, else `auth.setup_locked`), and
-`/providers` reports `setup_token_required: true` beside `setup_required: false`. Nothing opens the
-wizard without a token: no bind address, no header, no `PUBLIC_BASE_URL` (the desktop app's exemption went with it,
-ADR 0481). `resolveSetupState` (`available`,
-`disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` on `GET /api/v1/auth/providers`
-and for the handler's `410 auth.setup_disabled` / `auth.setup_no_local_provider` / `auth.setup_locked`.
-`createFirstAdmin` runs in one transaction: `lock_timeout` 2 s, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`, count,
-insert (role `admin`), audit `auth.first_admin_create`, token delete, commit; the password is hashed before; a lock wait
-past 2 s is `409 auth.setup_in_progress`; a writer that won first, `410 auth.setup_locked`. The env seed
-(`ADMIN_BOOTSTRAP_*`) uses the same path, so replicas seed one administrator and the loser logs a skip. The wizard's argon2 takes
-a slot of the sign-in limiter's capacity (`503 auth.busy` with `Retry-After`). Accepted: a generated token stays in the
-log; log or database readers can finish setup first.
-*Source: ADR 0103; ADR 0481.*
-Tested by: `test/auth/setupRoute.test.ts` › a missing token is refused with 403 before the store is touched or the body is read · a wrong, truncated or non-string token is refused with 403 · the token travels in the body only — a header copy is not a second credential · setupAllowed=false, table emptied since boot: discovery says no setup AND the handler refuses · setupAllowed=false with a user present: 410 auth.setup_locked, not auth.setup_disabled · a user already exists: both report locked, and the fast path answers before the lock · no local provider: discovery says no setup and the handler answers 410 auth.setup_no_local_provider · a writer that won between the fast path and the lock → 410 auth.setup_locked, no session · lock_timeout (55P03) → 409 auth.setup_in_progress, no session · after setup, the right token still cannot create a second admin · after setup, the token gate stays: no token is 403, not 410, and discovery still asks for it
-Tested by: `test/auth/setupToken.test.ts` › accepts exactly the expected value · refuses everything else · is base64url, 32 characters, and fresh every call · generated: persists the token, logs it exactly once, and gates the wizard with it · generated: a token another replica already stored wins over this boot’s candidate · generated: a store failure still gates the wizard, with a replica-local token · env: gates with the configured token and never prints it · not needed: clears a token left over from a finished setup · an empty ADMIN_SETUP_TOKEN= line means unset instead of failing boot · a token shorter than 16 characters fails boot and names the variable · a token longer than the matcher accepts fails boot instead of never matching · every open wizard generates a token · a valid token parses through; the dropped desktop flag is ignored, not an error
-Tested by: `test/auth/userStoreFirstAdmin.test.ts` › created: BEGIN → bounded wait → lock → COUNT → INSERT user → audit → token delete → COMMIT · the lock is requested after the wait is bounded and before the emptiness check · not_empty: the COUNT sees a user → ROLLBACK, nothing written · lock timeout: rolls back, releases, and rethrows the 55P03 error
-Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › writes the audit row and consumes a persisted setup token in the same transaction · replicas claiming concurrently all end up with the same token · a restart keeps the stored token instead of rotating it · ${N} concurrent calls with distinct emails create exactly one admin · ${N} concurrent calls with the same email: one admin, no unique violation · waits for an uncommitted OIDC first sign-in, then reports not_empty · a lock held past ${FIRST_ADMIN_LOCK_WAIT_MS}ms fails fast with 55P03
-Tested by: `test/auth/setupRouteConcurrency.pg.test.ts` › ${N} parallel requests with distinct emails create exactly one admin · ${N} parallel requests with the same email: one admin, never a 500
-Tested by: `test/auth/bootstrap.test.ts` › seeds through the atomic first-admin path, once · another replica seeding first is a logged skip, not a crash
-Tested by: `test/auth/loginRoute.test.ts` › refuses with 503 auth.busy while every argon2 slot is taken
-Tested by: `test/auth/loginRateLimiterFairness.test.ts` › unknown browsers cannot hold the in-flight slot reserved for known ones
 
 ## Code names
 
