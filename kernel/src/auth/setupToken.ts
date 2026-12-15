@@ -174,8 +174,9 @@ export interface InitSetupTokenDeps extends SetupTokenPolicyInput {
 }
 
 const NO_LOCAL_PROVIDER_NOTICE =
-  '[auth] bootstrap: no user exists, but the /setup wizard stays closed — it needs the "local" sign-in method ' +
-  'active (add "local" to AUTH_PROVIDERS, or seed the first admin with ADMIN_BOOTSTRAP_EMAIL/PASSWORD)';
+  '[auth] bootstrap: no user exists, but the /setup wizard stays closed until a restart with the "local" sign-in ' +
+  'method active — add "local" to AUTH_PROVIDERS; if it is listed there but switched off, sign in with another ' +
+  'method and switch it on under the sign-in methods in the admin UI';
 
 /**
  * Boot wiring: resolve the policy, persist or clear the generated token, and

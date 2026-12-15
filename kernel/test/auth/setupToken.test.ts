@@ -17,6 +17,7 @@ import {
   generateSetupToken,
   initSetupToken,
   resolveSetupTokenPolicy,
+  setupWizardOpenAtBoot,
   setupTokenMatches,
   type SetupTokenPolicyInput,
   type SetupTokenStore,
@@ -48,6 +49,12 @@ describe('resolveSetupTokenPolicy', () => {
     assert.deepEqual(resolveSetupTokenPolicy({ ...OPEN, localProviderActive: false }), {
       kind: 'not_needed',
     });
+  });
+
+  it('the wizard is open at boot only with no user and an active local provider', () => {
+    assert.equal(setupWizardOpenAtBoot(OPEN), true);
+    assert.equal(setupWizardOpenAtBoot({ ...OPEN, localProviderActive: false }), false);
+    assert.equal(setupWizardOpenAtBoot({ ...OPEN, setupRequired: false }), false);
   });
 
   it('every open wizard generates a token', () => {

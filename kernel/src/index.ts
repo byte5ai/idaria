@@ -8075,7 +8075,10 @@ async function main(): Promise<void> {
           ),
         publicBaseUrl: config.PUBLIC_BASE_URL,
         defaultReturnPath: config.AUTH_DEFAULT_RETURN_PATH,
-        setupAllowed: bootstrapResult.setupRequired,
+        // Closed at boot stays closed until a restart: a `local` provider
+        // switched on later must not open a wizard this process holds no
+        // token for.
+        setupAllowed: setupWizardOpenAtBoot(setupWizardFacts),
         sessions: sessionRevocation,
         ...(setupToken.token !== undefined ? { setupToken: setupToken.token } : {}),
         loginLimiter: loginGuard,

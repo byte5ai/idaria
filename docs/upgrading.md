@@ -376,8 +376,10 @@ saying the wizard stays closed and why, and `GET /api/v1/auth/providers` reports
 `setup_token_required: false` (still `true` when `ADMIN_SETUP_TOKEN` is set).
 
 Nothing has to be done. If `docker compose logs middleware | grep "setup token"` finds nothing on a
-fresh install, add `local` to `AUTH_PROVIDERS` and restart, or seed the first admin with
-`ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD`.
+fresh install, add `local` to `AUTH_PROVIDERS` and restart. If `local` is listed there but was
+switched off under the sign-in methods in the admin UI, sign in with another configured method and
+switch it on. A wizard that was closed at boot stays closed until the next restart
+(`410 auth.setup_disabled`), also when `local` is switched on in between.
 
 ## Next release — `IDARIA_VERSION` in `kernel/.env` no longer changes the reported version
 
