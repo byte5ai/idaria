@@ -299,9 +299,10 @@ finally gating on the middleware's `/health` reporting the new version, and
 rolling both apps back if it does not.
 
 Because only the image changes, settings that later `fly/*.fly.toml` files added
-never reach an older machine. Set them once if missing:
-`fly secrets set PUBLIC_SCHEME=https AUTH_LOGIN_CLIENT_ADDRESS=header:Fly-Client-IP --app <middleware-app>`
-and `fly secrets set WEB_UI_PUBLIC_SCHEME=https --app <web-ui-app>`. Without the
+never reach an older machine. Set each one that is missing, on its own:
+`fly secrets set PUBLIC_SCHEME=https --app <middleware-app>`,
+`fly secrets set AUTH_LOGIN_CLIENT_ADDRESS=header:Fly-Client-IP --app <middleware-app>` (keep a policy you set
+on purpose, e.g. behind another proxy) and `fly secrets set WEB_UI_PUBLIC_SCHEME=https --app <web-ui-app>`. Without the
 schemes the canvas is advertised as `ws://`, which an HTTPS page blocks; without
 the client address the login limiter has no per-client bucket. The client address
 holds only while web-ui's `MIDDLEWARE_URL` is the middleware's `.internal` address.
