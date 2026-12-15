@@ -663,7 +663,7 @@ describe('POST /api/v1/auth/setup — /providers and /setup answer from one pred
   });
 
   it('discovery names why the wizard is closed, and reports locked only while a user exists', async () => {
-    // The setup screen tells the operator what reopens the wizard. "Already
+    // The setup screen tells the administrator what reopens the wizard. "Already
     // set up" is only true while an account exists; the other two closed
     // states have an empty users table and need a restart or a config change.
     const open = await startHarness({});
