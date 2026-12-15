@@ -389,8 +389,9 @@ Nothing has to be done. Know two things:
 - **After the update, sessions of a method that is not active end.** If `local` or `entra` is switched off, or
   is no longer in `AUTH_PROVIDERS` or lost its configuration, anyone still signed in with it is sent to the
   login page on the next request and signs in with an active method.
-- **Switching a method back on brings its unexpired sessions back.** To end them for good, disable the accounts
-  or rotate the session signing key. With several kernel replicas, the ones that did not take the toggle follow
+- **Switching a method back on brings its unexpired sessions back.** To end them for good, disable the accounts,
+  or rotate the session signing key and restart every kernel process (a running kernel keeps the key it loaded
+  at start). With several kernel replicas, the ones that did not take the toggle follow
   at their next start, as they already do for new sign-ins.
 
 ## Next release — an empty numeric setting means its default, not 0 (#2970)

@@ -49,10 +49,11 @@ the change cannot lock out the person making it.
   several replicas, only the one that took the toggle refuses the sessions at once; the others
   follow at their next start, as they already do for new sign-ins.
 - 🔴 **Bad (accepted residual):** Open sockets and event streams of the method are not closed by a
-  push; they end at their next session re-check, within seconds while active and within a minute
-  while idle.
+  push; they end at their next session re-check: a channel socket at its next frame once the
+  re-check interval has passed (5 seconds by default) or within about a minute while idle, an
+  event stream at its next heartbeat (25 seconds).
 - ⚪ **Neutral:** Enabling the method again revives its unexpired sessions. To end them for good,
-  disable the accounts or rotate the session signing key.
+  disable the accounts, or rotate the session signing key and restart every kernel process.
 
 ## Rules
 
