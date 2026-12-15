@@ -211,11 +211,11 @@ and rejects the manifest.
 
 <a id="bld-36"></a>**BLD-36** — A preview turn needs its draft agent, created per draft at the first preview turn
 (`ensure`); without the row the turn does not run and nothing is stored
-(`builder.preview_draft_agent_unavailable`). The slug prefix `builder-preview-` is reserved: agent creation refuses
+(`builder.preview_draft_agent_unavailable`, any other failure `builder.preview_draft_agent_failed`). The slug prefix `builder-preview-` is reserved: agent creation refuses
 it, a route on such a slug allows only `GET`, `HEAD` and `DELETE`, and such agents appear in no directory, first-run
 flow, team list or grant offer; the registry never builds a draft. The row is removed when the preview closes for good
 (`PreviewCache.onClosed`: eviction, discarded draft, logout, shutdown), not on rebuild; a failed rebuild leaves no
-cache entry, so a later discard misses the row (#3106); the boot sweep (lazy when the agent store arrives later) removes
+cache entry, so a later discard misses the row ([#3106](https://github.com/byte5ai/idaria/issues/3106)); the boot sweep (lazy when the agent store arrives later) removes
 leftovers; only rows with status `draft` are removed. The turn runs the model loop
 in memory with only the tools the draft plugin registered and a neutral prompt marked as preview; output goes only to
 the Builder stream behind the session.
@@ -225,7 +225,8 @@ the Builder stream behind the session.
 /drafts/:id/turn` on a busy draft answers `409 builder.turn_in_progress` with `turnId` and `source` (`chat` |
 `auto_fix`); AutoFix skips a busy draft without spending an attempt. `POST /drafts/:id/turn/:turnId/stop` (owner only,
 else 404) aborts only that turn and waits up to 25 s: `200 { status: 'stopped' | 'stopping' | 'not_running' }`. A stop
-ends the event loop at once, waits for running tool calls up to 20 s (`STOP_TOOL_DRAIN_MS`), refuses new ones, cancels
+ends the event loop at once, waits for running tool calls up to 20 s (`STOP_TOOL_DRAIN_MS`; one still running goes on after the lock is
+released), refuses new ones, cancels
 the draft's open choice cards, sends what was already produced, then `error builder.turn_stopped`, and writes no
 assistant entry; a stop after the helper answered saves the answer and the turn ends with `turn_done`; the helper stops at its next boundary (before a model call or tool dispatch; the CLI helper before
 its re-prompt), a model call in flight runs out but cannot change the draft. Chat and AutoFix turns past the turn
@@ -234,8 +235,9 @@ single-process; a turn does not survive a restart.
 *Source: ADR 0056.*
 
 <a id="bld-38"></a>**BLD-38** — `DELETE /drafts/:id` (soft) also drops the draft's test credentials (vault namespace
-`core.builder-preview:<user>:<draft>`) and closes its preview; if that fails it answers `500 builder.delete_failed`
-with the draft already soft-deleted. `DELETE /drafts/:id/permanent` removes an already
+`core.builder-preview:<user>:<draft>`) and closes its preview (a failed close is only logged); a failed drop answers
+`500 builder.delete_failed` with the draft already soft-deleted, a repeat answers 404, and the credentials stay until the
+permanent delete or purge. `DELETE /drafts/:id/permanent` removes an already
 deleted draft of the owner for good (else `404 builder.draft_not_found`) with its credentials. A daily purge
 (`draftPurge.ts`) removes deleted published drafts after the grace period (30 days) with their credentials; deleted
 unpublished drafts stay until deleted for good. Both drop the credentials after the row is gone: a failed drop
