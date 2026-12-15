@@ -117,8 +117,8 @@ Tested by: `test/agentRuntimeCsvDatasetIdentity.test.ts` › states the privacy 
 `topicClustering.ts`, `inconsistencyDetector.ts`, `topicDetector.ts`). Inside a turn the recall relevance judge and the session briefing
 mask through the turn's `maskReplayedAnswer`, booked as `maskedContextSpans`; the briefing restores its summary before
 storing it. Outside a turn (topic naming per owner set, the inconsistency detector, the topic detector, the significance
-scorer) a run opens one stored-text scope; with no shield installed it sends the stored text as stored, or is refused
-when `IDARIA_PRIVACY_FORCE_SHIELDED` is `true`. Anything but `masked` skips the job's model call: the judge keeps every
+scorer) a run opens one stored-text scope; with no shield installed it sends the stored text as stored unless
+`IDARIA_PRIVACY_FORCE_SHIELDED` is `true`. Otherwise anything but `masked` skips the job's model call: the judge keeps every
 candidate, the briefing writes no summary, a cluster gets its numbered fallback name, the inconsistency pass leaves the
 memory unchecked, the topic detector asks the user, and the scorer throws (the turn is stored with the default
 classification, bulk promotion counts it failed, the reaper leaves the note). A provider without `openStoredTextScope`,

@@ -63,10 +63,11 @@ Tested by: `test/privacyFieldAutoApprove.test.ts` › an admin revert is final: 
 <a id="prv-53"></a>**PRV-53** — `GET …/legacy` lists legacy entries with the fields they cover. `POST …/legacy/convert { entry }`
 replaces exactly that line by scoped entries for the fields seen so far, under the plugin lock; fields it covered that were
 never seen, and fields whose base status is `personal` (returned as `skippedPersonal`), lose the clearance unless another
-entry (e.g. `*:<field>`) still covers them; the shield's shape rules then decide, so a number stays cleartext unless the
-tool declares it PII or a detector hits; one audit row holds the setting before and after; an unknown line is
-`409 legacy_entry_not_found`. Every answer of the router is `Cache-Control: no-store`. Audit rows of this router and of
-the auto-approval pass are best effort: none without an audit log; a failed write is logged and the change stands.
+entry (e.g. `*:<field>`) still covers them; the shield's shape rules then decide, so a column of only numbers stays cleartext unless
+the tool declares it PII or a detector hits (a mixed column is `unknown` and masked); one audit row holds the setting before and after; an unknown line is
+`409 legacy_entry_not_found`. Every answer of the router is `Cache-Control: no-store`. Mutation audit rows of this router and of
+the auto-approval pass are best effort: none without an audit log; a failed write is logged and the change stands. The
+preview's audit row is fail closed: a failed write answers `500 field_classification_preview_failed` without samples.
 *Source: ADR 0091.*
 Tested by: `test/privacyFieldClassificationRoutes.test.ts` › lists legacy entries with the fields they cover, and converts one (audit, decisions)
 Tested by: `test/privacyFieldClassificationEngine.test.ts` › lists legacy entries and replaces one by scoped entries, in place
@@ -114,8 +115,10 @@ decision row that cannot be written takes its entry out again; one failing field
 the time of the write. Re-vet: an identity hit, C1 hit or near-miss revokes at any sample size; a clean re-vet under 10
 values or a C1 outage is inconclusive and keeps a stored clean vet of at least 10 (else basis (b) fails). A field that is
 no longer eligible for any reason, or whose fingerprint changed without a fresh clean vet for (b), loses exactly its entry
-(`auto_revoke`, status `auto_revoked`, best-effort audit `privacy.field_auto_revoke` with `legacyStillCovers` when a legacy entry
-still clears it; if the `auto_revoke` decision write fails the entry stays removed with no decision, status or audit row).
+(`auto_revoke`; status `auto_revoked`, or `confirmed_conflict` when personal and a legacy entry still clears it;
+best-effort audit `privacy.field_auto_revoke` with `legacyStillCovers` when a legacy entry still clears it; if the
+`auto_revoke` decision write fails the entry stays removed, the `auto_approve` decision and the status the recompute
+saved stay, and no revoke audit row is written).
 `POST …/recompute?dryRun=1` writes nothing and reports eligible fields by basis, tool and source plus
 `wouldRevoke` from the stored vets (never `no_fresh_vet`). Log lines carry counts only.
 *Source: ADR 0091.*
