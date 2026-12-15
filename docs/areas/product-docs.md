@@ -107,7 +107,7 @@ wording are a review rule; no test judges them.
 *Source: ADR 0011.*
 
 <a id="doc-11"></a>**DOC-11** — `kernel/test/docsClaimsGuard.test.ts` ties public security claims
-to the code: its positive checks read `docs/trust-and-privacy.md`, and its retired-overclaim scan
+to the code: its positive checks read `docs/trust-and-privacy.md` and the area specs, and its retired-overclaim scan
 covers the README, the trust page, `docs/architecture.md`, `docs/security-architecture.md`,
 `CITATION.cff` and ADRs 0001 and 0005.
 *Source: ADR 0011.*
@@ -258,7 +258,8 @@ by a later pull request, using the original from git history.
 sequence, later ones by issue number; a folder may hold spec, plan, tasks, data model, contracts and acceptance). The
 division of labour: a spec says what a feature must satisfy, an ADR records one decision, the area specs in
 `docs/areas/` hold the rules, `docs/architecture.md` the one-page map (components, code layout, turn flow,
-commands; no rules of its own), changelog fragments the fixes and incidents, `docs/security-architecture.md` security. A change without its documentation update is not finished. How
+commands; no rules of its own), changelog fragments the fixes and incidents, `docs/security-architecture.md` only the map from old security
+section numbers (`§10m`) to rule ids. A change without its documentation update is not finished. How
 specs, worktrees and pull requests are worked is [CIP-7](ci-process.md#cip-7).
 *Source: ADR 0157; ADR 0451.*
 

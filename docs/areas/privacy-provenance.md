@@ -25,8 +25,8 @@ plan rule, plus the current turn's own plan. `scripts/backfill-unprotected-prove
 legacy items (C0 shapes; a C1 span of two or more capitalised words at confidence ≥ 0.9), needs `--before <ISO>`, is a
 dry run unless `--apply`, refuses `--apply` without a C1 URL unless `--c0-only`, and aborts on a detector failure. Every
 new store a model can read back needs the stamp and the reader check. Accepted: installing a shield drops earlier
-history from cross-session recall; one unshielded edit hides a shared note; the residuals of
-`docs/security-architecture.md` §6f (the same chat's tail and briefing; typed text with `mask_user_prompt` off; names in
+history from cross-session recall; one unshielded edit hides a shared note; the shield's residuals
+(the same chat's tail and briefing; typed text with `mask_user_prompt` off; names in
 legacy content the detector misses; directory listings show file names).
 *Source: ADR 0097; ADR 0195; ADR 0315.*
 Tested by: `test/agentRuntime/cliTurnStamping2857.test.ts` › a CLI turn under its own handle with a wire view is stored protected, with the masked view · a CLI turn without a handle is stored unprotected, without a masked view · a CLI turn with a handle but no wire view is stored unprotected, without a masked view
@@ -113,16 +113,18 @@ Tested by: `test/readAttachmentTabular.test.ts` › refuses ${label} and points 
 Tested by: `test/agentRuntimeCsvDatasetIdentity.test.ts` › states the privacy facts of a successful import in the prompt · refuses the file WITHOUT leaking its rows as plain text when the uploading user cannot be resolved
 
 <a id="prv-60"></a>**PRV-60** — Memory jobs mask stored text whatever `mask_user_prompt` says
-(`…/harness-agent-runtime-extras/src/jobPrivacy.ts`). Inside a turn with a privacy handle the recall relevance judge and
-the session briefing mask through the turn's `maskReplayedAnswer`, booked as `maskedContextSpans`; the briefing restores
-its summary before storing it; without a handle they take the outside-turn route. Outside a turn (topic naming per owner set, the inconsistency detector, the topic detector, the significance
+(`…/harness-agent-runtime-extras/src/jobPrivacy.ts`; the jobs: `recallRelevanceJudge.ts`, `sessionSummaryGenerator.ts`,
+`topicClustering.ts`, `inconsistencyDetector.ts`, `topicDetector.ts`). Inside a turn with a privacy handle the recall
+relevance judge and the session briefing mask through the turn's `maskReplayedAnswer`, booked as `maskedContextSpans`;
+the briefing restores its summary before storing it; without a handle they take the outside-turn route. Outside a turn
+(topic naming per owner set, the inconsistency detector, the topic detector, the significance
 scorer) a run opens one stored-text scope; with no shield installed it sends the stored text as stored unless
 `IDARIA_PRIVACY_FORCE_SHIELDED` is `true`. Otherwise anything but `masked` skips the job's model call: the judge keeps every
 candidate, the briefing writes no summary, a cluster gets its numbered fallback name, the inconsistency pass leaves the
 memory unchecked, the topic detector asks the user, and the scorer throws (the turn is stored with the default
 classification, bulk promotion counts it failed, the reaper leaves the note). A provider without `openStoredTextScope`,
 or a handle without `maskReplayedAnswer`, skips the same way. The live scorer gets the turn's masked view
-(`TurnIngest.maskedView`), stripped before storage; an empty view skips the scorer.
+(`TurnIngest.maskedView`), never the restored answer, stripped before storage; an empty view skips the scorer.
 *Source: ADR 0095.*
 Tested by: `test/privacyStoredTextJobs.test.ts` › skips the run without a provider call when the scope blocks, and leaves the memory unchecked · falls back to a numbered name without a provider call when the scope blocks · skips the naming call when the installed guard predates the member · asks the user without a provider call when the scope blocks · the recall judge masks its request through a stored-text scope · the session briefing masks the transcript and restores real values in the summary
 Tested by: `test/privacyPreexistingLeaksN16.test.ts` › scores the masked text through the stored-text scope · throws without a model call when the run cannot mask (a failed score, not a zero)

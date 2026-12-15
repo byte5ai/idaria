@@ -54,7 +54,7 @@ domain tool (`memory`, `query_dataset`, `mcp.*`) is never bypassed; another agen
 helper's setting covers only its own toolkit tools. A bypassed dispatch is recorded in the turn's privacy evidence (reason
 `operator_setting`; a throwing record still applies the bypass) and the turn is stored `unprotected`.
 `agents.privacy_profile` (`strict` | `default`) is metadata no runtime path reads (a change is never a rebuild);
-enforcing it needs a new decision and an update of `docs/security-architecture.md` §6d. Accepted: without the clamp
+enforcing it needs a new decision and a change of this rule. Accepted: without the clamp
 an instance with no privacy provider masks nothing and runs (`shield_active: false`); a bypassed tool's returned
 `Error:` text reaches the model.
 *Source: ADR 0092.*

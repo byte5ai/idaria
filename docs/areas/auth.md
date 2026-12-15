@@ -138,15 +138,16 @@ Tested by: none for the default 12 h and its bounds, and for "no silent activity
 ## Security postures and inbound screening
 
 <a id="aut-8"></a>**AUT-8** — Three ordered postures `dangerous` < `auto` < `strict`. `dangerous`: no inbound
-screening. `auto` (shipping default): screen non-human inbound content. `strict`: human approval on every tool
+screening. `auto` (shipping default, `DEFAULT_SECURITY_POSTURE_POLICY`): screen non-human inbound content. `strict`: human approval on every tool
 call; that gate is not built, so `strict` screens at least like `auto`. The effective posture is
 `tightenPosture(floor, override)`: an override at or above the floor counts, a looser one is discarded with a
 warning; setup fields `security_posture`, `security_posture_override`, `security_screen_mode`,
-`security_screen_url` (one instance-wide override). The turn's input is bundled into `{source, content}` pairs
-(`direct_human`, `prior_turn`, `attachment`) rendered with a legend; only content the human did not author this
+`security_screen_url` (one instance-wide override). `bundleProvenance` bundles the turn's input into `{source, content}`
+pairs (`direct_human`, `prior_turn`, `attachment`): the message, each user message of `priorTurns` and each upload's
+name and type, never a replayed answer; they are rendered with a legend; only content the human did not author this
 turn (today attachments, by descriptor) is screened, and a turn with nothing screenable calls no judge; MCP
-input-card replies are exempt; a fact-check re-entry is screened once; the screener gets masked text and a blocked
-mask fails the turn first. Every `security_*` manifest key must be read (wiring test).
+input-card replies are exempt; a fact-check re-entry is screened once; the screener (`screenInboundTurn`) runs after the turn minted its privacy handle and gets the
+bundle masked through `maskPromptForWire` (`screeningBundleForWire`); a blocked mask fails the turn first. Every `security_*` manifest key must be read (wiring test).
 *Source: ADR 0107.*
 Tested by: `test/securityPosture.test.ts` › orders postures ascending in strictness · shipping default is auto, source default · screens under auto, not under dangerous, regardless of approvals · LOCKS the safe fallback: strict screens while approvals are unavailable · honours a scope that tightens at or above the floor · clamps a scope that tries to loosen below the floor · puts direct human input first and labels every non-human source · only attachments are screenable · renders a legend + labelled content block · is byte-stable for the same input · describes each tag for the judge
 Tested by: `test/securityPosture579.test.ts` › dangerous disables screening entirely · LOCKS the strict safe-fallback · defaults posture to auto and mode to enforce · tightens a scope above the floor and clamps one below it · a scope that tightens the floor raises screening back on · exposes all four security knobs with the right types · never consults the screener when there is only direct human input · allows without calling the screener when there is no non-human content · every declared security field is actually READ by the resolver
