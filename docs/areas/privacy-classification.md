@@ -115,8 +115,10 @@ decision row that cannot be written takes its entry out again; one failing field
 the time of the write. Re-vet: an identity hit, C1 hit or near-miss revokes at any sample size; a clean re-vet under 10
 values or a C1 outage is inconclusive and keeps a stored clean vet of at least 10 (else basis (b) fails). A field that is
 no longer eligible for any reason, or whose fingerprint changed without a fresh clean vet for (b), loses exactly its entry
-(`auto_revoke`, status `auto_revoked`, best-effort audit `privacy.field_auto_revoke` with `legacyStillCovers` when a legacy entry
-still clears it; if the `auto_revoke` decision write fails the entry stays removed with no decision, status or audit row).
+(`auto_revoke`; status `auto_revoked`, or `confirmed_conflict` when personal and a legacy entry still clears it;
+best-effort audit `privacy.field_auto_revoke` with `legacyStillCovers` when a legacy entry still clears it; if the
+`auto_revoke` decision write fails the entry stays removed, the `auto_approve` decision and the status the recompute
+saved stay, and no revoke audit row is written).
 `POST …/recompute?dryRun=1` writes nothing and reports eligible fields by basis, tool and source plus
 `wouldRevoke` from the stored vets (never `no_fresh_vet`). Log lines carry counts only.
 *Source: ADR 0091.*
