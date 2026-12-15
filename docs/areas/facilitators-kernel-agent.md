@@ -38,7 +38,7 @@ offered only tools of the engine it is granted (no owner or grant set refuses). 
 model only as an engine turn or from a group (`origin.scope.kind` `group`, or `chat` with `chatType: 'group'`; `chat`
 alone is private) while the engine is usable; a group without a usable engine gets a fixed "not set up" answer, any
 other turn a fixed refusal, without model call, session log or capture; a private message a running process of the
-engine answers (`privateTurn`) gets that answer instead. While the engine holds a subscription for a chat, the
+engine answers (`privateTurn`) gets that answer instead. While the engine holds a subscription reading every message of a chat (not `addressed`), the
 agent's channel turn there is suppressed (empty answer, no model call).
 *Source: ADR 0022.*
 Tested by: `test/moderatorOmissionsRuntime.test.ts` › memory tool: not offered, not granted, not dispatched · recall, capture and learning jobs are not wired · fast lane: never consulted; a private request gets the refusal without a model call · plugin grants: only the engine plugin tools are offered and run
@@ -111,5 +111,5 @@ channel plugin and dropped on its deactivation. `channelReadiness.check` asks wi
 `failed` / `unsupported`. `sessionCapabilities.getSnapshot` reads the meeting source's snapshot or the chat baseline on
 demand. Pushes (`emitSessionCapabilities`, `emitSessionEvent`: `session_started`, `session_ended`, `participant_joined`,
 `participant_left`) reach only the engine whose agent subscribed the chat; duplicate session events from several bots are dropped
-through a bounded in-memory set, snapshots are not deduplicated; nothing is stored. These services serve only a moderator bound to the calling engine.
+through a bounded in-memory set, snapshots are not deduplicated; nothing is stored. These services serve only a moderator bound to the calling engine; any other caller of `getSnapshot` gets the chat baseline.
 *Source: ADR 0022; ADR 0026.*

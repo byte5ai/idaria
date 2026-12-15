@@ -210,8 +210,8 @@ one slot, so at most one block is in the prompt; a change is a rebuild reason (`
 five values only) replaces it for one turn through a block in the uncached per-turn hint, never empty, also for
 `standard`. The user's own wording in a message wins for that turn. Every agent-runtime answer except a
 `model_unavailable` system notice carries `answerVerbosity { effective, source: 'turn' | 'configured' }` on
-`ChatTurnResult` (not a direct `runTurn` that inbound screening quarantined; `chat()` adds it), `SemanticAnswer` and
-`done`, also on a withheld `done`; a fast-lane answer carries none (a turn with
+`ChatTurnResult`, `SemanticAnswer` and `done`, also on a fact-check-withheld `done`, not on a `done` the identity guard
+withheld nor a turn inbound screening quarantined when read from `runTurn` or the fact check's `chat()`; a fast-lane answer carries none (a turn with
 `answerVerbosity` never takes the fast lane). The personality axis `conciseness` is tone, not size.
 *Source: #1369, #1370 (no ADR).*
 

@@ -111,16 +111,17 @@ scope (`isPersonScope`) is a person model, any `hr.*`, `res.partner*` or `res.us
 `employee`, `leave`, `attendance`, `payslip`, `applicant` or `expense`; from it only targets in `hr.department`, `hr.job`,
 `res.company`, `hr.work.location`, `res.country`, `res.country.state`, `res.currency` are approved. The entry is always
 `configEntryOf`, never a wildcard. Inside the plugin lock the pass re-reads each decision and skips one that changed; a
-decision row that cannot be written takes its entry out again; one failing field never stops the pass; `decided_at` is
+decision row that cannot be written takes its entry out again (a failed rollback is logged and the entry stays); one failing field never stops the pass; `decided_at` is
 the time of the write. Re-vet: an identity hit, C1 hit or near-miss revokes at any sample size; a clean re-vet under 10
 values or a C1 outage is inconclusive and keeps a stored clean vet of at least 10 (else basis (b) fails). A field that is
 no longer eligible for any reason, or whose fingerprint changed without a fresh clean vet for (b), loses exactly its entry
 (`auto_revoke`; status `auto_revoked`, or `confirmed_conflict` when personal and a legacy entry still clears it;
-best-effort audit `privacy.field_auto_revoke` with `legacyStillCovers` when a legacy entry still clears it; if the
-`auto_revoke` decision write fails the entry stays removed, the `auto_approve` decision and the status the recompute
-saved stay, and no revoke audit row is written).
+best-effort audit `privacy.field_auto_revoke`, with `legacyStillCovers` when such an entry clears it in the config the
+pass wrote; if the `auto_revoke` decision write fails or loses, the entry stays removed, the stored decision and status
+stay, and no revoke audit row is written).
 `POST …/recompute?dryRun=1` writes nothing and reports eligible fields by basis, tool and source plus
-`wouldRevoke` from the stored vets (never `no_fresh_vet`). Log lines carry counts only.
+`wouldRevoke` from the stored vets (never `no_fresh_vet`). Progress log lines carry counts only; a failure logs its error
+message.
 *Source: ADR 0091.*
 Tested by: `test/privacyFieldAutoApprove.test.ts` › H2: a many2one field without resolved targets is never approved on the source verdict · P4: basis (b) on an Odoo model scope needs its schema read; datasets keep the source verdict · P3: the person-scope allow-list covers hr.*, res.partner*, res.users* and HR reports · M1: a decision made before the pass takes the lock is re-read there and never overwritten · M1: a decision made after the lock check wins the compare-and-set; the entry is rolled back · L2: one failing field neither stops the pass nor leaves its entry without a decision row · L4: an auto-approval is decided at the time of the write, not at the start of the pass · P1: an auto-approval survives a small clean re-vet and a C1 outage; a hit at any size revokes · P1: without a full stored clean vet an inconclusive re-vet fails basis (b) · M2: a threshold raised above the approval revokes it (not only the safeguards do) · L3: a revoked field a legacy entry still clears says so in the audit row and the status reasons · minor: the dry run does not count no_fresh_vet (it vets nothing) as a revoke
 Tested by: `test/privacyFieldBulk.test.ts` › reports what would be auto-approved, without running or writing anything

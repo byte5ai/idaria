@@ -231,10 +231,9 @@ Tested by: `test/pluginContextToolsInvokeMemory.test.ts`
 
 <a id="plg-164"></a>**PLG-164** — A native tool handler returns text or a `NativeToolResult` `{ output,
 limitSignal?, postcondition?, structured? }`; a `postcondition` reaches the run trace of both tool loops and the
-fact check; callers other than the model loop read `nativeToolResultText`. Any other value is refused on both model-loop
+fact check; callers other than the model loop read `nativeToolResultText` (Conductor action steps also `structured`). Any other value is refused on both model-loop
 dispatch paths (`nativeToolDispatchText`: a fixed notice, never passed on); `nativeToolResultText` (e.g.
 `ctx.tools.invoke`) returns its JSON text (`''` where `JSON.stringify` yields `undefined`, e.g. `undefined`, a symbol, a function; a BigInt or cycle throws). On the CLI path
-(`ToolDispatchService`) no run trace exists and the fact check does not run ([TRN-5](turn-pipeline.md#trn-5)), so a
-`postcondition` reaches no check there.
+(`ToolDispatchService`) a `postcondition` reaches neither the run trace nor a fact check ([TRN-5](turn-pipeline.md#trn-5)).
 *Source: ADR 0014; ADR 0065.*
 Tested by: `test/nativeToolResult.test.ts`

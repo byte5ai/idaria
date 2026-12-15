@@ -72,7 +72,7 @@ Tested by: `test/conductorWebhookInbound.test.ts`, `test/conductorEventRouterWeb
 
 <a id="con-43"></a>**CON-43** — In the inbound ledger (one row per endpoint and delivery id) only `disabled` is redeliverable
 (`REDELIVERABLE_OUTCOMES`): `claim()` hands that row out again and a successful redelivery overwrites it, so `disabled`
-stays only while the event is missing. A refusal still takes a rate-limit slot (`received_at` reset); redelivering a
+(endpoint off) stays until the sender redelivers. A refusal still takes a rate-limit slot (`received_at` reset); redelivering a
 refused id is never throttled. `started`, `no_subscribers` and `invalid_payload` are terminal. A row still `received`
 after 30 s (`IN_FLIGHT_CLAIM_STALE_MS`) is an abandoned claim a retry with the same id may take over.
 *Source: ADR 0041.*
@@ -102,7 +102,7 @@ Tested by: `test/conductorWebhookEndpointStore.test.ts`, `test/conductorWebhookR
 contextOmitted, errorCode, errorMessage }`, signed in `x-idaria-signature`. The first attempt runs inline after claiming
 the row; `ConductorWebhookRetryWorker` retries due rows across restarts: 6 attempts by default, backoff 30 s doubling,
 capped at 30 min. `last_error` is one line of at most 500 characters including the error's cause chain; each failed
-attempt logs a line; an attempt whose secret is missing or unreadable, or a retry whose subscription is disabled when due (the inline attempt uses the subscription as listed), is abandoned (row `exhausted`,
+attempt logs a line; an attempt whose secret is missing or unreadable, or a retry whose subscription is disabled or unreadable when due (the inline attempt uses the subscription as listed), is abandoned (row `exhausted`,
 `attempts` + 1, log line `abandoned`; re-enabled before that, it is sent); deleting a subscription cascades to its delivery rows. A partial unique index on (`subscription_id`, `run_id`) allows one delivery per run; payload redaction
 keeps `runId` for it.
 *Source: ADR 0041.*

@@ -276,7 +276,7 @@ matches); a provider plugin left `errored` gets nothing rebuilt onto it (`runtim
 plugin `errored`; a failing dependent does not stop the primary, the first failure is thrown, the rest logged.
 `autoAssignSubscriptionCli` handles plugins with dependents last and assigns with `deferCapturerRebuild`: the capturer of
 a plugin whose step reached the rebuild (`ok` or `primaryApplied` set) is rebuilt once at the end unless its own step
-rebuilt it, and that failure is only logged.
+reached the rebuild, even a failed one, and that failure is only logged.
 *Source: #1076; #1891 (no ADR).*
 
 <a id="mod-34"></a>**MOD-34** — The kernel reads no request locale: error `message`s are English and the UI renders by

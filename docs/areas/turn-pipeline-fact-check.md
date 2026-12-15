@@ -93,7 +93,7 @@ request's first pass (the key of `turn_receipts.turn_id`), `agent` the agent run
 calls book `token_usage` with `source = 'fact-check'` under that turn id. `shadow` writes no row for an answer the fact
 check may not see and logs per checked answer `[fact-check/service] shadow verdict run=…
 enforce=release|release_unconfirmed|withhold status=… cause=… claims=…`. The verdict lines (`shadow verdict`, `answer
-withheld`, `answer released unconfirmed`, `retry`) carry the run and turn id, claim ids and closed codes only, the
+withheld`, `answer released unconfirmed`, `retry`) carry the run id (and turn id once known), claim ids and closed codes only, the
 withheld and released-unconfirmed lines also latency (`ms=`); a claim id or code outside `[\w.:-]{1,64}` is logged as `invalid`. `pipeline FAIL` and `persist FAIL` log
 the error message, a verdict not taken as returned its raw value. No route reads the two tables.
 *Source: ADR 0070.*
@@ -119,15 +119,15 @@ acts on delivery. The correction retry runs only on `blocked`.
 
 ## Evidence
 
-<a id="trn-53"></a>**TRN-53** — `EvidenceJudge` sees a soft claim and evidence snippets, never the answer, and
-answers through the forced `record_verdict` tool, or first in the decision-model batch (TRN-3) under the same
-citation rule. A `verified` or `contradicted` verdict must cite in
-`evidence_node_id` a ref its own request printed, matched exactly after trimming (no case-folding, no prefix): the
+<a id="trn-53"></a>**TRN-53** — `EvidenceJudge` sees a soft claim, its sentence as `CONTEXT` and evidence snippets, never the rest of
+the answer, and answers through the forced `record_verdict` tool, or first in the decision-model batch (TRN-3), which
+picks one option per printed snippet or `none`, resolved server-side to that snippet's node id. A `verified` or `contradicted` verdict must cite (on the tool path in
+`evidence_node_id`) a ref its own request printed, matched exactly after trimming (no case-folding, no prefix): the
 node ids without a Privacy Shield, the per-request handles `ev-N` behind one. Any other ref, or none, demotes the
 verdict to `unverified`; `source` comes from the cited snippet, `truth` from the judge's rationale, else the
 snippet, never from the claim. The
 contradiction recheck is parsed under the same rule, and a verdict citing a node of a pinned model with another id is
-demoted on both calls. No switch turns this off. A demotion logs `[fact-check/judge] evidence_node_id not in evidence
+demoted on both calls. No switch turns this off. A demotion on the `record_verdict` path logs `[fact-check/judge] evidence_node_id not in evidence
 set, downgrading to unverified claim=<id> cited_len=<n>`, never the cited ref or claim text. Accepted: a real
 contradiction with a mistyped citation counts as `contradiction_unconfirmed` (released unconfirmed, no retry); the
 check proves a shown snippet was cited, not that it supports the verdict.
@@ -151,8 +151,7 @@ with no per-user, chat or agent scope: an integrity rule, not access control.
 model saw. A hit only confirms; a miss stays `unverified`. Re-entries read nothing themselves; the judge keeps the first
 pass's records per request. A sum is compared only within its scope: one employee or partner (from the claim, else
 unique among the turn records), over that scope's records (one `search_read`, at most 1,000, not paginated) and over
-those the turn read (a sum over more than 50 is compared with the first 50's total, so can be `contradicted`),
-either match verifies; an `hr.leave` total has three readings (approved `validate`; approved plus
+the turn's first 50 among them (a sum over more can be `contradicted`), either match verifies; an `hr.leave` total has three readings (approved `validate`; approved plus
 pending; all requests) and is contradicted only when none matches; a total pinned on `hr.employee` is checked as that
 employee's `hr.leave` total. Without a unique scope the claim is `unverified`; a period sum without turn records that
 matches no unfiltered total is `unverified`, never `contradicted`.

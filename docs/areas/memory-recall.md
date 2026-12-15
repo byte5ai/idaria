@@ -61,8 +61,8 @@ promoted and is left out of bulk candidates. Bulk promotion uses the live inputs
 privacy scope, `origin_agent` from the turn's scope, the turn's member owners); a skipped turn counts `skipped`, never
 `failed`. Auto-merge (`kg_auto_merge_enabled`, default on; `KG_AUTO_MERGE_ENABLED` only when the config lacks the field;
 off = flag only, from cosine 0.95) flags pairs from cosine `min(0.90, kg_auto_merge_threshold)` and resolves only at
-≥ `kg_auto_merge_threshold` (default 0.98) with the same kind, summary and rationale joined into one text, after dropping
-case, whitespace and punctuation (a word moved between fields still matches); it retires only a machine-made, uncorrected entry (a hand-saved, corrected or `manuallyAuthored` entry
+≥ `kg_auto_merge_threshold` (default 0.98) with the same kind, summary and rationale joined into one text, lowercased,
+each run of punctuation and whitespace one space (`a-b` ≠ `ab`; a word moved between fields still matches); it retires only a machine-made, uncorrected entry (a hand-saved, corrected or `manuallyAuthored` entry
 always wins, a pair of two such stays open; of two machine-made copies the older wins); its `systemActor` changes only the audit. Deleting an entry dismisses its open contradiction and
 merge pairs (`closed_reason: 'memory_deleted'`); a resolution keeping a missing side is `409 …keeper_missing` before any
 delete. The contradiction judge gets 500 output tokens; a lost verdict leaves the entry unchecked and counted, never-tried
