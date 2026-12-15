@@ -376,7 +376,7 @@ describe('agent bots — one step with the audit row (ADR 0482)', () => {
       const again = await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN }, () => Promise.resolve());
       assert.equal(again.ok, true);
       assert.deepEqual(h.provider.provisionedKeys, ['tg:7000000001', 'tg:7000000001']);
-      assert.deepEqual(h.store.rows.map((r) => r.channelKey), ['tg:7000000001']);
+      assert.deepEqual((h.store.rows as AgentBotRecord[]).map((r) => r.channelKey), ['tg:7000000001']);
       const removed = await h.service.remove(MIRA, 'telegram');
       assert.equal(removed.ok, true);
       assert.deepEqual(h.provider.released, ['tg:7000000001']);

@@ -161,7 +161,7 @@ describe('AgentGraphStore in a step (pg)', { skip: !pgAvailable }, () => {
     const results = await Promise.allSettled([discover(['read', 'write']), discover(['write', 'read'])]);
     assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'fulfilled']);
     const stored = (await graph.listMcpServers()).find((s) => s.id === server.id);
-    assert.deepEqual((stored?.discoveredTools ?? []).map((t) => t.name), ['read', 'write']);
+    assert.deepEqual((stored?.discoveredTools ?? []).map((t) => (t as { name: string }).name), ['read', 'write']);
   });
 
   it('a server takes the id it is handed with its headers and schema, and one of its own without', async () => {
@@ -173,7 +173,7 @@ describe('AgentGraphStore in a step (pg)', { skip: !pgAvailable }, () => {
       transport: 'http',
       endpoint: 'https://handed.example/mcp',
       headers: { 'X-Api-Key': '{header_x_api_key}' },
-      configSchema: [{ key: 'header_x_api_key', label: 'X-Api-Key', secret: true, required: true }],
+      configSchema: [{ key: 'header_x_api_key', label: 'X-Api-Key', type: 'string', secret: true, required: true }],
     });
     assert.equal(handed.id, id);
     assert.deepEqual(handed.headers, { 'X-Api-Key': '{header_x_api_key}' });

@@ -16,9 +16,8 @@ import type { ChatRoster, ChatRosterMember } from '@idaria/channel-sdk';
 import express from 'express';
 import { Pool } from 'pg';
 
-import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
+import { ConfigStore, type AgentRuntimeRegistry } from '@idaria/orchestrator';
 
-import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import {
   ManagementRouter,
