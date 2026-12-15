@@ -108,3 +108,37 @@ Tested by: `test/receiptChainGuards.pg.test.ts` › the healthy chain verifies, 
 Tested by: `test/turnReceipts.test.ts` › deletes past-retention rows eagerly at start, anchored on the DB clock
 Tested by: `test/receiptChainOrder.pg.test.ts` › verifies an intact chain of more than ten receipts as ok · exports entries and checkpoints in numeric seq order
 Tested by: none for the `turn_receipts` UPDATE trigger
+
+## Reading the evidence
+
+<a id="prv-48"></a>**PRV-48** — `GET /api/v1/admin/receipts` lists rows newest first (`created_at DESC, id DESC`), filters
+`scope`, `from`, `to`, `limit` 1–100 (default 25; out of range `400`, never clamped), and a composite keyset `cursor`
+`<created_at>|<id>` (malformed → `400`); `nextCursor` only on a full page. `GET /api/v1/admin/receipts/:turnId` answers
+one row (`404 receipt_not_found`, an id over 512 characters `400 invalid_turn_id`); `fallbackUsed` appears only when true;
+a query failure is `500 receipts_query_failed` without the error text. `done.receiptId` is the row's `turn_id` (the
+per-request UUID), never the knowledge-graph turn id; under a request ledger a pass's own `done` omits it when another pass owns
+the row, and the request's final `done` carries the ledger's row id. It is also set when no receipt store is wired or its write fails, so it can name no row. `identityValuesOnWire` counts only
+values of PII-classified or tool-declared PII fields shaped like a person identifier (an e-mail address, 7–15 phone
+digits, two to five capitalised words with lowercase particles such as `van der` between) that occur in the user's
+message as whole words, case-insensitively; one word never counts, a two-word org unit (`Vertrieb Nord`) in such a field
+does. `nameDetector` is `failed` when C1 failed in the turn,
+`unconfigured` when free text was masked without C1; a merged row keeps the worst state.
+*Source: ADR 0093.*
+Tested by: `test/turnReceipts.test.ts` › lists receipts newest-first with camelCase mapping and no cursor on a short page · emits a composite keyset nextCursor exactly when the page is full · threads scope + composite cursor filters into the query parameters · rejects a malformed cursor with 400 before the pool is touched · rejects an invalid limit with 400 instead of clamping silently · serves a single receipt by turn id and 404s an unknown one · maps a pool failure to 500 without leaking the error
+Tested by: `test/privacyReceiptTruthfulness.test.ts` › only person-shaped values count · matches whole words only, case-insensitively · a department or a column name in the message does not turn the receipt red · a full name the user typed still counts · reports unconfigured on a turn that masked free text without C1 · reports a failed C1, also when nothing else was masked
+Tested by: `test/agentRuntime/turnReceiptPersistence.test.ts` › the streaming done event carries receiptId == the persisted receipt key
+
+<a id="prv-49"></a>**PRV-49** — `GET /api/v1/admin/provenance/public-key` (session-gated, always mounted) answers
+`{ configured, publicKeyPem?, fingerprint?, checkpointIntervalMinutes, anchorConfigured }`; without `AUDIT_SIGNING_KEY` it
+answers `configured: false` and boot logs that the chain builds unsigned (`scripts/generate-audit-signing-key.mjs` makes a
+key). `GET /api/v1/admin/provenance/export` streams JSONL: a header (`format`, `streamId`, `exportedAt`, `preChainRows`,
+`recordedHeadSeq`, `recordedHeadHashHex`, `retentionDays`, `checkpointIntervalMinutes`, the public key for convenience),
+then every entry and checkpoint in seq order. `scripts/verify-audit-export.mjs` re-implements canonicalisation and the
+hash independently of `src/receipts/chain.ts`: a change there is a `hash_version` bump plus the same change in the
+script, which refuses any version but 1; exit 2 is a usage or parse error. A checkpoint above the newest stored row is
+`orphaned`; `checkpoints.verified` counts only signature-checked checkpoints; the process witness is the one server-only
+signal. A receipt whose `finalize()` throws is logged and dropped.
+*Source: ADR 0096.*
+Tested by: `test/provenanceVerify.test.ts` › a clean export verifies offline with the out-of-band public key · a tampered export payload fails offline with the exact seq named
+Tested by: `test/receiptChainOrder.pg.test.ts` › exports entries and checkpoints in numeric seq order
+Tested by: none for the public-key route, the version refusal and exit 2

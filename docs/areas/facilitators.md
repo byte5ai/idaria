@@ -1,5 +1,7 @@
 # Moderators — rules
 
+<!-- Part 1 of the moderators spec; facilitators-kernel-agent.md holds the kernel side. -->
+
 **Code:** kernel: `…/harness-agent-runtime/src/registry/blueprint.ts`, `…/registry/moderatorNeutrality.ts`,
 `…/src/workingModeIdentity.ts`, `…/src/moderatorAgent.ts`, `kernel/src/services/moderatorContract.ts`,
 `kernel/src/services/workingModeContract.ts`, `kernel/src/execution`, `kernel/src/channels/linkRequestRouter.ts`,

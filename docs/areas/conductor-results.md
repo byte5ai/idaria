@@ -114,3 +114,61 @@ in the UI; administrator messages may name a person until the purge follow-up (o
 delivered result (`status` `ok`) is a step result; every other status throws `McpActionError` with that status
 ([CON-20](#con-20)), read from the status, never from the text.
 *Source: ADR 0206.*
+
+## Run failure causes
+
+<a id="con-67"></a>**CON-67** — `ConductorRunErrorCode` (`runError.ts`) is the vocabulary: the executor codes
+(`step_not_in_graph`, `timer_misconfigured`, `no_group_member`, `await_timed_out`, `effect_threw`, `step_timeout`,
+`resume_no_current_step`, `max_steps_exceeded`), the engine's `StuckCode` values unchanged, and the action and trigger
+codes ([CON-20](#con-20), [CON-25](conductor-workflows.md#con-25)). A code is set where the failure happens, never parsed
+from text. `conductor_run_steps` holds `error_code`, `error_message`, `error_detail`; `conductor_runs` holds `error_code`,
+`error_message`, copied from the terminal step in the write that sets `failed`; no CHECK on the code, no backfill (`NULL`
+= not recorded). A stored code outside the vocabulary reads as `null`, its message kept. A message is
+`redactRunErrorMessage`: `redactSecrets`, `redactProviderInternals`, whitespace flattened, at most 2,000 characters; it
+removes credentials, not personal data. A human step that takes its fallback for want of a holder or after its deadline
+records its code although the run may complete; a timer tick and a cancel record none. A step's `started_at` is taken
+before its effect (a human step's is the await's `created_at`). A drive or preview that exhausts `MAX_STEPS` fails
+`max_steps_exceeded`; a preview answers `{ status: 'completed' }` or `{ status: 'failed', error }`.
+*Source: ADR 0128.*
+
+<a id="con-68"></a>**CON-68** — The executor-owned keys `steps`, `stepAttempts`, `stepFailures`, `transcript`, `transcriptText` are listed
+once (`runContext.ts`); `sanitizeRunContext` strips them at the top level in `ConductorRunExecutor.startRun` and
+`previewRun` (every trigger kind), and `ConductorEventRouter.emit` strips them before a trigger `filter` is evaluated.
+`bumpStepAttempt` counts on only from a non-negative integer and restarts at 0 on anything else. The resume paths
+(`resumeRun`, `expireAwait`) never strip. Accepted: a run seeded before the stripping keeps its keys until it ends.
+Tested by: `test/conductorReservedContextKeys.test.ts`
+*Source: ADR 0128.*
+
+## Workflow and run routes
+
+<a id="con-69"></a>**CON-69** — Under `/api/v1/admin/conductors/:slug`: `POST /status` `{ status: 'enabled'|'disabled' }` →
+204 (another value `400 conductor.invalid_input`; an unknown or removed slug changes nothing and still answers 204);
+`POST /runs` → `202 { run, steps }`, driven in the background (`404 conductor.not_found`, `409 conductor.disabled`, `409
+conductor.not_published`); `POST /preview` (`404`, `409 conductor.not_published`); `POST /runs/:runId/cancel` → `{ run }`
+(`404`, `409 conductor.run_already_ended`; a waiting run closes its awaits `cancelled` with a synthetic `admin_cancel`
+step). `status`, `runs` and `DELETE` refuse `eph-` slugs (`400 conductor.reserved_slug_prefix`). `GET /runs` lists the runs
+of every version with `workflowVersion` (the number), running and waiting first, then newest, at most 50; it is `404` only
+for an unknown slug; the active predicate (`ACTIVE_RUN_STATUSES`) is shared with `hasActiveRuns`. `GET /runs/:runId` and
+`/items` answer `404` for a run of another workflow. `/items` `status` takes comma-separated values and filters each step's
+entry by its status in that step; a cursor holds only for the same filters. `GET /conductors/actions` reports
+`outputSchemas`.
+*Source: ADR 0128; ADR 0417.*
+
+<a id="con-70"></a>**CON-70** — `DELETE /conductors/:slug` removes a manual workflow: `404 conductor.not_found` for an
+unknown, non-manual or removed one (`eph-` slugs: [CON-69](#con-69)); `409 conductor.has_active_runs` while a run of any version is running or waiting; hard
+(physical delete; versions, drafts and schedules cascade) when no run references a version, else soft (`status =
+'disabled'`, `reaped_at`, schedules deleted in the same statement), a FK race (`23503`) falling back to soft; answers `{
+deleted: true, mode: 'hard'|'soft' }`. A soft-removed workflow is hidden: `list()` (library and event router)
+filters `reaped_at`, `GET /:slug` is 404, `setStatus` skips it, and publishing its slug is `409 conductor.slug_exists`.
+Its runs and versions stay and `GET /:slug/runs` and `/runs/:runId` still return them. A hard-deleted slug is free again.
+*Source: ADR 0128.*
+
+## Purge of typed results
+
+<a id="con-71"></a>**CON-71** — The user purge of typed results makes up to 3 passes and writes a row back only while it is
+unchanged and not yet stripped, so it never restores what retention removed; rows that keep changing are skipped and
+reported as the warning `workflow_results_skipped`. Addresses are trimmed and lower-cased; directory mail and UPN come from
+`DirectoryStore.addressesByObjectIds` behind the person's Teams identities, deprovisioned ones too. Accepted: a directory
+mail with no identity behind it is not matched.
+Tested by: `test/conductorTypedResultStore.pg.test.ts`, `test/conductorTypedActionResult.test.ts`
+*Source: ADR 0417; ADR 0186.*

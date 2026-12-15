@@ -93,3 +93,41 @@ Tested by: `test/runtimePrivacyPostureRoute.test.ts` › reports an active shiel
 Tested by: `test/publicMcp/publicMcpPrivacyGate.test.ts` › keeps the administrator bypass off and serves no tool-error text
 Tested by: `test/privacyInternPolicy.test.ts` › never serves intern-exempt tools or tools with exempt operations · serves the file producers behind the per-result check · keeps a field-exempt tool off the public MCP endpoint
 Tested by: none for "under the clamp the instance still boots"
+
+## Disclosure setup and posture writes
+
+<a id="prv-45"></a>**PRV-45** — The disclosure setup is plugin setup of the agent runtime, not env (`resolveAiDisclosureSetup`):
+`ai_disclosure_level` (`standard` | `concise` | `off`), `ai_disclosure_level_overrides` (`"telegram=concise,web=off"`),
+`ai_disclosure_locale`, `ai_disclosure_assistant_name`, `ai_disclosure_admin_note`, `ai_disclosure_frequency`,
+`ai_disclosure_pause_minutes` (a number ≥ 1, floored). With none set the result is the shipped default; once any valid value is set the
+whole setup is administrator-sourced and an unset level stays `standard`. An unknown level counts as unset; an override entry
+with an unknown channel kind or level is dropped with a warning naming it. A public API turn (user ref `key:<uuid>`) has
+channel kind `api`, so `api` overrides apply.
+*Source: ADR 0089.*
+Tested by: `test/aiDisclosure644.test.ts` › exposes all five disclosure knobs with the right types · returns undefined only for a legitimate administrator off (AC2) · #1107 — applies a per-channel override on an API turn (api now carries a channelKind)
+Tested by: none for the dropped override entry and its warning
+
+<a id="prv-46"></a>**PRV-46** — `PATCH /api/v1/admin/runtime/installed/:id/config` validates the two privacy keys
+(`checkPrivacyConfigValue`): `_privacy_mode` must be a known mode (`guarded` is refused by name) and
+`_privacy_bypass_scopes` a string or a list of strings, stored as the parsed `string[]` the dispatch hook reads; anything
+else is `400 runtime.invalid_config` and the stored value stays; `null` clears a key. A change of either key is audited
+`plugin.privacy_change` with the privacy settings before and after only (best-effort, a failed audit write does not fail
+the save). The posture route answers `{ shield_active, force_shielded, provider_ids, name_detector }` plus the
+field-classification counts ([PRV-54](privacy-classification.md#prv-54)); `force_shielded` compares exactly like the
+dispatch hook.
+*Source: ADR 0092.*
+Tested by: `test/runtimePrivacyPostureRoute.test.ts` › stores a comma-separated scope list as the list the dispatch hook bypasses · refuses a scope value that is not a string or a list of strings · refuses an unknown privacy mode and keeps the stored one · still clears a privacy key with null · records privacy and other config changes separately, with no arbitrary config values · reports an active shield and its provider · reports the org clamp exactly when the dispatch hook applies it
+
+<a id="prv-47"></a>**PRV-47** — A turn refused under the clamp ([PRV-4](#prv-4)) runs no model call, fires no turn hook and
+replays no parked MCP input; the fact check treats its answer as a privacy refusal.
+*Source: ADR 0092.*
+Tested by: `test/privacyResidualLeaksN15.test.ts` › refuses a turn without a running provider; the model never runs
+Tested by: none for the parked MCP input replay
+
+<a id="prv-58"></a>**PRV-58** — MCP-to-graph ingestion (`kgIngest`) decides the bypass through `isMcpServerBypassInForce`
+(the server's `privacyBypass` flag through `resolveEffectivePrivacyMode`): while the bypass is in force it stores up to
+8,000 characters of the raw result, which later turns can recall and embedding providers embed; otherwise only the
+value-free digest (`mcpObservationDigest`).
+*Source: ADR 0092.*
+Tested by: `test/agentRuntime/mcpKgIngestPrivacyClamp.test.ts` › control — without the clamp the bypassed server still stores its raw result · stores only the value-free digest for a bypassed server while the clamp is set
+Tested by: none for the 8,000-character cap

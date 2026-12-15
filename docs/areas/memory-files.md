@@ -1,10 +1,11 @@
-# Memory — rules (dataset date ranges, process ids, appends, chat-history purge, chat ids, plugin memory labels)
+# Memory — rules (dataset date ranges, process ids, appends, chat-history purge, chat ids, plugin memory labels, dataset routes and import)
 
 <!-- Part 5 of the memory spec; see memory.md for the parts. -->
 
 **Code:** `packages/plugin-api/src/{knowledgeGraph,processMemory,pluginContext}.ts`, `packages/harness-knowledge-graph-neon/src/processMemoryStore.ts`,
 `…/harness-agent-runtime/src/{chatSessionStore,sessionLogger}.ts`, `…/harness-agent-runtime/src/discretion/{labelledMemoryStore,labelledProcessMemory}.ts`,
-`src/plugins/routines/sessionTranscripts.ts`, `src/platform/boundedGraphServices.ts`
+`src/plugins/routines/sessionTranscripts.ts`, `src/platform/boundedGraphServices.ts`, `src/routes/datasets.ts`,
+`…/harness-agent-runtime/src/{datasetImport,datasetCsvDialect}.ts`, `…/harness-agent-runtime/src/tools/queryDatasetTool.ts`
 
 ## Dataset date ranges
 
@@ -95,3 +96,42 @@ store a plugin reads and changes no memory file inside a turn with discretion st
 module or any plugin can carry what it read out through process memory; the owner of `pairings` could store content
 there unlabelled; a listing reveals that a labelled file exists and its name.
 *Source: ADR 0436.*
+
+## Dataset routes and import
+
+<a id="mem-43"></a>**MEM-43** — `/api/v1/datasets` (`src/routes/datasets.ts`) serves only the session's `idaria_user_id`
+(owner and viewer; none → `401 auth.required`); another owner's dataset reads as missing. `POST /`: multipart field
+`file`, one file, at most 25 MB (`413 dataset.limit_file_size`), CSV or XLSX/XLSM (else `422 dataset.unsupported_type`),
+one dataset per sheet with data rows (empty sheets get none); `201` with `dataset`, `privacyScan`, `truncation` and
+`datasets[]` (each with `linkKeys`, and `sheetName` only when several data sheets remain); a coded import failure is `422 dataset.<code>` with `line` when known. `GET /` (`limit` 1–200, `offset`,
+else `400 dataset.invalid_query`) answers `{ items, totalMatched }`, `totalMatched` absent only when the graph lacks the
+optional `countDatasets` (graph wrappers expose it only when their inner graph has it). `GET /:id`, `GET /:id/rows`
+(`limit` 1–200; the owner gets `enc1:` cells decrypted, or an unavailable marker when the cell key is missing or
+cannot decrypt the cell), `DELETE /:id` (`204`); unknown, foreign or malformed ids are
+`404 dataset.not_found`; a Postgres `22P02` maps to that 404 only on the `/:id` handlers and stays a 5xx elsewhere;
+query validation errors are `400 dataset.<code>`; other errors a `{ code, message }` body, never raw database text.
+*Source: ADR 0118.*
+Tested by: `test/datasetsRoute.test.ts` › 401s without a session · scopes datasets per owner — a different session cannot see or delete them · 404s (not 500) and leaks no database text when the backend reports 22P02 · does NOT turn a 22P02 on the collection endpoints into a 404
+
+<a id="mem-44"></a>**MEM-44** — The upload route and chat CSV/XLSX attachments run the same `importTabularDataset`. CSV:
+UTF-8 when valid (BOM dropped), else Windows-1252; the separator is whichever of `,` `;` tab occurs most in the header
+line outside quotes (tie → the first of `,` `;` tab); header names are whitespace-collapsed, an empty one becomes `column_<n>`, a repeat gets
+`_2`, `_3`, … (skipping names the file already has); a header starting `__k_` is refused (`reserved_column`); at most
+50,000 rows (`row_cap`); cells are cut at 4,000 characters and reported in `truncation`; failures are coded
+(`csv_empty`, `csv_ragged_rows`, `csv_unreadable`), never thrown. Dates are stored ISO-8601; a digit string with a
+leading zero or more than 15 significant digits stays `string`. Only `string` columns are privacy-scanned; `date` columns store the real value. In
+a turn, import and `query_dataset` key the owner on `resolvedIdariaUserId`, never the raw channel user id; an
+unresolvable uploader gets the file refused without its rows as text.
+*Source: ADR 0118; ADR 0098.*
+Tested by: `test/agentRuntimeCsvDatasetIdentity.test.ts` › resolves a channel turn (channelIdentity present) to the canonical idariaUserId, NOT the raw channel-native id · refuses the file WITHOUT leaking its rows as plain text when the uploading user cannot be resolved
+
+<a id="mem-45"></a>**MEM-45** — Dataset ids: `normalizeDatasetUuid` (plugin-api) accepts every spelling Postgres takes for a
+uuid (case, braces, missing hyphens) and returns the canonical form; tool and Neon backend share it. `query_dataset`'s
+`get_schema`/`query_rows`, after the input (1–200 characters) and identity checks, answer a `ds_…` id with
+`Error: privacy_shield_dataset_id — …` (pointing to the `v4_*` verbs and `create_xlsx`) and any other non-uuid with the bare JSON `{"error":"not_found_or_not_owned"}`, as for a foreign or missing dataset; no branch
+throws, and every other refusal is `Error:` text. The Neon `getDataset`, `queryDatasetRows` and `deleteDataset` return `null`/`false` for a non-uuid
+before querying. Queries: `groupBy` without `aggregate` is refused (`group_by_requires_aggregate`); `limit` (default 50; the
+tool refuses values outside 1–200 as `Error: invalid query_dataset input`, the graph API clamps them to 1–200) and `offset` page rows, or groups ordered by value (desc, nulls last) then key, with `totalGroups`; a
+filter or `groupBy` on a column holding an `enc1:` cell is refused (`encrypted_column`) on both backends.
+*Source: ADR 0118; ADR 0098.*
+Tested by: `test/queryDatasetTool.test.ts` › never leaks existence of another user's dataset · #1849 — refuses a filter on an encrypted column with a precise error and no ciphertext · still resolves a real dataset by its uuid id

@@ -199,3 +199,79 @@ module variable set by the one-time handle `installCliProfile()`. A later change
 the published-package check for its names. Accepted: the slot stays assignable by in-process code after boot;
 the meters stay reachable under their keys; a second telemetry copy's readers report no halt and `observe`.
 *Source: ADR 0442 items 3, 11; ADR 0450.*
+
+## Gateway mode and model work
+
+<a id="mod-55"></a>**MOD-55** — The kernel sets the gateway to `enforce` at boot before any plugin can call a model;
+`MODEL_GATEWAY_MODE` and `PLUGIN_EGRESS_MODE` are not read. Admin jobs and maintenance runs are rows in `model_work_runs`
+(core migration `0089`, kinds in `modelWorkKinds.ts`): `GET /api/v1/admin/model-work?limit` (default 50, at most 200)
+lists the newest; `POST /api/v1/admin/model-work/:id/cancel` cancels a running admin job (`404
+model_work.not_running` otherwise), after which its next model call fails.
+*Source: ADR 0017.*
+
+## Embedding provider administration
+
+<a id="mod-56"></a>**MOD-56** — `GET /api/v1/admin/embedding-provider/status` answers from the registry alone:
+`capabilityPublished`, `activeProviderId`, `activeModel`, `installedProviderIds` and `memoryFeatures` (`factExtractor`,
+`topicDetector`, `scratchReaper`: `active | disabled`; `providerId`; per disabled feature a reason from the closed set
+`no_llm_provider`, `no_embedding_provider`, `no_graph_pool`, `disabled_by_config`, `plugin_inactive`,
+`no_batch_job_registry`; English `detail`). Without `memoryFeatureStatus@1` all three are `plugin_inactive`. `/health`
+counts an active adapter without a published client as embeddings off.
+*Source: ADR 0080.*
+
+<a id="mod-57"></a>**MOD-57** — `POST /api/v1/admin/embedding-provider/reactivate` (no body) shares `/switch`'s
+serialisation (`409 embeddingProvider.switch_in_progress`): `409 no_active_provider`; `409
+corpus_not_empty` when the current tenant's count is above 0 (`vectorsToDiscard`, `columnDimensions`; `/switch` refuses the active provider with `409 already_active`); otherwise
+deactivate, activate, then re-evaluate the gate with `allowEmptyColumnMigration: true`, `allowDestructiveMigration:
+false` (no re-evaluator: `gateReevaluated: false`, `gateWarning`). Another tenant's vectors or an uncountable corpus
+pass the 409; the gate then blocks a width mismatch (route still succeeds) when `auto_migrate_vector_columns` is false or
+the table-wide check finds vectors or cannot tell (MOD-59), and a same-width model change past the cooldown clears the
+tenant's vectors for re-embedding (a failed or capped clear stays owed and the backfill resumes it). An activation that throws is retried once: `500 reactivate_failed` (`capabilityPublished`, `gateReevaluated:
+false`); a throwing re-evaluation is `500 gate_reevaluation_failed` and the graph keeps the previous verdict, unless the
+backfill sync threw, which turns vector writes off. Success
+returns `reactivated`, `capabilityPublished`, `gateReevaluated`, `gateWarning?`, `dedupThreshold` and the `GET /` snapshot.
+*Source: ADR 0080.*
+
+<a id="mod-58"></a>**MOD-58** — `GET /api/v1/admin/embedding-provider` adds `capabilityGap` (`no-active-provider`,
+`missing-credentials`, `missing-weights`, `weights-ready-reactivate` when the active keyless adapter has complete weights
+and is the only installed provider, else `not-published`), `widthCollision` (`providerDimensions`, `columnDimensions`, `columnsEmpty`; `null` =
+not countable, and no rebuild is offered), `installableProviders` and `dedupThresholdProvenance` (`default`,
+`recommended`, `admin`). `/switch`, and `/reactivate` only when a client got published (else `dedupThreshold: null`), reconcile `process_dedup_threshold` with the new provider and mark it
+in `_process_dedup_threshold_recommended_by` (reasons `applied`, `unchanged`, `cleared`, `admin-set`, `no-recommendation`,
+`no-knowledge-graph`); an administrator value is never overwritten; uninstalling a provider removes its recommended value;
+the value applies at the knowledge graph's next activation.
+*Source: ADR 0080.*
+
+<a id="mod-59"></a>**MOD-59** — The vector columns are shared by every tenant, so the non-destructive rebuild's emptiness
+check is table-wide (no `tenant_id` predicate) and is taken again inside the DDL transaction after `LOCK TABLE … IN SHARE
+ROW EXCLUSIVE MODE`; a probe that cannot be taken is `emptiness-unknown` (retryable, never `corpus-not-empty`). The rebuild holds the global advisory lock `LOCK_NS_COLUMN_REBUILD` (4401, key
+`vector-column-migration`) before the tenant lock, both try-locks. A hand-written width migration takes neither lock and
+runs with the kernel stopped.
+*Source: ADR 0121.*
+Tested by: `test/embeddingColumnMigrationGuard.test.ts` › refuses when ANOTHER tenant holds the vectors — Cato-Audit Runde 5 / OM-98 · FAILS CLOSED when emptiness could not be established · aborts without DDL when vectors appeared after the pre-lock check · serialises the rebuild on a key no tenant owns
+Tested by: `test/embeddingModelGateMigrationGuards.pg.test.ts` › refuses the non-destructive rebuild when a NEIGHBOUR tenant holds vectors · serialises the rebuild on a GLOBAL key, so two tenants cannot race
+
+## Transcription provider state
+
+<a id="mod-60"></a>**MOD-60** — The kernel publishes `transcriptionProviderState@1`: `ready` (`transcription` published),
+`not_configured` (an installed adapter publishes nothing), `not_installed`; the agent runtime lists it under
+`optional_requires` so `transcribe_recording` names the next step. The OpenAI adapter without a key reports `ctx.status`
+`needs_action` "Nicht konfiguriert"; its `verifyConnection` probes `GET /v1/models` and is `inconclusive` without a key or
+for an undeclared host. A switch whose target publishes nothing answers `409 transcriptionProvider.target_unavailable`
+with `previousProviderId` (`null` when none was active) and `restoredProviderId` (`null` when nothing was restored,
+including a failed rollback of an active provider); a rollback that throws (e.g. a registry write) is `500
+transcriptionProvider.switch_failed` with empty `details`.
+*Source: ADR 0087.*
+
+## Usage dashboard
+
+<a id="mod-61"></a>**MOD-61** — Subscription rows are counted by the exhaustive source list `SUBSCRIPTION_SOURCES`
+(`claude-cli` for CLI chat turns, `claude-cli-completion` for completions; `referenceCostUsd`, `subscriptionCalls`), never
+a prefix; skipping self-recording providers is by provider id. The buffered agent-runtime path writes one row per model
+call with the provider that answered; plugin `ctx.llm` writes `plugin <id>`; Builder turns open a turn scope
+(`builder:<draftId>`). Dashboard: `bucket=hour` needs `since`; `since` rounds down to the bucket start in `tz`; a zone
+Postgres does not know falls back to UTC; the series has no gaps; `bySource` folds `helper builder-*` into one row (`group:
+'builder'`, `members`) and, from 12 rows on, folds all after the first 10 (`BY_SOURCE_LIMIT`) into `other` (11 rows
+stay as they are). The EUR rate is awaited at most 1.5 s, else
+`fx: null`; `USAGE_FX_DISABLED=true` turns the fetch off.
+*Source: ADR 0088.*

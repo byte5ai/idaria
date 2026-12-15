@@ -134,3 +134,16 @@ and the purge then deletes the person's rows there under the kernel's role (boun
 database access, kernel relations and evidenced names excluded); a stored declaration can make another
 plugin's outside-prefix table contested for the plugin-data purge (fails closed).
 *Source: ADR 0426.*
+
+<a id="plg-188"></a>**PLG-188** — The purge builds SQL from declarations as data, never as code: a stored declaration is
+re-read through `parseSqlTablesDeclaration` at every purge (failing: `invalid_declaration`); `pluginPersonDataSql.ts`
+quotes every identifier and re-checks it against `PERSON_DATA_IDENTIFIER_PATTERN` before writing it (a failing check
+throws); person values, `set` texts, the pseudonym and JSON path segments are bound parameters (`= ANY($n::text[])`,
+`#>>`/`#>` with a `text[]` operand). On a plugin's own schema each statement runs under `SET LOCAL ROLE <migration
+role>` with `RESET ROLE` right after, so no kernel read runs with the plugin's rights. The error text of `500
+plugin_data_purge_failed` and `409 plugin_data_busy` names only plugin, table or step (lock, role, object
+references) and SQLSTATE: no value, statement or driver message.
+*Source: ADR 0426.*
+Tested by: `test/pluginPersonDataSql.test.ts` › binds every value and path segment; identifiers are quoted · keeps a hostile json path segment a parameter · refuses an identifier outside the declaration grammar
+Tested by: `test/pluginPersonDataBlueprint.pg.test.ts` › PG: counts and purges as the migration role, and is the kernel again afterwards
+Tested by: `test/pluginPersonDataPurge.pg.test.ts` › PG: a failing statement rolls the whole layer back · PG: a plugin lock held elsewhere answers busy, naming the lock; nothing is deleted

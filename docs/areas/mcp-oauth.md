@@ -44,6 +44,12 @@ SSO path audits the completing person (AUT-46). Accepted by the maintainers: a f
 existed completes with an unattributed event.
 *Source: ADR 0246.*
 
+<a id="mcp-59"></a>**MCP-59** — The kernel renders the OAuth callback page (`/api/v1/operator/mcp-oauth/callback`) in
+German or English after `Accept-Language` (English otherwise), with one fixed text per outcome (`connected`,
+`completerMismatch`, `issuerMismatch`, `providerError`, `missingCodeOrState`, `malformedIssuer`, `notConfigured`,
+`failed`).
+*Source: #1959 (no ADR).*
+
 <a id="mcp-40"></a>**MCP-40** — The OAuth client is obtained by one ordered chain: `stored → cimd → dcr → manual →
 McpOAuthNeedsClientError`. A stored client (registered earlier, or entered by an administrator per issuer) always wins;
 without one the kernel tries a client ID metadata document (CIMD), then RFC 7591 registration (kept, logging a

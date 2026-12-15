@@ -7,7 +7,7 @@ mcp-oauth.md (OAuth connections), mcp-public.md (the public MCP endpoint and its
 to `kernel/` unless they name another top folder; `orch` is `packages/harness-agent-runtime/src`. -->
 
 **Code:** `orch/mcp/mcpClient.ts` (`McpManager`), `orch/mcp/pendingMcpInput.ts`, `src/routes/agentBuilder.ts` (MCP
-routes), `src/services/mcpRescan.ts`, `src/services/mcpSignInMode.ts`
+routes), `src/services/{mcpRescan,mcpDiscoveryPersist}.ts`, `src/services/mcpSignInMode.ts`
 **Decisions:** [ADR-0143](../adr/0143-public-mcp-endpoint-is-stateless-and-default-deny.md) the public MCP endpoint, [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust
 
 ## Connection pool
@@ -68,6 +68,49 @@ comparison as advertisement (`compareToolNames`, `'en'`, `normalizeDiscoveredToo
 another order per call does not rewrite the stored list; entries without a string `name` keep their order after the
 named ones. Sorting only: duplicate names are not folded here.
 *Source: ADR 0077.*
+
+<a id="mcp-55"></a>**MCP-55** — The tool-list cache stores and hands out deep copies (`structuredClone`), so a caller
+that changes a returned list (a plugin's `ctx.mcp.listTools()`) never changes the cache. The bare-server-id lookup
+returns only an entry stored under `cacheScope: "public"`, so a token-less caller's private list, which has the same
+key, is never served to another caller. The `list_changed` handler is registered before `connect`; expiry is checked
+when an entry is read. idaria's own servers advertise: the loopback MCP server `ttlMs` 300 000 with
+`cacheScope: "public"` (its list is fixed per turn instance), the public endpoint `ttlMs` 60 000 with
+`cacheScope: "private"` (its list is filtered per API key; `tools/call` checks the binding every time,
+[MCP-30](mcp-public.md#mcp-30)). Neither sends `notifications/tools/list_changed`.
+*Source: ADR 0009.*
+
+<a id="mcp-56"></a>**MCP-56** — `IDARIA_MCP_CALL_TIMEOUT_MS`, `IDARIA_MCP_CALL_MAX_TOTAL_TIMEOUT_MS` and
+`IDARIA_MCP_TOOLLIST_TTL_MS` are read from the process environment on every call or listing, outside the config
+schema, so a change applies without a restart. A blank value is the default; for the two timeouts a value that is not
+a positive number is the default, with one warning per distinct value; for the TTL a non-numeric value is the default
+and a negative one 0.
+*Source: ADR 0205; ADR 0009.*
+
+## Discovery and granted tools
+
+<a id="mcp-53"></a>**MCP-53** — Discover (`POST /mcp-servers/:id/discover`), Re-scan all
+(`POST /mcp-servers/rescan-all`) and the periodic re-scan store a server's tools one way (`persistDiscoveredTools`):
+list fresh, scan every tool and store its verdict, prune the verdicts of tools that are gone (acknowledgements are
+kept, bound to the verdict's content hash), then store the list. An empty list after a non-empty one is not stored and
+nothing is pruned: Discover answers `409 mcp_tool_list_empty` (with `serverId`), a re-scan reports it as that server's
+failure. The periodic re-scan covers every enabled server every `MCP_RESCAN_INTERVAL_MS` (default 21 600 000, 6 h;
+read from the process environment, not the config schema, so `0` or a blank value switches it off; only with a
+database pool) and then reloads the agent runtimes. Every re-scan stamps `lastScanAt` and `lastScanError` (secrets
+redacted) per server, best effort, except for an empty list after a non-empty one, which keeps the previous
+stamp.
+`GET /api/v1/admin/mcp-servers` returns both per server and, beside `stdioIsolated`, `stdioEnabled` (the value of
+`MCP_STDIO_ENABLED`).
+*Source: #1916, #1917 (no ADR).*
+
+<a id="mcp-54"></a>**MCP-54** — An MCP tool reaches a model as `mcp__<server name>__<tool name>`, every character
+outside `[A-Za-z0-9_-]` replaced by `_`; a name over 64 characters is cut to 55 and gets `_` plus the first 8 hex
+characters of SHA-256 of `<server>\0<tool>` (`mcpNativeToolName`). Granting a tool whose model name equals that of
+another tool the same holder holds on that server is refused (`409 config_validation`, message
+`mcp_tool_name_collision: …`). A granted tool that a discovered server no longer lists is handed to no model, for
+agents and helpers alike (`offeredMcpDescriptor`); the grant stays stored and works again when the tool returns; a
+server never discovered gets a name-only descriptor. A helper's MCP tool carries the same discovered description,
+input schema and hints as the agent's. Writing the same helper grant twice keeps one row.
+*Source: #1910, #1917, #1948 (no ADR).*
 
 ## Re-sending and time limits
 
@@ -147,6 +190,14 @@ in `arguments.inputResponses`, byte for byte; 2026-07-28 servers a map with one 
 and answers as top-level `inputResponses`. Accepted by the maintainers: the replay is a new `tools/call`, possibly on a
 rebuilt connection, so a stdio server holding process state sees a fresh call.
 *Source: ADR 0138.*
+
+<a id="mcp-57"></a>**MCP-57** — A chat saved now never keeps what a user typed into an MCP input card. A user message
+that is an MCP input reply envelope is replaced by the field-names-only label of the turn log
+(`scrubMcpInputEnvelopes`) when the web client saves the chat, and the chat store's one-time sweep on its first
+`list()` rewrites chats stored before; other messages stay as they are. Until the sweep has rewritten a chat (a
+failed rewrite is logged and retried on the next `list()`), `GET /sessions/:id` returns it unscrubbed to its owner.
+Tested by: `test/chatSessionsMcpInputScrub.test.ts` › replaces an envelope with the field-names label, dropping every value · leaves ordinary and assistant messages untouched (same object) · rewrites a stored envelope once and leaves other chats alone
+*Source: #1953, #2311 (no ADR).*
 
 ## Kernel state
 

@@ -60,6 +60,16 @@ reservations, kill switches and grants use no notification at all and are read a
 second change within 250 ms reaches other machines up to 250 ms later.
 *Source: ADR 0034.*
 
+<a id="mem-59"></a>**MEM-59** — Every role that can log in, a plugin's `idaria_plg_<id>_rt`/`_mig` included, can `NOTIFY`
+any channel with any payload; Postgres cannot restrict it. `ReloadBus` is the kernel's only `LISTEN` consumer
+(only `chat_message_subscriptions_changed`; the agent registry's bus does not listen and reconciles every 60 s,
+[AGT-46](agent-model.md#agt-46)); a new listener uses it, and a payload is at most a key to look
+up, never a fact. A forged notification causes a reload and nothing else; the payload's size goes only to the optional
+`debug` sink. The Conductor's `conductor_await_resolved` and `conductor_group_changed` have no listener. Accepted: up to
+four reloads a second remain possible under a flood.
+*Source: ADR 0034.*
+Tested by: `test/reloadBusNotifyHint.test.ts` › a forged payload reaches neither the reload nor the log · every payload is the same hint: none, empty, oversized, not text the kernel ever sends; `test/moderatorContractGuards.pg.test.ts` › a forged NOTIFY changes nothing: the listener reads its state from the tables
+
 ## Access verification
 
 <a id="mem-6"></a>**MEM-6** — Memory access is verified against one fixed world in `test/memoryAccess/` (two tenants,
@@ -108,6 +118,18 @@ The filesystem fallback stores an object under the SHA-256 of its key, temp file
 outlive objects after 90 days; objects not deleted by their consumer go only at expiry, and the memory purge does not
 touch the bucket; the filesystem fallback has no expiry and is not shared between instances.
 *Source: ADR 0115; ADR 0425; ADR 0446.*
+
+<a id="mem-58"></a>**MEM-58** — The filesystem object store (`filesystemObjectStore.ts`) never puts a key into a path: an
+object lives under the SHA-256 hex of its key, so no key, traversal-shaped or not, leaves the directory (the directory and
+its entries are trusted: a symlinked digest-prefix directory redirects writes); an empty or oversized key reads as missing
+and is refused on write; an unknown key answers as the S3 store does. Missing directories are created `0700` (existing
+ones keep their mode), objects written `0600` through a temp file and rename; a failed write removes its temp file, but a
+process stopped between write and rename leaves it until manual cleanup. S3 wins when all four S3 values are set; an
+`ATTACHMENT_STORE_DIR` that fails the boot check (create, then `access` for read and write permission; no test write, so
+a full disk passes) degrades to no store with
+the reason in the boot log, never a failed boot (one that passes but cannot be traversed is selected and uploads fail). `/health` `attachments.store` is `s3`, `filesystem` or `none` and names nothing that locates the store.
+*Source: ADR 0115.*
+Tested by: `test/filesystemObjectStore.test.ts` › writes every key, however it is spelled, inside the store directory · cannot read a file outside the store through a traversal key · keeps the directory and every object owner-only; `test/attachmentStore.test.ts` › keeps S3 when all four S3 values are set, even with ATTACHMENT_STORE_DIR · degrades to no store, with the reason, when the directory is unusable · reports which store is live, and nothing that locates it
 
 ## Code names
 
