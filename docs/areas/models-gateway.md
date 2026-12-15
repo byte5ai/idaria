@@ -220,12 +220,13 @@ counts an active adapter without a published client as embeddings off.
 *Source: ADR 0080.*
 
 <a id="mod-57"></a>**MOD-57** — `POST /api/v1/admin/embedding-provider/reactivate` (no body) shares `/switch`'s
-serialisation (`409 embeddingProvider.switch_in_progress`) and never discards vectors: `409 no_active_provider`; `409
+serialisation (`409 embeddingProvider.switch_in_progress`): `409 no_active_provider`; `409
 corpus_not_empty` when the current tenant's count is above 0 (`vectorsToDiscard`, `columnDimensions`; the switch with
-`confirmDiscardVectors` is the way; another tenant's vectors or an uncountable corpus pass here, and the gate refuses
-only when a width mismatch needs the rebuild and its table-wide check finds vectors or cannot tell, MOD-59); otherwise
-deactivate, activate, then re-evaluate the gate with `allowEmptyColumnMigration: true`, `allowDestructiveMigration:
-false`. An activation that throws is retried once: `500 reactivate_failed` (`capabilityPublished`, `gateReevaluated:
+`confirmDiscardVectors` is the way); otherwise deactivate, activate, then re-evaluate the gate with
+`allowEmptyColumnMigration: true`, `allowDestructiveMigration: false`. Another tenant's vectors or an uncountable corpus
+pass the 409; the gate then blocks a width mismatch (route still succeeds) when `auto_migrate_vector_columns` is false or
+the table-wide check finds vectors or cannot tell (MOD-59), and a same-width model change past the cooldown clears the
+tenant's vectors for re-embedding. An activation that throws is retried once: `500 reactivate_failed` (`capabilityPublished`, `gateReevaluated:
 false`); a throwing re-evaluation is `500 gate_reevaluation_failed` and the graph keeps the previous verdict. Success
 returns `reactivated`, `capabilityPublished`, `gateReevaluated`, `gateWarning?`, `dedupThreshold` and the `GET /` snapshot.
 *Source: ADR 0080.*
