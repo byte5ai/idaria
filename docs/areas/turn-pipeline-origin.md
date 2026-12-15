@@ -61,6 +61,20 @@ any routines principal (`routineTurnContext.outside`): started by cron, the admi
 a chat turn, it is never offered `manage_routine` and does not inherit the clicking turn's routines principal.
 *Source: ADR 0242; ADR 0442 items 4, 6, 7, 13; ADR 0206.*
 
+<a id="trn-70"></a>**TRN-70** — `CoreApi.handleTurnStream` is the generic producer of a chat turn's routines principal
+(`routineTurn`, wired only when routines exist): it installs one unless the turn's user id is blank or the adapter
+already captured a context for the same user id (`hasContextFor`; a context of another user is stale and replaced),
+and wraps every pull of the stream (`withRoutineTurnScope`), so the scope covers the whole turn and ends with it. The
+binding is written once per turn (`beginRoutineTurn`). Tenant: `IncomingTurn.tenantId` when non-blank, else the
+deployment's `graphTenantId`; user id: `turn.userRef.id` unchanged; channel: the short binding type (`channelType`,
+lower-cased, else `channelTypeFor`, the dispatcher's resolution); chat ref `{ kind: 'channel', channelId, chatId }`;
+`canTargetOthers` stays false. Adapters that call the `chatAgent` capability directly must install their own context
+(`captureRoutineTurn`/`beginRoutineTurn`); without one `manage_routine` answers `ROUTINE_NO_CONTEXT_ERROR`. Routines are
+keyed on `(tenant, userId)` with the channel-native id, so one person has one routine list per channel and a channel
+must use ids that cannot collide with another channel's (a `key:` or `telegram:` prefix); on the public API the owner
+is the API key (`key:<uuid>`), so each key has its own list, even for one person.
+*Source: #1086 (no ADR).*
+
 ## The turn's clock and language
 
 <a id="trn-28"></a>**TRN-28** — One reading, `turnClock(at, zone)`, gives `turnDate`, `turnStartedAt` (ISO
@@ -118,6 +132,39 @@ must state its origin (with a test) or shows `null`; `asked_by_turn` names a tur
 wrong statement grants nothing.
 *Source: ADR 0376.*
 
+<a id="trn-71"></a>**TRN-71** — `GET /api/v1/admin/execution` (session; `503 execution.unavailable` without a database)
+answers `kill_switches`, open `scopes` (at most 500, no truncation flag), `discussions` (every unreaped ephemeral workflow: `workflow_id`, `slug`,
+`opened_by`, `participants`, `topic`, `chat`, `status`, `started_at`, `stop_requested_at`, `expires_at`, `incomplete`),
+`discussions_failed` and `reservations` (at most 500, likewise). A failed discussion listing sets `discussions_failed: true` and leaves the
+rest; a failed per-row lookup sets `incomplete: true`, never an invented value. `POST …/discussions/:workflowId/stop`
+flags the active runs for cancel (a waiting run ends at once, a running step finishes and the run stops at the next step
+boundary) and disposes the workflow by the reaper's path (`disposeEphemeralWorkflow`, binding and chat reservation
+included, both best effort: a failed binding removal or reservation release is only logged and the stop still succeeds;
+a failed reap or delete answers `500 execution.failed` after the cancels); if any cancel fails nothing is disposed and
+runs already cancelled stay cancelled (`502 execution.discussion_stop_failed`); unknown or not ephemeral is `404
+execution.unknown_discussion`; a stop is audited `conductor.discussion_stop`. Discussions hold no execution scope: a
+process kill switch does not reach them (an instance or agent switch refuses their model calls once a process's gate reloads the switches: right after the
+route, else every 10 s; a failed reload keeps the last state and the route still succeeds), and the disposal
+is final. `POST …/kill-switches { level, agent_slug?, process_id?, reason?
+}`: `level` `instance`, `agent` (needs `agent_slug`) or `process` (needs `process_id`; without `agent_slug` the agent
+comes from the process's scopes, counting live agents only: no scope `404 execution.unknown_process`, no live agent `404
+execution.unknown_agent`, several `400 execution.ambiguous_process`); invalid input `400 execution.invalid`; reason cut at 500 characters; audited
+`execution.kill_switch_set`. `DELETE …/kill-switches/:id` (`404 execution.unknown_kill_switch`) is audited
+`execution.kill_switch_clear`. The three audit writes are best effort: a rejected write is swallowed after the action
+and the route still answers success.
+*Source: ADR 0018; ADR 0030.*
+Tested by: `test/executionKernelSeams.test.ts` › answers 503 without a database · a process switch without agent_slug says why it cannot name the agent · clears a switch once, with an audit entry; `test/conductorDiscussionAdmin.test.ts` › disposes of nothing when a cancel fails, so the discussion stays listed · keeps the row and marks it incomplete when a lookup fails
+
+<a id="trn-72"></a>**TRN-72** — `GET /api/admin/run-trace` (on the `ADMIN_TOKEN` surface) answers `{ outcomes,
+droppedTotal, captureTailOnlyTurns }`: `outcomes` counts `recorded`, `no-graph-sink`, `transcript-failed`,
+`turn-ingest-failed`, `run-ingest-failed`; `droppedTotal` sums all but `recorded`; `captureTailOnlyTurns` counts turns
+the capture filter wrote tail-only and is not part of `droppedTotal`. One `RunTraceOutcomeStats` instance, published
+as service `runTraceStats`, is shared by every session logger of the agent runtime; `503 { error:
+'run_trace_stats_unavailable' }` while no agent runtime is active. The counters live in process memory and restart at
+zero on a restart or a reactivation of the agent runtime; `/health` does not carry them.
+*Source: #684, #1082 (no ADR).*
+Tested by: `test/adminRunTraceRoute.test.ts` › requires the admin token · answers 503 while no agent runtime has published the tally
+
 ## Failed and degraded turns
 
 <a id="trn-32"></a>**TRN-32** — A turn through `chat()` ends like the stream: an answer; a degraded answer
@@ -144,6 +191,34 @@ takes a notice for a result; a failure outside the turn stays an unbranded throw
 turn error's text reads `cause`, and an administrator-facing record that does not (a failed workflow step, a
 failed firing) stores the fixed sentence with the reference (the kernel's step, firing and routine records
 read `cause` via `turnFailureDetail`).
+*Source: ADR 0404.*
+
+<a id="trn-68"></a>**TRN-68** — How callers take a degraded turn: a workflow agent step throws
+`AgentStepIncompleteError` (tool ids and reference, no notice text; the step fails and is not repeated); a consultation
+contribution is `failed` with a text naming what the colleague already ran and not to ask again, no second try; a
+trigger firing is recorded as failed (tool ids and reference), its recipients are sent the notice (or the answer Privacy
+Shield already rendered; a failed send only sets `delivered: false`), a headless firing delivers
+nothing; a routine delivers the notice (or the answer Privacy Shield already rendered) instead of its template and the
+run is `error`; `POST /api/chat` answers 200 with `degraded`, `committedTools`, `correlationId`, and a failed turn 500
+with `correlationId` and `stage`. A degraded turn is a failure for the administrator health signal and the API-key
+audit. A route that catches an error outside the turn (`/api/chat`, `/api/chat/stream`, the public API stream) answers
+with a `ChatTurnError`'s fixed sentence rebuilt from stage and reference (a branded error keeps its own, else a new one
+is minted and logged); the original reaches only the server log, `classifyTurnError` (reads the class on `cause`)
+and, on `/api/chat[/stream]`, with its first line `GET /api/v1/admin/last-turn`.
+*Source: ADR 0404.*
+
+<a id="trn-69"></a>**TRN-69** — The subscription-CLI runtime keeps the same contract: a bridge tool counts as committed
+once its loopback dispatch returned without error (`committingDispatch`), not when the CLI prints the result; a bridge
+call still running at abort is awaited up to `FORCE_KILL_DELAY_MS` (2 s); one still pending then counts as committed. A failure after a
+commit ends in a degraded `done` (the notice; the marker row via `recordCliDegradedTurn`, best effort: a failed write is
+logged and the notice still goes out; session log `cli emergency done`, no facts, excerpt or hooks; `runTrace.error` the
+first line, at most 300 characters, which for a nonzero exit without an `is_error` result is `CLI exited with code N`,
+plus `: ` and stderr's first line when stderr is not empty, or the `CliIncompatibleError` text when stderr names an
+`unknown option '…'`); otherwise `chat()` throws `ChatTurnError` with the CLI turn
+id as reference. Stages: idle or total timeout and `error_max_turns` are `limit`, another `is_error` result `model`,
+else `internal`; apart from that line (also shown by `GET /api/v1/admin/last-turn`), stderr and CLI text only reach the
+log. A `v4_render_answer` already rendered stays the answer with the degraded fields. A degraded turn of a CLI helper
+reaches the calling model as a tool result saying it did not finish and what already ran, not an `Error:` result.
 *Source: ADR 0404.*
 
 ## Canvas answers and the fast lane as the agent's

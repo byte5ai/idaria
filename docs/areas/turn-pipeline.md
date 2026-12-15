@@ -3,7 +3,8 @@
 <!-- Part 1 of the turn-pipeline spec. Parts: turn-pipeline.md (write safety, graph read
 boundary, fact check, stream events, dispatch guards, fast lane), turn-pipeline-loop.md (tool loop,
 plans, tasks, prompt cache, timeouts, answers), turn-pipeline-origin.md (turn origin, unattended
-turns, running turns, errors, fact-check re-reads, rules other areas deferred here). Rule ids are
+turns, running turns, errors, fact-check re-reads, rules other areas deferred here),
+turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding). Rule ids are
 unique across the parts. -->
 
 **Code:** `kernel/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
@@ -95,6 +96,38 @@ Accepted: a client that only concatenates deltas or ignores `degraded` shows wro
 documented only in its type.
 *Source: ADR 0072; ADR 0404.*
 
+<a id="trn-56"></a>**TRN-56** — With `factCheck@1` active exactly one `fact-check { summary }` event follows `done`;
+none follows a turn released without a verdict or a degraded first pass. In `shadow` deltas stream live; behind a
+Privacy Shield `done` waits until the inner stream is drained and the fact check is done (heartbeats continue) and
+then carries the full receipt. In `enforce` a released turn's held events go out in order without its `text_delta`
+and `text_retract` events: the text goes out as one `text_delta` carrying `done.answer` (without a folded disclosure
+block) right before `done`, which carries `factCheck` (the same summary); the verdict is about `done.answer`, never
+about a response the turn discarded. A withheld turn sends one `text_delta` (the notice), the rebuilt `done`
+([TRN-52](turn-pipeline-fact-check.md#trn-52)), then `fact-check`; a turn ending in `error` releases nothing it held. A
+stream retry holds the retry the same way; only its liveness events go out before the verdict. A wrapper that holds
+content until a verdict declares `ChatAgent.holdsContentUntilVerdict` (the `FactCheckService` in `enforce`), and a
+canvas composer holds its skeleton while it is set. A withheld turn counts as `ok` for the administrator health
+signal and the API-key audit unless it is also degraded. Accepted: under `enforce` a turn without tool calls is
+silent until the verdict on the public API stream and the canvas.
+*Source: ADR 0070; ADR 0072.*
+
+<a id="trn-57"></a>**TRN-57** — An answer that is `NO_REPLY` is a silent turn. On `/api/chat/stream` and the public
+API stream `suppressNoReplyStream` holds `text_delta` text while it could still become the sentinel, takes text it
+already released back with one `text_retract` (the form "explanation\nNO_REPLY"), and replaces `done` with
+`{ answer: '', silent: true }`; non-streamed paths drop a no-reply answer (`isNoReply`, which also accepts the trailing
+form). Only a bare `NO_REPLY` is deliberate silence for the fact check ([TRN-5](#trn-5)); an answer that merely ends
+with the sentinel is checked like any answer.
+*Source: #1896 (no ADR).*
+
+<a id="trn-58"></a>**TRN-58** — Rows `deliver_data` collects during a turn ([AGT-29](agent-model.md#agt-29)) go into
+one `TurnDataCollector` per turn, shared by every pass of a fact-check request, at most 5 payloads
+(`MAX_DATA_PAYLOADS_PER_TURN`, then `limit_reached`). They ride as `data` on `ChatTurnResult`, `done` and
+`SemanticAnswer`; `text` also renders them as markdown (at most 50 rows per table, cells cut at 200 characters) after
+the prose and before the folded AI disclosure; `textWithoutData` is the same text without that rendering. The model
+gets a status only; the fact check checks the prose only; a fact-check-withheld answer and an answer refused by
+discretion carry no `data`. Without `data` the `done` event is unchanged.
+*Source: ADR 0021.*
+
 ## Dispatch guards and screening
 
 <a id="trn-7"></a>**TRN-7** — An absent provider means off: `guardToolEgress` (audience floor) and the
@@ -156,6 +189,55 @@ Shield the cache stores nothing. Accepted: one quick model check per message on 
 confidently wrong route yields a correct table for the wrong question, unverified; thresholds are code
 constants.
 *Source: ADR 0074; ADR 0265; ADR 0414.*
+
+<a id="trn-59"></a>**TRN-59** — A `decisionModel@1` provider (`DecisionModelService.choose`, optional batch
+`decideAll`) is resolved per turn and used only with `fast_lane_decision_model` on (default). It gets the turn message
+after the privacy run plus fixed text (tool purposes, stored literal-stripped examples), never rows or tool results,
+and never runs a tool: every answer passes `normalizeDecisionChoice` (a known option, a finite confidence). An error,
+an invalid answer, the hard 2 s deadline (`DECISION_TIMEOUT_MS`, raced, not only signalled) or a confidence below 0.6
+falls back to the model router and planner unchanged. Gate `model_simple`/`model_complex` hands the turn to the agent
+with `routeHint` without a model call; in the batch gate `complex` ≥ 0.5 routes complex, `plan` ≥ 0.6 sets
+`planHint: 'plan'` and ≤ 0.4 `planHint: 'direct'`. On the canvas the data question adds `CANVAS_GATE_CLAUSE`
+(presentation or a one-column comparison needs no model, per-group totals do). Each decision rides as `DecisionTrace`
+on `done.fastLaneDecision`, for fast-lane answers and for agent turns the decision model routed.
+*Source: ADR 0221.*
+Tested by: `test/fastLaneDecisionModel.test.ts` › routes the MASKED message, never the raw question · refuses an unknown choice or a non-finite confidence · a provider that never answers is cut at the deadline → the LLM router
+
+<a id="trn-60"></a>**TRN-60** — A learned plan runs without the planner only with `fast_lane_decision_direct_plans` on
+(default) while a Privacy Shield runs, for a question without a digit and a turn without a previous query: a plan
+without placeholders needs an active plan without top-N (`isDirectPlan`, at most 8 offered), a message the shield left
+unchanged and a pick ≥ 0.85 (`DIRECT_PLAN_MIN_CONFIDENCE`). A plan with placeholders runs without the planner only
+with at most 2 `{{text_n}}`/`{{email_n}}` slots (no `id` slot, no top-N); candidates are quoted phrases, e-mail
+addresses and runs of up to 4 capitalised words (legal-form suffixes continue them), never question words or the
+stored question's vocabulary; a pick needs ≥ 0.85, and the span is restored through the turn's privacy run. Without
+a shield there is no direct plan.
+*Source: ADR 0221.*
+Tested by: `test/fastLaneDecisionModel.test.ts` › plan_new, a weak pick, a number in the question, a masked span or NO shield → the planner
+
+<a id="trn-61"></a>**TRN-61** — `AgentRuntime.offeredToolDefinitions` lists the offered plugin tools without
+`writeCapabilities` and the offered MCP tools whose descriptor is `readOnly`, each MCP tool with its own `invoke`;
+discovery keeps `annotations.readOnlyHint` and `DomainTool.readOnly` is set only for a name not cut at 64 characters.
+The hint is untrusted: `isPlannableReadTool` takes a row tool, or a `readOnly` tool whose own name part starts or ends
+with a read verb (`query`, `get`, `list`, `search`, `find`, `fetch`, `read`, `lookup`) and whose name holds no write
+verb (camelCase-aware). `invokeFastLaneMcpTool` repeats the dispatch checks (this instance's tool, still offered,
+plugin ready and granted) and refuses without `mcpUserKey` in the turn scope (a miss); the MCP policy guard and audit
+row apply; rows go to the user, never a model. A helper's own tools (`via` its domain tool) are listed only while the
+domain tool is offered, but the agent's fast-lane wrapper passes only definitions without `via`, so
+`fast_lane_agent_tools` has no effect there.
+*Source: ADR 0221; ADR 0393.*
+Tested by: `test/fastLaneDecisionModel.test.ts` › the hint alone never suffices: the own name must read, no write verb anywhere (camelCase-aware); `test/fastLaneGenericToolSpecs.test.ts` › an offered domain tool's own tools come with `via`, `agentId` and a direct invoke
+Tested by: none for the MCP read's refusal without `mcpUserKey`
+
+<a id="trn-62"></a>**TRN-62** — The agent's data-plan check (`dataPlanGuard`) runs boundary presets
+deterministically, then free-text boundaries by a classifier call on the plan's description without data or input
+values (8 s, `DATA_PLAN_JUDGE_TIMEOUT_MS`); anything but a clear pass, an error or a timeout refuses, and an agent
+without a check refuses. It guards fast-lane plans (new and cached), `deliver_data` and trigger data actions. The
+answer cache is per agent; a fast-lane summary passes the identity guard on `textWithoutData` plus column headers,
+never rows. A fast-lane fetch whose `itemsPath` resolves to nothing takes the one unambiguous record array (the root
+array or the only array-valued top-level property); a path to a non-array field or several candidate arrays is a
+miss (`unmappable`), logged by shape only.
+*Source: ADR 0021; ADR 0074.*
+Tested by: `test/dataPlanBoundaries.test.ts` › asks the judge only for free-text rules, and fails closed · refuses the same plan as a cache hit, and drops it from the cache · deliver_data refuses a ranking plan before the tool runs; `test/fastLaneIdentityGuard.test.ts` › a customer named like a colleague in the rows does not block the answer
 
 ## Tool-less turns
 
