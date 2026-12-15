@@ -225,8 +225,8 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       res.status(400).json({ code: 'admin_users.missing_id' });
       return;
     }
-    const before = await deps.userStore.findById(id);
-    if (!before) {
+    const found = await deps.userStore.findById(id);
+    if (!found) {
       res.status(404).json({ code: 'admin_users.not_found' });
       return;
     }
@@ -239,32 +239,29 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     const patch = parsed.patch;
 
     if (patch.status === 'disabled') {
-      const isSelf = await isActingOnSelf(req, before, deps.userStore);
+      const isSelf = await isActingOnSelf(req, found, deps.userStore);
       if (isSelf) {
         res.status(409).json({ code: 'admin_users.self_lockout' });
         return;
       }
     }
 
-    // Decided from the row read above, so this request never takes credit for
-    // a change another request made in between. Only the changed fields are
-    // written: a status equal to the row read is not sent, so it cannot
-    // overwrite a concurrent change without the follow-ups of a status change.
-    const changes = changedFields(before, patch);
-    if (Object.keys(changes).length === 0) {
-      res.json({ user: toPublicUser(before) });
-      return;
-    }
-    const statusChanges = changes.status !== undefined;
-
-    // Disabling ends the user's sessions now, not at their next renewal, and
-    // moves the version so a later re-enable cannot revive an old cookie.
-    // Re-enabling and renaming leave sessions alone.
-    const revokes = changes.status === 'disabled';
-    const updated = await deps.transaction(async (tx) => {
+    // Decided from the row as locked, not as read above: a concurrent change
+    // to the same account has either committed before the lock or waits for
+    // this step. So `before` is the state this request replaces, only the
+    // fields that differ from it are written, and a patch that changes none
+    // of them writes nothing.
+    const outcome = await deps.transaction(async (tx) => {
+      const before = await deps.userStore.lockById(id, tx);
+      if (!before) return null;
+      const changes = changedFields(before, patch);
+      if (Object.keys(changes).length === 0) return { user: before, changes };
+      // Disabling ends the user's sessions now, not at their next renewal, and
+      // moves the version so a later re-enable cannot revive an old cookie.
+      // Re-enabling and renaming leave sessions alone.
       const row = await deps.userStore.update(
         id,
-        revokes ? { ...changes, revokeSessions: true } : changes,
+        changes.status === 'disabled' ? { ...changes, revokeSessions: true } : changes,
         tx,
       );
       if (!row) return null;
@@ -278,14 +275,15 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
         },
         tx,
       );
-      return row;
+      return { user: row, changes };
     });
-    if (!updated) {
-      // Race: row vanished between findById and update.
+    if (!outcome) {
+      // Race: the account was deleted after the read above.
       res.status(404).json({ code: 'admin_users.not_found' });
       return;
     }
-    if (revokes) {
+    const { user: updated, changes } = outcome;
+    if (changes.status === 'disabled') {
       deps.sessions?.announce({
         provider: updated.provider,
         sub: updated.providerUserId,
@@ -293,7 +291,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     }
     // A status change moves the account's device-cookie epoch (§10m); a
     // re-enable is also the administrator unlock of its sign-in backoff.
-    if (statusChanges) forgetDevices(deps, updated);
+    if (changes.status !== undefined) forgetDevices(deps, updated);
     if (changes.status === 'active') {
       deps.loginLimiter?.clearAccount(loginAccountKey(updated.provider, updated.email));
     }
@@ -385,19 +383,22 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       routinesOwned = null;
       console.error(`[admin-users] counting the routines of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+    // Locked first, so `before` is the account as deleted, a concurrent
+    // change to it included.
     const removed = await deps.transaction(async (tx) => {
-      if (!(await deps.userStore.deleteById(id, tx))) return false;
+      const before = await deps.userStore.lockById(id, tx);
+      if (!before || !(await deps.userStore.deleteById(id, tx))) return null;
       await deps.audit.record(
         {
           actor: auditActorFromRequest(req),
           action: 'user.delete',
-          target: `user:${target.id}`,
-          before: toPublicUser(target),
+          target: `user:${before.id}`,
+          before: toPublicUser(before),
           after: { routines_owned: routinesOwned },
         },
         tx,
       );
-      return true;
+      return before;
     });
     if (!removed) {
       res.status(404).json({ code: 'admin_users.not_found' });
@@ -405,10 +406,10 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     }
     // No version bump needed: a session whose row is gone is refused.
     deps.sessions?.announce({
-      provider: target.provider,
-      sub: target.providerUserId,
+      provider: removed.provider,
+      sub: removed.providerUserId,
     });
-    forgetDevices(deps, target);
+    forgetDevices(deps, removed);
     try {
       await routines?.deleteForUser(target.id);
     } catch (err) {

@@ -528,8 +528,11 @@ export function auditInsertStatement(entry: AuditEntryInput): {
   values: unknown[];
 } {
   return {
-    text: `INSERT INTO admin_audit (actor_id, actor_email, action, target, before, after)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
+    // The time of the write, not the column default (the start of the
+    // transaction): two steps that wait on each other would otherwise be
+    // listed in the order they began, not the order their changes applied.
+    text: `INSERT INTO admin_audit (actor_id, actor_email, action, target, before, after, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())`,
     values: [
       entry.actor.id ?? null,
       entry.actor.email ?? null,
