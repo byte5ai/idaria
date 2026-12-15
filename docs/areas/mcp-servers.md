@@ -191,7 +191,7 @@ could not be found again) and for the token of a new MCP source and the header s
 are stored under an id chosen before the insert (server, headers, schema and audit row are one step). A Vault that
 refuses answers 500 with nothing changed. Saves of one server's secrets run one at a time through that compensation
 and plan from the server row read under that lock; the step of a config or header save locks the server row first
-(`lockMcpServer`) and answers 404 with the Vault put back when the server is gone. Server deletion takes the same lock
+(`lockMcpServer`) and answers 404 when the server is gone, with the touched secrets deleted, not put back; a failed save whose server another process deleted meanwhile deletes them too. Server deletion takes the same lock
 and reads the server behind its row lock, so it removes the secrets of the last committed schema. So do the writers of one issuer's OAuth client, the automatic
 registration on Connect included (`withClientLock`; per kernel process), so no compensation undoes a later write. A
 manual OAuth client secret is staged under a Vault reference of its own and published with the client row, so a

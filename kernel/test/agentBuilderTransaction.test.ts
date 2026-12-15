@@ -651,6 +651,18 @@ describe('ADR 0482 · MCP Control Center steps', () => {
       assert.equal(tokens.get(created.id), 't0ken', 'the token sits under the id the row got');
     });
 
+    it('a commit whose outcome is unknown keeps the token', async () => {
+      const { tokens, options } = sources({ refuse: false });
+      const h = await start({
+        ...options,
+        transaction: async () => {
+          throw new CommitOutcomeUnknownError(new Error('connection lost'));
+        },
+      });
+      assert.equal((await send(`${h.url}/mcp-sources`, 'POST', SOURCE)).status, 500);
+      assert.deepEqual([...tokens.values()], ['t0ken']);
+    });
+
     it('a failed step removes the token again', async () => {
       const { tokens, options } = sources({ refuse: false });
       const h = await start(options);
@@ -683,7 +695,7 @@ describe('ADR 0482 · MCP Control Center steps', () => {
       return h;
     }
 
-    it('PUT config answers 404, writes no audit row and takes its secrets back', async () => {
+    it('PUT config answers 404, writes no audit row and leaves no secret of the server', async () => {
       const h = await deletedMeanwhile();
       const res = await send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', {
         config: { region: 'us' },
@@ -692,7 +704,7 @@ describe('ADR 0482 · MCP Control Center steps', () => {
       assert.equal(res.status, 404);
       assert.deepEqual(h.audits, []);
       assert.deepEqual(h.state.epochs, []);
-      assert.deepEqual([...h.vault], [[`${SERVER_ID}:api_key`, 'old-secret']]);
+      assert.deepEqual([...h.vault], [], 'the secret from before the save does not come back');
       assert.equal(h.reloads, 0);
     });
 
@@ -707,6 +719,49 @@ describe('ADR 0482 · MCP Control Center steps', () => {
       assert.equal(h.vault.has(`${SERVER_ID}:header_x_api_key`), false);
       assert.equal(h.reloads, 0);
     });
+  });
+
+  it('PUT config: a server deleted while a failed save puts its secrets back keeps none of them', async () => {
+    const h: Harness = await start({
+      mcpConfig: {
+        getSecret: async (id, key) => h.vault.get(`${id}:${key}`),
+        setSecret: async (id, key, value) => {
+          // The restore: the deletion of another process commits and cleans up before it.
+          if (value === 'old-secret') {
+            h.state.servers.splice(0);
+            h.vault.clear();
+          }
+          h.vault.set(`${id}:${key}`, value);
+        },
+        deleteSecret: async (id, key) => {
+          h.vault.delete(`${id}:${key}`);
+        },
+        secretsSet: async () => ({}),
+        secretValuesFor: async () => [],
+        getConfigHeaders: async () => ({}),
+        getConfigEnv: async () => ({}),
+      },
+    });
+    // The audit row of the save fails: an ordinary rollback.
+    const res = await send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', { secrets: { api_key: 'new-secret' } });
+    assert.equal(res.status, 500);
+    assert.deepEqual([...h.vault], []);
+  });
+
+  it('POST /mcp-servers: a commit whose outcome is unknown keeps the header secret', async () => {
+    const h = await start({
+      transaction: async () => {
+        throw new CommitOutcomeUnknownError(new Error('connection lost'));
+      },
+    });
+    const res = await send(`${h.url}/mcp-servers`, 'POST', {
+      name: 'crm-mcp',
+      transport: 'http',
+      endpoint: 'https://crm.example/mcp',
+      headers: [{ name: 'X-Api-Key', value: 's3cret', secret: true }],
+    });
+    assert.equal(res.status, 500);
+    assert.ok([...h.vault.values()].includes('s3cret'));
   });
 
   it('PUT config: a commit whose outcome is unknown keeps the secrets the stored schema may name', async () => {

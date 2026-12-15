@@ -61,6 +61,8 @@ let pluginOnlyServers: ReadonlySet<string> = new Set<string>();
  *  grant. Only grants WITH a list are kept: a server-wide grant never opens a
  *  `pluginOnly` server. */
 let pluginToolLists: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>();
+/** Plugins whose tool lists no refresh publishes, with the number of holds on each. */
+const heldPlugins = new Map<string, number>();
 let refreshGeneration = 0;
 /** ADR 0447 rule 6 — the store the policy reads, bound at boot (resolved late). */
 let boundGraph: (() => AgentGraphStore | undefined) | undefined;
@@ -149,7 +151,7 @@ function toolListsByGrant(
 ): ReadonlyMap<string, ReadonlySet<string>> {
   const out = new Map<string, ReadonlySet<string>>();
   for (const g of grants) {
-    if (!Array.isArray(g.tools) || g.tools.length === 0) continue;
+    if (!Array.isArray(g.tools) || g.tools.length === 0 || heldPlugins.has(g.pluginId)) continue;
     out.set(key(g.mcpServerId, g.pluginId), new Set(g.tools));
   }
   return out;
@@ -222,6 +224,7 @@ function resetMcpGrantPolicy(): void {
   disabledServers = new Set<string>();
   pluginOnlyServers = new Set<string>();
   pluginToolLists = new Map<string, ReadonlySet<string>>();
+  heldPlugins.clear();
   refreshGeneration = 0;
   boundGraph = undefined;
   setMcpPrivacyBypassServers([]);
@@ -239,12 +242,33 @@ function closePluginToolLists(pluginId: string): void {
   pluginToolLists = new Map([...pluginToolLists].filter(([k]) => !k.endsWith(suffix)));
 }
 
+/**
+ * Close the plugin's tool lists and keep them closed across every refresh,
+ * whoever starts it, until the returned function is called. For a grant change
+ * whose transaction may still commit: a refresh before its end reads the list
+ * from before the change. Releasing publishes nothing; the next refresh does.
+ */
+function holdPluginToolLists(pluginId: string): () => void {
+  heldPlugins.set(pluginId, (heldPlugins.get(pluginId) ?? 0) + 1);
+  closePluginToolLists(pluginId);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (heldPlugins.get(pluginId) ?? 0) - 1;
+    if (left > 0) heldPlugins.set(pluginId, left);
+    else heldPlugins.delete(pluginId);
+  };
+}
+
 /** The writer of the grant policy (ADR 0447 rules 6–7). */
 export interface McpGrantPolicyWriter {
   /** Binds the store every later refresh reads (late-resolved: an accessor). */
   bindGraph(graph: () => AgentGraphStore | undefined): void;
   /** Closes the plugin's tool lists until the next refresh that publishes. */
   closePluginToolLists(pluginId: string): void;
+  /** Closes the plugin's tool lists across refreshes until the returned function is called. */
+  holdPluginToolLists(pluginId: string): () => void;
   /** Empties the policy and unbinds the store (tests reach it through the handle helpers). */
   reset(): void;
 }
@@ -264,6 +288,7 @@ export function installMcpGrantPolicy(): McpGrantPolicyWriter {
       boundGraph = graph;
     },
     closePluginToolLists,
+    holdPluginToolLists,
     reset: resetMcpGrantPolicy,
   };
 }

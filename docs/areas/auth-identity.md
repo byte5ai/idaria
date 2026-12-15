@@ -23,7 +23,7 @@ admin_auth.unknown_provider`, the own session's provider `409 admin_auth.self_lo
 admin_auth.last_active_provider`; a missing id `400 admin_auth.missing_id`. Toggles are audited
 `auth.provider_enable` / `auth.provider_disable` and run one at a time per kernel process. Each decides and writes
 from the stored set it reads and locks in its step, never from the registry, which then follows that set. After a
-commit of unknown outcome (`503 admin_auth.outcome_unknown`) the registry is brought to the re-read stored set; while
+commit of unknown outcome (`503 admin_auth.outcome_unknown`) the registry is brought to the stored set, re-read once that transaction has ended; until then and while
 that set cannot be read the next toggle answers `503 admin_auth.provider_set_unverified` and writes nothing.
 *Source: ADR 0113.*
 Tested by: `test/auth/allowListEveryProvider.test.ts` › signs in an address on the allow-list

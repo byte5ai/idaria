@@ -1113,14 +1113,21 @@ async function commitGrantsExclusively(
     // database), and a COMMIT whose outcome is unknown.
     const rolledBack =
       deps.transaction !== undefined && (!stepWritesDone || err instanceof TransactionAbortedError);
-    if (!rolledBack) await resyncPublicPathGrants(deps, id);
+    if (err instanceof CommitOutcomeUnknownError && request.publicPaths !== undefined && !(await err.hasEnded())) {
+      // The table may still change: a re-read could keep a prefix open that
+      // the commit on its way revokes. Closed until the next consent change
+      // or the next start reads the table.
+      deps.publicPathGrants?.setGranted(id, new Set<string>());
+    } else if (!rolledBack) {
+      await resyncPublicPathGrants(deps, id);
+    }
     // A tool-list change whose commit outcome is unknown ran no refresh of
     // the reach policy, and the call guard would go on answering from the
-    // list before a revocation that may stand. The refresh re-reads the
-    // table, so it is right either way; when it fails, the store closes the
-    // plugin's tool lists and retries.
+    // list before a revocation that may stand. The store keeps the plugin's
+    // tool lists closed until the transaction has ended and a refresh has
+    // read the table.
     if (err instanceof CommitOutcomeUnknownError && request.mcpTools !== undefined) {
-      await deps.mcpToolGrantStore?.reconcilePolicy?.(id);
+      await deps.mcpToolGrantStore?.reconcilePolicy?.(id, err.hasEnded);
     }
     if (err instanceof LedgerAlreadyOwnedError) {
       res.status(409).json({

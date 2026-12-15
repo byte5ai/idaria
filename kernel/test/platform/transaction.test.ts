@@ -32,11 +32,15 @@ interface FakeClient {
 const XID = 'SELECT txid_current_if_assigned()::text AS xid';
 const STATUS = 'SELECT txid_status($1::bigint) AS status';
 
+/** A pool of one client: a connect while it is checked out fails instead of waiting forever. */
 function fakePool(client: FakeClient): TransactionPool & { connects: number } {
+  let out = false;
   const pool = {
     connects: 0,
     connect: (): Promise<PoolClient> => {
       pool.connects += 1;
+      if (out) return Promise.reject(new Error('the only client is still checked out'));
+      out = true;
       return Promise.resolve({
         query: (text: string) => {
           client.statements.push(text);
@@ -51,6 +55,7 @@ function fakePool(client: FakeClient): TransactionPool & { connects: number } {
           return Promise.resolve({ rows: [], rowCount: 0, command });
         },
         release: (err?: Error | boolean) => {
+          out = false;
           client.released.push(err);
         },
       } as unknown as PoolClient);
@@ -149,6 +154,25 @@ describe('withTransaction', () => {
       );
       assert.equal(ran, false);
     }
+  });
+
+  it('an unknown outcome can be asked for again until the transaction has ended', async () => {
+    const client: FakeClient = {
+      statements: [], released: [], failOn: 'COMMIT', xid: '77', statuses: ['throw', 'throw', 'committed'],
+    };
+    const err = await withTransaction(fakePool(client), (tx) => tx.db.query('INSERT a')).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    assert.ok(err instanceof CommitOutcomeUnknownError);
+    assert.equal(await err.hasEnded(), false);
+    assert.equal(await err.hasEnded(), true);
+  });
+
+  it('sends no COMMIT when the transaction id cannot be read', async () => {
+    const client: FakeClient = { statements: [], released: [], failOn: XID };
+    await assert.rejects(withTransaction(fakePool(client), (tx) => tx.db.query('INSERT a')), /txid_current_if_assigned/);
+    assert.ok(!client.statements.includes('COMMIT'));
   });
 
   it('reports a COMMIT that Postgres turned into a ROLLBACK as a failure, and runs no effect', async () => {

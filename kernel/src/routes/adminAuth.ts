@@ -92,6 +92,17 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
   // The registry mirrors the stored set. After a commit nobody could confirm
   // and a stored set nobody could read, the mirror may be wrong either way.
   let registryUnverified = false;
+  // The check of a toggle whose transaction may still commit. Until it has
+  // ended, a read returns the set before that toggle, and where the setting has
+  // no row yet there is nothing a later toggle's lock could wait on.
+  let openToggleEnded: (() => Promise<boolean>) | undefined;
+
+  /** True once no toggle of this process can still commit. */
+  const toggleSettled = async (): Promise<boolean> => {
+    if (openToggleEnded && !(await openToggleEnded())) return false;
+    openToggleEnded = undefined;
+    return true;
+  };
 
   const mirror = (active: readonly string[]): void => {
     deps.registry.replaceActive(
@@ -100,8 +111,12 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
     registryUnverified = false;
   };
 
-  /** Bring the registry back to the stored set; an unreadable set leaves it marked. */
+  /** Bring the registry back to the stored set; an unreadable or unsettled set leaves it marked. */
   const reconcile = async (): Promise<void> => {
+    if (!(await toggleSettled())) {
+      registryUnverified = true;
+      return;
+    }
     try {
       mirror(resolveActiveProviderIds(deps.catalog, await deps.settings.get(SETTING_AUTH_ACTIVE_PROVIDERS)));
     } catch (err) {
@@ -127,6 +142,13 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
   ): Promise<'changed' | 'unchanged' | 'last_active' | undefined> =>
     exclusively(async () => {
       const unverified = registryUnverified;
+      if (!(await toggleSettled())) {
+        res.status(503).json({
+          code: 'admin_auth.provider_set_unverified',
+          message: 'an earlier change of the providers may still be stored; try again',
+        });
+        return undefined;
+      }
       try {
         const decided = await deps.transaction(async (tx) => {
           const current = resolveActiveProviderIds(
@@ -153,6 +175,7 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
         return decided.outcome;
       } catch (err) {
         if (err instanceof CommitOutcomeUnknownError) {
+          openToggleEnded = err.hasEnded;
           await reconcile();
           res.status(503).json({
             code: 'admin_auth.outcome_unknown',

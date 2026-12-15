@@ -429,7 +429,11 @@ export class ConductorWebhookEndpointStore {
             else if (status === 'aborted') outcome = 'rolled_back';
           }
           if (outcome !== 'rolled_back') return;
-          if ((await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId))) !== secret) {
+          // A later rotation stores a secret of its own. The secret from before
+          // this rotation is not one: an earlier attempt put it back and may
+          // have failed on the previous key.
+          const current = await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId));
+          if (current !== secret && current !== swapped.current) {
             restored = true;
             return;
           }

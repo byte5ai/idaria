@@ -7,7 +7,7 @@ import multer from 'multer';
 import { stringify as stringifyYaml } from 'yaml';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
-import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
 import { runStep } from '../platform/optionalTransaction.js';
 import { signedInEmail } from '../auth/signedInUser.js';
 import type { DraftStore } from '../plugins/builder/draftStore.js';
@@ -691,11 +691,14 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                   }, tx);
                 });
               } catch (err) {
-                await deps.draftStore.hardDeleteIfUnchanged(userEmail, draft.id, importedAt).catch((cleanupErr: unknown) => {
-                  console.error(
-                    `[profiles] could not remove the draft of a failed import: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
-                  );
-                });
+                // Files that may have committed keep the draft they belong to.
+                if (!(err instanceof CommitOutcomeUnknownError)) {
+                  await deps.draftStore.hardDeleteIfUnchanged(userEmail, draft.id, importedAt).catch((cleanupErr: unknown) => {
+                    console.error(
+                      `[profiles] could not remove the draft of a failed import: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
+                    );
+                  });
+                }
                 throw err;
               }
 

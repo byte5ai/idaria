@@ -43,24 +43,23 @@ trust from before the write: no plugin runs with uncommitted trust. After the co
 routing registry takes the committed set, the MCP reach policy is refreshed ([PLG-198](#plg-198)), a revoked
 `kernel:sandbox` tears the plugin's sandbox down, then the grant views refresh and the plugin re-activates; none of
 them runs for a rolled-back change. A transaction that rolled back leaves the routing registry untouched; it is
-re-read from the table (a failed read closes every prefix of the plugin) only after a failed write without a
-transaction or a commit whose outcome is unknown.
+re-read from the table (a failed read, or a transaction that may still commit, closes every prefix) only after a
+failed write without a transaction or an unknown commit outcome.
 *Source: ADR 0050; ADR 0052; ADR 0482.*
 Tested by: `test/runtimeGrantsRoute.test.ts` › a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were · a commit whose outcome is unknown re-reads the routing registry from the table · a ledger owned by another plugin rolls back the paths written in the same request · the routing registry learns the committed set only after the commit
 Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry · an activation during an open consent change does not get the uncommitted trust · an HTTP client built during an open consent change trusts only the CA on record · takes the trust back out when the registry file cannot be written · a failed change does not put its earlier trust onto a plugin that was installed again meanwhile
 
 <a id="plg-198"></a>**PLG-198** — An MCP tool-list change that committed while the reach-policy refresh after it
-failed stays committed and is not answered as an error. The kernel drops every tool list of that plugin from the
-policy in memory, so a server reserved for plugins refuses the plugin (a revoked tool included) until a refresh
-publishes its lists again, and retries the refresh (after 1, 2, 5, 15, then every 30 s). Until then the grants view
+failed stays committed and is not answered as an error. The kernel drops that plugin's tool lists from the policy in
+memory, so a server reserved for plugins refuses the plugin (a revoked tool included) until a refresh
+publishes them again, retried after 1, 2, 5, 15, then every 30 s. Until then the grants view
 carries `mcp_policy_pending: true`. A refresh that a newer one took over counts as published only once a refresh
-started after the write has published. A write outside a transaction still throws the refresh error, with the same
-closing and retry. A change whose commit outcome is unknown refreshes the policy from the table, with the same
-closing and retry.
+started after the write has published. A write outside a transaction throws the refresh error, with the same closing and retry. After an unknown commit outcome the lists stay closed across every refresh until the
+transaction has ended.
 *Source: ADR 0418; ADR 0482.*
 Tested by: `test/mcpPluginOnlyReach.test.ts` › a refresh that fails after the commit closes the plugin's tool lists, reports it and retries · a failed refresh after a grant keeps the tool closed until the retry publishes it
 Tested by: `test/runtimeGrantsRoute.test.ts` › the view reports an MCP grant change the reach policy has not taken up · an MCP change with an unknown commit outcome reconciles the reach policy
-Tested by: `test/mcpPluginOnlyReach.test.ts` › a revocation with an unknown commit outcome is reconciled from the table or closed
+Tested by: `test/mcpPluginOnlyReach.test.ts` › a revocation with an unknown commit outcome is reconciled from the table or closed · a revocation that commits after the reconcile asked stays closed across every refresh
 
 <a id="plg-196"></a>**PLG-196** — Consent does not outlive the installation. `DELETE /api/v1/admin/install/installed/:id`
 first removes, in one transaction ([AUT-114](auth-api.md#aut-114)), the plugin's `agent_plugins` rows, its public-path,

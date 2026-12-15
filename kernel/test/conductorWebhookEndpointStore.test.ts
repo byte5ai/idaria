@@ -321,6 +321,30 @@ describe('ConductorWebhookEndpointStore', () => {
       }
     });
 
+    it('a rolled-back rotation that puts back only the current key tries the previous one again', async () => {
+      for (const lasting of [false, true]) {
+        let settling = 0;
+        const h = await rotatedOnce({
+          commits: ['rollback_tag'],
+          onLock: async (n) => {
+            settling = n - 1;
+          },
+        });
+        const before = h.keys();
+        const set = h.vault.set.bind(h.vault);
+        h.vault.set = async (scope, key, value) => {
+          if (value === h.first && (lasting ? settling > 0 : settling === 1)) throw new Error('vault not writable');
+          await set(scope, key, value);
+        };
+        await assert.rejects(
+          h.store.rotateSecret(h.endpointId, 60_000),
+          lasting ? WebhookSecretRestoreFailedError : /nothing was committed/,
+        );
+        if (lasting) assert.equal(h.keys().current, h.second);
+        else assert.deepEqual(h.keys(), before);
+      }
+    });
+
     it('a rolled-back rotation puts the keys back when the vault takes them on a later attempt', async () => {
       let failures = 0;
       const h = await rotatedOnce({

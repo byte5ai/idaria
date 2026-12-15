@@ -17,12 +17,12 @@ import { dirname, resolve } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { Pool } from 'pg';
+import { Client, Pool, type PoolClient } from 'pg';
 
 import { AdminAuditLog } from '../../src/auth/adminAuditLog.js';
 import { PlatformSettingsStore, SETTING_AUTH_ACTIVE_PROVIDERS } from '../../src/auth/platformSettings.js';
 import { UserStore } from '../../src/auth/userStore.js';
-import { TransactionAbortedError, withTransaction } from '../../src/platform/transaction.js';
+import { TransactionAbortedError, withTransaction, type TransactionPool } from '../../src/platform/transaction.js';
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -159,6 +159,69 @@ describe('a change and its audit row against a real Postgres', { skip: !pgAvaila
     );
     assert.equal(await count('users'), 0);
     assert.equal(changes, 0);
+  });
+
+  it('a lost answer to COMMIT is settled in a pool of one client', async () => {
+    const single = new Pool({ connectionString: PG_URL, max: 1, options: `-c search_path=${SCHEMA},public` });
+    let lose = true;
+    const losing: TransactionPool = {
+      connect: async () => {
+        const client = await single.connect();
+        if (!lose) return client;
+        lose = false;
+        return {
+          query: async (...args: unknown[]) => {
+            const answer: unknown = await (client.query as (...a: unknown[]) => Promise<unknown>).apply(client, args);
+            if (args[0] === 'COMMIT') throw new Error('connection lost');
+            return answer;
+          },
+          release: () => client.release(true),
+        } as unknown as PoolClient;
+      },
+    } as TransactionPool;
+    try {
+      let told = false;
+      await withTransaction(losing, async (tx) => {
+        await settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, ['local'], tx);
+        tx.afterCommit(() => { told = true; });
+      });
+      assert.equal(told, true);
+      assert.deepEqual(await settings.get(SETTING_AUTH_ACTIVE_PROVIDERS), ['local']);
+    } finally {
+      await single.end();
+    }
+  });
+
+  it('a transaction left open by its lost connection is ended, and reported as rolled back', async () => {
+    const abandoned = new Client({ connectionString: PG_URL, options: `-c search_path=${SCHEMA},public` });
+    abandoned.on('error', () => undefined);
+    await abandoned.connect();
+    let first = true;
+    const losing: TransactionPool = {
+      connect: async () => {
+        if (!first) return pool.connect();
+        first = false;
+        return {
+          // The COMMIT never arrives; the server still holds the transaction open.
+          query: (...args: unknown[]) =>
+            args[0] === 'COMMIT' || args[0] === 'ROLLBACK'
+              ? Promise.reject(new Error('connection lost'))
+              : (abandoned.query as (...a: unknown[]) => Promise<unknown>).apply(abandoned, args),
+          release: () => undefined,
+        } as unknown as PoolClient;
+      },
+    } as TransactionPool;
+    try {
+      await assert.rejects(
+        withTransaction(losing, (tx) => settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, ['local'], tx)),
+        /^Error: connection lost$/,
+      );
+      // No row lock is left behind, and nothing can commit late.
+      await settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, ['entra']);
+      assert.deepEqual(await settings.get(SETTING_AUTH_ACTIVE_PROVIDERS), ['entra']);
+    } finally {
+      await abandoned.end().catch(() => undefined);
+    }
   });
 
   it('a blocked audit insert leaves the stored provider set as it was', async () => {

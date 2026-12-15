@@ -1290,7 +1290,10 @@ async function main(): Promise<void> {
     },
     // A grant change on record that the policy could not take up: refuse the
     // plugin's reserved-server calls until a retry publishes its lists.
-    { onRefreshFailed: (pluginId) => mcpGrantPolicy.closePluginToolLists(pluginId) },
+    {
+      onRefreshFailed: (pluginId) => mcpGrantPolicy.closePluginToolLists(pluginId),
+      holdToolLists: (pluginId) => mcpGrantPolicy.holdPluginToolLists(pluginId),
+    },
   );
   const mcpServerSettingSource: McpServerSettingSource = {
     listMcpServers: () => requireMcpGraph().listMcpServers(),

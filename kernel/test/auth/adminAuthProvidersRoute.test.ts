@@ -420,6 +420,8 @@ describe('/api/v1/admin/auth/providers: a commit whose outcome is unknown', () =
     settings: InMemorySettings;
     audit: InMemoryAuditLog;
     loseNextCommitAnswer: () => void;
+    /** The next step neither commits nor ends until the returned function commits it. */
+    leaveNextCommitOpen: () => () => void;
     close: () => Promise<void>;
   }> {
     const catalog = new ProviderCatalog();
@@ -431,8 +433,25 @@ describe('/api/v1/admin/auth/providers: a commit whose outcome is unknown', () =
     const audit = new InMemoryAuditLog();
     const committing = inMemoryTransaction();
     let loseAnswer = false;
+    let openCommit: { ended: boolean; commit: () => void } | undefined;
     // The rows are written, the answer to COMMIT never arrives.
     const transaction: RunInTransaction = async (work) => {
+      if (openCommit && !openCommit.ended) {
+        const open = openCommit;
+        const before = new Map(settings.store);
+        await committing(work);
+        const after = new Map(settings.store);
+        const put = (rows: Map<string, unknown>): void => {
+          settings.store.clear();
+          for (const [k, v] of rows) settings.store.set(k, v as never);
+        };
+        put(before);
+        open.commit = () => {
+          put(after);
+          open.ended = true;
+        };
+        throw new CommitOutcomeUnknownError(new Error('connection lost'), async () => open.ended);
+      }
       const result = await committing(work);
       if (loseAnswer) {
         loseAnswer = false;
@@ -471,6 +490,11 @@ describe('/api/v1/admin/auth/providers: a commit whose outcome is unknown', () =
       audit,
       loseNextCommitAnswer: () => {
         loseAnswer = true;
+      },
+      leaveNextCommitOpen: () => {
+        const open = { ended: false, commit: (): void => undefined };
+        openCommit = open;
+        return () => open.commit();
       },
       close: () => new Promise<void>((resolve) => server.close(() => resolve())),
     };
@@ -512,6 +536,30 @@ describe('/api/v1/admin/auth/providers: a commit whose outcome is unknown', () =
         instance.audit.entries.map((entry) => `${entry.action} ${entry.target}`),
         ['auth.provider_disable provider:entra', 'auth.provider_enable provider:saml'],
       );
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('a toggle waits out an earlier one that may still commit, also where the setting has no row', async () => {
+    const instance = await startInstance();
+    try {
+      instance.settings.store.clear();
+      const commit = instance.leaveNextCommitOpen();
+      assert.equal((await post(instance.baseUrl, 'entra/disable')).status, 503);
+
+      const refused = await post(instance.baseUrl, 'saml/disable');
+      assert.equal(refused.status, 503);
+      assert.equal(((await refused.json()) as { code: string }).code, 'admin_auth.provider_set_unverified');
+      assert.equal(instance.settings.store.size, 0, 'nothing was derived from the set before the open commit');
+
+      commit();
+      const stored = instance.settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS) as string[];
+      assert.ok(!stored.includes('entra'));
+      const after = await post(instance.baseUrl, 'saml/disable');
+      assert.equal(after.status, 200);
+      assert.deepEqual(instance.settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS), stored.filter((id) => id !== 'saml'));
+      assert.equal(instance.registry.has('entra'), false);
     } finally {
       await instance.close();
     }

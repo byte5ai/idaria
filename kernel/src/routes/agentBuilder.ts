@@ -806,7 +806,7 @@ export function createAgentBuilderRouter(
         await inStep?.(plan.headers, tx, row);
       });
     } catch (err) {
-      await undoVaultOfFailedSave(row.id, err, restore);
+      await undoVaultOfFailedSave(graph, row.id, err, restore);
       if (err instanceof McpServerGoneError) return { code: SERVER_GONE, message: err.message };
       throw err;
     }
@@ -829,13 +829,41 @@ export function createAgentBuilderRouter(
    * touched key back. A commit whose outcome is unknown does not: the stored
    * schema may name the new secrets, and putting the old ones back would
    * leave it pointing at values the administrator replaced.
+   *
+   * A server that is gone gets nothing back: another process may have removed
+   * its secrets already, and a restored value would outlive it. The same holds
+   * for a server deleted while the keys were put back, so its row is looked up
+   * after the restore. A deletion that commits later still removes the
+   * restored keys itself, because its cleanup follows its commit.
    */
-  async function undoVaultOfFailedSave(serverId: string, err: unknown, restore: () => Promise<void>): Promise<void> {
+  async function undoVaultOfFailedSave(
+    graph: AgentGraphStore,
+    serverId: string,
+    err: unknown,
+    undo: VaultUndo,
+  ): Promise<void> {
     if (err instanceof CommitOutcomeUnknownError) {
       console.warn(`[mcp] the save of server ${serverId} may have committed; its Vault changes are kept: ${msg(err)}`);
       return;
     }
-    await restore();
+    if (err instanceof McpServerGoneError) {
+      await undo.forget();
+      return;
+    }
+    await undo.restore();
+    try {
+      if (!(await graph.listMcpServers()).some((s) => s.id === serverId)) await undo.forget();
+    } catch (readErr) {
+      console.warn(`[mcp] could not check that server ${serverId} still exists after a failed save: ${msg(readErr)}`);
+    }
+  }
+
+  /** The two ways to take back the Vault changes of a save. */
+  interface VaultUndo {
+    /** Every touched key back to the value it held, or deleted when it held none. */
+    restore(): Promise<void>;
+    /** Every touched key deleted, for a server that no longer exists. */
+    forget(): Promise<void>;
   }
 
   /**
@@ -852,7 +880,7 @@ export function createAgentBuilderRouter(
     serverId: string,
     writes: Iterable<readonly [string, string]>,
     removals: Iterable<string> = [],
-  ): Promise<() => Promise<void>> {
+  ): Promise<VaultUndo> {
     const vault = options.mcpConfig;
     const previous = new Map<string, string | undefined>();
     const restore = async (): Promise<void> => {
@@ -865,7 +893,16 @@ export function createAgentBuilderRouter(
         }
       }
     };
-    if (!vault) return restore;
+    const forget = async (): Promise<void> => {
+      for (const key of previous.keys()) {
+        try {
+          await vault?.deleteSecret(serverId, key);
+        } catch (err) {
+          console.warn(`[mcp] could not delete secret ${key} of deleted server ${serverId}: ${msg(err)}`);
+        }
+      }
+    };
+    if (!vault) return { restore, forget };
     try {
       // A key is remembered once, with the value it held before this save.
       const remember = async (key: string): Promise<void> => {
@@ -883,7 +920,7 @@ export function createAgentBuilderRouter(
       await restore();
       throw err;
     }
-    return restore;
+    return { restore, forget };
   }
 
   /**
@@ -2167,7 +2204,7 @@ export function createAgentBuilderRouter(
       // the Vault under it ahead of the step; a failed step removes them, and
       // the same request can be sent again.
       const id = randomUUID();
-      const restoreSecrets = await writeVaultSecrets(id, headerPlan?.secretWrites ?? []);
+      const secretsUndo = await writeVaultSecrets(id, headerPlan?.secretWrites ?? []);
       let row: McpServerRow;
       try {
         row = await step(async (tx) => {
@@ -2189,7 +2226,8 @@ export function createAgentBuilderRouter(
           return created;
         });
       } catch (err) {
-        await restoreSecrets();
+        // A commit that may stand has stored a server that names these secrets.
+        if (!(err instanceof CommitOutcomeUnknownError)) await secretsUndo.restore();
         throw err;
       }
       res.json(mcpNode(row));
@@ -2717,7 +2755,7 @@ export function createAgentBuilderRouter(
             await l.graph.bumpMcpGrantEpoch(id, tx);
           });
         } catch (err) {
-          await undoVaultOfFailedSave(id, err, restore);
+          await undoVaultOfFailedSave(l.graph, id, err, restore);
           if (err instanceof McpServerGoneError) return { missing: true as const };
           throw err;
         }
@@ -3859,7 +3897,8 @@ export function createAgentBuilderRouter(
           return created;
         });
       } catch (err) {
-        if (secrets && stagedId) {
+        // A commit that may stand has stored a source that reads this token.
+        if (secrets && stagedId && !(err instanceof CommitOutcomeUnknownError)) {
           await secrets.deleteToken(stagedId).catch((cleanupErr: unknown) => {
             console.warn(`[mcp] could not remove the token of source ${stagedId} after a failed save: ${msg(cleanupErr)}`);
           });

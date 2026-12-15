@@ -254,7 +254,8 @@ async function makeHarness(
     declareMcp?: boolean;
     /** Makes the step itself fail after its work ran, as a COMMIT whose
      *  outcome is unknown does. */
-    failCommit?: boolean;
+    /** The answer to COMMIT is lost; `open`: the transaction has not ended either. */
+    failCommit?: boolean | 'open';
   } = {},
 ): Promise<Harness> {
   const declareSql = opts.declareSql ?? true;
@@ -382,7 +383,7 @@ async function makeHarness(
         opts.failCommit
           ? async (work) => {
               await run(work);
-              throw new CommitOutcomeUnknownError(new Error('connection lost during COMMIT'));
+              throw new CommitOutcomeUnknownError(new Error('connection lost during COMMIT'), async () => opts.failCommit !== 'open');
             }
           : run)(
         inMemoryTransaction(() => {
@@ -1134,6 +1135,23 @@ void describe('ADR 0482 — a consent change commits with its audit row or not a
       const res = await putGrants(h, { public_paths: [P_TWO] });
       assert.equal(res.status, 500);
       assert.deepEqual(registryCalls, [[P_TWO]], 'the registry follows what the table holds now');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a commit that may still arrive closes the public paths instead of trusting the table', async () => {
+    const registryCalls: Array<readonly string[]> = [];
+    const h = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      grantedPaths: [P_ONE],
+      failCommit: 'open',
+      registryCalls,
+    });
+    try {
+      assert.equal((await putGrants(h, { public_paths: [P_TWO] })).status, 500);
+      assert.deepEqual(registryCalls, [[]]);
     } finally {
       await h.close();
     }
