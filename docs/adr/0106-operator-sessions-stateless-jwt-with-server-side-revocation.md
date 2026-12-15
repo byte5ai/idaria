@@ -1,7 +1,7 @@
 # 0106 — Administrator sessions: a stateless signed cookie, one evaluation function, revocation by a per-user version
 
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers (recorded retroactively from the code on main); renewal with an
+- **Deciders:** idaria maintainers (recorded retroactively); renewal with an
   absolute cap in #965 (PR #1190), server-side revocation in PR #1262
 - **Replaces:** a stateless signed cookie with no server-side revocation and uncapped renewal
 
@@ -54,9 +54,8 @@ plugin routes alike, and no CORS middleware is mounted.
 - 🟢 **Good:** One function decides; a new consumer cannot invent its own notion of "valid".
 - 🟢 **Good:** Upgrading signs nobody out: tokens without a version read as version 0.
 - 🔴 **Bad (accepted residual):** Sign-out is per user, not per device. A per-device sign-out would
-  need a denylist keyed by session id, which nothing checks today.
-- 🔴 **Bad (accepted residual):** Every authenticated request costs one point read on the shared
-  database pool.
+  need a denylist keyed by session id.
+- 🔴 **Bad (accepted residual):** Every authenticated request costs one database point read.
 - 🔴 **Bad (accepted residual):** Without Postgres there is no user table; the revocation guard
   stays unattached and every signature-valid session passes (the boot log says so).
 - ⚪ **Neutral:** Renewal runs only on an explicit click; silent activity-based renewal is
@@ -69,3 +68,6 @@ The rules that implement this decision: [AUT-5](../areas/auth.md#aut-5),
 [WUI-33](../areas/web-ui-admin.md#wui-33).
 
 ## Changes
+
+- 2026-12-15, #2975: a session also ends with its sign-in method
+  ([ADR-0483](0483-a-session-ends-when-its-sign-in-method-is-disabled.md)).

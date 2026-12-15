@@ -378,6 +378,25 @@ go; pin a release in the project-root `.env` or the shell. If you build your own
 pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
 container starts no longer works, and the image reports `unknown`.
 
+## Next release — disabling a sign-in method signs out the sessions signed in with it (#2975)
+
+A session now stands only while the sign-in method it was signed in with is active. Before, switching a method
+off under Access → Sign-in methods stopped new sign-ins and renewals, but a session that already existed kept
+working until it expired, up to 4 hours later, and could switch the method back on.
+
+Nothing has to be done. Know two things:
+
+- **After the update, sessions of a method that is not active end.** If `local` or `entra` is switched off, or
+  is no longer in `AUTH_PROVIDERS` or lost its configuration, anyone still signed in with it is sent to the
+  login page on the next request and signs in with an active method.
+- **Switching a method back on brings its unexpired sessions back.** To end them for good, disable the accounts,
+  or rotate the session signing key and restart every kernel process (a running kernel keeps the key it loaded
+  at start). With several kernel replicas, the ones that did not take the toggle follow
+  at their next start, as they already do for new sign-ins.
+
+A kernel started without Postgres has no sign-in methods and no accounts, so it checks neither: a session whose
+signature is still valid passes there, as before.
+
 ## Next release — an empty numeric setting means its default, not 0 (#2970)
 
 A numeric setting of the kernel's config schema left empty (`FOO=` in `kernel/.env`, or a Compose

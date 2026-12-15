@@ -17,7 +17,7 @@ login router dispatches by `provider.id`; a new provider is one class plus one r
 parallelism 1); `EntraProvider` uses the code flow with PKCE `S256` and a `state` check (mismatch: `400
 state_mismatch`). `AUTH_PROVIDERS` (default `local,entra`) is the instance's whitelist; a whitelisted provider
 without its secrets and an unknown id are skipped with a log line. `platform_settings.auth.active_providers` is the
-runtime subset an administrator toggles; empty, or a subset none of which is whitelisted any more, means all whitelisted.
+runtime subset an administrator toggles (disabling a provider ends its sessions, [AUT-115](auth-sessions.md#aut-115)); empty, or a subset none of which is whitelisted any more, means all whitelisted.
 Enabling a non-whitelisted id is `409 admin_auth.not_in_whitelist`; disabling an unknown id `404
 admin_auth.unknown_provider`, the own session's provider `409 admin_auth.self_lockout`, the last active one `409
 admin_auth.last_active_provider`; a missing id `400 admin_auth.missing_id`. Toggles are audited
