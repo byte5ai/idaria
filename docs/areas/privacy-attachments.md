@@ -135,3 +135,11 @@ can misjudge a short or mixed answer; two quoted English words in a German sente
 *Source: ADR 0320; ADR 0331.*
 Tested by: `test/answerLanguageDisclosure.test.ts` › tells English and German prose apart · is undecided for data, names and too little text · ignores code, links and markup · is undecided for a text that mixes both evenly · decides a short text that shows only one language · the answer language wins over the administrator locale · an undecided answer keeps the administrator locale, else German · an undecided answer takes the language of the user message before the administrator locale · the answer language still wins over the user message · the short English routine answer gets the English line · an English answer gets the English line (buffered) · an English answer gets the English line (streaming)
 Tested by: none for the CLI, fast-lane and own-bot languages
+
+<a id="prv-65"></a>**PRV-65** — A web-chat upload's file name (`sanitizeUploadFileName`) is NFC-normalised, cut to its last path
+segment, every character outside letters, marks, digits and `._ -` replaced by `_`, leading dots dropped, and capped at
+120 code points with the extension kept, so it carries no path and cannot break the `[attachments-info]` line. Accepted:
+the per-chat and per-account counts are read before the write, so parallel uploads can pass a cap by the number in
+flight, and each request holds up to 25 MiB in memory until written.
+*Source: ADR 0310; ADR 0333.*
+Tested by: `test/webChatUploads2336.test.ts` › sanitizes names: no path, no separators, extension kept

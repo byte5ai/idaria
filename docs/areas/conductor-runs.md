@@ -133,8 +133,8 @@ unavailable second administrator delays sharing.
 <a id="con-16"></a>**CON-16** — The schedule poller evaluates a plain five-field expression against wall time in the row's
 IANA zone (`cronMatchesInZone`); the database claims absolute minutes; a skipped civil minute cannot match, a repeated one
 can match at each absolute minute; an unknown zone is logged and the schedule skipped. Reconciling keeps the row and its
-cursors and takes the zone the cron trigger declares (UTC when it declares none); an instance time-zone change moves no
-schedule. The run records the zone at dispatch. Only the current absolute minute can
+cursors and takes the zone the cron trigger declares (a new row without one starts in UTC, a kept row without one keeps
+its zone); an instance time-zone change moves no schedule. The run records the zone at dispatch. Only the current absolute minute can
 start a cron run; missed slots are not caught up; a durable inspection cursor per schedule makes the next poll after a gap
 log the matching slots of the last 24 hours and any older uninspected window; an on-time slot of a disabled workflow or
 schedule is logged once by the poll winner. `POST /conductors/emit` lists matching disabled event subscribers under
@@ -171,3 +171,97 @@ both slugs; the Conductor migrator writes notices of the form `conductor.<code>:
 the old slug stop working; `conductor_template_instantiations.workflow_slug` keeps the slug the
 workflow was created under.
 *Source: ADR 0463.*
+
+<a id="con-49"></a>**CON-49** — A cron trigger may name `timezone`: an IANA name containing `/`, or `UTC` (no offsets or
+abbreviations), stored in canonical form. `validate()` refuses an unknown zone or a `timezone` on a non-cron trigger
+(`invalid_cron_timezone`; on a `workflow` trigger `invalid_workflow_trigger`) and one expression with two zones
+(`conflicting_cron_timezone`); publish also runs `checkCronSchedule` ([AGT-37](agent-model.md#agt-37)) per cron trigger,
+refused as `invalid_cron` naming trigger and code. Schedule rows are per trimmed expression and reconciled in the publish
+transaction (a removed expression's row is deleted). `GET /conductors/:slug` returns `schedules` (`{ cron, timezone }[]`).
+*Source: ADR 0250; ADR 0240.*
+
+## Group administration
+
+<a id="con-50"></a>**CON-50** — `POST /conductors/groups` `{ key, label, description? }` → 201 (`409 conductor.group_exists`);
+`PATCH /groups/:key` `{ label }` → `{ group }`; `DELETE /groups/:key` → 204, `409 conductor.group_in_use` while it has
+members or a published workflow references it; an unknown key is `404 conductor.group_not_found`, a missing field `400
+conductor.invalid_input`. `POST /groups/:key/members` `{ memberId, action: 'add'|'remove' }` → `{ members }`. Any
+administrator may add any member, themselves included; the control is the audit: `conductor.group_created`,
+`conductor.group_updated`, `conductor.group_deleted` (target `conductor-group:<key>`, the stored group), and
+`conductor.group_members_change` per member move with actor, action, member and the resulting member set (best effort: a
+failed write is logged, the move stands). `targetedSend` resolves `group:<key>` through the same `GroupMemberRegistry` as
+approvals, so delivery to a group is attempted for each resolved member (no receipt guarantee): a partial member list
+delivers to the known members only (`group_resolution_partial`), no provider for the channel delivers to nobody
+(`no_targeted_send_provider`), and a provider may report a member unreachable. Accepted: no second person for a member move.
+Tested by: `test/groupChangeAudit775.test.ts`, `test/groupChangeAudit775.pg.test.ts`
+*Source: ADR 0130; ADR 0100.*
+
+## Template routes
+
+<a id="con-51"></a>**CON-51** — Template routes sit under `/api/v1/admin/conductors`, before `/:slug`. `GET /templates` →
+`{ templates }`: the viewer's catalog ([CON-15](#con-15)), each manifest plus `source` (`bundled|user|plugin`), `status?`,
+`createdBy?`, `version`, `latestVersion`, `instantiationCount`, `updatedAt?`; no catalog wired is `[]`. `GET
+/templates/:id` and `/versions` are `404 conductor.template_not_found` for an invisible id. `POST /templates` `{ manifest
+}` creates a `private` template owned by the viewer (`201 { template }`; `409 conductor.template_id_exists` on a clash with
+any source; `400 conductor.template_invalid` with `errors`). `PUT /templates/:id` appends version `latestVersion + 1`
+(`manifest.id` must equal `:id`, else 400) and `DELETE` (204) are author-only on user templates (`403
+conductor.template_forbidden` for another author or a read-only source); without a store `503
+conductor.templates_unavailable`. `resolve` and `instantiate` take an optional `version` (default latest, unknown 404).
+`instantiate` `{ slug, name?, description?, mapping, enable? }`: no slug `400 conductor.invalid_input`; a taken or deleted
+slug `409 conductor.slug_exists`, decided by the insert (`expectNew`); `enable` defaults to `false` (the workflow is
+`disabled`); `name`/`description` default to the manifest's `en`; schedule reconcile and the `{ templateId, version }`
+provenance commit with the publish; the telemetry row is best effort. The workflow is a copy; provenance only feeds the
+update hint.
+*Source: ADR 0132; ADR 0253.*
+
+<a id="con-52"></a>**CON-52** — `POST /templates/:id/submit` (author only) moves `private` → `pending`, from any other
+status `409 conductor.template_status_conflict`; `approve`/`reject` act on `pending`; each writes `admin_audit`
+`conductor.template_submitted|approved|rejected` (target `template:<id>`, status, version; approve/reject add
+`selfReview`); a reject by a
+non-author answers `template: null` (private again). `POST /:slug/save-as-template` returns `{ draft, sourceWorkflow: {
+slug, version }, urlInputStepIds }` built from the active version, every concrete ref a declared slot, nothing stored
+(`404 conductor.workflow_not_found` without a published version). `GET /conductors` and `GET /:slug` add `template?: { id,
+version, latestVersion, updateAvailable }` for a workflow with provenance, read from the viewer's catalog; an invisible
+template reads `latestVersion = version`, `updateAvailable: false`.
+*Source: ADR 0132; ADR 0253.*
+
+<a id="con-53"></a>**CON-53** — A plugin declares templates in `permissions.templates` (package-relative paths).
+`loadPluginTemplates` accepts only `.json` files that resolve inside the package root with `realpath` on both sides, parse,
+carry an id `plugin:<pluginId>:<name>` unique in the plugin, pass `checkTemplateManifest({ strict: true })`, and whose
+cron triggers pass `isValidCron`; nothing is executed. Any violation refuses the install (`install.template_invalid`).
+Accepted templates register as read-only source `plugin` and leave on uninstall; the boot re-registration logs and skips
+a failing template. Writes to such a template answer `403 conductor.template_forbidden`; instantiation validates live refs.
+Tested by: `test/pluginTemplates.test.ts`
+*Source: ADR 0132.*
+
+## Run tokens, responses, timers
+
+<a id="con-54"></a>**CON-54** — Run tokens are `{{ctx.<path>}}` and `{{steps.<id>.<field>}}` with segments
+`[A-Za-z0-9_-]+`, one grammar (`runTokens.ts`) for authoring and runtime: a templated `step.agentId` is exempt from
+`unknown_agent_ref`. Substitution is textual (a token never yields another JSON type) and never touches object keys; `:`
+is no path character, so `slot:text:` tokens stay disjoint. `human.message` is rendered when the await opens (at most
+`AWAIT_MESSAGE_MAX_CHARS` 4,000, ellipsis); a stored message still containing `{{` (an old row, or a context value that
+itself holds a token) is rendered again on read against the run's context.
+*Source: ADR 0132.*
+
+<a id="con-55"></a>**CON-55** — A human step may declare `human.responseSchema` (JSON Schema 2020-12). `resolveAwait`
+checks every response after the holder gate and before recording it; a mismatch records nothing, keeps the await open and
+throws `AwaitResponseInvalidError` (`422 conductor.response_invalid` with `problems`: JSON pointer and rule, at most 5
+named, never values); the card resolver (`conductorAwaitResolver@2`) passes it on. A schema that does not compile is
+refused at publish (`human_response_schema_invalid`) and refuses every response if it reaches a run. A non-holder answer
+is `403 conductor.await_forbidden`. `previewRun` normalises human answers as `resolveAwait` does (absent =
+`{ approved: true }`, strict approval applied). Accepted: a `resolveAwait` losing its lease to a concurrent cancel answers
+500 while the run ends `cancelled`.
+*Source: ADR 0130.*
+
+<a id="con-56"></a>**CON-56** — An agent step's last fenced `json` block, up to 16 KiB, becomes `stepResult.data`
+(unparsable or larger: none). `conductorEphemeralRuns.poke(runId)` expires a run's open timer await at once. Timer awaits
+never appear in `GET /conductors/awaits/pending` (waiting human awaits with `resolvedHolders` and `unreachable`); only the
+deadline poll and `poke` expire them; a run cancel closes a still waiting one `cancelled`.
+*Source: ADR 0130; ADR 0129.*
+
+<a id="con-57"></a>**CON-57** — The bundled patterns (`src/conductor/patterns/`, today `discussion`) shape output by audience
+(`WHO READS THIS:`), not by numeric word or item caps; Teams markdown rules, section structure (the discussion closing keeps at most three
+sections of 1–4 bullets), fenced-JSON verdict
+contracts and transcript-is-data guards stay hard (`test/conductorPatternPromptAudience.test.ts`).
+*Source: ADR 0129.*

@@ -177,3 +177,74 @@ version. Statuses: 404 `draft_not_found`; 409 `conflict`; 413 `too_large`; 422 `
 the draft's publish state is untouched), `builder.install_review_stale`; 500 `pipeline_failed`,
 `ingest_failed`. Success says `activated: true`.
 *Source: ADR 0058; ADR 0237.*
+
+## Access scopes, public paths and legacy drafts
+
+<a id="bld-33"></a>**BLD-33** — A spec declares `permissions.access_scopes` (`id`, `label`, `reason`; read with
+`parseAccessScopesDeclaration`, else `access_scope_invalid`) and names them on `tools[].access_scope`,
+`external_reads[].access_scope` and `ui_routes[].access_scope`; `validateSpecForCodegen` (also `lint_spec`) reports
+`access_scope_undeclared`, `access_scope_duplicate` and `ui_route_access_scope_mismatch` (a page whose `data_binding`
+shows a scoped tool carries the same scope). Codegen writes the manifest declaration and `compat.core >=2.0 <3.0`
+(`ACCESS_SCOPES_MIN_CORE`; a boilerplate manifest without `permissions` or `compat` is a `CodegenError`) and the
+codegen-owned `accessScopes.ts` (`TOOL_ACCESS_SCOPES`, from the spec, never from slot code). `registerTools.ts`
+registers a scoped tool with its `accessScope` only when `ctx.accessScopes` exists, else not at all, and throws on a
+map key naming no tool. A scoped page asks `ctx.accessScopes.routeCallerHolds` per request (browser and Teams data
+route alike) and reads only tools of its own scope or none; without `ctx.accessScopes` page, descriptor and Teams page
+are not registered. In a plugin with scopes, every path that generates it (slot check, preview, build, publish) refuses
+a slot whose text reaches `ctx.tools` or `ctx.routes` itself (alias, computed access, destructuring included;
+`slot_registers_unscoped`); a text check, not a sandbox.
+*Source: ADR 0424.*
+Tested by: `test/builder/codegenAccessScopes.test.ts` › reports an undeclared scope, a duplicate, and a page that shows a scoped tool without its scope · writes the declaration and the enforcing host floor to the manifest · maps each scoped tool to its scope in accessScopes.ts, from the spec · registers a scoped page only behind ctx.accessScopes; an open page as before · serves the page to a holder, refuses everyone else, fails closed on an error
+
+<a id="bld-34"></a>**BLD-34** — Routes a generated plugin needs without a session (webhooks, OAuth callbacks) are
+declared in `spec.permissions.public_paths`, checked with the kernel's syntax gate, written to
+`manifest.permissions.public_paths` and registered with `auth: 'custom'` in `activate-body`; the spec refuses `/p` and
+`/p/…` there, so a grant never covers the `ui_routes` mount. A spec with `ui_routes` whose own public paths leave no
+room for the Teams-tab entry codegen adds is refused (`ui_route_public_paths_full`).
+*Source: ADR 0114; ADR 0052.*
+
+<a id="bld-35"></a>**BLD-35** — Drafts stored before the capability-only Builder still load (`RETIRED_SPEC_KEYS` dropped on
+read, [BLD-18](#bld-18); template ids `agent-integration` / `agent-pure-llm` read as `integration` / `tool`); a patch
+that sets a retired key is refused with a pointer to the Agent Builder. A capability plugin never asks an agent: the
+retired permission for it (`retiredPluginPermissions.ts`) is dropped from a stored spec on read, refused in a patch
+and rejects the manifest.
+*Source: ADR 0014; ADR 0462.*
+
+## Preview draft agents, turns and draft lifecycle
+
+<a id="bld-36"></a>**BLD-36** — A preview turn needs its draft agent, created per draft at the first preview turn
+(`ensure`); without the row the turn does not run and nothing is stored
+(`builder.preview_draft_agent_unavailable`, any other failure `builder.preview_draft_agent_failed`). The slug prefix `builder-preview-` is reserved: agent creation refuses
+it, a route on such a slug allows only `GET`, `HEAD` and `DELETE`, and such agents appear in no directory, first-run
+flow, team list or grant offer; the registry never builds a draft. The row is removed when the preview closes for good
+(`PreviewCache.onClosed`: eviction, discarded draft, logout, shutdown), not on rebuild; a failed rebuild leaves no
+cache entry, so a later discard misses the row ([#3106](https://github.com/byte5ai/idaria/issues/3106)); the boot sweep (lazy when the agent store arrives later) removes
+leftovers; only rows with status `draft` are removed. The turn runs the model loop
+in memory with only the tools the draft plugin registered and a neutral prompt marked as preview; output goes only to
+the Builder stream behind the session.
+*Source: ADR 0059.*
+
+<a id="bld-37"></a>**BLD-37** — One turn per draft (`DraftTurnLock`, shared by chat and AutoFix): `POST
+/drafts/:id/turn` on a busy draft answers `409 builder.turn_in_progress` with `turnId` and `source` (`chat` |
+`auto_fix`); AutoFix skips a busy draft without spending an attempt. `POST /drafts/:id/turn/:turnId/stop` (owner only,
+else 404) aborts only that turn and waits up to 25 s: `200 { status: 'stopped' | 'stopping' | 'not_running' }`. A stop
+ends the event loop at once, waits for running tool calls up to 20 s (`STOP_TOOL_DRAIN_MS`; one still running goes on after the lock is
+released), refuses new ones, cancels
+the draft's open choice cards, sends what was already produced, then `error builder.turn_stopped`, and writes no
+assistant entry; a stop after the helper answered saves the answer and the turn ends with `turn_done`; the helper stops at its next boundary (before a model call or tool dispatch; the CLI helper before
+its re-prompt), a model call in flight runs out but cannot change the draft. Chat and AutoFix turns past the turn
+budget end the same way with `builder.turn_timeout`. The lock is always released. Accepted: the lock is in memory and
+single-process; a turn does not survive a restart.
+*Source: ADR 0056.*
+
+<a id="bld-38"></a>**BLD-38** — `DELETE /drafts/:id` (soft) also drops the draft's test credentials (vault namespace
+`core.builder-preview:<user>:<draft>`) and closes its preview (a failed close or draft-agent removal is only logged); a failed drop answers
+`500 builder.delete_failed` with the draft already soft-deleted, a repeat answers 404, and the credentials stay until the
+permanent delete or purge. `DELETE /drafts/:id/permanent` removes an already
+deleted draft of the owner for good (else `404 builder.draft_not_found`) with its credentials. A daily purge
+(`draftPurge.ts`) removes deleted published drafts after the grace period (30 days) with their credentials; deleted
+unpublished drafts stay until deleted for good. Both drop the credentials after the row is gone: a failed drop
+answers `500 builder.delete_failed` (permanent) or is logged (purge), and the credentials stay with no retry. Profile snapshots and bundles carry the slot code as
+`knowledge/slots.json`; import restores it (the draft quota is checked before any plugin install) and rollback
+writes spec and slots into the owner's own draft only.
+*Source: ADR 0058.*

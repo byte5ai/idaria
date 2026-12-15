@@ -1030,8 +1030,7 @@ ohne `~` antwortet die Route `400 invalid_selector`, denn eine Danger-Zone-Geste
 nichts löscht und Erfolg meldet, ist schlimmer als ein Fehler.
 
 Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
-[`kernel-agent-handoff.md`](kernel-agent-handoff.md), Abschnitt
-„Chat-Kontext-Memory-ACL".
+den Regeln in [`areas/memory-context.md`](areas/memory-context.md).
 
 ---
 
@@ -1147,7 +1146,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 | Schalter (UI) | `web-ui/app/admin/agents/[slug]/_components/AgentContextMemory.tsx` |
 | Turn-Bindung, echter Turn | `kernel/test/agentRuntime/contextMemoryTurnBinding.test.ts` |
 | Chat-Refs pro Bot | `kernel/packages/harness-knowledge-graph-neon/src/migrations/0031_teams_conversation_refs.sql` |
-| Memory-ACL im Detail | [`kernel-agent-handoff.md`](kernel-agent-handoff.md) → „Chat-Kontext-Memory-ACL" |
+| Memory-ACL im Detail | [`areas/memory-context.md`](areas/memory-context.md) |
 | Admin-UI Teams-Identität | `web-ui/app/admin/agents/[slug]/_components/AgentTeamsIdentity.tsx`, `AgentTeamsInstalls.tsx` |
 | Agent Builder (Persönlichkeit) | `web-ui/app/store/builder/[id]/`, `kernel/src/plugins/builder/`, `kernel/src/profileSnapshots/` |
 | Capability-Contract `teamsProvisioner@1` | `idaria-m365-connector/docs/teams-provisioner.md` |

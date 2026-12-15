@@ -75,6 +75,14 @@ created, and a client pushing one back gets `409 server_mirrored_session`. `scop
 chat does not pass through `handleTurnStream`, so behaviour added there must be produced again here; NDJSON has no resume.
 *Source: ADR 0146; ADR 0182; ADR 0244.*
 
+<a id="chn-44"></a>**CHN-44** — The session logger mirrors a finished turn into a web chat session only for a web session scope
+the client created (not `http-*`, `teams-*`, `routine:<id>` or a canvas scope; nothing without a chat store). The mirrored
+answer is the user-facing one: `stripRuntimeNotes` removes every `<!-- <writer>:rendered_table|rendered_attachments … -->`
+note, recognised by shape, not writer name; the session log keeps them for recall, within its 6,000-character answer cut
+(a note behind a longer answer is lost). A `NO_REPLY` turn is mirrored silent
+and empty.
+*Source: ADR 0146.*
+
 <a id="chn-14"></a>**CHN-14** — Routine deliveries reach an open web chat as a signal: `GET /api/chat/sessions/:id/events`
 opens a server-sent-events stream only for the caller's own chat (another account's or a missing chat `404`, no bindable
 session `401`, a malformed id `400 invalid_id`), bound to the session (expiry, revocation, a check per 25 s heartbeat). The

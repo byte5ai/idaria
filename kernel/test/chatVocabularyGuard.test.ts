@@ -170,10 +170,6 @@ const ALLOWED_PLACES: readonly AllowedPlace[] = [
     reason: 'these guards allow applied migration files by their file names, two of which carry the former word',
   },
   {
-    file: /^test\/rebrand\/renamedTableLocations\.test\.ts$/,
-    reason: 'pins that the rebrand instance migration lists each renamed table under its old and its new name',
-  },
-  {
     file: /^test\/botPresenceStoredRef\.pg\.test\.ts$/,
     reason: 'stores a Bot Framework reference as Teams sends it and pins that the kernel reads the topic under Microsoft\'s key',
   },

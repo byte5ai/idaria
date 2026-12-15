@@ -89,6 +89,26 @@ Tested by: `test/auth/adminAuthProvidersRoute.test.ts` › POST /providers/entra
 Tested by: `test/auth/adminAuditRoute.test.ts` › refuses malformed paging and filters with 400 · binds an exact action, an escaped prefix and the actor as parameters · passes an action prefix and an actor uuid through · pages newest-first entries and reports has_more by reading one row ahead
 Tested by: none for the session gate on the audit route
 
+<a id="aut-107"></a>**AUT-107** — What the trail records for configuration. `GET /api/v1/admin/audit` answers `{ entries, limit,
+offset, has_more }`, newest first (`has_more` reads one row ahead); the `action` prefix's LIKE metacharacters are escaped.
+Consent: every change of a plugin's public paths, SQL ledger, TLS trust, kernel capabilities, direct messages or MCP
+grants writes one `plugin.grants_change` with the granted sets re-read from the stores (`before: "unknown"` when the
+prior state could not be read; the change still goes through). `plugin.install` when the install wizard ends `active`
+or `errored`, `plugin.uninstall` with the grants that left (omitted when they could not be read); `plugin.package_upload` with version, replaced version and
+source (`upload`, `builder`) after an ingest. `plugin_source.create|update|delete` (target `plugin_source:<name>`) carry
+`url` and `has_token`, never the token. `plugin.config_change` carries counts and only boolean and integer values of
+typed fields (privacy settings apart); `plugin.secret_change` only the operation and count or presence. Routine rows
+name the acting administrator and the routine owner (`owner_id`) separately; a delete keeps name, cron and channel (`before: "unknown"` when the routine could not be read). MCP
+OAuth connect rows take the actor saved in the pending flow. Agent instructions and arbitrary config values stay out.
+All of these are best-effort and loud ([AUT-33](#aut-33)).
+*Source: ADR 0100.*
+Tested by: `test/auth/adminAuditRoute.test.ts` › binds an exact action, an escaped prefix and the actor as parameters
+Tested by: `test/runtimeGrantsRoute.test.ts` › grant then revoke a public path writes two rows; the revoke keeps the history
+Tested by: `test/pluginSourceConfig.test.ts` › POST, PATCH and DELETE each write an audit row without the token
+Tested by: `test/runtimePrivacyPostureRoute.test.ts` › records privacy and other config changes separately, with no arbitrary config values
+Tested by: `test/installRouteKeptData.test.ts` › creates the job on adopt_kept_data: true and records the adoption in the install audit row
+Tested by: none for `plugin.uninstall`, `plugin.package_upload`, `plugin.secret_change` and the routine rows
+
 ## Error shape
 
 <a id="aut-34"></a>**AUT-34** — Every unanswered request ends in JSON `{ code, message }`. `createAppServer` builds the
@@ -121,6 +141,20 @@ Tested by: `test/auth/loginRoute.test.ts` › a disabled account answers invalid
 Tested by: `test/conductorRouteIdGuards.test.ts` › ${method} ${path} answers 400 without touching the store
 Tested by: `test/requestFlags.test.ts` › accepts the spellings a client actually sends · rejects everything that is not consent · rejects non-strings, including the array a repeated parameter produces · treats an empty value as consent only for a bare query flag
 Tested by: none for the `nosniff` header
+
+<a id="aut-108"></a>**AUT-108** — Server texts without a request locale (install flow, package upload, setup-field
+validation, `json_file` errors) carry a stable code plus the parameters the client cannot know, and the client renders
+the text from its catalog; `message` stays as fallback (in German for `current_step`). `InstallJob.step_code` stands beside `current_step`;
+`install.validation_failed` `details[]` are `{ key, code, message, params? }` (`invalid_host` → `host`); upload
+refusals carry `IngestFailure.params`; `json_file` params name key, path, target, expected value and the actual scalar at a
+mismatched `expect` key; that scalar (also in `message`) is an extracted value when the manifest asserts on a key it
+also extracts, which the loader does not forbid (#3099). Exception: `POST /installed/:id/secrets/from-json` answers a `json_file` failure with `code`, `message` and
+`field` only, without params (#3096). A new text on these paths gets a code and params.
+*Source: #1401 (no ADR).*
+Tested by: `test/setupJsonFile.test.ts` › #1401 — failures carry params for the UI, and never a secret
+Tested by: `test/installJobActivationState.test.ts` › names the step with a stable code the UI can localize (#1401)
+Tested by: `test/installServiceJsonFileConfigure.test.ts` (`install.validation_failed` with `step_code`)
+Tested by: `test/installUploadErrorContract.test.ts` › keeps params and details in the body, and only when present
 
 ## Dev endpoints
 

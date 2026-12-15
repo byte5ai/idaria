@@ -71,3 +71,5 @@ The rules that implement this decision: [DOC-12](../areas/product-docs.md#doc-12
 [CIP-7](../areas/ci-process.md#cip-7).
 
 ## Changes
+
+- 2026-12-14, #3093: the kernel handoff is deleted; its rules are in the area specs.

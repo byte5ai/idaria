@@ -45,10 +45,11 @@ and pull-request text, applied SQL migration files, and the side repositories `o
 `omadia-strategist`, `omadia-monty-python`.
 *Source: ADR 0362.*
 
-<a id="doc-4"></a>**DOC-4** — Existing instances move over through a one-time migration run once per
-instance (`scripts/rebrand/migrate-instance.mjs`, runbook `docs/rebrand-instance-migration.md`):
-plugin ids in stored data, `plg_omadia_*` schemas, `omadia_plg_*` roles, renamed columns, the
-installed-plugin registry and vault namespaces. It is not permanent kernel compatibility code.
+<a id="doc-4"></a>**DOC-4** — Every existing instance was moved over by a one-time migration, run once per
+instance: plugin ids in stored data, `plg_omadia_*` schemas, `omadia_plg_*` roles, renamed columns, the
+installed-plugin registry and vault namespaces. All instances have run it, so the tool and its runbook are deleted
+(last text in git history at `77df970a`, `scripts/rebrand/migrate-instance.mjs`); the kernel carries no code for it.
+Accepted by the owner on 2026-12-14: an instance still on the old names cannot upgrade without that tool from history.
 Database objects of earlier migrations are renamed by one new migration per series that owns
 them (core `0126`, knowledge graph `0041`), because the core series runs before the
 knowledge-graph series at boot. Rows of the evidence chain (`turn_receipts`, checkpoints, stream
@@ -106,7 +107,7 @@ wording are a review rule; no test judges them.
 *Source: ADR 0011.*
 
 <a id="doc-11"></a>**DOC-11** — `kernel/test/docsClaimsGuard.test.ts` ties public security claims
-to the code: its positive checks read `docs/trust-and-privacy.md`, and its retired-overclaim scan
+to the code: its positive checks read `docs/trust-and-privacy.md` and the area specs, and its retired-overclaim scan
 covers the README, the trust page, `docs/architecture.md`, `docs/security-architecture.md`,
 `CITATION.cff` and ADRs 0001 and 0005.
 *Source: ADR 0011.*
@@ -149,6 +150,13 @@ is history, not a source of rules.
 
 <a id="doc-18"></a>**DOC-18** — `kernel/test/adrIndexGuard.test.ts` enforces the shape: the
 budgets, the index, that every ADR is linked from an area spec, and that every redirect resolves.
+*Source: ADR 0451.*
+
+<a id="doc-32"></a>**DOC-32** — Agents load the docs as context, so every file directly under `docs/` stays at or under
+4,000 words and `AGENTS.md` at or under 1,500. Exempt are `CHANGELOG.md` (the fold writes it), `upgrading.md`
+(the next release and the last two), `terminology.md`, and the public guides `creating-plugins.md` and
+`teams-multi-agent-identities.md`. A topic past the budget goes into an area spec as rules, not into a longer file.
+`kernel/test/adrIndexGuard.test.ts` enforces it.
 *Source: ADR 0451.*
 
 <a id="doc-19"></a>**DOC-19** — Every merge needs the approval of a code owner other than the author; the rules
@@ -256,8 +264,9 @@ by a later pull request, using the original from git history.
 <a id="doc-23"></a>**DOC-23** — `specs/<number>-<slug>/` holds the normative detail of a feature (early specs numbered in
 sequence, later ones by issue number; a folder may hold spec, plan, tasks, data model, contracts and acceptance). The
 division of labour: a spec says what a feature must satisfy, an ADR records one decision, the area specs in
-`docs/areas/` hold the rules, `docs/kernel-agent-handoff.md` the architecture, changelog fragments the fixes and
-incidents, `docs/security-architecture.md` security. A change without its documentation update is not finished. How
+`docs/areas/` hold the rules, `docs/architecture.md` the one-page map (components, code layout, turn flow,
+commands; no rules of its own), changelog fragments the fixes and incidents, `docs/security-architecture.md` only the map from old security
+section numbers (`§10m`) to rule ids. A change without its documentation update is not finished. How
 specs, worktrees and pull requests are worked is [CIP-7](ci-process.md#cip-7).
 *Source: ADR 0157; ADR 0451.*
 

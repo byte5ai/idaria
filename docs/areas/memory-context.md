@@ -1,10 +1,10 @@
-# Memory — rules (context memory, turn lifecycle, graph tables, schema migrations, the memory purge)
+# Memory — rules (context memory, turn lifecycle, graph tables, schema migrations, the memory purge, scope grammar, promotion)
 
 <!-- Part 2 of the memory spec; see memory.md for the parts. -->
 
 **Code:** `…/harness-agent-runtime/src/{memoryBinder,membersMemory}.ts`, `…/harness-agent-runtime/src/registry/{scopedMemoryStore,migrator}.ts`,
 `packages/harness-knowledge-graph-neon/src/{decayJob,gc,accessTracker,schema,processMemoryStore}.ts`, `src/platform/coreMigrations.ts`,
-`src/services/{memoryPurge,memoryPurgeAudit,memoryPromote}.ts`, `src/routes/memoryPurge.ts`
+`src/services/{memoryPurge,memoryPurgeAudit,memoryPromote}.ts`, `src/routes/{memoryPurge,memoryPromote,adminMemoryContexts}.ts`
 **Decisions:** [ADR-0116](../adr/0116-context-memory-modes-and-tiers.md) context memory, [ADR-0119](../adr/0119-independent-migration-series-per-subsystem.md) forward-only migrations
 
 ## Context memory
@@ -125,3 +125,57 @@ resolvable key yields `CONTEXT_FREE_MEMORY_AXES`. Context keys are injective: bu
 through `memoryContextKey(channelType, nativeId)` (`<type>~<id>`, a safe id kept as it is, anything else with a 64-bit
 SHA-256 digest of the raw input, never a `:`); a blank identity yields no key.
 *Source: ADR 0145; ADR 0162.*
+
+## Scope grammar and model-facing paths
+
+<a id="mem-52"></a>**MEM-52** — `ScopedMemoryStore` tokens `team:<ctxKey>:*`, `channel:<ctxKey>:*`, `user:<ctxKey>:*` match
+exactly `/memories/contexts/<slug>/<axis>/<ctxKey>/…` of the store's own agent slug, built only by `contextTierRoot` (a
+sibling key sharing a prefix does not match). `/memories/contexts/` is its own top-level tree: `private:<slug>:*` never
+reaches it and no context token reaches the agent tree. `ro:<pattern>` grants read, list and exists and is a veto on
+writes: a path any `ro:` pattern matches refuses create, write, delete and rename (`MemoryScopeViolation`) even when
+another pattern grants it; a rename across the read-only boundary is refused both ways; `ro:ro:<x>` matches nothing.
+Every generated `<ctxKey>` (grammar, path, purge selector) comes from `memoryContextKey` (type lowercased): an id matching
+`^[a-z0-9_-]{1,64}$` and not shaped like a digest (`-<16 hex>`) passes byte-identical, any other gets stem plus digest,
+so the two output spaces are disjoint. Promotion accepts any trimmed key matching `^[a-z0-9_-]{1,64}~[a-z0-9_-]{1,128}$`
+(case-insensitive) unchanged, so an accepted key need not name a generated tier. `agents.context_memory` values other
+than `enforce`, `enforce-strict`, `members` read as `off`.
+*Source: ADR 0116; ADR 0145.*
+Tested by: `test/scopedMemoryStore.contexts.test.ts` › context tokens are bound to the store’s own agent slug · ro: refuses every write on the legacy agent tree · rename across the read-only boundary is refused in both directions · nested ro: is not a pattern — soft-deny plus warning; `test/memoryContextKey.test.ts` › does NOT let a digest-shaped id pre-image a hashed context · never emits a `:` — `team:<ctxKey>:*` stays parseable
+
+<a id="mem-53"></a>**MEM-53** — In a context turn the model sees `/memories/…` as the turn's narrowest tier (channel or
+user in `enforce`/`enforce-strict`, its `members` tier in `members`). `enforce` adds `/memories/~team/…` (read-write,
+only when a team axis exists) and `/memories/~agent/…` (read-only through `ro:`); `enforce-strict` the same without
+`~agent`; `members` has neither and adds `/memories/~g-<key>/…` per larger owner set containing everyone present
+(read-only, listed under `/memories`); with an unknown audience or an unavailable members index it has no own tier
+(reads empty, writes refused) and no `~g-`. A context-free turn's prompt and paths are unchanged.
+A `members` owner set's tier is `contexts/<slug>/members/<key>`, `key = membersTierKey(owners)` (SHA-256 of the
+canonical, sorted, de-duplicated ids, 32 hex); `members-index/<key>.json` records its owners and an entry whose owners do
+not hash to its name, or that is unreadable, is ignored (index cached 30 s). The binding is built once per turn and
+passed as a parameter to the tool dispatch, never through `turnContext`.
+*Source: ADR 0116; ADR 0261.*
+Tested by: `test/membersMemoryIndex.test.ts` › ignores an index entry whose owners do not hash to its name · covers an audience only with sets that include all of it · an unknown room can write nowhere, a known one only to its own tier
+
+## Promotion and the context browser
+
+<a id="mem-54"></a>**MEM-54** — `POST|GET /api/v1/admin/memory/promotions/:slug` (session-gated `requireAuth` plus its
+own session check; actor from the session, a body `actor` ignored) copies or moves a file or subtree of one agent from a
+`team`, `channel` or `user` tier (any other axis, `members` included, fails the route schema: `400 invalid_request`) to
+its `agent` or a `team` tier. Paths that escape the agent (`..`, a `/` in a key, absolute) are refused, never clamped; a
+target equal to, inside or containing the source is `400 target_overlaps_source`; a missing source `404
+source_not_found`; conflicts are per planned target file: one that exists is `409 target_exists` unless `overwrite`, a
+directory there `409 target_is_directory` (an existing target directory alone is no conflict); these fail before any
+write. `move` deletes exactly the files it copied, after all
+writes landed (files the walk cannot list, such as dotfiles, stay); a failure after some writes is reported as partial.
+Audit: one JSONL line in `/memories/core/audit/memory-promotions.jsonl`, `promoted-from`/`-by`/`-at` frontmatter in
+promoted markdown (other payloads byte-identical), a `[security-audit]` line; a failed audit write is logged and never
+hides an applied promotion. `GET` returns the agent's lines newest first (`?limit`).
+*Source: ADR 0116.*
+Tested by: `test/memoryPromote.test.ts` › rejects every target that would land outside the requesting agent · refuses a target NESTED inside the source, which move would destroy · a move never destroys a file it did not copy · refuses to overwrite an existing target and writes nothing at all; `test/memoryPromoteRoute.test.ts` › 1. POST without a session → 401, nothing promoted · 4. the audited actor comes from the session — a body `actor` is ignored · 7b. a store failure mid-write is reported as PARTIAL, not as "nothing happened"
+
+<a id="mem-55"></a>**MEM-55** — `/api/v1/admin/memory/contexts` (session-gated, own session check, read-only, no write verb)
+reads only `/memories/contexts` through the root store: `GET /list?path=` and `GET /file?path=` (text/plain) refuse a
+relative path, `.`/`..` segments, a NUL byte, more than 1,024 characters or a path whose first segments are not
+`memories/contexts` (`400`); a missing root lists empty, a missing path inside is `404`. `GET /members?agent=<slug>`
+lists the agent's owner sets with owner names from the user cluster (ids when no resolver; `400 invalid_agent`).
+*Source: ADR 0116.*
+Tested by: `test/adminMemoryContexts.test.ts` › never emits an entry outside the context root · rejects a relative path, a NUL byte and an over-long path · 401s without a session on both verbs · exposes no write verb

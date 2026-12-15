@@ -1,10 +1,10 @@
-# Channels — rules (rendering answers, adapter duties, the web chat upload route, membership and co-invites, other contracts)
+# Channels — rules (rendering answers, adapter duties, the web chat upload route, membership and co-invites, group chats, directory, canvas events, other contracts)
 
 <!-- Part 4 of the channels spec; see channels.md for the parts. Duties of channel adapters bind the channel-plugin
 repositories; the kernel half is checked here. -->
 
 **Code:** `…/harness-channel-sdk/src/{speakerLine,plainAnswer,decorations,agentCommand,typedInteractiveReply,chatTurnError,membershipEvent,coInvite,channelRouting}.ts`,
-`src/routes/{chatUploads,chat,chatSessions}.ts`, `src/agentTeams/{teamCoInvite,teamsCoInviteProvider}.ts`, `src/channels/{scopedCoreApi,channelRegistry}.ts`
+`src/routes/{chatUploads,chat,chatSessions}.ts`, `src/agentTeams/{teamCoInvite,teamsCoInviteProvider}.ts`, `src/channels/{scopedCoreApi,channelRegistry,targetedDeliveryService,channelDirectoryRegistry}.ts`
 
 ## Rendering answers
 
@@ -94,6 +94,44 @@ Per platform: Slack `conversations.join` (public) else `conversations.invite` el
 removed. Accepted: if Graph does not list an install older than ten minutes the kernel takes its word and the app stays
 until a person removes it.
 *Source: ADR 0386; ADR 0389.*
+
+## Group chats and targeted sends
+
+<a id="chn-38"></a>**CHN-38** — `IncomingTurn.chatType` is `direct` or `group`; absent means unknown and is treated as
+direct (`isGroupChat` is true only for `group`). A `ChatRoster` absent member proves nothing unless the roster is complete:
+`partial: true` or `status` `partial`/`unknown` is a lower bound, an empty `participants` with `partial: false` is a real
+answer. `registerRosterProvider`, `registerTargetedSendProvider` and `emitChatEvent` exist on `CoreApi` only when the kernel
+wired their registry. A `TargetedSendProvider` delivers to one resolved user. The kernel's `targetedSend` resolves the
+principal and never throws or drops silently: not `user:<id>` or `group:<key>` → diagnostic `invalid_principal`, nothing
+sent; reaching delivery without a provider for the channel type → no delivery, diagnostic `no_targeted_send_provider`; `user:` → one delivery; `group:` → a late-bound fan-out, one delivery per current member, no quorum, with
+`group_resolution_unavailable` when no resolver is wired (no Postgres) or the resolver throws (logged, not quoted),
+`group_resolution_partial` (the known members are still served) and `group_has_no_members` for a complete empty group;
+per-member failures are diagnostics.
+*Source: #330 (no ADR).*
+
+## Channel directory
+
+<a id="chn-39"></a>**CHN-39** — A `ChannelKeyEntry` may carry `members` (display names the plugin resolved) and `memberCount`
+(the uncapped total); `GET /api/v1/admin/channels` passes them as `members` / `member_count`. The kernel caps plugin data:
+at most 16 non-empty names, each cut to 120 characters plus `…`; a count that is not a finite number ≥ 0 is dropped, others
+are floored.
+*Source: ADR 0135.*
+
+## Canvas events and channel kind
+
+<a id="chn-40"></a>**CHN-40** — `ChatStreamEvent` includes the `surface_*` family (`surface_snapshot`, `surface_patch`,
+`surface_data_ref_created`, `surface_data_ref_invalidated`, `surface_action_result`, `surface_local_action`,
+`surface_error`, `surface_mutation_resolved`), each with `canvasSessionId` and `surfaceSeq`; a revision is an opaque,
+branded `RevisionId` (equality only); bulk data travels as `DataRef`. `IncomingTurn` may carry `tenantId`, `target`
+(`TargetRef`, plugin-api), `viewState` and `viewStateTruncated`; `SemanticAnswer.surface` and `ChatTurnResult.surface`
+carry a surface. The manifest capability `canvas` opts a channel in; a channel without it ignores these events.
+*Source: ADR 0135.*
+
+<a id="chn-41"></a>**CHN-41** — A turn's channel kind is `turnChannelKind`: the dispatcher-minted `channelIdentity.channelKind`,
+else the kind its `TurnOrigin.channelType` maps to; receipts, the AI-disclosure override and the audience read only this.
+Earlier answers replayed to a model pass `stripKnownAiDisclosureLines` (channel SDK), which removes every known German or
+English disclosure line wherever it stands; an administrator's custom note is not recognised and stays.
+*Source: ADR 0089.*
 
 ## Other contracts
 

@@ -242,8 +242,7 @@ happens only after a release, and a merge alone produces no update; the deploy s
 <a id="dep-16"></a>**DEP-16** — The kernel's source lives in the top-level folder `kernel/` (packages, migrations, sidecars,
 scripts, tests, `kernel/.env.example`, `kernel/compose.defaults.env`); no tracked path starts with `middleware/`. The
 npm name of the workspace is `idaria-kernel`, the root constants are `KERNEL_ROOT` / `kernelRoot` / `KERNEL_DIR`, the
-log prefix is `[kernel]`, the composite action is `.github/actions/kernel-setup`, the handoff document is
-`docs/kernel-agent-handoff.md`, and the instance migration tool takes `--kernel-dir` / `REBRAND_KERNEL_DIR`. Compose
+log prefix is `[kernel]`, the composite action is `.github/actions/kernel-setup`. Compose
 reads the optional local environment file from `kernel/.env`; a file left at `middleware/.env` is not read and nothing
 warns about it. The image layout (`/app`) does not contain the folder name, so the move needs no migration and an
 updated instance does not notice it. Frozen, because an installed instance or branch protection holds them: the
@@ -254,8 +253,8 @@ Render service `idaria-middleware`, the Fly apps `idaria-middleware-<suffix>` wi
 derived from it, `MIDDLEWARE_URL` of idaria Admin, the Teams app template placeholder `MIDDLEWARE_HOST`, the CI job ids and check names
 of [CIP-8](ci-process.md#cip-8) and [CIP-5](ci-process.md#cip-5), the build cache scope `publish-middleware-amd64` and
 the Dependabot label `middleware`. "Middleware" as a function in a request handler chain is not the product word and
-stays. Not rewritten: applied migrations, package changelogs, `docs/CHANGELOG.md`, the changelog journal, earlier
-changelog fragments, upgrade notes of released versions, `specs/`, `docs/dev-platform/`, and the file names of earlier
+stays. Not rewritten: applied migrations, package changelogs, `docs/CHANGELOG.md`, earlier
+changelog fragments, upgrade notes of released versions, `specs/`, and the file names of earlier
 ADRs; a path `middleware/…` there reads as `kernel/…`. `kernel/test/kernelFolderVocabularyGuard.test.ts` fails when a
 tracked path starts with `middleware/` or the word returns outside its allow-list, which states each reason, and pins
 the frozen names where they are set. Accepted by the owner: the word stays in the deployment names; a pull request

@@ -15,7 +15,7 @@
  */
 
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -66,6 +66,15 @@ const REPO_ROOT = findRepoRoot(HERE);
 
 function read(relPath: string): string {
   return readFileSync(path.join(REPO_ROOT, relPath), 'utf-8');
+}
+
+/** The area specs, where the security rules live (docs/areas/README.md). */
+function areaSpecs(): string {
+  return readdirSync(path.join(REPO_ROOT, 'docs', 'areas'))
+    .filter((file) => file.endsWith('.md'))
+    .sort()
+    .map((file) => read(`docs/areas/${file}`))
+    .join('\n\n');
 }
 
 /** Undoes Markdown line wrapping and `&nbsp;` so a phrase matches across a wrap
@@ -256,7 +265,7 @@ describe('public security claims match the enforced behaviour', () => {
       `docs/trust-and-privacy.md must say that \`mask_user_prompt\` is off by default; mentions: ${JSON.stringify(maskSentences)}`,
     );
 
-    // The subscription-CLI provider installs no shield (security-architecture §3a).
+    // The subscription-CLI provider installs no shield (docs/areas/models-subscription.md).
     const cliSentences = sentencesMentioning(trust, '`claude-cli`');
     assert.ok(
       cliSentences.some((sentence) => /shield/i.test(sentence)),
@@ -301,13 +310,13 @@ describe('public security claims match the enforced behaviour', () => {
       ),
       `docs/trust-and-privacy.md must say that the answers a channel replays are masked whatever the settings; mentions: ${JSON.stringify(answerSentences)}`,
     );
-    const security = read('docs/security-architecture.md');
+    const security = areaSpecs();
     const replaySentences = sentencesMentioning(security, '`maskReplayedAnswer`');
     assert.ok(
       replaySentences.some(
         (sentence) => sentence.includes('`priorTurns`') && sentence.includes('`mask_user_prompt`'),
       ),
-      `docs/security-architecture.md must say that replayed answers go through \`maskReplayedAnswer\` independent of \`mask_user_prompt\`; mentions: ${JSON.stringify(replaySentences)}`,
+      `docs/areas must say that replayed answers go through \`maskReplayedAnswer\` independent of \`mask_user_prompt\`; mentions: ${JSON.stringify(replaySentences)}`,
     );
   });
 
@@ -349,38 +358,40 @@ describe('public security claims match the enforced behaviour', () => {
     );
     assert.deepEqual(unmasked, [], 'docs/trust-and-privacy.md must not list the screener or turn scoring among the calls sent as they are');
 
-    const security = read('docs/security-architecture.md');
+    const security = areaSpecs();
     const gateSentences = sentencesMentioning(security, '`screenInboundTurn`');
     assert.ok(
       gateSentences.some(
-        (sentence) =>
-          sentence.includes('`DEFAULT_SECURITY_POSTURE_POLICY`') &&
-          sentence.includes('after the turn minted its privacy handle'),
+        (sentence) => sentence.includes('after the turn minted its privacy handle'),
       ),
-      `§6f must say that the screener runs after the handle is minted, under the default posture; mentions: ${JSON.stringify(gateSentences)}`,
+      `docs/areas must say that the screener runs after the handle is minted; mentions: ${JSON.stringify(gateSentences)}`,
+    );
+    assert.ok(
+      sentencesMentioning(security, '`DEFAULT_SECURITY_POSTURE_POLICY`').some((sentence) => sentence.includes('`auto`')),
+      'docs/areas must name `auto` as the posture of `DEFAULT_SECURITY_POSTURE_POLICY`',
     );
     const bundleSentences = sentencesMentioning(security, '`bundleProvenance`');
     assert.ok(
       bundleSentences.some(
         (sentence) => sentence.includes('`priorTurns`') && sentence.includes('never a replayed answer'),
       ),
-      `§6f must say what \`bundleProvenance\` carries; mentions: ${JSON.stringify(bundleSentences)}`,
+      `docs/areas must say what \`bundleProvenance\` carries; mentions: ${JSON.stringify(bundleSentences)}`,
     );
     assert.ok(
       sentencesMentioning(security, '`screeningBundleForWire`').some((sentence) =>
         sentence.includes('`maskPromptForWire`'),
       ),
-      '§6f must say that the screening bundle is masked through `maskPromptForWire`',
+      'docs/areas must say that the screening bundle is masked through `maskPromptForWire`',
     );
     assert.ok(
       sentencesMentioning(security, '`TurnIngest.maskedView`').some((sentence) =>
         sentence.includes('never the restored answer'),
       ),
-      '§6f must say that the scorer gets the masked view, never the restored answer',
+      'docs/areas must say that the scorer gets the masked view, never the restored answer',
     );
   });
 
-  it('the docs say which memory jobs mask their stored text, and that embeddings are still open', async () => {
+  it('the docs say which memory jobs mask their stored text, and that embeddings are not masked', async () => {
     // A memory job outside a turn masks through `openStoredTextScope`, whatever
     // `mask_user_prompt` says (the jobs a turn awaits use `maskReplayedAnswer`,
     // pinned above).
@@ -409,7 +420,7 @@ describe('public security claims match the enforced behaviour', () => {
       'docs/trust-and-privacy.md must say that embeddings still carry stored text as it is',
     );
 
-    const security = read('docs/security-architecture.md');
+    const security = areaSpecs();
     for (const job of [
       'recallRelevanceJudge.ts',
       'sessionSummaryGenerator.ts',
@@ -417,16 +428,16 @@ describe('public security claims match the enforced behaviour', () => {
       'inconsistencyDetector.ts',
       'topicDetector.ts',
     ]) {
-      assert.ok(security.includes(`\`${job}\``), `docs/security-architecture.md must name the masked memory job \`${job}\``);
+      assert.ok(security.includes(`\`${job}\``), `docs/areas must name the masked memory job \`${job}\``);
     }
     const scopeSentences = sentencesMentioning(security, '`openStoredTextScope`');
     assert.ok(
-      scopeSentences.length > 0 && security.includes('**Memory jobs, independent of `mask_user_prompt`.**'),
-      `docs/security-architecture.md must say that the memory jobs mask through \`openStoredTextScope\` independent of \`mask_user_prompt\`; mentions: ${JSON.stringify(scopeSentences)}`,
+      scopeSentences.length > 0 && security.includes('Memory jobs mask stored text whatever `mask_user_prompt` says'),
+      `docs/areas must say that the memory jobs mask through \`openStoredTextScope\` independent of \`mask_user_prompt\`; mentions: ${JSON.stringify(scopeSentences)}`,
     );
     assert.ok(
-      sentencesMentioning(security, 'embeddings included').some((sentence) => /\bopen\b/i.test(sentence)),
-      'docs/security-architecture.md must say that masking embeddings is still open',
+      sentencesMentioning(security, 'embeddings of stored turns').some((sentence) => /\bdoes not cover\b/i.test(sentence)),
+      'docs/areas must say that the shield does not cover the embeddings of stored text',
     );
   });
 
@@ -436,9 +447,9 @@ describe('public security claims match the enforced behaviour', () => {
     // Intern-exempt tools hand their results to the model as returned. The
     // security architecture lists every one of them, the trust page names
     // `read_attachment`, the one that carries an uploaded file's text.
-    const security = read('docs/security-architecture.md');
+    const security = areaSpecs();
     const unlisted = [...INTERN_EXEMPT_TOOLS].filter((tool) => !security.includes(`\`${tool}\``));
-    assert.deepEqual(unlisted, [], 'docs/security-architecture.md must list every intern-exempt tool');
+    assert.deepEqual(unlisted, [], 'docs/areas must list every intern-exempt tool');
     assert.ok(INTERN_EXEMPT_TOOLS.has('read_attachment'));
     const exemptSentences = sentencesMentioning(trust, '`read_attachment`');
     assert.ok(
@@ -464,7 +475,7 @@ describe('public security claims match the enforced behaviour', () => {
     const tableSentences = sentencesMentioning(security, '`query_dataset`');
     assert.ok(
       tableSentences.some((sentence) => /\brefuses\b/.test(sentence) && /\btable\b/i.test(sentence)),
-      `docs/security-architecture.md must say that \`read_attachment\` refuses a table; mentions: ${JSON.stringify(tableSentences)}`,
+      `docs/areas must say that \`read_attachment\` refuses a table; mentions: ${JSON.stringify(tableSentences)}`,
     );
 
     // A result the shield cannot intern is withheld at every seam: the model
@@ -474,7 +485,7 @@ describe('public security claims match the enforced behaviour', () => {
     assert.match(notice, /\bwithheld\b/);
     assert.ok(
       security.includes('`internFailedNotice`'),
-      'docs/security-architecture.md must name the notice that replaces a result the shield could not intern',
+      'docs/areas must name the notice that replaces a result the shield could not intern',
     );
   });
 
@@ -483,8 +494,8 @@ describe('public security claims match the enforced behaviour', () => {
     // completes the turn without a receipt.
     assert.equal(typeof turnReceiptCounters().persistFailures, 'number');
     assert.ok(
-      read('docs/security-architecture.md').includes('`persistFailures`'),
-      'docs/security-architecture.md must name the receipt failure counter',
+      areaSpecs().includes('`persistFailures`'),
+      'docs/areas must name the receipt failure counter',
     );
     const receiptSentences = sentencesMentioning(read(TRUST_DOC), '`/admin/receipts`');
     assert.ok(
@@ -554,10 +565,10 @@ describe('public security claims match the enforced behaviour', () => {
       triggerSentences.some((sentence) => /\bunchecked\b/i.test(sentence)),
       `docs/trust-and-privacy.md must say that an answer no trigger pattern matches goes out unchecked; mentions: ${JSON.stringify(triggerSentences)}`,
     );
-    const gateSentences = sentencesMentioning(read('docs/security-architecture.md'), '`no_trigger`');
+    const gateSentences = sentencesMentioning(areaSpecs(), '`no_trigger`');
     assert.ok(
       gateSentences.some((sentence) => /\bunchecked\b/i.test(sentence)),
-      `docs/security-architecture.md must say that \`enforce\` delivers a \`no_trigger\` answer unchecked; mentions: ${JSON.stringify(gateSentences)}`,
+      `docs/areas must say that \`enforce\` delivers a \`no_trigger\` answer unchecked; mentions: ${JSON.stringify(gateSentences)}`,
     );
   });
 
@@ -596,10 +607,10 @@ describe('public security claims match the enforced behaviour', () => {
       rmSync(dir, { recursive: true, force: true });
     }
 
-    for (const file of [TRUST_DOC, 'docs/security-architecture.md'] as const) {
+    for (const [name, text] of [[TRUST_DOC, read(TRUST_DOC)], ['docs/areas', areaSpecs()]] as const) {
       assert.ok(
-        /no publisher signature/i.test(flatten(read(file))),
-        `${file} must say that plugin packages carry no publisher signature`,
+        /no publisher signature/i.test(flatten(text)),
+        `${name} must say that plugin packages carry no publisher signature`,
       );
     }
   });
@@ -610,8 +621,8 @@ describe('public security claims match the enforced behaviour', () => {
     assert.equal(isWriteCapableTool(undefined), false);
     assert.equal(isWriteCapableTool([]), false);
     assert.ok(
-      read('docs/security-architecture.md').includes('`writeCapabilities`'),
-      'docs/security-architecture.md must name the `writeCapabilities` contract',
+      areaSpecs().includes('`writeCapabilities`'),
+      'docs/areas must name the `writeCapabilities` contract',
     );
   });
 
@@ -619,11 +630,11 @@ describe('public security claims match the enforced behaviour', () => {
     // The window and the size bound the docs name.
     assert.equal(DEFAULT_IDEMPOTENCY_TTL_MS, 15 * 60 * 1000);
     assert.equal(DEFAULT_IDEMPOTENCY_MAX_ENTRIES, 1000);
-    for (const file of [
-      'docs/security-architecture.md',
-      'docs/adr/0005-two-phase-confirmation-for-writes.md',
+    for (const [file, text] of [
+      ['docs/areas', areaSpecs()],
+      ['docs/adr/0005-two-phase-confirmation-for-writes.md', read('docs/adr/0005-two-phase-confirmation-for-writes.md')],
     ] as const) {
-      const sentences = sentencesMentioning(read(file), 'process-local deduplication');
+      const sentences = sentencesMentioning(text, 'process-local deduplication');
       assert.ok(
         sentences.some((sentence) => /15 minutes/.test(sentence) && /1,000 records/.test(sentence)),
         `${file} must name the idempotency window and size bound; mentions: ${JSON.stringify(sentences)}`,

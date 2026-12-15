@@ -96,10 +96,6 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     pattern: /\/migrations\/(?:00\d\d|01[0-5]\d|016[0-2])_[a-z0-9_]+\.sql$/,
     reason: 'applied migrations are never edited; core 0160 names the old objects and values it moves',
   },
-  {
-    pattern: /^test\/rebrand\//,
-    reason: 'tests of the one-time instance migration of the rebrand, whose report keeps its field names',
-  },
   // ── the cut itself: code and tests that name a retired spelling to refuse or move it ──
   {
     pattern: /^src\/retiredAdminEnv\.ts$/,

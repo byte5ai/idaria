@@ -204,3 +204,70 @@ and tool plugins are asked (boilerplate guides) to report failures in structured
 sentence of their own, never `err.message` or a foreign body, the original to `ctx.log`; for channel plugins this is the
 contract of [CHN-19](channels-providers.md#chn-19). The `channelResolver@1` answer also passes `uploadIngest`.
 *Source: ADR 0222; ADR 0406; ADR 0433.*
+
+## Reserved tool names and the consent revision
+
+<a id="plg-180"></a>**PLG-180** — `ctx.tools.register` and `registerHandler` refuse every kernel tool name, also
+while it is still free (the kernel registers its own tools at the first agent build and skips a taken name):
+`RESERVED_KERNEL_TOOL_NAMES` (`KERNEL_NATIVE_TOOL_NAMES`, `classifiedKernelToolNames()`, the Privacy-Shield-exempt
+plugin tools `render_diagram`, `create_xlsx`, `create_docx`) and every name starting `ask_` (helper tools with their
+`_start`/`_status`/`_list`) or `mcp__` (MCP tools), for every plugin. The activation fails with
+`ReservedKernelToolNameError` like a duplicate name, and the runtime removes the tools registered before. Only a
+module of catalogue origin `bundled` registers a name it provides by design (`BUNDLED_KERNEL_TOOL_PROVIDERS`:
+`memory` from `@idaria/memory` and `@idaria/memory-postgres`, each exempt tool from its provider); an upload or
+local package on a bundled id counts as installed and is refused. The Builder refuses the same names in the spec
+(`isReservedToolId`). Each dispatch seam passes the serving plugin, so an exemption holds only for its provider's own tool.
+*Source: ADR 0393.*
+Tested by: `test/pluginContextReservedToolNames.test.ts` › refuses an installed plugin that registers a kernel name before the first agent build · lets a bundled module register the kernel name it provides by design · refuses an upload that shadows a bundled id (origin installed) · reserves the Privacy-Shield exempt plugin tools for their bundled provider
+Tested by: `test/toolPluginRuntimeToolRollback.test.ts`
+
+<a id="plg-181"></a>**PLG-181** — `GET /api/v1/admin/runtime/installed/:id/grants` carries `revision`, a 16-hex digest of
+the consent on record (public paths, SQL ledger, TLS trust, kernel capabilities, direct-message policy, access-scope
+bindings, MCP tool lists), not a stored counter. A `PUT` with `expected_revision` that no longer matches is refused
+`409 runtime.grants_revision_conflict` (`expected_revision`, `current_revision`), and when the consent cannot be read
+`503 runtime.grants_unreadable`, so a stale panel cannot restore a revoked grant; a `PUT` without it applies
+unchecked; a malformed one is refused. One consent change per plugin runs at a time (`409 runtime.grants_in_flight`),
+which closes the check-then-write window within one kernel process.
+*Source: ADR 0407; ADR 0424.*
+Tested by: `test/runtimeGrantsRoute.test.ts` › the revision covers every grant of the surface and moves with each change · a save without a revision is applied as before, and a malformed one is refused
+Tested by: `test/accessScopes/consentGrants.test.ts`
+
+<a id="plg-182"></a>**PLG-182** — `ToolRegistrationOptions.piiFields` (`register` and `registerHandler`) is stored with the
+native registration and passed with every interned result to the Privacy Shield (agent runtime dispatch,
+`ToolDispatchService`); a declared column is masked whatever the classifier or an administrator entry says. Only paths
+naming a row column count: `field`, `[].field`, `<items>[].field`, each with an optional trailing `[N]`; deeper paths
+are ignored.
+*Source: ADR 0017.*
+
+## Services for system functions and channel plugins
+
+<a id="plg-183"></a>**PLG-183** — `agentEnvelope@1` (`resolve(agentId)`) is given only to system functions
+(`agent_envelope.not_system_function` otherwise). It answers the chat agent of exactly the registry agent with that
+`agents.id`, without a model and without routing; an empty, unknown, not enabled or not built id, or no registry,
+is `undefined`, never another agent. The answer is a frozen object holding the caller's `chatAgent@1` facade ([PLG-68](plugin-platform-identity.md#plg-68)).
+*Source: ADR 0393.*
+Tested by: `test/agentEnvelopeService.test.ts` › resolves an enabled agent by id to its own chat agent · has no envelope for an unknown, disabled or empty id, and none without a registry · never answers with another agent · is given to system functions only
+
+<a id="plg-184"></a>**PLG-184** — `agentDirectory@1` (`listAvailable({ channel, subject, email? })`) is given only to
+plugins of installed kind `channel` (`agent_directory.not_channel`). It and `GET /api/v1/agents/directory` build the
+same view (`buildAgentDirectory`): the enabled, bindable agents available to the asker in that channel type, sorted by
+display name, and `default_agent` (the agent an unaddressed message reaches, else `slug: null` with the notice code).
+The asker is the principal the canvas channel routes turns by (`user:<e-mail>`, else `user:custom:<subject>`;
+subject at most 320 characters); a channel over 64 characters or without a registry rejects. It decides no turn.
+*Source: ADR 0016.*
+Tested by: `test/agentDirectoryService.test.ts` › lists for the principal the canvas channel routes the person by (e-mail first, else custom:<subject>) · answers the same view as the route function, for that principal · is given to channel plugins only
+
+<a id="plg-185"></a>**PLG-185** — `adminJobs@1` and `modelPassthrough@1` are given only to system functions
+(`model_passthrough.not_system_function`). A job is opened by the kernel (recorded admin job; at most 10,000 calls and
+24 h deadline; kind `^[a-z][a-z0-9_-]{0,59}$`); passthrough forwards Anthropic Messages requests inside that job's
+execution context with the instance's credentials, forwarding only `anthropic-version`, `anthropic-beta`, `accept`,
+`content-type`, and hands back no credential or auth-like header; a job another plugin opened or the plugin built
+itself is `model_passthrough.unknown_job`; no instance key is `model_passthrough.no_credentials`. Admin functions with
+model calls run as admin jobs through `modelWork.middleware(kind)`: `429 model_work.daily_budget_exhausted` when the
+budget is spent, `503 model_work.unavailable` when the job cannot be opened (the route does not run).
+`GET /api/v1/admin/model-work` lists runs (default 50); `POST /api/v1/admin/model-work/:id/cancel` aborts a running
+admin job's signal and answers `200` without waiting for the job to end, else `404 model_work.not_running`. `maintenanceRun@1` opens maintenance runs. An `adminJobs@1` job's kind is stored as `<pluginId>:<kind>` cut to 100 characters, its budget clamped to 1–10,000 calls and its deadline to 1 s–24 h; passthrough drops the response headers in `STRIPPED_RESPONSE_HEADERS` (`connection`, `transfer-encoding`,
+`content-length`, `content-encoding`, `keep-alive`, `authorization`, `proxy-authorization`, `x-api-key`, `set-cookie`,
+`www-authenticate`, `proxy-authenticate`) and any header whose value contains the key, and scrubs the key from the body, across stream chunks too.
+*Source: ADR 0017.*
+Tested by: `test/modelPassthrough.test.ts` › forwards inside the administrator job with the instance key, dropping client credentials · accepts only jobs this kernel issued to the same plugin · is given only to system functions · hands back no credential: auth-like headers dropped, the key scrubbed even across chunks

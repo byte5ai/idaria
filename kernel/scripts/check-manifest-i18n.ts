@@ -44,7 +44,7 @@ for (const entry of entries.filter((e) => e.isDirectory()).sort((a, b) => a.name
 if (total > 0) {
   console.error(
     `\nmanifest-i18n: ${total} visible manifest text(s) are not {en, de} maps. ` +
-      'Write them as `{ en: "…", de: "…" }` (see docs/kernel-agent-handoff.md, #1401).',
+      'Write them as `{ en: "…", de: "…" }` (PLG-39, #1401).',
   );
   process.exit(1);
 }

@@ -24,6 +24,14 @@ than run with `--passWithNoTests`; `npm run test:filetimes` fails when a test fi
 overlay render, "overlay images are pullable").
 *Source: ADR 0149; ADR 0364; ADR 0369; ADR 0375.*
 
+<a id="cip-16"></a>**CIP-16** — Test switches the kernel never reads, listed in `kernel/.env.example`:
+`IDARIA_EXPECT_LOOPBACK=1` (CIP-1); `IDARIA_CLI_LIVE_PROBE=1` runs `cliGateLiveProbe.test.ts` against the real `claude`
+CLI with the production argv and a prompt to run `whoami`, and fails on any non-idaria tool call (spends subscription
+quota, needs a signed-in CLI); with it, `IDARIA_CLI_NEGATIVE_CONTROL=1` adds the control run with the old argv, which
+passes on the first non-idaria tool call in up to a few attempts (it does not check that the command ran) and can run a
+shell command on that machine. CI sets neither CLI switch; without them those tests skip.
+*Source: #991, #1017 (no ADR).*
+
 <a id="cip-2"></a>**CIP-2** — A test that needs Postgres is named `*.pg.test.ts`; a suite with both legs is split into
 `foo.test.ts` (database-free), `foo.pg.test.ts` and shared code in a non-test module. `npm run test:pg` is the only CI
 step with a test DSN, so a Postgres suite self-skips under `npm run test`. `npm run test:pg:names`
@@ -91,6 +99,16 @@ matches nothing is flagged for removal (a clean tree goes through the gate too);
 Dependabot runs weekly on Monday 06:00 Europe/Berlin, one npm block per audited directory, at most five open PRs each,
 dev-tooling patches and minors grouped, and named majors held with reasons in `.github/dependabot.yml`. Accepted: the production exception GHSA-mrhx-c7xc-m3w5 in `zod` 3.x via `botbuilder` 4.23.3, renewed
 2026-11-23 until 2027-02-21 (inbound Bot Framework requests never reach the affected array schemas).
+*Source: ADR 0151.*
+
+<a id="cip-15"></a>**CIP-15** — In a run that audits (a pin-only run skips audit and upload and fails the leg
+unless the pin build succeeded), each audit leg runs `.github/scripts/audit-scope.test.mjs` and `.github/scripts/audit-gate.test.mjs` before it audits, and
+always archives those of `audit-report.json`, `audit-stderr.log`, `audit-prod.json` and `audit-prod-stderr.log` that
+exist (the production pair only when the full tree has findings) as the workflow artifact `npm-audit-<dir>`.
+`audit-gate.mjs` judges dates in UTC: an exception whose `reviewed` date is ahead of today in UTC is malformed and fails
+every leg whose gate runs; a registry outage passed by `AUDIT_ALLOW_REGISTRY_OUTAGE=true` skips the gate. A new leg's
+status context becomes a required check only after the pull request that adds the leg is on `main`; a required context
+that never reports blocks every open pull request.
 *Source: ADR 0151.*
 
 ## Specs, worktrees and merging
@@ -178,9 +196,9 @@ the changelog. GitHub Releases are the changelog's source of truth. The CI job `
 fails a malformed fragment and an edit of `docs/CHANGELOG.md` by a pull request that neither deletes a fragment nor
 carries `changelog-fold`, and warns when code (anything outside `docs/` that is not Markdown) changes without a fragment;
 the label `no-changelog` silences the warning. It is not a required check, so a missing fragment never blocks a merge.
-The 721 old `[Unreleased]` sections stay frozen in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`. Accepted by the
-owner: recent history spans three places (fragments, the changelog, the frozen journal; AGENTS.md names the reading
-order); labels are read when a run starts, so a label set after the push needs a re-run.
+The 721 old `[Unreleased]` sections of 2026-07-06 to 2026-12-03 are only in git history (the journal file was
+removed on 2026-12-14). Accepted by the owner: recent history spans two places (fragments and the changelog; AGENTS.md
+names the reading order); labels are read when a run starts, so a label set after the push needs a re-run.
 *Source: ADR 0380; ADR 0158.*
 
 ## Landing pull requests

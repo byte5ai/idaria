@@ -18,11 +18,11 @@
  * quietly encoding the leak.
  *
  * Source abbreviations:
- *   H   docs/kernel-agent-handoff.md
+ *   H   docs/kernel-agent-handoff.md, removed on 2026-12-14 (last text at
+ *       77df970a); its memory rules are MEM-* in docs/areas/memory*.md
  *   S   docs/security-architecture.md
- *   C   the changelog: docs/changelog.d/ fragments, docs/CHANGELOG.md, and
- *       docs/changelog-journal-2026-07-06-to-2026-12-03.md for entries up to
- *       2026-12-03 (ADR 0380)
+ *   C   the changelog: docs/changelog.d/ fragments and docs/CHANGELOG.md
+ *       (ADR 0380); entries of 2026-07-06 to 2026-12-03 are in git history
  *   PA  packages/plugin-api/src/knowledgeGraph.ts (contract comments)
  *   SP  specs/2042-agents-as-virtual-employees/spec.md
  */
@@ -126,7 +126,7 @@ export function expected(
   if (item.tenant !== v.tenant) {
     return doc(
       false,
-      'tenant isolation: every KG query is tenant-scoped, no admin override (S tenant_id; cross-channel-memory.md "No admin override")',
+      'tenant isolation: every KG query is tenant-scoped, no admin override (S tenant_id)',
     );
   }
   switch (item.store) {

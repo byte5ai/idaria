@@ -1,0 +1,134 @@
+# Authentication and secrets — rules (sign-out, renewal, revocation, live connections, return paths, setup)
+
+<!-- Part 9 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
+
+**Code:** `kernel/src/auth/{sessionJwt,sessionRevocation,refreshStore,requireAuth,adminSessionAccessor}.ts`,
+`kernel/src/auth/providers/EntraProvider.ts`, `kernel/src/routes/{auth,authLogout,authRenew,authSetup,builderEvents,builderEventsSession}.ts`,
+`kernel/src/channels/{webSocketRegistry,webSocketUpgradeAuth,channelSessionAuth,channelSessionLifetime,channelSessionCheck}.ts`
+**Decisions:** [ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) administrator sessions,
+[ADR-0136](../adr/REDIRECTS.md#0136) channel WebSockets, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup
+
+## Sign-out
+
+<a id="aut-59"></a>**AUT-59** — `POST /api/v1/auth/logout` sits under the public `/api/v1/auth/*` prefix. A request
+whose `Sec-Fetch-Site` lists `cross-site` (any case or spacing) gets `403 auth.cross_site_refused` and changes nothing,
+no cookie cleared. For a signature-valid cookie whose row still vouches for it (`accountVouchesFor`: row present,
+`active`, same row, same `sv`) the route bumps `users.session_version` (`revokeSessions: true`), calls
+`SessionRevocation.announce`, and for an `entra` session forgets the refresh token (`RefreshStore.forget`, a failure is
+logged). A stale cookie (row gone or not vouching) changes nothing server-side and forgets no refresh token; an expired
+or malformed cookie is `200` with nothing bumped. A row that cannot be read or written answers `503
+auth.logout_revocation_failed`, keeps the cookie and the version, but for an `entra` session still tries to forget the
+refresh token (a renewal reads the token at its start, so one in flight can still succeed and save a rotated token; later
+renewals need a token on file, which a new sign-in can save; a failed forget is logged, but the file vault cleared the token in memory first, and a restart
+restores it only if no later vault write replaced the file); a retry after recovery revokes. The route clears only
+cookies the request carried: `idaria_session` and the UI prefs cookie `idaria-ui-prefs`. It answers `{ ok: true,
+logout_urls }`, naming an IdP sign-out URL only for a verified session of an active OIDC provider that offers one.
+*Source: ADR 0106; #2623 (no ADR); #2621 (no ADR).*
+Tested by: `test/auth/logoutRevokesSession.test.ts` › a cookie copied before sign-out is refused on every route afterwards (401) · a stale cookie cannot sign its owner out of their current session · answers 200 and bumps nothing for a garbage or expired cookie · answers 503 and keeps the cookie when the users row cannot be written · answers 503 when the users row cannot be read · a retry after the store recovers revokes the session and the copied cookie · forgets the Entra refresh token for a current cookie, not for a stale one · refuses a cross-site request (403) and sets no cookie, even when one arrives · a request without cookies clears none (what a SameSite=Lax browser sends cross-site) · a same-origin sign-out clears the session and the UI-prefs cookie it carried · reads the fetch-metadata header in any case and spacing · a session cookie alone clears only the session cookie
+Tested by: `test/auth/logoutIdpUrls.test.ts` › names none without a cookie · names none for a cookie that does not verify · names none for an expired session, even one from the IdP · names none for a password session · names none when the IdP is no longer an active sign-in method · names the IdP
+Tested by: `test/auth/renewRoute.test.ts` › /logout ends the session server-side; the Entra refresh token is forgotten too · /logout with a stale cookie changes nothing server-side
+
+## Renewal and minting
+
+<a id="aut-60"></a>**AUT-60** — Session claims besides identity: `auth_time` (the original sign-in; a token without it
+reads `iat`), `sv` (default 0), `sid` (a fresh random UUID per sign-in), `uid` (`users.id`). `POST /renew` checks in
+this order: `evaluateSessionToken`; `now >= auth_time + cap` → `401 auth.renew_expired`; provider still in the registry,
+row `active` and vouching, OIDC `revalidateSession` (a provider without it is denied) → `401 auth.renew_denied`; current
+`exp` already at the cap → `auth.renew_expired`; the audit row (actor and target the `users` id, `before` provider, `exp`,
+`auth_time`, `after` the new `exp`); the cookie. It re-signs the same claims with `auth_time`, `sv`, `sid` carried over
+and `uid` set to the row it verified (first set for a token without `uid`), and answers `{ expires_at, server_now,
+renewable_until }`. Without renewal wiring `/renew` is `503 auth.renew_unavailable`; `GET /me` reports
+`renewable_until` = `auth_time + cap`, or `null` without it. Entra re-validation redeems the refresh token stored for
+the lower-cased e-mail (none on file: denied); a token-endpoint 400 or 401 denies and forgets the token; any other
+failure, an unreachable IdP or an undecodable id_token is `502 auth.renew_idp_unavailable` and keeps it; the new
+id_token must carry the same `oid` and e-mail, the e-mail must pass the allow-list, and the rotated refresh token is
+stored. A renewal never moves `sv`, so sockets and streams opened before it keep the old token's `exp`.
+*Source: ADR 0106.*
+Tested by: `test/auth/renewRoute.test.ts` › treats iat as auth_time for a legacy token without the claim · refuses a token without uid once its row was deleted and re-created (auth.renew_denied) · answers 503 auth.renew_unavailable when renewal is not wired · refuses a revoked session (stale sv) even without the guard wired · refuses a token minted for a replaced row (auth.renew_denied) · with the guard wired, refuses a revoked session up front (auth.revoked) · /me reports renewable_until = auth_time + cap · /me reports renewable_until = null when renewal is not wired
+Tested by: `test/auth/entraProviderRevalidate.test.ts` › denies when no refresh token is on file (e.g. after logout) · denies on 400 invalid_grant and forgets the dead token · reports unavailable on HTTP ${String(status)} and keeps the token · reports unavailable when the IdP cannot be reached · returns ok for the same identity and stores the rotated refresh token · denies an id_token for another oid or another email · denies an email that has left the whitelist
+Tested by: `test/auth/sessionJwt.test.ts` › stamps auth_time = iat when the input carries none · falls back to iat for a legacy token without auth_time · defaults sv to 0 and mints a fresh sid per signing
+Tested by: `test/auth/liveSocketRevocation.test.ts` › a renewal keeps the socket opened with the pre-renew token; sign-out closes it (4403)
+
+<a id="aut-61"></a>**AUT-61** — Every sign-in stamps `sv` and `uid` from the row it checked: the password path from the
+same read that verified the password (`PasswordAuthSuccess.account`), so a reset landing after that check ends the new
+session; the OIDC callback from the row it upserts, refusing a non-active row with `auth.user_disabled` and no session;
+`/setup` from the row it creates. A token without `uid` is bound to a row whose `created_at`, in whole seconds, is not
+later than its `auth_time`. Every route that revokes (sign-out, admin reset, disable, delete) calls
+`SessionRevocation.announce({ provider, sub })`, which closes that user's channel sockets (4403) and builder event
+streams on this replica; a listener that throws is logged and the others still hear it. `hasValidSession` resolves
+`false` on every refusal and on an outage and never throws. An OIDC callback refusal answers the code only
+(`auth.<code>`); the provider's message goes to the server log. Accepted: a token without `uid` is matched in whole
+seconds between the database clock and the server clock, so a row re-created in the second of its sign-in still vouches
+for it, and clock skew shifts that boundary.
+*Source: ADR 0106.*
+Tested by: `test/auth/logoutRevokesSession.test.ts` › binds the session to the row id and its current version · refuses to mint a session for a disabled account
+Tested by: `test/auth/setupSessionRevocation.test.ts` › stamps the new row into the cookie, serves it, and ends it on sign-out
+Tested by: `test/auth/sessionRevocation.test.ts` › binds a token with uid by id alone, whenever its row was created · binds a token without uid to the row that existed when it signed in · resolves false — never throws — when the lookup fails · delivers announce() to every listener until it unsubscribes · keeps notifying the rest when one listener throws, and logs it
+Tested by: `test/auth/allowListEveryProvider.test.ts` › answers a provider refusal with its code only, never its message
+Tested by: none for "the password path stamps from the read that verified"
+
+## Live connections
+
+<a id="aut-62"></a>**AUT-62** — Channel sockets ([CHN-7](channels.md#chn-7), [AUT-7](auth.md#aut-7)) in detail. The
+upgrade answers `401` for a missing, invalid or revoked cookie (a revoked one logged), `403` off the allow-list, `503`
+when the lookup fails; a rejection reason reaches only the server log, JSON-quoted. The channel's `active` flag is read
+again after the cookie check, so a deactivation during it is `503`. Payload caps, `authTimeoutMs` and the re-check
+intervals are validated as integers within `2^31 − 1` (`WS_SESSION_FRAME_RECHECK_MS` may be 0); every accepted socket
+has an `'error'` listener. A token without `exp`, or one that expired during the upgrade, closes with 4401 before the
+handler runs; a revocation of that user announced during the upgrade check closes with 4403 before it runs (the last
+256 announcements are kept). After `exp`, inbound and outbound frames are dropped by the wall clock even when the timer
+runs late. A frame on a stale verdict waits with the frames behind it, in order, while the socket stops reading;
+verdict and frame ages use `performance.now`. 4403 carries `session revoked` or, off the allow-list, `session
+forbidden`. During an outage waiting frames go to the handler's optional `onRefusedMessage` (dropped without one), the
+grace of the earlier verdict ends, one check runs per socket at a time, and a refusal after the deadline still closes.
+Once closed no frame reaches the handler, its sends are dropped, and `onClose` fires at once; a deactivated channel
+closes with 1001. A kernel route whose credential can expire or be revoked closes its own sockets.
+*Source: ADR 0136.*
+Tested by: `test/webSocketRegistry.test.ts` › rejects a revoked session with a raw 401 before any 101 (handler never runs) · rejects with a raw 503 when the account cannot be read (an outage, not a verdict) · rejects an entra session whose email is no longer whitelisted with 403 (handler never runs)
+Tested by: `test/webSocketRegistryHardening.test.ts` › a CR/LF rejection reason never reaches the wire · a channel deactivated during cookie verification answers 503 · maxPayload must be a positive integer that ws can represent · channelFrameRecheckMs must be a non-negative integer (0 checks every frame)
+Tested by: `test/webSocketRegistrySession.test.ts` › closes a token without exp with 4401 before the handler runs · closes with 4401 before the handler runs when the token expires during the upgrade check · a frame that arrives after the session was closed never reaches the handler · the periodic re-check closes an Entra session that left the whitelist (4403) · deactivateChannel still closes with 1001 and stops the re-checks
+Tested by: `test/channelSessionTracker.test.ts` › drops a frame that arrives after exp while the expiry timer is late, and closes · drops a frame the handler sends after exp while the expiry timer is late, and closes · never starts a second check while one is still pending
+Tested by: `test/channelSessionFrameGate.test.ts` › a frame past the bound waits for a new check; one check serves the whole burst, in order · an outage on the sweep ends the grace of the verdict before it · a check past its deadline withholds the frame; the next frame checks anew; a late refusal still closes · a revocation of this user announced during the upgrade check closes at accept · defaults to performance.now, never to the wall clock
+Tested by: none for "`onClose` fires at once" and the kernel-route duty
+
+<a id="aut-63"></a>**AUT-63** — `GET /api/v1/builder/drafts/:id/events` (server-sent events) is bound to the session that
+opened it: no session cookie or no `exp` → `401 auth.missing` and no stream; a draft of another owner → `404
+builder.draft_not_found`. The stream ends at the token's `exp` (an event due after it is dropped even when the timer
+runs late), at once when `announce` names its owner on this replica, and when `evaluateSessionToken` refuses on a check;
+the check runs right after opening and with every heartbeat (25 s). A check that fails, throws or misses its 10 s
+deadline keeps the stream open, still bounded by `exp`; a later refusal still ends it. After the end the route writes
+nothing and drops its bus subscription, heartbeat, expiry timer and revocation listener. The stream sends `retry: 3000`.
+Accepted: a revocation on another replica ends an open stream at the first heartbeat check that observes it (a
+check that read the row before it does not); a slow or unavailable check delays that, up to `exp`.
+*Source: ADR 0106.*
+Tested by: `test/builder/builderEventsSession.test.ts` › stays open across several heartbeats and checks the session with each · ends at exp exactly, not a millisecond earlier, and writes nothing after it · drops an event due after exp while the expiry timer runs late, and ends the stream · ends at once when the owner’s sessions are revoked here, and only then · ends at the next heartbeat’s check when the store no longer vouches for the session · ends right after opening when the revocation landed before its listener existed · keeps the stream through an outage and ends it once a check refuses the session · does not double a slow check, and a refusal after the deadline still ends the stream · drops every listener and timer when the client goes away first · refuses to open a stream it cannot bind to a session · keeps the owner scope: another user’s session cannot open the draft
+Tested by: `test/builder/builderEventsRoutes.test.ts` › rejects with 401 when the request carries no session cookie to bind the stream to · ends the open stream on the wire when the owner signs out on this replica
+
+## Return paths
+
+<a id="aut-64"></a>**AUT-64** — The kernel accepts a `return` value only as a root-relative path: it starts with `/`,
+its second character is neither `/` nor `\`, and it holds no C0 control character or DEL; anything else is dropped
+(`null`), never normalised. `GET /api/v1/auth/login` (old bookmarks) redirects to the web UI's `/login`, with
+`?return=` only for a value that passes; `GET /login/:providerId/start` hands the provider only a passing value; the
+OIDC callback redirects to `publicBaseUrl` plus the passing value from its pending state, else the default path. The
+password sign-in takes no return value.
+*Source: #1254 (no ADR).*
+Tested by: `test/auth/returnPath.test.ts` › GET /login drops a return value a browser would resolve off-origin · GET /login keeps an ordinary same-origin path · GET /login/:id/start hands the provider only a safe return path · the OIDC callback falls back to the default path for a crafted pending state
+
+## First-user setup
+
+<a id="aut-65"></a>**AUT-65** — Beyond [AUT-36](auth-api.md#aut-36): a refused setup token logs one line with the socket
+peer; the created administrator is logged with e-mail, id and socket peer. A generated token that cannot be stored is
+valid on this replica only, and the boot log says so. Order after the token and the setup state: body validation, the
+optional `anthropic_api_key` (back-compat): not starting with `sk-ant-` → `400 auth.setup_invalid_anthropic_key`, a
+key the provider rejects → `400 auth.setup_anthropic_key_rejected`, both before any user exists; an inconclusive ping
+is logged and accepted. Then the capacity slot, the hash and `createFirstAdmin`; after it the key is seeded into the
+kernel scope (a failed vault write is only logged, no consumer reactivated, and setup still succeeds without saying
+so); success sets the session cookie and the device cookie bound to the row and hash just
+written. `/api/v1/setup` is no public path (401) and stays a kernel-reserved root no plugin may claim.
+*Source: ADR 0103.*
+Tested by: `test/auth/setupRoute.test.ts` › rejects keys without the sk-ant- prefix with 400 and creates no user · surfaces a 401 from the Anthropic ping as 400 setup_anthropic_key_rejected · succeeds without anthropic_api_key, no vault writes, no reactivate
+Tested by: `test/auth/setupToken.test.ts` › generated: a store failure still gates the wizard, with a replica-local token
+Tested by: `test/auth/loginRoute.test.ts` › refuses with 503 auth.busy while every argon2 slot is taken
+Tested by: `test/auth/staticPublicPathsClosedSet.test.ts` › 401s {path} with no session
+Tested by: none for the peer log lines and the reserved root

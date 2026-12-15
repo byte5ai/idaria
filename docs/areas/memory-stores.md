@@ -4,7 +4,8 @@
 
 **Code:** `packages/harness-knowledge-graph-neon/src/{embeddingModelGate,staleVectorClear,vectorColumnMigration,embeddingBackfill}.ts`,
 `src/profileStorage`, `src/profileSnapshots`, `packages/harness-memory`, `packages/harness-memory-postgres`,
-`src/plugins/bootstrap.ts`, `src/routes/{memory,adminChats}.ts`, `…/harness-agent-runtime/src/{sessionLogger,chatSessionStore}.ts`
+`src/plugins/bootstrap.ts`, `src/routes/{memory,adminChats}.ts`, `…/harness-agent-runtime/src/{sessionLogger,chatSessionStore}.ts`,
+`packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`
 
 ## Embedding model gate
 
@@ -127,3 +128,13 @@ blueprint plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal 
 connect timeout); a reload bus' own LISTEN session (`listenConnectionString`) gets its client from the kernel's
 `createListenClient` factory, `ScramOnlyClient` under the requirement.
 *Source: ADR 0153.*
+
+<a id="mem-60"></a>**MEM-60** — `ScramOnlyClient` (`IDARIA_DB_REQUIRE_SCRAM` `1` or `true`) refuses, with
+`IDARIA_SCRAM_REQUIRED` and before any password or query is written, a cleartext or MD5 request, a SASL offer without
+SCRAM-SHA-256, a switch to cleartext after SCRAM began, and an AuthenticationOk or ReadyForQuery not preceded by a SCRAM
+exchange pg verified; the socket is destroyed, and the pool stays usable for the next attempt. A connection is handed out
+only after the server's final SCRAM signature matched; a handshake that does not finish gives up after 10 s in
+the pools and `LISTEN` clients the kernel builds (a directly constructed `ScramOnlyClient` has no timer unless given one). Directly
+connected clients are refused the same way. Without the variable pg's own client is used.
+*Source: ADR 0153.*
+Tested by: `test/scramOnlyClient.test.ts` › when the server asks for the password in cleartext · when the server asks for an MD5 hash · when the server offers SASL without SCRAM-SHA-256 · a pool that was refused stays usable for the next connection attempt · gives up after 10 s, so a server that never finishes the handshake holds no pool slot · connects when the server completes SCRAM, i.e. proves it holds the verifier

@@ -18,8 +18,7 @@
  * separators of stored data, applied migration files, the rename ADR, the
  * codemod and this gate. Lines between `rebrand-keep:start` and
  * `rebrand-keep:end` markers are allowed too (the CHANGELOG entry of the
- * rename). Binary files are not inspected; brand artwork is tracked in the
- * handoff doc instead.
+ * rename). Binary files are not inspected.
  *
  * Fix a hit by re-running the codemod, not by hand:
  *   node scripts/rebrand/rebrand-idaria.mjs . --allow-dirty

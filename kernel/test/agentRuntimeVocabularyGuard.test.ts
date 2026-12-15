@@ -65,10 +65,6 @@ const FROZEN_IDS: readonly FrozenId[] = [
     reason:
       'plugin id and npm name of the agent runtime: keys installed.json, agent_plugins, the grant tables, the vault scope that holds the provider keys, and the module specifier uploaded plugins resolve',
   },
-  {
-    id: `@omadia/${WORD}`,
-    reason: 'the same plugin id before the product was renamed; the instance migration tests map it on purpose',
-  },
 ];
 
 /** Build output and dependencies: not sources, and stale after a rename. */

@@ -69,6 +69,23 @@ accumulate; a teardown racing a provision in another process can leave a stray r
 next provision or sweep; an administrator can remove a persistent sandbox and its files.
 *Source: ADR 0055; ADR 0361.*
 
+<a id="bld-31"></a>**BLD-31** — One builder, `dockerResourceLimitArgs()`, gives the limit flags to both `docker run`
+sites (`DockerSandboxBackend.runContainer`, `DockerPublishRuntime.deploy`) and to `docker update`; it re-validates its
+input and renders plain digits, never exponent notation. When the limits are not in force after `docker run` or a
+re-attach's `docker update` (`resourceLimitsNotInForce()`: `Memory`/`MemorySwap`, CPU from `NanoCpus` or
+`CpuQuota`/`CpuPeriod`, `PidsLimit`; absent, `null`, `0`, `-1` or looser fails, stricter passes), or update or inspect
+fails, `provision()` throws and `execute`/`publish` run nothing: an existing container is stopped (`docker stop -t 0`)
+and kept with its files, never replaced (the next request tries the update again; `docker rm -f` gives the scope a
+new one; not after an overlapping provision of the same scope cached a handle first: that process returns the cached
+handle without an update, also after `docker rm -f`, until a registry read finds the scope's row gone, or a restart); a
+container the call just created is removed. A failed stop or removal still throws, says so in error and
+log, and takes no further action; after a CLI timeout (SIGKILL of the CLI only) the daemon may still finish the
+stop or removal, so the container's state is unknown. Log line and error name the container and each missing limit
+with its numbers, or the failed `docker update`/`docker inspect` step (exit code or timeout), never Docker's output. The agent runtime reads the limits once and logs them at boot on the
+`sandbox_execute_enabled=true` / `sandbox_publish_enabled=true` line. Accepted: `DockerPublishRuntime.deploy` reads
+no `docker inspect`, so a publish container on a host lacking a cgroup controller starts without that limit.
+*Source: ADR 0055.*
+
 ## Published apps
 
 <a id="bld-6"></a>**BLD-6** — `publish` and `publish_rollback` are registered only with
@@ -93,6 +110,15 @@ that is no principal is a denial. Accepted: old version containers are never sto
 running without them until a new version replaces it; only a
 `personal:<userId>` scope can hold a grant (role grants resolve to nothing); without Postgres the version
 history is lost on restart while containers run.
+*Source: ADR 0067.*
+
+<a id="bld-32"></a>**BLD-32** — `publish` and `publish_rollback` check ownership on every call; without a `GrantStore`
+there is no share to hold, so only the owner and the first publish of a fresh `appId` pass. The first-publish pass
+holds with or without one and is not reserved: the check and the version insert are separate steps, so two scopes
+publishing a fresh `appId` at once both deploy; the one holding version 1 is the owner, the other is refused later
+unless it holds `publish:write:<appId>` and no denial. `publish_rollback` on a fresh `appId` passes the same way and
+`rollbackTo` sets the pointer without a second check, so a version 1 another scope creates in between can be made
+live by a non-owner ([#3108](https://github.com/byte5ai/idaria/issues/3108)).
 *Source: ADR 0067.*
 
 ## Self-extension
@@ -156,7 +182,7 @@ sandboxed, serving bundles from a distinct origin becomes mandatory.
 
 <a id="bld-29"></a>**BLD-29** — A generated plugin with UI routes keeps its browser page on `session` and adds a
 Teams tab at `/p/<slug>/teams`: a data-free `public` shell plus a `teams-sso` data router whose first middleware
-refuses a request without `req.teamsSsoUser`; its manifest requires `compat.core >=1.51.0 <2.0`
+refuses a request without `req.teamsSsoUser`; its manifest requires `compat.core >=2.0 <3.0` (`TEAMS_SSO_MIN_CORE`)
 ([AUT-41](auth-gates.md#aut-41)).
 *Source: ADR 0114.*
 

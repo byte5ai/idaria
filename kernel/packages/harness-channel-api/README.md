@@ -497,8 +497,8 @@ all live in `@idaria/api-key-auth`
 (`kernel/packages/harness-api-key-auth/`, issue #439) so the kernel and
 other plugins can reuse the same implementation. See
 `docs/security-architecture.md` § 9 for the full security posture (threat
-model, storage design, verification details) and
-`docs/kernel-agent-handoff.md` for the implementation handoff notes.
+model, storage design, verification details) and the rules
+`docs/areas/auth.md` (AUT-1 to AUT-4) and `docs/areas/channels.md` (CHN-8).
 
 ## Tests
 

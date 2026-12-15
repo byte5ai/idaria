@@ -69,3 +69,23 @@ texts carry none; one bit per guard and filter; runs without a record run unchec
 and helper inner calls add an incomplete set; stored reader lists age; deliveries that passed stay for their retention
 without labels.
 *Source: ADR 0438 (item 6); ADR 0443.*
+
+## Purge and fail-closed reads
+
+<a id="con-72"></a>**CON-72** — The user purge (dependency `workflowLabels`) removes the user's id from the readers of every
+stored run and step label set, turns the user's own context label `owner:<id>` into the unreadable label and removes the
+id from refusals recorded on steps (`ConductorRunStore.removeLabelReader`); the preview reports `workflowLabelRowCount`,
+the purge `workflowLabelRowsCleared`. A step write grows the stored set under a row lock, so a purge during a run is not
+undone; the purge first stores the SHA-256 of the id in `conductor_label_reader_purges` (rows older than 30 days are
+deleted by a later purge), and a running step filters what it adds against it. Accepted: a write already in flight at
+that moment can slip past.
+Tested by: `test/conductorRunLabels.pg.test.ts`, `test/memoryPurgeUserIdentities.test.ts`
+*Source: ADR 0438; ADR 0186.*
+
+<a id="con-73"></a>**CON-73** — Missing discretion inputs refuse: no grant lookup or a failing one means no granted systems,
+no field-right source means no field rights. A stored set that does not parse, or holds more than 256 labels
+(`MAX_PERSISTED_LABELS`), reads as unreadable. A human step whose labels may not reach its holders stores the fixed
+`WITHHELD_AWAIT_MESSAGE` (no step id, no token, never rendered on read). `CONDUCTOR_AGENT_EGRESS_MODE` accepts only `audit`
+or `enforce`; any other value stops the kernel at start.
+Tested by: `test/conductorRunDiscretion.test.ts`, `test/conductorRunLabelsExecutor.test.ts`
+*Source: ADR 0438.*

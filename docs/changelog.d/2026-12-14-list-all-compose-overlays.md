@@ -1,3 +1,0 @@
-### Docs — the overlay lists name every compose overlay (2026-12-14)
-
-The header of `docker-compose.yaml` listed six of the seven overlay files and left out `docker-compose.pii-detector.yaml`; the "Optional features" section of `docs/getting-started.md` showed only storage, diagrams and embeddings. An operator who followed the guide could not learn that person names are masked only with the PII detector overlay, that plugin code scanning needs the SkillSpector overlay, or that Admin → Update applies a release only with the update overlay. Both places now name all seven files with one line each; the update overlay points to `docs/upgrading.md` for its setup. No behaviour changes (#2967).

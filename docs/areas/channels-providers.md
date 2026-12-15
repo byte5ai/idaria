@@ -1,9 +1,10 @@
-# Channels — rules (Teams delegated sign-out, channel failure reports)
+# Channels — rules (Teams delegated sign-out, channel failure reports, Teams identity provisioning)
 
 <!-- Part 3 of the channels spec; see channels.md for the parts. -->
 
 **Code:** `src/platform/teamsDelegatedSignIn.ts`, `src/services/teamsDelegatedSignInService.ts`, `src/routes/adminTeamsSignIn.ts`,
-`src/channels/channelErrorText.ts`, `…/harness-channel-sdk/src/chatRoster.ts`; the Teams connector in
+`src/channels/channelErrorText.ts`, `…/harness-channel-sdk/src/chatRoster.ts`,
+`src/platform/agentTeamsIdentityStore.ts`, `src/services/teamsProvisioningJob.ts`; the Teams connector in
 `byte5ai/idaria-m365-connector`
 
 ## Teams delegated sign-out
@@ -51,3 +52,46 @@ plugin tool results, activation failures, what `chat()` reports to a channel. A 
 follows the same rule by review. The bound is a net: a plugin passing foreign text still breaks the rule. Accepted:
 administrators read codes, not the platform's words (the log has them); the shape check can withhold a harmless sentence.
 *Source: ADR 0406.*
+
+## Teams identity provisioning
+
+<a id="chn-42"></a>**CHN-42** — An agent's Teams identity is provisioned by the kernel through `teamsProvisioner@1` only (the
+Microsoft 365 connector); the kernel makes no Graph or ARM call itself. `agent_teams_identities` holds one row per agent
+(globally unique `bot_slug`, `state` checked against `pending`, `app_registered`, `bot_created`, `package_built`,
+`catalog_uploaded`, `installed`, `failed`) and no secret: the bot password stays in the connector's vault, referred to as
+`teams_bot_password:<appId>`, and the accessor strips top-level `secretText` and `clientSecret` from a
+`createAppRegistration` result (nothing else). The messaging endpoint is the base `TEAMS_PUBLIC_BASE_URL ?? PUBLIC_BASE_URL`
+(trailing slashes trimmed) plus `/api/teams/<botSlug>/messages`; a non-https or malformed base, one with credentials, query
+or fragment, or a slug that reshapes the path, is refused. `POST /api/v1/admin/agents/:slug/teams-identity` checks the body and the agent
+first (400, `404 not_found`), then answers `503 teams_provisioner_unavailable` without the connector; a different target
+than a running one, or than an installed one when no installs store (migration 0051) is bound, is `409
+team_install_conflict` (with the store, a second team gets its own row), a taken slug `409 bot_slug_taken`; else `202 { ok, agent,
+team_id, target_kind, bot_slug, state, running }` (`running` true only when the runner holds a run). `GET …` answers `404
+teams_identity_not_found` without a row. One run per agent: an enqueue for the same target joins it, for another target
+is `rejected`. Terminal on the first attempt (`failed`): `ConsentMissingError` (missing scopes recorded), a taken bot
+handle, a retired bot app id, a refused device-code flow, an install refused by the target's RSC consent check (also from the Graph body;
+`rsc_consent_refused`), any other deterministic 4xx. A missing, expired or unconsented
+delegated sign-in parks the run (`halted`, state kept); `ArmNotConfiguredError` keeps `app_registered` with the missing
+setup fields. A follow-up 403 on the app registration (created or found, also on resume) and an install 400 or 404 after this run's catalog
+upload or adoption whose message has none of `ResourceSpecificPermissionsMismatch`, `Forbidden`, `Unauthorized`, `AccessDenied`,
+`consent`, `permission` (case-insensitive) wait boundedly for replication; throttling and a missing connector retry with backoff and keep the state when exhausted; other errors
+retry boundedly, then `failed`. At boot, rows neither `installed` nor `failed` with a team target resume (never for a deleted
+agent). A half install (the install reports `already-existed` where this process's install failed) is removed once per run
+and installed again, retried while Graph still lists it; without the connector's uninstall methods it stays `installed`
+with a log line.
+Tested by: `test/teamsProvisionerService.test.ts` › passes through the contract shape: opaque secretRef, no cleartext · strips cleartext-looking fields a mis-implemented provider attaches · rejects non-https bases — the value is handed to Azure as the bot endpoint
+Tested by: `test/agentTeamsIdentityStore.pg.test.ts` › the CHECK constraint enforces exactly the exported state union · listResumable returns interrupted runs only (non-terminal, with a team target)
+*Source: ADR 0134.*
+
+<a id="chn-43"></a>**CHN-43** — A provisioning failure is written as `last_error` (an English sentence) together with
+`error_code` and `error_detail` (JSONB) in one update, and the store's clear empties all three; an older build after a
+rollback writes and clears `last_error` alone, which the seal below catches. `error_code` is the closed
+`TeamsProvisioningErrorCode` union, deliberately without a database `CHECK`; a coded write's `error_detail` always
+carries `sentenceSha256` of the sentence it was written with. `GET …/teams-identity` answers `identity.last_error_detail`,
+`null` without `last_error`, else `{ code, raw, scopes?, fields?, retryAfterSeconds?, adminConsentUrl?, reason?, graphCode?,
+innerCode?, backendRequest? }` (the last three for `rsc_consent_refused`): a known code whose seal matches the current sentence is read
+from the columns and validated (consent URL absolute https only, lists of strings only, retry-after finite ≥ 0); anything
+else (no code, an unknown code, a seal that does not match) is classified from the sentence. The UI never parses `last_error`;
+it renders from `code` and its arguments.
+Tested by: `test/agentTeamsIdentityStore.pg.test.ts` › a coded write never stores a NULL error_detail — the seal is always there (#897) · an older build rewriting last_error alone leaves a code that no reader trusts (#897)
+*Source: ADR 0134.*

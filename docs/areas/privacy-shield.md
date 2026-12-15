@@ -51,8 +51,8 @@ Tested by: `test/docsClaimsGuard.test.ts` › the docs name the results that rea
 
 ## Free-text masking
 
-<a id="prv-7"></a>**PRV-7** — Always, whatever the settings, the shield masks assistant answers a channel replays in
-`priorTurns`, recalled context (graph recall, session tail), memory jobs' stored text and the fact check's
+<a id="prv-7"></a>**PRV-7** — Always, whatever `mask_user_prompt` and the other settings say, the shield masks assistant answers a channel
+replays in `priorTurns` (`maskReplayedAnswer`), recalled context (graph recall, session tail), memory jobs' stored text and the fact check's
 excerpts: C0 identity shapes (e-mail, IBAN, phone, address, id number), the administrator's terms and patterns, and names when
 the name detector is wired; dates and amounts stay. A job outside a turn opens its own stored-text scope (surrogates
 stable within a run, separate between runs; each call logs `storedTextMask job=… spans=…`). Only with
@@ -147,3 +147,77 @@ Tested by: `test/retiredSafetyNames.test.ts` › the kernel config does not load
 Tested by: `test/shieldFactCheckRenameMigration.pg.test.ts` › the agent keeps both bindings under the new ids, with the shield settings untouched · the stored default privacy mode is renamed, the other modes are not touched · no core table holds a former id in an id column
 Tested by: `test/privacyShieldVocabularyGuard.test.ts` › no file outside the allow-list spells a former word
 *Source: ADR 0468.*
+
+<a id="prv-44"></a>**PRV-44** — When `installed.json` holds an entry under both the former and the new shield or fact-check id,
+`renameInstalledAgents` keeps the new entry's bookkeeping and lays the former entry's config over it (the former is the
+one the administrator configured); the former entry is dropped.
+*Source: ADR 0468.*
+Tested by: `test/safetyPluginRename.test.ts` › when both ids are stored, the entry under the new id takes the configured values
+
+## The deny-list and the miss queue
+
+<a id="prv-38"></a>**PRV-38** — The administrator deny-list is two shield setup fields: `custom_terms` (literals separated by
+`;` or line breaks, matched case-insensitively on Unicode word boundaries, on the main thread) and `custom_patterns` (one
+regex per line, `multiline`). Patterns are vetted when the config changes: invalid syntax, or a pattern over the 50 ms
+probe budget on both of two runs, is not active and logs `customPatternRejected`; a nested unbounded quantifier logs
+`customPatternNestedQuantifier` and stays active if it passes the probes. Patterns run in a worker thread; a call's worker stops after 100 ms × the
+pattern count (a call picked up while queued gets a full window from then, so up to nearly twice that), and a pattern whose own time exceeded 100 ms is caught after the call returns; either overrun blocks the request instead of sending it unmasked
+(`customPatternRuntimeExceeded`); the pattern stays active and runs again on the next turn in a fresh worker; queued
+requests are not failed with it. Spans are type `custom`, detector `custom-terms`, on the C0 fail-closed path. Independent of
+`mask_user_prompt` the list applies to tool-error text, replayed answers and every fact-check judge request. C0 `idnum`
+covers DE, ES, IT, UK and FR ids. `promptDetectorEval.ts --check` fails below a locale floor of `ci-baseline.json` and on
+a run that evaluated no locale.
+*Source: ADR 0095.*
+Tested by: `test/privacyCustomTermsAndIdnum.test.ts` › matches literal terms case-insensitively on unicode word boundaries · rejects invalid regex syntax loudly instead of dropping it silently · rejects a catastrophic-backtracking pattern via the probe budget · runtime backstop: a pattern over its per-turn budget throws (fail-closed), never passes unmasked · flags nested unbounded quantifiers statically and keeps the pattern active · a request queued behind a runaway match is not failed with it · masks a configured custom term and reports it as a custom span · does not fire idnum on short plain numbers · promptDetectorEval --check exits 0 against the committed baselines
+Tested by: none for the empty-run failure of `--check`
+
+<a id="prv-39"></a>**PRV-39** — `/api/v1/admin/privacy/miss-reports` (session-gated, table `privacy_miss_reports`) collects values
+the detectors missed: `POST` `{ term (1–200 chars), description? (≤ 2,000), turnId? (≤ 512) }` with the session actor as
+reporter (`201`; `400 invalid_input`; a database failure `500 miss_report_create_failed`); `GET` lists by `status` (`open` default, `resolved`, `all`), `limit` 1–200
+(default 50); `POST /:id/resolve` resolves an open report once (`409 miss_report_not_open`, `400 invalid_id`). An
+administrator turns a report into a `custom_terms` entry by hand. Accepted: the term is stored as typed.
+*Source: ADR 0095.*
+Tested by: `test/privacyMissReports.test.ts` › files a report with the session actor and camelCase response shape · rejects an empty or oversized term with 400 before touching the pool · lists open reports by default and threads the status filter · resolves an open report once and answers 409 on a second attempt · rejects a malformed id with 400 before touching the pool
+
+## The name detector client
+
+<a id="prv-40"></a>**PRV-40** — The C1 client (`createC1HttpDetector`, detector id `c1-gliner`, score threshold 0.5)
+validates the sidecar answer positively and has a hard cap per call of 15 s (`DEFAULT_TIMEOUT_MS`), overridable by
+`PRIVACY_C1_TIMEOUT_MS` (a blank, non-numeric or non-positive value is ignored with a warning); the cap holds when the
+transport ignores the abort signal, and a timeout is a detector failure ([PRV-8](#prv-8)). Its own error messages
+carry no prompt text or span values; the `error` text of a sidecar answer `{ ok: false }` is copied into the message and
+logged. The posture's `name_detector` comes from a probe of the sidecar's `GET /health`
+(healthy only on `200` with `{ ok: true }`, 2 s timeout, cached 30 s; a turn never waits on it) and reports `state`,
+`source` (`setup` | `env` | null), `last_failure_at` and `prompt_masking`.
+*Source: ADR 0090.*
+Tested by: `test/privacyPromptC1Detector.test.ts` › defaults well above the measured cost of a realistic prompt · honours a valid PRIVACY_C1_TIMEOUT_MS override · ignores a malformed override rather than degrading every turn · throws on timeout even when the transport ignores the abort signal · has the stable receipt id c1-gliner
+Tested by: `test/privacyReceiptTruthfulness.test.ts` › is healthy only on 200 with ok: true · times out instead of hanging · nameDetectorStatus follows the probe
+Tested by: none for the probe cache and for error messages free of prompt text
+
+## Replayed answers, digests and declared PII
+
+<a id="prv-41"></a>**PRV-41** — When a replayed answer or the recalled chat context crossed the wire with masked spans, the
+turn gets a data-free kernel note (`withReplayedAnswerNote`, also on the CLI path) that placeholders in earlier answers
+are the shield's and no reason to correct them; with nothing masked there is no note.
+*Source: ADR 0095.*
+Tested by: `test/agentRuntime/replayedAnswerNote2341.test.ts` › buffered: the note is in the system hint, the name is not on the wire · streaming: the same note · a replayed answer with nothing masked gets no note
+
+<a id="prv-42"></a>**PRV-42** — A digest has an audience: `chat` keeps the verb-tool header; `public-api` (the public MCP
+endpoint) names no tool the caller lacks, drops the `datasetId`, withholds every `sensitive-masked` value and returns `safe-cleartext` values (row-aligned
+up to 25 rows, above that min/max for numbers and dates, distinct values for enums and labels (labels: the first 50, then `… N more`), and an empty
+summary for other types such as boolean and id). `v4_render_answer` returns a
+value-free table provenance (source tool, steps with fields, operators, directions and `n`, row count, columns; never a
+value or a filter literal), and the persisted answer carries it as `<!-- agent-runtime:rendered_table … -->` so later
+turns can say how a table was built without its rows.
+*Source: ADR 0094.*
+Tested by: `test/privacyV4Digest.test.ts` › names no tool the caller lacks, drops the datasetId, keeps every value masked · the chat audience keeps the verb-tool header
+Tested by: `test/privacyV4RenderProvenance.test.ts` › hides every predicate literal, keeps fields and ops · describes the other verbs by fields, directions and n
+Tested by: `test/agentRuntime/v4RenderProvenanceAndExport.test.ts` › names source tool, steps, row count and columns — never a value or a filter literal
+
+<a id="prv-43"></a>**PRV-43** — A tool's declared `piiFields` apply only where a path names one column of the result rows:
+`field` or `a.b` (object result or every row), `[].field` (top-level array), `<items>[].field` (rows under the envelope's
+items key), each with an optional trailing `[N]` that masks the whole column; a deeper path names no column and is
+ignored. Declarations ride `ctx.tools.register` and `registerHandler` and reach the shield with every interned result of
+the tool.
+*Source: ADR 0094.*
+Tested by: `test/privacyDeclaredPiiFields.test.ts` › map the paths that name a row column, and ignore the rest · ride the native tool registration, for register and registerHandler
