@@ -17,6 +17,10 @@ this path ([AUT-49](auth-access.md#aut-49)). Each request's privacy turn is fina
 datasets and detector caches of the request are dropped), best effort: a finalize failure is swallowed.
 *Source: ADR 0143; ADR 0271.*
 
+<a id="mcp-61"></a>**MCP-61** — The endpoint names itself `serverInfo: { name: 'idaria-public-mcp', version }`,
+`version` being the build stamp `IDARIA_VERSION`, else `unknown` (the word `/health` uses).
+*Source: ADR 0143.*
+
 <a id="mcp-30"></a>**MCP-30** — Four gates. Authentication: `requireApiKey` over a verify-only key store; the endpoint
 cannot mint or revoke keys. Binding: an enabled `public_mcp_key_bindings` row naming one agent; no row, a disabled row
 or a malformed row means zero tools. Allowlist: the tool is named in the row and advertised by that agent, exact names,
