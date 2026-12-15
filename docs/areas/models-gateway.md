@@ -226,7 +226,7 @@ deactivate, activate, then re-evaluate the gate with `allowEmptyColumnMigration:
 false` (no re-evaluator: `gateReevaluated: false`, `gateWarning`). Another tenant's vectors or an uncountable corpus
 pass the 409; the gate then blocks a width mismatch (route still succeeds) when `auto_migrate_vector_columns` is false or
 the table-wide check finds vectors or cannot tell (MOD-59), and a same-width model change past the cooldown clears the
-tenant's vectors for re-embedding (a failed clear stays owed). An activation that throws is retried once: `500 reactivate_failed` (`capabilityPublished`, `gateReevaluated:
+tenant's vectors for re-embedding (a failed or capped clear stays owed and the backfill resumes it). An activation that throws is retried once: `500 reactivate_failed` (`capabilityPublished`, `gateReevaluated:
 false`); a throwing re-evaluation is `500 gate_reevaluation_failed` and the graph keeps the previous verdict, unless the
 backfill sync threw, which turns vector writes off. Success
 returns `reactivated`, `capabilityPublished`, `gateReevaluated`, `gateWarning?`, `dedupThreshold` and the `GET /` snapshot.

@@ -143,7 +143,7 @@ text deltas (`ceil(chars/4)` tokens, phases `thinking → streaming → tool_run
 non-degraded spawn's usage on its last iteration, so a re-prompt can report twice; a degraded spawn reports none) to the observer. A foreign tool call never reaches the observer: it goes to
 `recordForeignToolCall` (`builder`, `builder-preview`) or is logged as `[security] FOREIGN` at error level. A missed
 `expectedTurnToolUse` gets exactly one re-prompt (question, first answer, the tool to call, the tools already run with
-the instruction not to repeat state-changing ones, which nothing enforces; `maxEscalations: 0` disables; skipped after an abort or a degraded first pass); a throwing
+the instruction not to repeat state-changing ones, which nothing enforces; `maxEscalations: 0` disables; a degraded first pass returns its notice); an abort seen before either spawn throws `AbortError`; a throwing
 re-prompt fails `ask()` naming the expected tool and the tools already run; a degraded re-prompt returns its degraded
 notice as text; an empty second answer returns the first.
 *Source: #1072 (no ADR).*
