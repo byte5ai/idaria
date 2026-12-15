@@ -1134,7 +1134,7 @@ void describe('ADR 0482 — a consent change commits with its audit row or not a
     try {
       const res = await putGrants(h, { public_paths: [P_TWO] });
       assert.equal(res.status, 500);
-      assert.deepEqual(registryCalls, [[P_TWO]], 'the registry follows what the table holds now');
+      assert.deepEqual(registryCalls, [[], [P_TWO]], 'closed first, then what the table holds now');
     } finally {
       await h.close();
     }
@@ -1152,6 +1152,41 @@ void describe('ADR 0482 — a consent change commits with its audit row or not a
     try {
       assert.equal((await putGrants(h, { public_paths: [P_TWO] })).status, 500);
       assert.deepEqual(registryCalls, [[]]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('an unknown commit outcome closes the tool lists before any read that can stall', async () => {
+    const SERVER = '00000000-0000-4000-8000-00000000000a';
+    const registryCalls: Array<readonly string[]> = [];
+    const order: string[] = [];
+    const h = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      declareMcp: true,
+      grantedPaths: [P_ONE],
+      failCommit: true,
+      registryCalls: Object.assign(registryCalls, {
+        push: (...calls: Array<readonly string[]>) => {
+          order.push('paths re-read');
+          return Array.prototype.push.apply(registryCalls, calls);
+        },
+      }),
+      mcpToolGrantStore: {
+        listServers: () => Promise.resolve([{ id: SERVER, name: 'reserved', catalogId: null, discoveredTools: [] } as unknown as McpServerRow]),
+        listForPlugin: () => Promise.resolve([{ pluginId: PLUGIN, mcpServerId: SERVER, tools: ['read_a'] } as unknown as PluginMcpGrantRow]),
+        setTools: () => Promise.resolve(),
+        revoke: () => Promise.resolve(),
+        reconcilePolicy: () => {
+          order.push('lists closed');
+          return Promise.resolve();
+        },
+      },
+    });
+    try {
+      assert.equal((await putGrants(h, { mcp_tools: [{ server_id: SERVER, tools: [] }] })).status, 500);
+      assert.deepEqual(order, ['lists closed', 'paths re-read']);
     } finally {
       await h.close();
     }

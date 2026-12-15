@@ -1103,6 +1103,19 @@ async function commitGrantsExclusively(
       stepWritesDone = true;
     });
   } catch (err) {
+    // A commit whose outcome is unknown may have revoked something, or still
+    // do so, while the registries in memory answer with the consent before it.
+    // Both close here, ahead of every await: a read below that stalls must not
+    // keep a revoked path or tool in use. The store holds the plugin's tool
+    // lists closed until the transaction has ended and a refresh has read the
+    // table.
+    const unknownCommit = err instanceof CommitOutcomeUnknownError ? err : undefined;
+    const policyReconciled =
+      unknownCommit && request.mcpTools !== undefined
+        ? deps.mcpToolGrantStore?.reconcilePolicy?.(id, unknownCommit.hasEnded)
+        : undefined;
+    const pathsClosed = unknownCommit !== undefined && request.publicPaths !== undefined;
+    if (pathsClosed) deps.publicPathGrants?.setGranted(id, new Set<string>());
     if (request.tlsTrust !== undefined) await restoreTlsTrust(deps, id, priorEntry);
     releaseTlsTrust();
     // A transaction that failed before its COMMIT, or whose COMMIT answered
@@ -1110,25 +1123,14 @@ async function commitGrantsExclusively(
     // before the commit: it stays as it is. Re-reading the table here could
     // only lose prefixes, since a failed re-read closes all of them. The
     // re-read is for writes that may stand: a path without a transaction (no
-    // database), and a COMMIT whose outcome is unknown.
+    // database), and a COMMIT whose outcome is unknown. While that commit may
+    // still arrive, the table proves nothing, and the paths stay closed until
+    // the next consent change or the next start reads it.
     const rolledBack =
       deps.transaction !== undefined && (!stepWritesDone || err instanceof TransactionAbortedError);
-    if (err instanceof CommitOutcomeUnknownError && request.publicPaths !== undefined && !(await err.hasEnded())) {
-      // The table may still change: a re-read could keep a prefix open that
-      // the commit on its way revokes. Closed until the next consent change
-      // or the next start reads the table.
-      deps.publicPathGrants?.setGranted(id, new Set<string>());
-    } else if (!rolledBack) {
-      await resyncPublicPathGrants(deps, id);
-    }
-    // A tool-list change whose commit outcome is unknown ran no refresh of
-    // the reach policy, and the call guard would go on answering from the
-    // list before a revocation that may stand. The store keeps the plugin's
-    // tool lists closed until the transaction has ended and a refresh has
-    // read the table.
-    if (err instanceof CommitOutcomeUnknownError && request.mcpTools !== undefined) {
-      await deps.mcpToolGrantStore?.reconcilePolicy?.(id, err.hasEnded);
-    }
+    const mayStillCommit = pathsClosed && !(await unknownCommit.hasEnded());
+    if (!rolledBack && !mayStillCommit) await resyncPublicPathGrants(deps, id);
+    await policyReconciled;
     if (err instanceof LedgerAlreadyOwnedError) {
       res.status(409).json({
         code: 'runtime.ledger_already_owned',

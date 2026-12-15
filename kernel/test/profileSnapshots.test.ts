@@ -89,6 +89,11 @@ class FakePool {
       return { rows: [], rowCount: 0 };
     }
 
+    // The transaction runner asks for the id before its COMMIT.
+    if (trimmed.startsWith('SELECT txid_current_if_assigned()')) {
+      return { rows: [{ xid: null }], rowCount: 1 };
+    }
+
     if (trimmed.startsWith('INSERT INTO profile_snapshot ') && trimmed.includes('ON CONFLICT')) {
       const [profileId, profileVersion, bundleHash, manifestYaml, bundleSizeBytes, createdBy, notes] =
         params as [string, string, string, string, number, string, string | null];
