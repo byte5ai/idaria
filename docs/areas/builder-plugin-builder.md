@@ -215,7 +215,7 @@ and rejects the manifest.
 it, a route on such a slug allows only `GET`, `HEAD` and `DELETE`, and such agents appear in no directory, first-run
 flow, team list or grant offer; the registry never builds a draft. The row is removed when the preview closes for good
 (`PreviewCache.onClosed`: eviction, discarded draft, logout, shutdown), not on rebuild; a failed rebuild leaves no
-cache entry, so a later discard misses the row; the boot sweep (lazy when the agent store arrives later) removes
+cache entry, so a later discard misses the row (#3106); the boot sweep (lazy when the agent store arrives later) removes
 leftovers; only rows with status `draft` are removed. The turn runs the model loop
 in memory with only the tools the draft plugin registered and a neutral prompt marked as preview; output goes only to
 the Builder stream behind the session.
@@ -234,7 +234,8 @@ single-process; a turn does not survive a restart.
 *Source: ADR 0056.*
 
 <a id="bld-38"></a>**BLD-38** — `DELETE /drafts/:id` (soft) also drops the draft's test credentials (vault namespace
-`core.builder-preview:<user>:<draft>`) and closes its preview. `DELETE /drafts/:id/permanent` removes an already
+`core.builder-preview:<user>:<draft>`) and closes its preview; if that fails it answers `500 builder.delete_failed`
+with the draft already soft-deleted. `DELETE /drafts/:id/permanent` removes an already
 deleted draft of the owner for good (else `404 builder.draft_not_found`) with its credentials. A daily purge
 (`draftPurge.ts`) removes deleted published drafts after the grace period (30 days) with their credentials; deleted
 unpublished drafts stay until deleted for good. Both drop the credentials after the row is gone: a failed drop
