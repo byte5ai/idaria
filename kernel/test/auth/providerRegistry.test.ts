@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   ProviderCatalog,
   ProviderRegistry,
+  missingEntraSettings,
   parseAuthProvidersEnv,
   resolveActiveProviderIds,
   storedActiveSubsetIsVoid,
@@ -111,6 +112,55 @@ describe('ProviderCatalog', () => {
     const c = new ProviderCatalog();
     c.add(fakePassword);
     assert.throws(() => c.add(fakePassword), /collision/);
+  });
+});
+
+describe('providers allowed but not configured', () => {
+  const entra = {
+    id: 'entra',
+    displayName: 'Microsoft / Entra ID',
+    kind: 'oidc' as const,
+    missingSettings: ['MICROSOFT_APP_PASSWORD'],
+  };
+
+  it('keeps an unconfigured provider out of the whitelist', () => {
+    const c = new ProviderCatalog();
+    c.add(fakePassword);
+    c.addUnconfigured(entra);
+    assert.deepEqual(c.ids(), ['local']);
+    assert.equal(c.has('entra'), false);
+    assert.equal(c.get('entra'), undefined);
+    assert.equal(c.size(), 1);
+    assert.deepEqual(c.listUnconfigured(), [entra]);
+    assert.deepEqual(c.getUnconfigured('entra'), entra);
+    assert.equal(c.getUnconfigured('local'), undefined);
+    // A stored subset naming it resolves as if it were not whitelisted.
+    assert.deepEqual(resolveActiveProviderIds(c, ['entra']), ['local']);
+  });
+
+  it('rejects an id that is already configured or already recorded', () => {
+    const c = new ProviderCatalog();
+    c.add(fakeOidc);
+    assert.throws(() => c.addUnconfigured(entra), /collision/);
+    const d = new ProviderCatalog();
+    d.addUnconfigured(entra);
+    assert.throws(() => d.addUnconfigured(entra), /collision/);
+  });
+
+  it('names exactly the Microsoft settings that are unset or empty', () => {
+    assert.deepEqual(missingEntraSettings({}), [
+      'MICROSOFT_APP_ID',
+      'MICROSOFT_APP_PASSWORD',
+      'MICROSOFT_APP_TENANT_ID',
+    ]);
+    assert.deepEqual(
+      missingEntraSettings({ MICROSOFT_APP_ID: 'id', MICROSOFT_APP_PASSWORD: '', MICROSOFT_APP_TENANT_ID: 'tenant' }),
+      ['MICROSOFT_APP_PASSWORD'],
+    );
+    assert.deepEqual(
+      missingEntraSettings({ MICROSOFT_APP_ID: 'id', MICROSOFT_APP_PASSWORD: 'pw', MICROSOFT_APP_TENANT_ID: 'tenant' }),
+      [],
+    );
   });
 });
 

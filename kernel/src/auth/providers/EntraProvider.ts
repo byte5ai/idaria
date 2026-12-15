@@ -29,6 +29,8 @@ import type {
  */
 
 export const ENTRA_PROVIDER_ID = 'entra';
+/** Shown for Microsoft sign-in, also while it is not configured. */
+export const ENTRA_PROVIDER_DISPLAY_NAME = 'Microsoft / Entra ID';
 
 interface PendingState {
   /** Anti-CSRF state value the IdP echoes back. */
@@ -52,7 +54,7 @@ interface EntraProviderDeps {
 
 export class EntraProvider implements OidcProvider {
   readonly id = ENTRA_PROVIDER_ID;
-  readonly displayName = 'Microsoft / Entra ID';
+  readonly displayName = ENTRA_PROVIDER_DISPLAY_NAME;
   readonly kind = 'oidc' as const;
 
   constructor(private readonly deps: EntraProviderDeps) {}

@@ -481,6 +481,7 @@ import { HumanNameDirectory } from './auth/humanNameDirectory.js';
 import {
   ProviderCatalog,
   ProviderRegistry,
+  missingEntraSettings,
   parseAuthProvidersEnv,
   resolveActiveProviderIds,
   storedActiveSubsetIsVoid,
@@ -489,6 +490,7 @@ import {
 import { createBootPasswordPolicy } from './auth/passwordPolicyBoot.js';
 import { LocalPasswordProvider } from './auth/providers/LocalPasswordProvider.js';
 import {
+  ENTRA_PROVIDER_DISPLAY_NAME,
   ENTRA_PROVIDER_ID,
   EntraProvider,
 } from './auth/providers/EntraProvider.js';
@@ -7989,8 +7991,15 @@ async function main(): Promise<void> {
         );
       } else if (id === 'entra') {
         if (!oauthClient) {
+          const missingSettings = missingEntraSettings(config);
+          providerCatalog.addUnconfigured({
+            id: ENTRA_PROVIDER_ID,
+            displayName: ENTRA_PROVIDER_DISPLAY_NAME,
+            kind: 'oidc',
+            missingSettings,
+          });
           console.log(
-            '[auth] entra requested but MICROSOFT_APP_* are unset — skipping entra registration (set MICROSOFT_APP_ID + MICROSOFT_APP_PASSWORD + MICROSOFT_APP_TENANT_ID to enable)',
+            `[auth] entra requested but not configured — skipping entra registration (set ${missingSettings.join(' + ')} to enable)`,
           );
           continue;
         }
@@ -8037,7 +8046,14 @@ async function main(): Promise<void> {
       `[auth] provider registry ready (${providerRegistry.size()} active: ${providerRegistry
         .summaries()
         .map((p) => p.id)
-        .join(', ')}; whitelist: ${providerCatalog.ids().join(', ')})${
+        .join(', ')}; whitelist: ${providerCatalog.ids().join(', ')}${
+        providerCatalog.listUnconfigured().length > 0
+          ? `; allowed but not configured: ${providerCatalog
+              .listUnconfigured()
+              .map((p) => p.id)
+              .join(', ')}`
+          : ''
+      })${
         bootstrapResult.setupRequired ? ' — /setup wizard unlocked' : ''
       }`,
     );
