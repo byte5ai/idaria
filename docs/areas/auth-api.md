@@ -43,9 +43,11 @@ Postgres (plugin registry file, vault) keeps the best-effort write: logged as an
 main effect is external and irreversible (update, memory purge, admin-token memory write, the ownerless delete and
 unretire behind the knowledge-graph contract) the row stays first and a failed write refuses. `PATCH /api/v1/admin/users/<id>`
 and `DELETE` lock the account's row (`UserStore.lockById`) inside the step and take `before` from the locked row, so
-parallel changes to one account run one after the other and each row's `before` is the previous row's `after`. Every
-row gets the time of its write (`clock_timestamp()`), not of its transaction's start, so the trail lists them in the
-order they applied. The PATCH acts only on a field whose value differs from the locked row: when none does it answers
+parallel changes to one account through these routes run one after the other and each row's `before` is the state
+that request replaced. It equals the previous row's `after` unless a write outside these routes came in between (a
+sign-in's `last_login_at`, an OIDC refresh of e-mail or display name). Every row gets the time of its write
+(`clock_timestamp()`), not of its transaction's start, so these rows are listed in the order their changes applied;
+across unrelated steps the trail is in timestamp order, not commit order. The PATCH acts only on a field whose value differs from the locked row: when none does it answers
 200 with that account and writes nothing, no `user.update` row, and runs no follow-up; a `status` the account already
 has ends no session, forgets no device and clears no sign-in backoff. Any other patch writes only the fields that
 differ and one `user.update` row.
