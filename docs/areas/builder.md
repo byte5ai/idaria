@@ -69,7 +69,7 @@ re-attach's `docker update` (`resourceLimitsNotInForce()`: `Memory`/`MemorySwap`
 fails, `provision()` throws and `execute`/`publish` run nothing: an existing container is stopped (`docker stop -t 0`)
 and kept with its files, never replaced (the next request tries the update again; `docker rm -f` gives the scope a
 new one; not after an overlapping provision of the same scope cached a handle first: that process returns the cached
-handle without an update, also after `docker rm -f`, until the scope's registry row is gone or a restart); a
+handle without an update, also after `docker rm -f`, until a registry read finds the scope's row gone, or a restart); a
 container the call just created is removed. A failed stop or removal still throws, says so in error and
 log, and takes no further action; after a CLI timeout (SIGKILL of the CLI only) the daemon may still finish the
 stop or removal, so the container's state is unknown. Log line and error name the container and each missing limit
@@ -110,7 +110,7 @@ holds with or without one and is not reserved: the check and the version insert 
 publishing a fresh `appId` at once both deploy; the one holding version 1 is the owner, the other is refused later
 unless it holds `publish:write:<appId>` and no denial. `publish_rollback` on a fresh `appId` passes the same way and
 `rollbackTo` sets the pointer without a second check, so a version 1 another scope creates in between can be made
-live by a non-owner (#3108).
+live by a non-owner ([#3108](https://github.com/byte5ai/idaria/issues/3108)).
 *Source: ADR 0067.*
 
 ## Self-extension
