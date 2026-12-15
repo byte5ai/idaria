@@ -22,6 +22,7 @@ import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/conf
 import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { currentExecutionContext, recordUsage, type ModelExecutionContext } from '../packages/harness-usage-telemetry/src/index.js';
 import { runRoutineMigrations } from '../src/plugins/routines/migrator.js';
+import { withTransaction } from '../src/platform/transaction.js';
 import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
 import { RoutineRunner } from '../src/plugins/routines/routineRunner.js';
 import { RoutineRunsStore } from '../src/plugins/routines/routineRunsStore.js';
@@ -241,6 +242,45 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
     assert.equal(await triggerOf(routine.id), undefined, 'an expired trigger is deleted');
   });
 
+  it('a deadline cleared after the sweep read it does not pause the routine or end its trigger', async () => {
+    const routine = await create('Quartalsbericht');
+    const t = await waitFor(() => triggerOf(routine.id), 'the routine trigger');
+    clock = new Date(t.until.getTime() + 60_000);
+
+    // A resume commits between the sweep's read of the deadline and its
+    // expiry update: the row stays active and its deadline is cleared.
+    const racing = createRoutineTriggerScheduler({
+      service: () => wiring.service,
+      routines: () => ({
+        get: (id) => store.get(id),
+        setUntil: (id, until) => store.setUntil(id, until),
+        markExpired: (id, message, observedUntil) => store.markExpired(id, message, observedUntil),
+        markRenewalAsked: (id, at) => store.markRenewalAsked(id, at),
+        listActiveEndingBefore: async (before) => {
+          const rows = await store.listActiveEndingBefore(before);
+          await store.setUntil(routine.id, null);
+          return rows;
+        },
+      }),
+      resolveAgent: () => ({ ok: true, agent: { id: agentId, slug: 'erika' } }),
+      askOwner: async () => undefined,
+      limits: () => DEFAULT_TRIGGER_LIMITS,
+      now: () => clock,
+      log: () => undefined,
+    });
+    await racing.sweep();
+    const row = await store.get(routine.id);
+    assert.equal(row?.status, 'active', 'the resumed routine goes on');
+    assert.equal(row?.lastRunError ?? null, null);
+    assert.ok(await triggerOf(routine.id), 'its trigger is not ended');
+
+    // A deadline that is still the one the sweep read expires as before.
+    await store.setUntil(routine.id, t.until);
+    await scheduler.sweep();
+    assert.equal((await store.get(routine.id))?.status, 'paused');
+    assert.equal(await triggerOf(routine.id), undefined);
+  });
+
   it('an armed routine whose trigger ended gets it back on the next sweep', async () => {
     const routine = await create('Wochenplan');
     const t = await waitFor(() => triggerOf(routine.id), 'the routine trigger');
@@ -303,6 +343,16 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
     await store.bindAgentId(routine.id, agentId);
     await store.bindAgentId(routine.id, 'someone-else');
     assert.equal((await store.get(routine.id))?.agentId, agentId);
+
+    // Inside a step that rolls back, the pause is undone with it.
+    await assert.rejects(
+      withTransaction(pool, async (tx) => {
+        assert.deepEqual(await store.pauseForAgent(agentId, 'erika', 'paused', tx), [routine.id]);
+        throw new Error('the status change failed');
+      }),
+      /the status change failed/,
+    );
+    assert.equal((await store.get(routine.id))?.status, 'active');
 
     const paused = await store.pauseForAgent(agentId, 'erika', "paused: its agent 'Erika' was disabled");
     assert.deepEqual(paused, [routine.id]);

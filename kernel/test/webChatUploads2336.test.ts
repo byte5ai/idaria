@@ -19,6 +19,7 @@ import { ChatSessionStore, turnContext, turnMayCarryUploads, today } from '@idar
 import type { ChatAgent, ChatTurnInput, ChatTurnResult } from '@idaria/orchestrator';
 
 import { InMemoryAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import {
   attachmentsInfoBlock,
@@ -73,6 +74,8 @@ describe('#2336 — web-chat uploads', () => {
   let bindings: InMemoryAttachmentBindingStore;
   let ledger: InMemoryGeneratedObjectStore;
   let registry: ReturnType<typeof createGeneratedObjectsRegistry>;
+  /** ADR 0482 — what the step bound, so a rolled-back step takes it back. */
+  let bound: Map<string, Parameters<InMemoryAttachmentBindingStore['bindIfAbsent']>[1]>;
   let chats: ChatSessionStore;
   let turns: ChatTurnInput[];
   let nextId = 0;
@@ -100,7 +103,21 @@ describe('#2336 — web-chat uploads', () => {
       '/api',
       createChatUploadsRouter({
         store: () => objects,
-        bindings: { get: (k) => bindings.get(k), bindIfAbsent: (k, b) => bindings.bindIfAbsent(k, b) },
+        bindings: {
+          get: (k) => bindings.get(k),
+          bindIfAbsent: (k, b) => {
+            if (!bound.has(k)) bound.set(k, b);
+            return bindings.bindIfAbsent(k, b);
+          },
+        },
+        transaction: inMemoryTransaction(() => {
+          const before = new Map(bound);
+          return () => {
+            bound = before;
+            bindings = new InMemoryAttachmentBindingStore();
+            for (const [k, b] of before) void bindings.bindIfAbsent(k, b);
+          };
+        }),
         recordUpload: (key, owner) => registry.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner),
         uploadsOf: async (owner) =>
           (await registry.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId })).map((r) => r.storageKey),
@@ -137,6 +154,7 @@ describe('#2336 — web-chat uploads', () => {
   beforeEach(async () => {
     objects = new MemoryObjects();
     bindings = new InMemoryAttachmentBindingStore();
+    bound = new Map();
     ledger = new InMemoryGeneratedObjectStore();
     registry = createGeneratedObjectsRegistry({ store: () => ledger, currentTurn: () => undefined });
     registry.registerDeleter(WEB_CHAT_UPLOAD_PRODUCER, (key) => objects.delete(key));
@@ -313,6 +331,8 @@ describe('#2336 — web-chat uploads', () => {
     const res = await upload('anna', 'a.pdf');
     assert.equal(res.status, 500);
     assert.equal(objects.objects.size, 0);
+    // ADR 0482 — the binding row rolled back with the failed ledger row.
+    assert.equal(await bindings.get(webChatUploadKey(CHAT, '00000000-0000-4000-8000-000000000000', 'a.pdf')), undefined);
   });
 
   it('deleting the chat (ledger release) deletes the uploaded file', async () => {

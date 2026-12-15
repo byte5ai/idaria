@@ -406,6 +406,58 @@ describe('DraftStore', () => {
     assert.equal((await store.list('a@x', { scope: 'deleted' })).length, 0);
     assert.ok(await store.load('a@x', active.id));
   });
+  it('ADR 0482: updateWithAudit commits the draft write with its audit row', async () => {
+    const draft = await store.create('alice@example.com', 'Audited');
+    const updated = await store.updateWithAudit(
+      'alice@example.com',
+      draft.id,
+      { slots: { greeting: 'hi' } },
+      undefined,
+      (before, after) =>
+        before.slots['greeting'] === after.slots['greeting']
+          ? undefined
+          : { action: 'slot_edited', details: { slotKey: 'greeting' } },
+    );
+    assert.equal(updated?.slots['greeting'], 'hi');
+    const { events } = await store.listAudit('alice@example.com', draft.id);
+    assert.deepEqual(events.map((e) => e.action), ['slot_edited']);
+    assert.equal(
+      await store.updateWithAudit('alice@example.com', 'missing', { name: 'x' }, undefined, () => undefined),
+      null,
+    );
+  });
+
+  it('ADR 0482: a failed audit write rolls the draft update back', async () => {
+    const draft = await store.create('alice@example.com', 'Audited');
+    await assert.rejects(
+      () =>
+        store.updateWithAudit('alice@example.com', draft.id, { slots: { greeting: 'hi' } }, undefined, () => {
+          throw new Error('audit down');
+        }),
+      /audit down/,
+    );
+    const after = await store.load('alice@example.com', draft.id);
+    assert.deepEqual(after?.slots, {});
+    assert.equal((await store.listAudit('alice@example.com', draft.id)).events.length, 0);
+  });
+
+  it('ADR 0482: createWith creates and fills a draft in one transaction', async () => {
+    const created = await store.createWith('alice@example.com', 'Clone', { slots: { a: '1' }, codegenModel: 'haiku' });
+    assert.equal(created?.slots['a'], '1');
+    assert.equal(created?.codegenModel, 'haiku');
+    await assert.rejects(
+      () =>
+        store.createWith('alice@example.com', 'Broken', {
+          spec: { cyclic: undefined } as never,
+          slots: { a: '1' },
+          // A non-serialisable value makes the fill throw after the insert.
+          transcript: [{ toJSON: () => { throw new Error('fill failed'); } }] as never,
+        }),
+      /fill failed/,
+    );
+    const names = (await store.list('alice@example.com')).map((d) => d.name);
+    assert.deepEqual(names, ['Clone']);
+  });
 });
 
 describe('DraftStore v1 → v4 migration (2026-05-18)', () => {

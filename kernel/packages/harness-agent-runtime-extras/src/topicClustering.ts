@@ -345,12 +345,23 @@ export function createTopicClusteringService(
     const { partitions, ownerless } = partitionByOwners(items);
     const components = partitions.map((p) => connectedComponents(p, threshold));
 
-    // 4. Wipe + rebuild.
-    const topicsDeleted = await deps.kg.deleteAllTopics();
-    let topicsCreated = 0;
+    // 4. Name every cluster first (model calls), then 5. wipe + rebuild in
+    // one short run of writes (ADR 0482: no model call between the writes).
+    // Before, the old topics were deleted first and the page showed none
+    // for as long as the naming took; a failed naming run now leaves the old
+    // topics in place. The KnowledgeGraph contract has no single "replace
+    // all topics" call, so the delete and the creates are still separate
+    // graph transactions.
     let unclusteredMemories = ownerless;
     let haikuCalls = 0;
     let clusterIndex = 0;
+    const planned: Array<{
+      g: number;
+      name: string;
+      description: string;
+      namingSource: TopicNamingSource;
+      memberMkIds: string[];
+    }> = [];
 
     for (const groups of components) {
       const eligibleGroups = groups
@@ -371,19 +382,31 @@ export function createTopicClusteringService(
         const summaries = group.map((item) => String(item.mk.props['summary'] ?? ''));
         const naming = await nameCluster(summaries, g, run);
         if (naming.source === 'haiku') haikuCalls++;
-        try {
-          await deps.kg.createTopic({
-            name: naming.name,
-            description: naming.description,
-            namingSource: naming.source,
-            memberMkIds: group.map((item) => item.mk.id),
-          });
-          topicsCreated++;
-        } catch (err) {
-          log(
-            `[topic-clustering] createTopic failed for group ${String(g)}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+        planned.push({
+          g,
+          name: naming.name,
+          description: naming.description,
+          namingSource: naming.source,
+          memberMkIds: group.map((item) => item.mk.id),
+        });
+      }
+    }
+
+    const topicsDeleted = await deps.kg.deleteAllTopics();
+    let topicsCreated = 0;
+    for (const topic of planned) {
+      try {
+        await deps.kg.createTopic({
+          name: topic.name,
+          description: topic.description,
+          namingSource: topic.namingSource,
+          memberMkIds: topic.memberMkIds,
+        });
+        topicsCreated++;
+      } catch (err) {
+        log(
+          `[topic-clustering] createTopic failed for group ${String(topic.g)}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
 

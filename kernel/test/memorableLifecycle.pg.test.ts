@@ -339,4 +339,57 @@ describe('ADR-0190 memorable lifecycle (real PG)', { skip: !pool }, () => {
     assert.equal(props?.['resolved_by'], OWNER);
     assert.equal((await propsOf(pool, other.id))?.['status'], 'open');
   });
+
+  it('overlapping excerpt pairs resolved at once serialize: each succeeds or finds its pair closed', async () => {
+    const kg = await ready;
+    assert.ok(kg && pool);
+    const actor = { actorIdariaUserId: OWNER };
+    // Three excerpts in three entries, every two of them a pair. Each
+    // resolution discards a different excerpt, and each deletion closes the
+    // pair another resolution selected. The interleaving is a race, so the
+    // round is repeated.
+    for (let round = 0; round < 12; round += 1) {
+      await clean(pool);
+      const excerpts: string[] = [];
+      for (const text of ['Ibis has 64 GB', 'Ibis has 64GB of RAM', 'Ibis: 64 GB RAM']) {
+        const created = await kg.createMemorableKnowledge({
+          kind: 'reference',
+          summary: text,
+          createdBy: `web:${OWNER}`,
+          involvedIdariaUserIds: [OWNER],
+          aclOwners: [OWNER],
+          palaiaExcerpts: { texts: [text], source: 'hint' },
+        });
+        const [excerpt] = await kg.listExcerptsForMemory(created.memorableKnowledgeNodeId);
+        assert.ok(excerpt);
+        excerpts.push(excerpt.id);
+      }
+      const [a, b, c] = excerpts as [string, string, string];
+      const resolutions: { id: string; resolution: 'keep_a' | 'keep_b' }[] = [];
+      for (const [first, second, loser] of [[a, b, b], [b, c, c], [a, c, a]] as const) {
+        const pair = await kg.createExcerptMergeCandidate({
+          excerptAExternalId: first,
+          excerptBExternalId: second,
+          cosineSim: 0.98,
+        });
+        assert.ok(pair);
+        resolutions.push({ id: pair.id, resolution: pair.duplicateExcerptOf[1] === loser ? 'keep_a' : 'keep_b' });
+      }
+      const settled: PromiseSettledResult<unknown>[] = await Promise.allSettled(
+        resolutions.map((r) => kg.resolveExcerptMergeCandidate(r.id, r.resolution, actor)),
+      );
+      const refused = settled
+        .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+        .map((r) => (r.reason as { code?: string }).code ?? String(r.reason));
+      assert.deepEqual(
+        refused.filter((code) => code !== 'already_resolved'),
+        [],
+        `round ${String(round)}: a resolution failed with something other than the conflict`,
+      );
+      assert.ok(settled.some((r) => r.status === 'fulfilled'), 'at least one resolution goes through');
+      for (const r of resolutions) {
+        assert.notEqual((await propsOf(pool, r.id))?.['status'], 'open', 'no pair is left open');
+      }
+    }
+  });
 });

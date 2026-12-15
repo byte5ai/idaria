@@ -48,6 +48,7 @@ function decodeSegment(segment: string): string {
 }
 import { splitExpectedRevision } from './adminAgents.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 
 export interface AdminAgentTeamsRouterOptions {
   readonly getConfigStore: () =>
@@ -59,7 +60,13 @@ export interface AdminAgentTeamsRouterOptions {
     'listEdges' | 'membersOf' | 'leadsOf' | 'addMember' | 'removeMember' | 'invitesOfLead'
   >;
   readonly consultationStore: Pick<ConsultationStore, 'getSwitches' | 'getGrant'>;
-  readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
+  /** `tx` = the step the audit row commits with (ADR 0482); a failure must throw. */
+  readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /**
+   * ADR 0482 (AUT-114) — the edge, the lead's `team` revision and the audit
+   * rows commit together. Absent (no database seam) = one after the other.
+   */
+  readonly transaction?: RunInTransaction;
   /** ADR-0366 — the instance default agent, for which a team consultation does not apply. */
   readonly instanceDefaultSlug?: () => string | undefined;
   /**
@@ -143,16 +150,13 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
       console.error('[admin-agent-teams] onTeamChanged failed:', err instanceof Error ? err.message : err);
     }
   };
-  const recordAudit = async (entry: AuditEntryInput): Promise<void> => {
-    try {
-      if (options.recordAudit) await options.recordAudit(entry);
-      else console.warn(`[security-audit] ${entry.action} ${entry.target}`);
-    } catch (err) {
-      console.error(
-        `[security-audit] ${entry.action} ${entry.target} could not be recorded:`,
-        err instanceof Error ? err.message : String(err),
-      );
-    }
+  /** ADR 0482 — one step; the stores join through `tx`. */
+  const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
+    options.transaction ? options.transaction(work) : work(undefined);
+  /** ADR 0482 — the audit row of a team change, inside its step: never swallowed. */
+  const auditInStep = async (entry: AuditEntryInput, tx: Transaction | undefined): Promise<void> => {
+    if (options.recordAudit) await options.recordAudit(entry, tx);
+    else console.warn(`[security-audit] ${entry.action} ${entry.target}`);
   };
 
   function fail(res: Response, err: unknown): void {
@@ -403,31 +407,37 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
       // #2515 (ADR-0277) — the revision is claimed inside the store's
       // transaction, after its own check: a concurrent writer that makes that
       // check fail (or adds the edge first) leaves the revision where it was.
-      const added = await options.teamStore.addMember(lead.id, member.id, admin, {
-        claimTeamRevision: { expected },
+      // ADR 0482 — that transaction is this step: the audit rows join it.
+      const added = await step(async (tx) => {
+        const result = await options.teamStore.addMember(lead.id, member.id, admin, {
+          claimTeamRevision: { expected },
+        }, tx);
+        // A store that inserted without claiming would move no revision for a change.
+        if (result.created && result.revision === undefined) {
+          throw new Error('agent team store: an inserted member must claim the team revision');
+        }
+        if (result.created) {
+          if (gate.audit) await auditInStep(gate.audit, tx);
+          // Audited on both agents, like a consultation grant.
+          for (const slug of [lead.slug, member.slug]) {
+            await auditInStep({
+              actor,
+              action: 'agent.team_change',
+              target: `agent:${slug}`,
+              before: null,
+              after: { lead: lead.slug, member: member.slug },
+            }, tx);
+          }
+        }
+        return result;
       });
-      // A store that inserted without claiming would move no revision for a change.
-      if (added.created && added.revision === undefined) {
-        throw new Error('agent team store: an inserted member must claim the team revision');
-      }
       const revision = added.revision ?? (await store.configRevisions(lead.id)).team;
       if (added.created) {
-        if (gate.audit) await recordAudit(gate.audit);
         await teamChanged();
         // In the background; bringing a bot into a room asks the platform.
         void options.teamCoupling?.memberJoinedTeam(lead.id, member.id).catch((err: unknown) => {
           console.error('[admin-agent-teams] could not bring a new member into the rooms of its lead:', err instanceof Error ? err.message : err);
         });
-        // Audited on both agents, like a consultation grant.
-        for (const slug of [lead.slug, member.slug]) {
-          await recordAudit({
-            actor,
-            action: 'agent.team_change',
-            target: `agent:${slug}`,
-            before: null,
-            after: { lead: lead.slug, member: member.slug },
-          });
-        }
       }
       res.json({
         ok: true,
@@ -460,24 +470,30 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const revision = await store.claimConfigRevision(lead.id, 'team', expected);
-      const removed = await options.teamStore.removeMember(lead.id, member.id);
+      // ADR 0482 — the revision, the edge and both audit rows: one step.
+      const actor = auditActorFromRequest(req);
+      const { revision, removed } = await step(async (tx) => {
+        const claimed = await store.claimConfigRevision(lead.id, 'team', expected, tx);
+        const edge = await options.teamStore.removeMember(lead.id, member.id, tx);
+        if (edge) {
+          for (const slug of [lead.slug, member.slug]) {
+            await auditInStep({
+              actor,
+              action: 'agent.team_change',
+              target: `agent:${slug}`,
+              before: { lead: lead.slug, member: member.slug },
+              after: null,
+            }, tx);
+          }
+        }
+        return { revision: claimed, removed: edge };
+      });
       if (removed) {
         await teamChanged();
         // In the background; taking a bot out of a room asks the platform.
         void options.teamCoupling?.memberLeftTeam(lead.id, member.id).catch((err: unknown) => {
           console.error('[admin-agent-teams] could not end the coupled rooms of a member:', err instanceof Error ? err.message : err);
         });
-        const actor = auditActorFromRequest(req);
-        for (const slug of [lead.slug, member.slug]) {
-          await recordAudit({
-            actor,
-            action: 'agent.team_change',
-            target: `agent:${slug}`,
-            before: { lead: lead.slug, member: member.slug },
-            after: null,
-          });
-        }
       }
       res.json({ ok: true, revision });
     } catch (err) {

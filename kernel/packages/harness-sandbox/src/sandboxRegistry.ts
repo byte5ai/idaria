@@ -1,4 +1,5 @@
 import type { AgentComputerProfile } from './agentComputerProfile.js';
+import type { StepTransaction } from './transaction.js';
 
 /**
  * Issue #576 P3 — the durable bookkeeping a `SandboxBackend` does not give
@@ -32,17 +33,22 @@ export interface SandboxRegistryUpsertInput {
   readonly profile: AgentComputerProfile;
   readonly roLayerHash?: string;
   readonly now: Date;
+  /** When a first insert puts back a row that existed before: its original
+   *  creation time. Ignored on an update. */
+  readonly createdAt?: Date;
 }
 
 export interface SandboxRegistry {
   get(scopeKey: string): Promise<SandboxRegistryEntry | undefined>;
   /** Insert-or-update. `createdAt` is preserved on an update (only set on
-   *  first insert); `lastUsedAt` is always set to `input.now`. */
-  upsert(input: SandboxRegistryUpsertInput): Promise<SandboxRegistryEntry>;
+   *  first insert); `lastUsedAt` is always set to `input.now`. Handed a
+   *  kernel step's `tx` (ADR 0482), the write commits with it. */
+  upsert(input: SandboxRegistryUpsertInput, tx?: StepTransaction): Promise<SandboxRegistryEntry>;
   /** Bump `lastUsedAt` without touching anything else. No-ops (does not
    *  throw) when the scope is not registered. */
   touch(scopeKey: string, now: Date): Promise<void>;
-  delete(scopeKey: string): Promise<void>;
+  /** Handed a kernel step's `tx` (ADR 0482), the delete commits with it. */
+  delete(scopeKey: string, tx?: StepTransaction): Promise<void>;
   /** Every registered entry. Used by the reaper — expected to be called
    *  infrequently (a periodic sweep), not per tool dispatch. */
   listAll(): Promise<readonly SandboxRegistryEntry[]>;
@@ -69,7 +75,7 @@ export class InMemorySandboxRegistry implements SandboxRegistry {
       sandboxRef: input.sandboxRef,
       profile: input.profile,
       ...(input.roLayerHash !== undefined ? { roLayerHash: input.roLayerHash } : {}),
-      createdAt: existing?.createdAt ?? input.now,
+      createdAt: existing?.createdAt ?? input.createdAt ?? input.now,
       lastUsedAt: input.now,
     };
     this.entries.set(input.scopeKey, entry);

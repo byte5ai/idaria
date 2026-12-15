@@ -4,12 +4,17 @@
  * flow audit. Implements the agent runtime's `DiscretionPort`.
  *
  * Declarations are read on every tool call, so they are served from a
- * snapshot refreshed every few seconds and after every administrator write; a
- * failing refresh keeps the last snapshot. The audit is fire-and-forget and
- * never receives content: label ids and violation codes only.
+ * snapshot refreshed every few seconds and after every administrator write. A
+ * failing periodic refresh keeps the last snapshot; a failing refresh after a
+ * write makes the written integration count as not loaded (fail closed) until
+ * a read succeeds. A read that began before a committed change never publishes
+ * over it. The audit is fire-and-forget and never receives content: label ids
+ * and violation codes only.
  */
 
 import type { Pool } from 'pg';
+
+import type { Transaction } from '../platform/transaction.js';
 
 import {
   EVERYONE,
@@ -32,6 +37,11 @@ import { declaredToolEffect, type DeclaredToolEffect } from '../plugins/toolSide
 
 const SNAPSHOT_TTL_MS = 10_000;
 const MAX_IDS_PER_LOOKUP = 500;
+/** Reads a post-commit refresh makes while later changes keep overtaking it. */
+const MAX_REFRESH_READS = 3;
+
+/** `superseded`: the read succeeded, but a change committed after it began. */
+type RefreshOutcome = 'published' | 'failed' | 'superseded';
 
 /**
  * What every integration counts as while the declarations were never read
@@ -100,7 +110,11 @@ export class DiscretionStore implements DiscretionPort {
   private snapshot = new Map<string, IntegrationDeclaration>();
   private snapshotAt = 0;
   private loaded = false;
-  private refreshing: Promise<void> | undefined;
+  private refreshing: Promise<unknown> | undefined;
+  /** Counts the committed changes that began their post-commit refresh. */
+  private changeGeneration = 0;
+  /** The change generation the published snapshot's read began at. */
+  private publishedGeneration = 0;
 
   constructor(
     private readonly poolRef: Pool | (() => Pool | undefined),
@@ -133,16 +147,28 @@ export class DiscretionStore implements DiscretionPort {
     return typeof this.poolRef === 'function' ? this.poolRef() : this.poolRef;
   }
 
-  private async refresh(): Promise<void> {
+  /**
+   * Reads the table and publishes it as the snapshot, unless a committed
+   * change began its refresh while the read was pending: such a read may
+   * predate the change, so publishing it would put back the declaration the
+   * change replaced, or lift the not-loaded marker of a change that could not
+   * be re-read.
+   */
+  private async refresh(): Promise<RefreshOutcome> {
     const pool = this.pool;
-    if (!pool) return;
+    if (!pool) return 'failed';
+    const generation = this.changeGeneration;
     try {
       const rows = await this.listReaderships();
+      if (generation !== this.changeGeneration) return 'superseded';
       this.snapshot = new Map(rows.map((r) => [r.integration, r.declaration]));
       this.snapshotAt = Date.now();
       this.loaded = true;
+      this.publishedGeneration = generation;
+      return 'published';
     } catch (err) {
       this.log(`[discretion] declaration refresh failed, keeping the last snapshot: ${String(err)}`);
+      return 'failed';
     }
   }
 
@@ -261,10 +287,33 @@ export class DiscretionStore implements DiscretionPort {
 
   // ── administrator API ──────────────────────────────────────────────────────
 
-  async listReaderships(): Promise<IntegrationReadershipRow[]> {
+  /**
+   * The integration's row, for the `before` of a change. Inside a step the
+   * integration's key is locked first, until the step ends: a concurrent
+   * change of the same integration waits here and then reads what this step
+   * committed. A lock on the key rather than the row, because a first
+   * declaration has no row yet; transaction-scoped (safe behind a
+   * transaction pooler).
+   */
+  async readershipForChange(integration: string, tx?: Transaction): Promise<IntegrationReadershipRow | undefined> {
+    const pool = this.pool;
+    if (!pool) return undefined;
+    if (tx) {
+      await tx.db.query("SELECT pg_advisory_xact_lock(hashtextextended('integration-readership:' || $1, 0))", [
+        integration,
+      ]);
+    }
+    const { rows } = await (tx?.db ?? pool).query<ReadershipDbRow>(
+      'SELECT * FROM integration_readerships WHERE integration = $1',
+      [integration],
+    );
+    return rows[0] ? mapReadership(rows[0]) : undefined;
+  }
+
+  async listReaderships(tx?: Transaction): Promise<IntegrationReadershipRow[]> {
     const pool = this.pool;
     if (!pool) return [];
-    const { rows } = await pool.query<ReadershipDbRow>(
+    const { rows } = await (tx?.db ?? pool).query<ReadershipDbRow>(
       'SELECT * FROM integration_readerships ORDER BY integration',
     );
     return rows.map(mapReadership);
@@ -274,10 +323,11 @@ export class DiscretionStore implements DiscretionPort {
     integration: string,
     input: IntegrationReadershipInput,
     actor: string,
+    tx?: Transaction,
   ): Promise<IntegrationReadershipRow> {
     const pool = this.pool;
     if (!pool) throw new Error('discretion store: no database');
-    const { rows } = await pool.query<ReadershipDbRow>(
+    const { rows } = await (tx?.db ?? pool).query<ReadershipDbRow>(
       `INSERT INTO integration_readerships
          (integration, sensitivity, readers, accepts_systems, accepts_classifications, updated_by)
        VALUES ($1, $2, $3::jsonb, $4, $5, $6)
@@ -298,17 +348,52 @@ export class DiscretionStore implements DiscretionPort {
         actor,
       ],
     );
-    await this.refresh();
+    if (!tx) await this.refreshReaderships(integration);
     return mapReadership(rows[0] as ReadershipDbRow);
   }
 
-  async deleteReadership(integration: string): Promise<boolean> {
+  async deleteReadership(integration: string, tx?: Transaction): Promise<boolean> {
     const pool = this.pool;
     if (!pool) return false;
-    const { rowCount } = await pool.query('DELETE FROM integration_readerships WHERE integration = $1', [
+    const { rowCount } = await (tx?.db ?? pool).query('DELETE FROM integration_readerships WHERE integration = $1', [
       integration,
     ]);
-    await this.refresh();
+    if (!tx) await this.refreshReaderships(integration);
     return (rowCount ?? 0) > 0;
+  }
+
+  /**
+   * ADR 0482 — the snapshot reads the table, so a readership written inside
+   * a step (`tx` handed to upsert/delete) is not refreshed there: the caller
+   * awaits this once the step has committed, before it answers, so no turn
+   * after the answer reads the old readership. Without `tx` the write
+   * refreshes itself.
+   *
+   * Returns whether the snapshot holds the committed change. When no read
+   * that began after the change succeeded, the change of `integration` is
+   * not in the snapshot: that integration then counts as not loaded
+   * (restricted, readable by nobody, accepting nothing) instead of by its
+   * old declaration, and the next `declarationOf` waits for a fresh read.
+   *
+   * The call starts a new change generation, which keeps every read still
+   * pending from publishing. A later change does the same to this call's
+   * read, so it reads again, a bounded number of times.
+   */
+  async refreshReaderships(integration?: string): Promise<boolean> {
+    const change = ++this.changeGeneration;
+    for (let read = 0; read < MAX_REFRESH_READS; read += 1) {
+      const outcome = await this.refresh();
+      if (outcome === 'published') return true;
+      if (outcome === 'failed') break;
+    }
+    // A later change's read began after this change committed, so its
+    // snapshot holds this change as well.
+    if (this.publishedGeneration >= change) return true;
+    if (integration !== undefined) {
+      this.snapshot.set(integration, NOT_LOADED);
+      this.snapshotAt = 0;
+      this.log(`[discretion] ${integration} counts as not loaded until its declaration can be read again`);
+    }
+    return false;
   }
 }

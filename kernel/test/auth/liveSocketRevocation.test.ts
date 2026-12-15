@@ -20,6 +20,7 @@ import type { UpdateUserInput, UserRecord, UserStore } from '../../src/auth/user
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import { WebSocketRegistry } from '../../src/channels/webSocketRegistry.js';
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
+import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { requestIdentity } from '../_helpers/requestIdentity.js';
@@ -179,6 +180,7 @@ async function start(): Promise<Harness> {
     createAdminUsersRouter({
       userStore,
       audit: { record: async () => undefined } as unknown as AdminAuditLog,
+      transaction: inMemoryTransaction(),
       sessions,
     }),
   );

@@ -11,6 +11,7 @@ import type { ChatAgentWrapIntrospection } from '../platform/chatAgentWrapRegist
 import type { PromptContributionRegistry } from '../platform/promptContributionRegistry.js';
 import type { PluginStatusRegistry } from '../platform/pluginStatusRegistry.js';
 import type { ServiceRegistry } from '../platform/serviceRegistry.js';
+import type { RunInTransaction } from '../platform/transaction.js';
 import type { TurnHookRegistry } from '../platform/turnHookRegistry.js';
 import { isAuditMode } from '../platform/httpAccessor.js';
 import {
@@ -125,6 +126,8 @@ interface RuntimeDeps {
   onGrantsWritten?: (agentId: string) => Promise<void>;
   /** #1860 — did the last reactivation of `agentId` wait for a restart? */
   restartPending?: (agentId: string) => boolean;
+  /** See `GrantRouteDeps.uninstalling`. */
+  uninstalling?: (agentId: string) => boolean;
   /** Live-plugin tool invoker for dynamic setup-field options (post-install).
    *  Optional so existing test wiring keeps compiling — the setup-options
    *  endpoint 503s when absent, and PATCH /config falls back to opaque-id
@@ -159,6 +162,8 @@ interface RuntimeDeps {
   tearDownPluginSandbox?: PluginSandboxTeardown;
   /** #1347 — consent changes land in the admin audit trail. */
   audit?: Pick<AdminAuditLog, 'record'>;
+  /** ADR 0482 — see `GrantRouteDeps.transaction`. */
+  transaction?: RunInTransaction;
   /** #1453 — the plugins' pushed `ctx.status`, so `GET /installed` can report
    *  a refused credential next to the registry's own view. Without it the
    *  endpoint answers `action_status: null` for everything, which is what it
@@ -689,8 +694,9 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       return;
     }
     // Everything past this point — the "consent cannot exceed the declaration"
-    // gate, the syntactic re-check, the narrow-before-widen write order, the
-    // resync on failure — is `commitGrants`. This route only translates the old
+    // gate, the syntactic re-check, the one transaction for the rows and their
+    // audit row (ADR 0482), the registry update after the commit — is
+    // `commitGrants`. This route only translates the old
     // body in and the old body out.
     //
     // The RESPONSE shape stays `{ id, paths }`, because that is what this route

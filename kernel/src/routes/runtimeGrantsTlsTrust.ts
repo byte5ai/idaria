@@ -194,6 +194,44 @@ export async function writeTlsTrust(
   );
 }
 
+/**
+ * ADR 0482 — put back the TLS trust a failed consent step had already written.
+ * The trust lives in the installed-registry file, outside the step's
+ * transaction, so it is written before the step and undone here when the step
+ * rolls back; no activation applied it in between (`holdTlsTrust`). Only `http_tls_trust` is restored; the rest of the entry stays
+ * as it is now. `prior` is the entry the write was made on: when the plugin
+ * was uninstalled and installed again meanwhile, the entry under this id is a
+ * different installation and gets none of the earlier one's trust. Never
+ * throws: a failure is logged, loud, because the trust then stands without
+ * its audit row.
+ */
+export async function restoreTlsTrust(
+  deps: Pick<TlsTrustDeps, 'installedRegistry'>,
+  id: string,
+  prior: { readonly installed_at: string; readonly http_tls_trust?: StoredTlsTrustEntry[] } | undefined,
+): Promise<void> {
+  try {
+    const current = deps.installedRegistry.get(id);
+    if (!current || !prior) return;
+    if (current.installed_at !== prior.installed_at) {
+      console.warn(
+        `[grants] '${id}' was installed again while a consent change was failing; its TLS trust is left as the new installation has it`,
+      );
+      return;
+    }
+    const { http_tls_trust: _written, ...rest } = current;
+    const previous = prior.http_tls_trust;
+    await deps.installedRegistry.register(
+      previous === undefined ? rest : { ...rest, http_tls_trust: previous },
+    );
+  } catch (err) {
+    console.error(
+      `[grants] could not undo the TLS trust of '${id}' after the consent change failed — it stands without an audit row:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
+
 /** Hosts and fingerprints of a registry entry's TLS trust, sorted by host. */
 export function tlsTrustSnapshotOf(
   entry: { readonly http_tls_trust?: unknown } | undefined,

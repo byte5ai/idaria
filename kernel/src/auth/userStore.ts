@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 
 import { auditInsertStatement, type AuditEntryInput } from './adminAuditLog.js';
 import { SETUP_TOKEN_SETTING_KEY } from './setupToken.js';
+import type { Transaction } from '../platform/transaction.js';
 
 /**
  * Thin Postgres-backed CRUD over the `users` table introduced by
@@ -229,6 +230,12 @@ export class UserStore {
     };
   }
 
+  /** Tell the listeners now, or after the commit when the write is part of `tx`. */
+  private notifyChangeOf(tx: Transaction | undefined): void {
+    if (tx) tx.afterCommit(() => { this.notifyChange(); });
+    else this.notifyChange();
+  }
+
   private notifyChange(): void {
     for (const listener of this.changeListeners) {
       try {
@@ -259,8 +266,9 @@ export class UserStore {
     return Number.parseInt(res.rows[0]?.count ?? '0', 10);
   }
 
-  async findById(id: string): Promise<UserRecord | null> {
-    const res = await this.pool.query<UserRow>(
+  /** Handed a step's `tx`, the read runs on its client instead of a second one from the pool. */
+  async findById(id: string, tx?: Transaction): Promise<UserRecord | null> {
+    const res = await (tx?.db ?? this.pool).query<UserRow>(
       'SELECT * FROM users WHERE id = $1 LIMIT 1',
       [id],
     );
@@ -341,9 +349,11 @@ export class UserStore {
    * Plain INSERT for the admin-UI user CRUD, where an administrator already
    * exists. NOT for the first principal of an install — that is
    * `createFirstAdmin`, whose emptiness check and INSERT are one atomic step.
+   * Handed the step's `tx`, the row commits with the rest of the step and the
+   * change listeners hear of it after the commit (ADR 0482).
    */
-  async create(input: CreateUserInput): Promise<UserRecord> {
-    const res = await this.pool.query<UserRow>(INSERT_USER_SQL, [
+  async create(input: CreateUserInput, tx?: Transaction): Promise<UserRecord> {
+    const res = await (tx?.db ?? this.pool).query<UserRow>(INSERT_USER_SQL, [
       input.email,
       input.provider,
       input.providerUserId,
@@ -353,7 +363,7 @@ export class UserStore {
     ]);
     const row = res.rows[0];
     if (!row) throw new Error('users INSERT returned no row');
-    this.notifyChange();
+    this.notifyChangeOf(tx);
     return rowToRecord(row);
   }
 
@@ -476,7 +486,8 @@ export class UserStore {
     return rowToRecord(row);
   }
 
-  async update(id: string, patch: UpdateUserInput): Promise<UserRecord | null> {
+  /** Handed the step's `tx`, see `create`. */
+  async update(id: string, patch: UpdateUserInput, tx?: Transaction): Promise<UserRecord | null> {
     // Hand-rolled SET-clause builder so we only update fields that were
     // explicitly passed (preserves NULL semantics for last_login_at etc.).
     const sets: string[] = [];
@@ -506,16 +517,16 @@ export class UserStore {
       sets.push('session_version = session_version + 1');
     }
     if (sets.length === 0) {
-      return this.findById(id);
+      return this.findById(id, tx);
     }
     values.push(id);
-    const res = await this.pool.query<UserRow>(
+    const res = await (tx?.db ?? this.pool).query<UserRow>(
       `UPDATE users SET ${sets.join(', ')} WHERE id = $${i} RETURNING *`,
       values,
     );
     const row = res.rows[0];
     if (row && (patch.displayName !== undefined || patch.status !== undefined)) {
-      this.notifyChange();
+      this.notifyChangeOf(tx);
     }
     return row ? rowToRecord(row) : null;
   }
@@ -569,10 +580,11 @@ export class UserStore {
     );
   }
 
-  async deleteById(id: string): Promise<boolean> {
-    const res = await this.pool.query('DELETE FROM users WHERE id = $1', [id]);
+  /** Handed the step's `tx`, see `create`. */
+  async deleteById(id: string, tx?: Transaction): Promise<boolean> {
+    const res = await (tx?.db ?? this.pool).query('DELETE FROM users WHERE id = $1', [id]);
     const removed = (res.rowCount ?? 0) > 0;
-    if (removed) this.notifyChange();
+    if (removed) this.notifyChangeOf(tx);
     return removed;
   }
 }

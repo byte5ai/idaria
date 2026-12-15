@@ -27,6 +27,8 @@ import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { runStep } from '../platform/optionalTransaction.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { DirectMessageGrantStore } from '../channels/adminDirectSend/grantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
@@ -67,7 +69,7 @@ import { checkMcpServerSetting, UUID_RE, type McpServerSettingSource } from './m
 import type { PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 
 export interface AgentPluginBindingStore {
-  deleteAgentPluginsForPlugin(pluginId: string): Promise<number>;
+  deleteAgentPluginsForPlugin(pluginId: string, tx?: Transaction): Promise<number>;
 }
 
 /**
@@ -177,11 +179,21 @@ export interface InstallServiceDeps {
   accessScopeGrantStore?: AccessScopeGrantStore;
   /** ADR 0424 — where a removed binding is recorded (late-bound). */
   audit?: () => Pick<AdminAuditLog, 'record'> | undefined;
+  /** ADR 0482 — the clean-up rows of a fresh install, and the purge rows of
+   *  an uninstall with their audit rows, each commit as one step. Late-bound
+   *  like the stores (the pool is published after plugins activate);
+   *  `undefined` (no database): the writes run as before. */
+  transaction?: () => RunInTransaction | undefined;
   /** ADR-0420 — removed at uninstall and before a fresh install. */
   directMessageGrantStore?: DirectMessageGrantStore;
   /** #2522 — removes the plugin's own sandbox (`plugin:<id>`, ADR-0407) on a
    *  real uninstall. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
+  /** Whether a consent change of the plugin is being applied right now. An
+   *  uninstall is refused meanwhile: its grant purge commits before the
+   *  plugin is gone, and a consent step that commits after it would leave a
+   *  grant behind the uninstall. */
+  consentInFlight?: (agentId: string) => boolean;
   /** #2574 (ADR 0425, D4) — whether an earlier installation of the plugin
    *  left SQL data. Marks a missing SQL grant in `activation_state` with
    *  `existing_data: true`, so the grant is known to need `adopt_existing_data`. */
@@ -612,16 +624,21 @@ export class InstallService {
     let hookError: ActivationFailure | undefined;
 
     try {
-      // ADR-0407 — a fresh install starts with no kernel-capability grant,
-      // whatever an earlier install under this id left behind (a purge at
-      // uninstall is best effort). Strict: a failure fails the install.
-      await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
-      // ADR 0424 — nor with bindings of an earlier install under this id.
-      if (this.deps.accessScopeGrantStore) {
-        await cleanUpBindings(this.deps.accessScopeGrantStore, job.plugin_id, [], 'install', this.deps.audit?.());
-      }
-      // ADR-0420 — and with no direct-message grant either.
-      await this.deps.directMessageGrantStore?.revoke(job.plugin_id);
+      // ADR 0482 — the clean-up rows and the `access_scope.revoke` row of
+      // the kernel commit together, before anything outside Postgres is
+      // touched: a failure fails the install with nothing changed.
+      await runStep(this.deps.transaction?.(), async (tx) => {
+        // ADR-0407 — a fresh install starts with no kernel-capability grant,
+        // whatever an earlier install under this id left behind. Strict: a
+        // failure fails the install.
+        await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, [], tx);
+        // ADR 0424 — nor with bindings of an earlier install under this id.
+        if (this.deps.accessScopeGrantStore) {
+          await cleanUpBindings(this.deps.accessScopeGrantStore, job.plugin_id, [], 'install', this.deps.audit?.(), tx);
+        }
+        // ADR-0420 — and with no direct-message grant either.
+        await this.deps.directMessageGrantStore?.revoke(job.plugin_id, tx);
+      });
       // #2522 — and with no sandbox of an earlier install under this id.
       await this.deps.tearDownPluginSandbox?.(job.plugin_id, 'install');
       if (Object.keys(secrets).length > 0) {
@@ -984,6 +1001,12 @@ export class InstallService {
    * installed and no uninstall of it is running. The runtimes ask right before
    * they start one, so a restart an uninstall overtook stays down.
    */
+  /** Whether an uninstall of the plugin is running: its grants are purged
+   *  or about to be, the registry entry is still there. */
+  isUninstalling(agentId: string): boolean {
+    return this.uninstalling.has(agentId);
+  }
+
   mayActivate(agentId: string): boolean {
     return this.deps.registry.has(agentId) && !this.uninstalling.has(agentId);
   }
@@ -1053,7 +1076,16 @@ export class InstallService {
     return this.deps.registry.get(agentId)?.status;
   }
 
-  async uninstall(agentId: string): Promise<void> {
+  /**
+   * `recordInStep` — rows the caller writes with the purge (the route's
+   * `plugin.uninstall` audit row): they commit in the same step as the
+   * plugin's grants and bindings (ADR 0482), and a failure leaves all of it
+   * in place.
+   */
+  async uninstall(
+    agentId: string,
+    recordInStep?: (tx: Transaction | undefined) => Promise<void>,
+  ): Promise<void> {
     if (!this.deps.registry.has(agentId)) {
       throw new InstallError(
         'install.not_installed',
@@ -1103,6 +1135,16 @@ export class InstallService {
       }
     }
 
+    // Checked in the same tick that sets the `uninstalling` mark below, which
+    // in turn refuses a new consent change: neither can slip past the other.
+    if (!this.uninstalling.has(agentId) && this.deps.consentInFlight?.(agentId)) {
+      throw new InstallError(
+        'install.consent_in_flight',
+        `cannot uninstall '${agentId}' while a consent change for it is being applied — try again`,
+        409,
+      );
+    }
+
     // Remove from all open jobs so the re-install path is clean. Jobs that
     // already reached a terminal INSTALLED state are kept, so a client still
     // polling one keeps getting its final answer instead of a 404.
@@ -1119,7 +1161,7 @@ export class InstallService {
 
     const running = this.uninstalling.get(agentId);
     if (running) return running;
-    const removal = this.removeInstalled(agentId).finally(() => {
+    const removal = this.removeInstalled(agentId, recordInStep).finally(() => {
       // Once the entry is gone `registry.has` refuses on its own, and a
       // reinstall must be able to activate. A failed removal lifts it too.
       this.uninstalling.delete(agentId);
@@ -1142,12 +1184,46 @@ export class InstallService {
     }
   }
 
-  /** Stop the plugin, drop what belongs to it, remove the registry entry.
-   *  Runs under the `uninstalling` mark. */
-  private async removeInstalled(agentId: string): Promise<void> {
-    // The removed plugin may own the agent runtime store. Clean its bindings
-    // before runtime teardown makes that store unavailable.
-    await purgePluginAgentBindings(agentId, this.deps.agentPluginBindingStore);
+  /** Drop what belongs to the plugin in Postgres, stop it, remove the
+   *  registry entry. Runs under the `uninstalling` mark.
+   *
+   *  ADR 0482 — the Postgres part comes FIRST and is one step: the agent
+   *  bindings, every grant, the access-scope bindings with the kernel's
+   *  `access_scope.revoke` row, and the caller's rows. A failure throws
+   *  `install.write_failed` before the plugin is stopped or anything outside
+   *  Postgres is touched, so a retry starts from the installed plugin. The
+   *  stop, the vault purge, the sandbox, the templates and the registry file
+   *  follow the commit. Failures of the first four are logged; a registry
+   *  entry that cannot be removed throws `install.registry_write_failed`,
+   *  because the plugin is then still installed and the uninstall can be
+   *  repeated. */
+  private async removeInstalled(
+    agentId: string,
+    recordInStep?: (tx: Transaction | undefined) => Promise<void>,
+  ): Promise<void> {
+    try {
+      await runStep(this.deps.transaction?.(), async (tx) => {
+        // The removed plugin may own the agent runtime store. Clean its
+        // bindings before runtime teardown makes that store unavailable.
+        await this.purgeAgentBindings(agentId, tx);
+        // Epic #470 C16 / B6 — administrator consent leaves with the plugin.
+        // A reinstall under the same id must start un-granted; anything else
+        // is consent the administrator gave to a package that is no longer there.
+        await this.purgeGrants(agentId, tx);
+        await recordInStep?.(tx);
+      });
+    } catch (err) {
+      if (err instanceof InstallError) throw err;
+      console.error(
+        `[install] purging the grants of ${agentId} failed, uninstall refused:`,
+        err instanceof Error ? err.message : err,
+      );
+      throw new InstallError(
+        'install.write_failed',
+        `cannot uninstall '${agentId}' — its grants could not be removed; nothing was changed, try again`,
+        500,
+      );
+    }
 
     if (this.deps.onUninstall) {
       try {
@@ -1168,16 +1244,26 @@ export class InstallService {
         err instanceof Error ? err.message : err,
       );
     }
-    // Epic #470 C16 / B6 — administrator consent leaves with the plugin, in the same
-    // breath as its secrets. A reinstall under the same id must start
-    // un-granted; anything else is consent the administrator gave to a package that
-    // is no longer there.
-    await this.purgeGrants(agentId);
     // #2522 — the plugin's own sandbox leaves with its kernel-capability grant.
     await this.deps.tearDownPluginSandbox?.(agentId, 'uninstall');
     // #478 — contributed workflow templates leave the catalog with the plugin.
     this.deps.conductorTemplates?.()?.unregisterPluginTemplates(agentId);
-    await this.deps.registry.remove(agentId);
+    try {
+      await this.deps.registry.remove(agentId);
+    } catch (err) {
+      // The purge above is committed and the plugin is stopped, but it is
+      // still installed. Said as such, so the caller neither reports an
+      // uninstall nor an unknown failure; a second uninstall finishes it.
+      console.error(
+        `[install] removing the registry entry of ${agentId} failed — its grants are removed and it is stopped, but it is still installed:`,
+        err instanceof Error ? err.message : err,
+      );
+      throw new InstallError(
+        'install.registry_write_failed',
+        `'${agentId}' was stopped and its grants were removed, but its registry entry could not be removed — it is still installed; uninstall it again to finish`,
+        500,
+      );
+    }
   }
 
   /**
@@ -1214,71 +1300,88 @@ export class InstallService {
     }
   }
 
-  /**
-   * Drop every administrator grant recorded for one plugin. Best-effort per table:
-   * one store being unreachable must not stop the other from being cleaned, and
-   * neither may stop the uninstall.
-   */
-  private async purgeGrants(agentId: string): Promise<void> {
+  /** OM-95 — the agent bindings of the plugin. Inside a step the delete
+   *  always runs and a failure throws: the agent runtime's store is used
+   *  while it is published, and the step's own client otherwise. That store
+   *  is unpublished while the agent runtime restarts, and an uninstall that
+   *  committed without this delete would leave the plugin bound to its
+   *  agents for a reinstall. `agent_plugins` is a table of the kernel's own
+   *  migrations, so it exists whether or not the agent runtime is active.
+   *  Without a step it is best effort, as `purgePluginAgentBindings` is. */
+  private async purgeAgentBindings(agentId: string, tx: Transaction | undefined): Promise<void> {
+    if (!tx) {
+      await purgePluginAgentBindings(agentId, this.deps.agentPluginBindingStore);
+      return;
+    }
+    // A host wired without the agent runtime has no bindings.
+    if (!this.deps.agentPluginBindingStore) return;
+    let store: AgentPluginBindingStore | undefined;
     try {
-      const removed =
-        await this.deps.publicPathGrantStore?.revokeAllForPlugin(agentId);
-      if (removed) {
-        console.log(
-          `[install] removed ${String(removed)} public-path grant(s) for ${agentId}`,
+      store = this.deps.agentPluginBindingStore();
+    } catch {
+      store = undefined;
+    }
+    const removed = store
+      ? await store.deleteAgentPluginsForPlugin(agentId, tx)
+      : ((await tx.db.query('DELETE FROM agent_plugins WHERE plugin_id = $1', [agentId])).rowCount ?? 0);
+    if (removed) {
+      tx.afterCommit(() => {
+        console.log(`[install] removed ${String(removed)} agent-plugin binding(s) for ${agentId}`);
+      });
+    }
+  }
+
+  /**
+   * Drop every administrator grant recorded for one plugin.
+   *
+   * Inside a step (ADR 0482) every delete and the kernel's
+   * `access_scope.revoke` row run on the transaction and a failure throws:
+   * a swallowed error would leave the transaction aborted, and its COMMIT
+   * would silently roll back what the uninstall believes gone. Without a
+   * transaction (no database) each table is best effort, as before: one
+   * store being unreachable must not stop the other from being cleaned.
+   */
+  private async purgeGrants(agentId: string, tx: Transaction | undefined): Promise<void> {
+    const note = (line: string): void => {
+      if (tx) tx.afterCommit(() => console.log(line));
+      else console.log(line);
+    };
+    const each = async (what: string, purge: () => Promise<void>): Promise<void> => {
+      if (tx) {
+        await purge();
+        return;
+      }
+      try {
+        await purge();
+      } catch (err) {
+        console.error(
+          `[install] ${what} purge failed for ${agentId}:`,
+          err instanceof Error ? err.message : err,
         );
       }
-    } catch (err) {
-      console.error(
-        `[install] public-path grant purge failed for ${agentId}:`,
-        err instanceof Error ? err.message : err,
-      );
-    }
-    try {
-      const removed = await this.deps.sqlGrantStore?.revoke(agentId);
-      if (removed) {
-        console.log(`[install] removed the SQL grant for ${agentId}`);
+    };
+    await each('public-path grant', async () => {
+      const removed = await this.deps.publicPathGrantStore?.revokeAllForPlugin(agentId, tx);
+      if (removed) note(`[install] removed ${String(removed)} public-path grant(s) for ${agentId}`);
+    });
+    await each('SQL grant', async () => {
+      if (await this.deps.sqlGrantStore?.revoke(agentId, tx)) note(`[install] removed the SQL grant for ${agentId}`);
+    });
+    await each('kernel-capability grant', async () => {
+      const removed = await this.deps.kernelCapabilityGrantStore?.revokeAllForPlugin(agentId, tx);
+      if (removed) note(`[install] removed ${String(removed)} kernel-capability grant(s) for ${agentId}`);
+    });
+    await each('direct-message grant', async () => {
+      if (await this.deps.directMessageGrantStore?.revoke(agentId, tx)) {
+        note(`[install] removed the direct-message grant for ${agentId}`);
       }
-    } catch (err) {
-      console.error(
-        `[install] SQL grant purge failed for ${agentId}:`,
-        err instanceof Error ? err.message : err,
-      );
-    }
-    try {
-      const removed = await this.deps.kernelCapabilityGrantStore?.revokeAllForPlugin(agentId);
-      if (removed) {
-        console.log(`[install] removed ${String(removed)} kernel-capability grant(s) for ${agentId}`);
-      }
-    } catch (err) {
-      console.error(
-        `[install] kernel-capability grant purge failed for ${agentId}:`,
-        err instanceof Error ? err.message : err,
-      );
-    }
-    try {
-      if (await this.deps.directMessageGrantStore?.revoke(agentId)) {
-        console.log(`[install] removed the direct-message grant for ${agentId}`);
-      }
-    } catch (err) {
-      console.error(
-        `[install] direct-message grant purge failed for ${agentId}:`,
-        err instanceof Error ? err.message : err,
-      );
-    }
-    try {
+    });
+    await each('access-scope binding', async () => {
       const removed = this.deps.accessScopeGrantStore
-        ? await cleanUpBindings(this.deps.accessScopeGrantStore, agentId, [], 'uninstall', this.deps.audit?.())
+        ? await cleanUpBindings(this.deps.accessScopeGrantStore, agentId, [], 'uninstall', this.deps.audit?.(), tx)
         : 0;
-      if (removed) {
-        console.log(`[install] removed ${String(removed)} access-scope binding(s) for ${agentId}`);
-      }
-    } catch (err) {
-      console.error(
-        `[install] access-scope binding purge failed for ${agentId}:`,
-        err instanceof Error ? err.message : err,
-      );
-    }
+      if (removed) note(`[install] removed ${String(removed)} access-scope binding(s) for ${agentId}`);
+    });
   }
 
   private findDependents(parentId: string): string[] {

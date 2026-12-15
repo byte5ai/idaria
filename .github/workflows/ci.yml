@@ -704,7 +704,13 @@ jobs:
           # (locked ledger skipped, evidence unavailable, other plugin's
           # migration evidence contests), +1 pluginDataPurge.pg.test.ts
           # (declaration-only leftover, count by the DELETE's predicate)
-          PG_TEST_FLOOR: '990'
+          # 990 → 1218: the count a fresh run printed (ran=1218 skipped=0) with
+          # the ADR 0482 step suites (admin, agent, graph-store, channel-binding,
+          # Conductor, memory and public-MCP steps on real Postgres).
+          # 1232 → 1230: the count a fresh run printed (ran=1230 skipped=0) after
+          # main removed the rebrand instance-migration suites and this branch
+          # added the roster, discovery, grant-pair and rotation step tests.
+          PG_TEST_FLOOR: '1230'
         run: |
           set -euo pipefail
           shopt -s nullglob

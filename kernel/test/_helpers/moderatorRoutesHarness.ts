@@ -143,6 +143,9 @@ export function routesHarness(): RoutesHarness {
         get: (_t, prop: string) =>
           reads[prop] ??
           ((...args: unknown[]) => {
+            // An absent step transaction (ADR 0482, the optional last `tx`) is
+            // not part of what a test asserts about the write.
+            while (args.length > 0 && args[args.length - 1] === undefined) args.pop();
             h.writes.push(`${prop}(${JSON.stringify(args).slice(0, 80)})`);
             return Promise.resolve({ agentToAgent: true });
           }),

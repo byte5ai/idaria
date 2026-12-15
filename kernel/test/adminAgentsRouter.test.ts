@@ -396,9 +396,10 @@ class FakeConfigStore {
     this.bindings.set(key, row);
     return Promise.resolve(row);
   }
-  removeChannelBinding(channelType: string, channelKey: string): Promise<void> {
+  removeChannelBinding(channelType: string, channelKey: string): Promise<BindingMem | undefined> {
+    const removed = this.bindings.get(`${channelType}|${channelKey}`);
     this.bindings.delete(`${channelType}|${channelKey}`);
-    return Promise.resolve();
+    return Promise.resolve(removed);
   }
   resolveBinding(channelType: string, channelKey: string): Promise<BindingMem | undefined> {
     return Promise.resolve(this.bindings.get(`${channelType}|${channelKey}`));
@@ -839,6 +840,7 @@ describe('createAdminAgentsRouter', () => {
         },
         agentTeams: {
           listEdges: async () => teamEdges,
+          leadIdsInStep: async () => [],
           removeAgent: async (agentId: string) => {
             const removed = teamEdges.filter((e) => e.leadAgentId === agentId || e.memberAgentId === agentId);
             teamEdges = teamEdges.filter((e) => !removed.includes(e));

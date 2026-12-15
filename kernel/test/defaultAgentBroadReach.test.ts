@@ -20,6 +20,7 @@ import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createAdminDefaultAgentsRouter } from '../src/routes/managementLayer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const ODOO = '@acme/integration-odoo';
 const SEARCH = '@acme/web-search';
@@ -28,10 +29,17 @@ interface Harness {
   base: string;
   audits: AuditEntryInput[];
   upserts: Array<{ agentId: string | null }>;
+  /** ADR 0482 — how often the registry reloaded. */
+  reloads: number;
   close(): Promise<void>;
 }
 
-async function harness(grantsOfMira: string[]): Promise<Harness> {
+async function harness(
+  grantsOfMira: string[],
+  opts: { failAuditAction?: string } = {},
+): Promise<Harness> {
+  let reloads = 0;
+  let deleted = false;
   const audits: AuditEntryInput[] = [];
   const upserts: Array<{ agentId: string | null }> = [];
   const mira = { id: 'a-mira', slug: 'mira', name: 'Mira', status: 'enabled', blueprint: 'standard' };
@@ -55,10 +63,17 @@ async function harness(grantsOfMira: string[]): Promise<Harness> {
         upserts.push({ agentId: input.agentId });
         return Promise.resolve({ id: 'e1', ...input, updatedAt: new Date(0), updatedBy: null });
       },
+      deleteDefaultEntry: () => {
+        deleted = true;
+        return Promise.resolve(true);
+      },
     },
   } as unknown as ConfigStore;
   const registry = {
-    reload: () => Promise.resolve(),
+    reload: () => {
+      reloads += 1;
+      return Promise.resolve();
+    },
     get: () => undefined,
     list: () => [],
     routingView: () => ({
@@ -86,10 +101,22 @@ async function harness(grantsOfMira: string[]): Promise<Harness> {
       getConfigStore: () => store,
       getRegistry: () => registry,
       audit: (entry) => {
+        if (entry.action === opts.failAuditAction) return Promise.reject(new Error('admin_audit is unwritable'));
         audits.push(entry);
         return Promise.resolve();
       },
       reachSources: () => ({ catalog, installed }),
+      // ADR 0482 — the step puts the fakes back when it throws.
+      transaction: inMemoryTransaction(() => {
+        const upserted = upserts.length;
+        const audited = audits.length;
+        const wasDeleted = deleted;
+        return () => {
+          upserts.length = upserted;
+          audits.length = audited;
+          deleted = wasDeleted;
+        };
+      }),
     }),
   );
   const server: Server = await listenLoopback(app);
@@ -97,6 +124,9 @@ async function harness(grantsOfMira: string[]): Promise<Harness> {
     base: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/default-agents`,
     audits,
     upserts,
+    get reloads() {
+      return reloads;
+    },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -110,6 +140,32 @@ async function put(h: Harness, body: Record<string, unknown>) {
 // defaults; the instance entry holds the base modules only (below).
 const CHANNEL = { principal: null, channel_type: 'teams', agent_slug: 'mira' };
 const INSTANCE = { principal: null, channel_type: null, agent_slug: 'mira' };
+
+describe('ADR 0482 — a default-agent entry commits with its audit rows', () => {
+  it('a failing broad-reach row answers 500: no entry, no row, no reload', async () => {
+    const h = await harness([ODOO, SEARCH], { failAuditAction: 'agent.broad_reach_default' });
+    try {
+      const res = await put(h, { ...CHANNEL, confirmBroadReach: true });
+      assert.equal(res.status, 500, JSON.stringify(res.json));
+      assert.deepEqual(h.upserts, []);
+      assert.deepEqual(h.audits, []);
+      assert.equal(h.reloads, 0);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('a failing delete row answers 500 and reloads nothing', async () => {
+    const h = await harness([], { failAuditAction: 'agent.default_entry.delete' });
+    try {
+      const res = await fetch(`${h.base}/0b6c1f8e-3f5a-4c1d-9a8e-2f4b6d8c0a11`, { method: 'DELETE' });
+      assert.equal(res.status, 500);
+      assert.equal(h.reloads, 0);
+    } finally {
+      await h.close();
+    }
+  });
+});
 
 describe('#2054 — a default agent with every connected system is confirmed and audited', () => {
   let h: Harness | undefined;

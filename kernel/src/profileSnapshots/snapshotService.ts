@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { parse as parseYaml } from 'yaml';
 import yauzl from 'yauzl';
 import yazl from 'yazl';
@@ -14,6 +14,7 @@ import {
 } from '../plugins/profileBundleZipper.js';
 import { stringify as stringifyYaml } from 'yaml';
 import type { LiveProfileState } from '../profileStorage/liveProfileStorageService.js';
+import { withTransaction, type Transaction } from '../platform/transaction.js';
 
 /**
  * Profile-Snapshot service (Phase 2.2 of the Kemia integration, OB-64).
@@ -55,6 +56,12 @@ export interface CreateSnapshotInput {
   createdBy: string;
   notes?: string;
   vendorPlugins?: boolean;
+  /**
+   * ADR 0482 — runs inside the transaction that writes a new snapshot, after
+   * its rows (the route writes `profile_snapshot.create` here). A failure
+   * rolls the snapshot back. Not called when the bundle already had one.
+   */
+  onCreated?: (result: CreateSnapshotResult, tx: Transaction) => Promise<void>;
 }
 
 export interface CreateSnapshotResult {
@@ -138,7 +145,11 @@ export interface RollbackInput {
    * does NOT install plugins (drift in plugin versions is Phase-2.3 worker
    * territory).
    */
-  onPersist: (payload: PersistedBundlePayload) => Promise<void>;
+  onPersist: (
+    payload: PersistedBundlePayload,
+    /** What differed between the live state and the snapshot before the write, for the caller's audit row. */
+    context: { divergedAssets: readonly string[] },
+  ) => Promise<void>;
 }
 
 export interface RollbackResult {
@@ -201,9 +212,8 @@ export class SnapshotService {
     const bundleHash = zipResult.manifest.bundle_hash;
     const bundleSizeBytes = zipResult.buffer.byteLength;
 
-    const client = await this.deps.pool.connect();
-    try {
-      await client.query('BEGIN');
+    const result = await withTransaction(this.deps.pool, async (tx) => {
+      const client = tx.db;
       const inserted = await client.query<{ id: string; created_at: Date }>(
         `INSERT INTO profile_snapshot
            (profile_id, profile_version, bundle_hash, manifest_yaml,
@@ -229,15 +239,16 @@ export class SnapshotService {
             WHERE profile_id = $1 AND bundle_hash = $2`,
           [live.profileId, bundleHash],
         );
-        await client.query('COMMIT');
         const row = existing.rows[0];
         if (!row) {
           throw new Error(
             `internal: ON CONFLICT but no row found for ${live.profileId}@${bundleHash.slice(0, 12)}`,
           );
         }
-        this.log(
-          `[snapshot] existing snapshot returned for ${live.profileId} (bundle_hash=${bundleHash.slice(0, 12)})`,
+        tx.afterCommit(() =>
+          this.log(
+            `[snapshot] existing snapshot returned for ${live.profileId} (bundle_hash=${bundleHash.slice(0, 12)})`,
+          ),
         );
         return {
           snapshotId: row.id,
@@ -269,24 +280,22 @@ export class SnapshotService {
         [snapshotId],
       );
 
-      await client.query('COMMIT');
-      this.log(
-        `[snapshot] created ${snapshotId} for ${live.profileId} (bundle_hash=${bundleHash.slice(0, 12)}, assets=${assets.length})`,
-      );
-
-      return {
+      const createdResult: CreateSnapshotResult = {
         snapshotId,
         bundleHash,
         bundleSizeBytes,
         createdAt: created.created_at,
         wasExisting: false,
       };
-    } catch (err) {
-      await safeRollback(client);
-      throw err;
-    } finally {
-      client.release();
-    }
+      await input.onCreated?.(createdResult, tx);
+      tx.afterCommit(() =>
+        this.log(
+          `[snapshot] created ${snapshotId} for ${live.profileId} (bundle_hash=${bundleHash.slice(0, 12)}, assets=${assets.length})`,
+        ),
+      );
+      return createdResult;
+    });
+    return result;
   }
 
   // ── read paths ──────────────────────────────────────────────────────────
@@ -402,11 +411,11 @@ export class SnapshotService {
    * stays audit-free so it can be called from worker contexts (e.g. Phase
    * 2.3 Drift-Worker auto-marking healthy snapshots).
    */
-  async markDeployReady(input: MarkDeployReadyInput): Promise<SnapshotSummary> {
+  async markDeployReady(input: MarkDeployReadyInput, tx?: Transaction): Promise<SnapshotSummary> {
     assertSnapshotId(input.snapshotId);
     assertActor(input.admin);
 
-    const res = await this.deps.pool.query<SnapshotRow>(
+    const res = await (tx?.db ?? this.deps.pool).query<SnapshotRow>(
       `UPDATE profile_snapshot
           SET is_deploy_ready = true,
               deploy_ready_at = now(),
@@ -419,9 +428,9 @@ export class SnapshotService {
     );
     const row = res.rows[0];
     if (!row) throw new SnapshotNotFoundError(input.snapshotId);
-    this.log(
-      `[snapshot] mark-deploy-ready ${input.snapshotId} by ${input.admin}`,
-    );
+    const logLine = `[snapshot] mark-deploy-ready ${input.snapshotId} by ${input.admin}`;
+    if (tx) tx.afterCommit(() => this.log(logLine));
+    else this.log(logLine);
     return rowToSummary(row);
   }
 
@@ -497,12 +506,15 @@ export class SnapshotService {
       }),
     );
 
-    await input.onPersist({
-      manifest,
-      agentMd,
-      knowledge,
-      plugins: persistedPlugins,
-    });
+    await input.onPersist(
+      {
+        manifest,
+        agentMd,
+        knowledge,
+        plugins: persistedPlugins,
+      },
+      { divergedAssets },
+    );
 
     const appliedAt = new Date();
     this.log(
@@ -707,14 +719,6 @@ function extractEntries(buffer: Buffer): Promise<ExtractedEntry[]> {
 
 function sha256Hex(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex');
-}
-
-async function safeRollback(client: PoolClient): Promise<void> {
-  try {
-    await client.query('ROLLBACK');
-  } catch {
-    /* swallow — connection may be unusable; release will dispose it */
-  }
 }
 
 function assertProfileId(profileId: string): void {

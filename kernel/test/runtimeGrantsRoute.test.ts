@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 
 import express from 'express';
+import type { McpServerRow, PluginMcpGrantRow } from '@idaria/orchestrator';
 import type { Express, Request, Response, NextFunction } from 'express';
 
 /**
@@ -32,6 +33,9 @@ import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKer
 import type { SecretVault } from '../src/secrets/vault.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction } from '../src/platform/transaction.js';
+import type { PluginMcpToolGrantStore } from '../src/plugins/pluginMcpToolGrants.js';
 
 /**
  * Epic #470 C16 (issue #817) — the administrator consent surface for the two grants
@@ -186,6 +190,7 @@ function makeCatalog(opts: {
   declareSql: boolean;
   declarePaths: readonly string[];
   declareCaps?: readonly string[];
+  declareMcp?: boolean;
 }): PluginCatalog {
   const entry = {
     plugin: {
@@ -197,6 +202,7 @@ function makeCatalog(opts: {
         ...(opts.declareSql ? { sql: { ledger: LEDGER } } : {}),
         public_paths: [...opts.declarePaths],
         kernel_capabilities: [...(opts.declareCaps ?? [])],
+        ...(opts.declareMcp ? { mcp: true } : {}),
       },
     },
     manifest: {},
@@ -231,12 +237,25 @@ async function makeHarness(
     capStore?: null;
     /** #1347 — collects `plugin.grants_change` rows when given. */
     auditRows?: AuditEntryInput[];
+    /** ADR 0482 — the audit write rejects; the step must roll back. */
+    failAudit?: boolean;
+    /** ADR 0482 — collects what the routing registry was told, per call. */
+    registryCalls?: Array<readonly string[]>;
     logLines?: string[];
     /** #2043 — the kernel follow-up for state derived from grants. */
     onGrantsChanged?: (agentId: string) => Promise<void>;
     onGrantsWritten?: (agentId: string) => Promise<void>;
     /** #2522 — collects the plugin-sandbox teardowns the kernel asked for. */
     sandboxTeardowns?: Array<readonly [string, string]>;
+    uninstalling?: (agentId: string) => boolean;
+    /** ADR-0418 — the MCP tool-grant store the routes read. */
+    mcpToolGrantStore?: PluginMcpToolGrantStore;
+    /** The plugin declares `permissions.mcp`. */
+    declareMcp?: boolean;
+    /** Makes the step itself fail after its work ran, as a COMMIT whose
+     *  outcome is unknown does. */
+    /** The answer to COMMIT is lost; `open`: the transaction has not ended either. */
+    failCommit?: boolean | 'open';
   } = {},
 ): Promise<Harness> {
   const declareSql = opts.declareSql ?? true;
@@ -278,7 +297,7 @@ async function makeHarness(
   const sqlStore =
     opts.sqlStore === null ? undefined : (opts.sqlStore ?? makeSqlStore(sqlState));
   const publicPathGrantStore = makePathStore(pathState);
-  const catalog = makeCatalog({ declareSql, declarePaths, declareCaps: opts.declareCaps ?? [] });
+  const catalog = makeCatalog({ declareSql, declarePaths, declareCaps: opts.declareCaps ?? [], declareMcp: opts.declareMcp === true });
 
   const harness: Partial<Harness> = { activations: 0 };
   const tearDownPluginSandbox = opts.sandboxTeardowns
@@ -348,19 +367,50 @@ async function makeHarness(
       reactivate: async (agentId) => {
         await installService.reactivate(agentId);
       },
-      ...(opts.auditRows
+      ...(opts.auditRows || opts.failAudit
         ? {
             audit: {
               record: (entry: AuditEntryInput) => {
+                if (opts.failAudit) return Promise.reject(new Error('admin_audit is unwritable'));
                 opts.auditRows?.push(entry);
                 return Promise.resolve();
               },
             },
           }
         : {}),
+      // ADR 0482 — the step: a throw puts every fake store back as it was.
+      transaction: ((run: RunInTransaction): RunInTransaction =>
+        opts.failCommit
+          ? async (work) => {
+              await run(work);
+              throw new CommitOutcomeUnknownError(new Error('connection lost during COMMIT'), async () => opts.failCommit !== 'open');
+            }
+          : run)(
+        inMemoryTransaction(() => {
+          const sqlRows = new Map(sqlState.rows);
+          const pathRows = new Map(pathState.rows);
+          const capRows = new Map(capState.rows);
+          return () => {
+            sqlState.rows = sqlRows;
+            pathState.rows = pathRows;
+            capState.rows = capRows;
+          };
+        }),
+      ),
+      ...(opts.mcpToolGrantStore ? { mcpToolGrantStore: opts.mcpToolGrantStore } : {}),
+      ...(opts.registryCalls
+        ? {
+            publicPathGrants: {
+              setGranted: (_id: string, prefixes: ReadonlySet<string>) => {
+                opts.registryCalls?.push([...prefixes].sort());
+              },
+            } as never,
+          }
+        : {}),
       ...(opts.logLines ? { log: (m: string) => opts.logLines?.push(m) } : {}),
       ...(opts.onGrantsChanged ? { onGrantsChanged: opts.onGrantsChanged } : {}),
       ...(opts.onGrantsWritten ? { onGrantsWritten: opts.onGrantsWritten } : {}),
+      ...(opts.uninstalling ? { uninstalling: opts.uninstalling } : {}),
     }),
   );
 
@@ -902,6 +952,21 @@ void describe('#470 C16 / B6 — uninstall clears both grant tables', () => {
 
 // ── the view ───────────────────────────────────────────────────────────────
 
+void describe('a consent change while the plugin is being uninstalled', () => {
+  void it('answers 409 runtime.uninstalling and writes nothing', async () => {
+    const sqlState: SqlStoreState = { rows: new Map() };
+    const h = await makeHarness({ sqlStore: makeSqlStore(sqlState), uninstalling: (id) => id === PLUGIN });
+    try {
+      const res = await putGrants(h, { sql: true });
+      assert.equal(res.status, 409);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.uninstalling');
+      assert.equal(sqlState.rows.size, 0);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
 void describe('#470 C16 — one consent change per plugin at a time', () => {
   void it('refuses a second overlapping PUT with 409 instead of interleaving', async () => {
     // `applyGrants` is a read-modify-write across two stores AND the in-memory
@@ -1019,6 +1084,226 @@ void describe('#470 C16 — GET /grants describes the whole ask', () => {
         `${h.baseUrl}/api/v1/admin/runtime/installed/@test%2Fnope/grants`,
       );
       assert.equal(res.status, 404);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+// ── ADR 0482 — one step: the consent rows and their audit row ─────────────────
+
+void describe('ADR 0482 — a consent change commits with its audit row or not at all', () => {
+  void it('a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were', async () => {
+    const registryCalls: Array<readonly string[]> = [];
+    const sandboxTeardowns: Array<readonly [string, string]> = [];
+    const h = await makeHarness({
+      grantedPaths: [P_ONE],
+      declareCaps: ['kernel:sandbox'],
+      grantedCaps: ['kernel:sandbox'],
+      failAudit: true,
+      registryCalls,
+      sandboxTeardowns,
+    });
+    try {
+      const activationsBefore = h.activations;
+      const res = await putGrants(h, { sql: true, public_paths: [P_TWO], kernel_capabilities: [] });
+      assert.equal(res.status, 500);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.update_failed');
+      assert.equal(h.sqlState.rows.size, 0, 'no SQL grant');
+      assert.deepEqual([...h.pathState.rows.values()].map((r) => r.pathPrefix), [P_ONE], 'the old path stays, the new one is not written');
+      assert.equal(h.capState.rows.size, 1, 'the capability stays granted');
+      // The step rolled back and the registry was never told of the change:
+      // it is not rewritten, and no re-read can close the prefix that stays.
+      assert.deepEqual(registryCalls, []);
+      assert.deepEqual(sandboxTeardowns, [], 'no sandbox removed for a revoke that did not happen');
+      assert.equal(h.activations, activationsBefore, 'no re-activation');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a commit whose outcome is unknown re-reads the routing registry from the table', async () => {
+    const registryCalls: Array<readonly string[]> = [];
+    const h = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      grantedPaths: [P_ONE],
+      failCommit: true,
+      registryCalls,
+    });
+    try {
+      const res = await putGrants(h, { public_paths: [P_TWO] });
+      assert.equal(res.status, 500);
+      assert.deepEqual(registryCalls, [[], [P_TWO]], 'closed first, then what the table holds now');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a commit that may still arrive closes the public paths instead of trusting the table', async () => {
+    const registryCalls: Array<readonly string[]> = [];
+    const h = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      grantedPaths: [P_ONE],
+      failCommit: 'open',
+      registryCalls,
+    });
+    try {
+      assert.equal((await putGrants(h, { public_paths: [P_TWO] })).status, 500);
+      assert.deepEqual(registryCalls, [[]]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('an unknown commit outcome closes the tool lists before any read that can stall', async () => {
+    const SERVER = '00000000-0000-4000-8000-00000000000a';
+    const registryCalls: Array<readonly string[]> = [];
+    const order: string[] = [];
+    const h = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      declareMcp: true,
+      grantedPaths: [P_ONE],
+      failCommit: true,
+      registryCalls: Object.assign(registryCalls, {
+        push: (...calls: Array<readonly string[]>) => {
+          order.push('paths re-read');
+          return Array.prototype.push.apply(registryCalls, calls);
+        },
+      }),
+      mcpToolGrantStore: {
+        listServers: () => Promise.resolve([{ id: SERVER, name: 'reserved', catalogId: null, discoveredTools: [] } as unknown as McpServerRow]),
+        listForPlugin: () => Promise.resolve([{ pluginId: PLUGIN, mcpServerId: SERVER, tools: ['read_a'] } as unknown as PluginMcpGrantRow]),
+        setTools: () => Promise.resolve(),
+        revoke: () => Promise.resolve(),
+        reconcilePolicy: () => {
+          order.push('lists closed');
+          return Promise.resolve();
+        },
+      },
+    });
+    try {
+      assert.equal((await putGrants(h, { mcp_tools: [{ server_id: SERVER, tools: [] }] })).status, 500);
+      assert.deepEqual(order, ['lists closed', 'paths re-read']);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('an MCP change with an unknown commit outcome reconciles the reach policy', async () => {
+    const SERVER = '00000000-0000-4000-8000-00000000000a';
+    const calls: string[] = [];
+    const store = (reconciled: string[] | undefined): PluginMcpToolGrantStore => {
+      let granted = [{ pluginId: PLUGIN, mcpServerId: SERVER, tools: ['read_a'] } as unknown as PluginMcpGrantRow];
+      return {
+        listServers: () => Promise.resolve([{ id: SERVER, name: 'reserved', catalogId: null, discoveredTools: [] } as unknown as McpServerRow]),
+        listForPlugin: () => Promise.resolve(granted),
+        setTools: () => Promise.resolve(),
+        revoke: () => {
+          calls.push('revoke');
+          granted = [];
+          return Promise.resolve();
+        },
+        policyRefreshed: () => Promise.resolve(),
+        policyPending: () => false,
+        ...(reconciled
+          ? {
+              reconcilePolicy: (pluginId: string) => {
+                calls.push('reconcile');
+                reconciled.push(pluginId);
+                return Promise.resolve();
+              },
+            }
+          : {}),
+      };
+    };
+    const body = { mcp_tools: [{ server_id: SERVER, tools: [] }] };
+
+    const reconciled: string[] = [];
+    const unknown = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      declareMcp: true,
+      failCommit: true,
+      mcpToolGrantStore: store(reconciled),
+    });
+    try {
+      assert.equal((await putGrants(unknown, body)).status, 500);
+      assert.deepEqual(reconciled, [PLUGIN]);
+      assert.deepEqual(calls, ['revoke', 'reconcile'], 'after the step, not inside it');
+    } finally {
+      await unknown.close();
+    }
+
+    // A confirmed rollback leaves the policy as it is.
+    const untouched: string[] = [];
+    const rolledBack = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      declareMcp: true,
+      failAudit: true,
+      auditRows: [],
+      mcpToolGrantStore: store(untouched),
+    });
+    try {
+      assert.equal((await putGrants(rolledBack, body)).status, 500);
+      assert.deepEqual(untouched, []);
+    } finally {
+      await rolledBack.close();
+    }
+  });
+
+  void it('the view reports an MCP grant change the reach policy has not taken up', async () => {
+    let pending = true;
+    const h = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      mcpToolGrantStore: {
+        listServers: () => Promise.resolve([]),
+        listForPlugin: () => Promise.resolve([]),
+        setTools: () => Promise.resolve(),
+        revoke: () => Promise.resolve(),
+        policyRefreshed: () => Promise.resolve(),
+        policyPending: (pluginId) => pending && pluginId === PLUGIN,
+      },
+    });
+    try {
+      // The consent route answers with this same view after its commit.
+      assert.equal(((await (await fetch(grantsUrl(h))).json()) as { mcp_policy_pending?: boolean }).mcp_policy_pending, true);
+      pending = false;
+      assert.equal('mcp_policy_pending' in ((await (await fetch(grantsUrl(h))).json()) as object), false);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a ledger owned by another plugin rolls back the paths written in the same request', async () => {
+    const h = await makeHarness({ declarePaths: [P_ONE] });
+    try {
+      h.sqlState.rows.set('@other/plugin', {
+        pluginId: '@other/plugin',
+        ledger: LEDGER,
+        grantedBy: 'x@example.com',
+        grantedAt: new Date(),
+      });
+      const res = await putGrants(h, { sql: true, public_paths: [P_ONE] });
+      assert.equal(res.status, 409);
+      assert.equal(h.pathState.rows.size, 0, 'the path grant rolled back with the refused ledger');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('the routing registry learns the committed set only after the commit', async () => {
+    const registryCalls: Array<readonly string[]> = [];
+    const auditRows: AuditEntryInput[] = [];
+    const h = await makeHarness({ declareSql: false, activationNeedsSql: false, grantedPaths: [P_ONE], registryCalls, auditRows });
+    try {
+      assert.equal((await putGrants(h, { public_paths: [P_TWO] })).status, 200);
+      assert.deepEqual(registryCalls, [[P_TWO]], 'one call, with the committed set');
+      assert.equal(auditRows.length, 1);
     } finally {
       await h.close();
     }

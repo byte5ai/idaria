@@ -7,6 +7,8 @@ import multer from 'multer';
 import { stringify as stringifyYaml } from 'yaml';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { CommitOutcomeUnknownError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
+import { runStep } from '../platform/optionalTransaction.js';
 import { signedInEmail } from '../auth/signedInUser.js';
 import type { DraftStore } from '../plugins/builder/draftStore.js';
 import type { AgentSpecSkeleton } from '../plugins/builder/types.js';
@@ -114,6 +116,11 @@ interface ProfilesDeps {
    *  Required for `GET /health` and `GET /:id/health`; routes 503 when
    *  absent (matches snapshot-service guard semantics). */
   driftSweepPool?: Pool;
+  /** ADR 0482 — the live-state writes of a rollback or a bundle import, and
+   *  a snapshot's deploy-ready flag, commit as one step with their audit row.
+   *  Absent (tests without a database): written one after the other, the
+   *  audit row best effort. */
+  transaction?: RunInTransaction;
 }
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
@@ -125,11 +132,16 @@ const MAX_BODY_BYTES = 5 * 1024 * 1024;
  * required to be a JSON object. A snapshot without `slots.json` restores the
  * spec only and says so.
  */
-async function restoreDraftFromSnapshot(
-  draftStore: DraftStore,
-  draft: { id: string; userEmail: string },
+interface DraftSource {
+  spec: AgentSpecSkeleton | null;
+  slots: Record<string, string> | null;
+}
+
+/** The draft source a snapshot carries, parsed; throws `SpecReconstructError`
+ *  for an unusable `spec.json`. Writes nothing. */
+function draftSourceFromSnapshot(
   knowledge: ReadonlyArray<{ filename: string; content: Buffer }>,
-): Promise<{ spec: boolean; slots: boolean }> {
+): DraftSource {
   const byName = (name: string): Buffer | undefined =>
     knowledge.find((k) => bundleKnowledgeBaseName(k.filename) === name)?.content;
   const specBytes = byName(BUNDLE_SPEC_FILE);
@@ -146,12 +158,35 @@ async function restoreDraftFromSnapshot(
     }
     spec = raw as AgentSpecSkeleton;
   }
-  const slots = parseBundleSlots(byName(BUNDLE_SLOTS_FILE));
+  return { spec, slots: parseBundleSlots(byName(BUNDLE_SLOTS_FILE)) };
+}
+
+/**
+ * `null` when nothing was written into the draft: it no longer exists, or it
+ * was written since the rollback read it (`draft.updatedAt`). A Builder save
+ * that lands while the live files are being rolled back is kept this way; the
+ * snapshot's spec written over it would leave the draft and the save's
+ * `agent.md` mirror at different states.
+ */
+async function restoreDraftFromSnapshot(
+  draftStore: DraftStore,
+  draft: { id: string; userEmail: string; updatedAt: number },
+  { spec, slots }: DraftSource,
+): Promise<{ spec: boolean; slots: boolean } | null> {
   if (spec === null && slots === null) return { spec: false, slots: false };
-  await draftStore.update(draft.userEmail, draft.id, {
-    ...(spec !== null ? { spec } : {}),
-    ...(slots !== null ? { slots } : {}),
-  });
+  // The rollback wrote the snapshot's own agent.md; the draft's mirror hook
+  // would replace it with a rendering of the spec.
+  const written = await draftStore.update(
+    draft.userEmail,
+    draft.id,
+    {
+      ...(spec !== null ? { spec } : {}),
+      ...(slots !== null ? { slots } : {}),
+    },
+    undefined,
+    { skipOnUpdated: true, ifUpdatedAt: draft.updatedAt },
+  );
+  if (!written) return null;
   return { spec: spec !== null, slots: slots !== null };
 }
 
@@ -576,6 +611,8 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
             const knowledgeWithoutSpecJson = payload.knowledge.filter(
               (k) => !isDraftSourceFile(k.filename),
             );
+            // File names only: the audit row never carries content.
+            const importedKnowledge = knowledgeWithoutSpecJson.map((k) => bundleKnowledgeBaseName(k.filename));
 
             if (target === 'draft') {
               if (!deps.draftStore) {
@@ -615,18 +652,54 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
               );
               // #1787 — the slot code travels as knowledge/slots.json; a
               // bundle from before that keeps the empty slots of a new draft.
-              await deps.draftStore.update(userEmail, draft.id, {
-                spec: reconstructed.spec,
-                name: reconstructed.name,
-                ...(bundleSlots !== null ? { slots: bundleSlots } : {}),
-              });
+              // No mirror of a rendered agent.md here: the step below writes
+              // the bundle's own bytes, and a mirror written before it would
+              // outlive a failed import.
+              const filled = await deps.draftStore.update(
+                userEmail,
+                draft.id,
+                {
+                  spec: reconstructed.spec,
+                  name: reconstructed.name,
+                  ...(bundleSlots !== null ? { slots: bundleSlots } : {}),
+                },
+                undefined,
+                { skipOnUpdated: true },
+              );
+              const importedAt = (filled ?? draft).updatedAt;
 
-              await storing(liveStorage!.setAgentMd(draft.id, payload.agentMd, userEmail));
-              for (const k of knowledgeWithoutSpecJson) {
-                const filename = k.filename.startsWith('knowledge/')
-                  ? k.filename.slice('knowledge/'.length)
-                  : k.filename;
-                await storing(liveStorage!.setKnowledgeFile(draft.id, filename, k.content, userEmail));
+              // ADR 0482 — agent.md and the knowledge files commit as one
+              // step. The draft (its own store) was created first; a failed
+              // step removes it again rather than leaving a half-imported
+              // draft. The draft is already visible in Builder while the
+              // step runs, so the removal applies only while the draft is
+              // as this import wrote it: one its owner changed since stays.
+              try {
+                await runStep(deps.transaction, async (tx) => {
+                  await storing(liveStorage!.setAgentMd(draft.id, payload.agentMd, userEmail, tx));
+                  for (const k of knowledgeWithoutSpecJson) {
+                    const filename = k.filename.startsWith('knowledge/')
+                      ? k.filename.slice('knowledge/'.length)
+                      : k.filename;
+                    await storing(liveStorage!.setKnowledgeFile(draft.id, filename, k.content, userEmail, tx));
+                  }
+                  await writeAudit('profile.bundle_import', req, `profile:${draft.id}`, {
+                    imported_as: 'draft',
+                    bundle_profile_id: manifestProfileId,
+                    agent_sha256: payload.manifest.agent.sha256,
+                    knowledge: importedKnowledge,
+                  }, tx);
+                });
+              } catch (err) {
+                // Files that may have committed keep the draft they belong to.
+                if (!(err instanceof CommitOutcomeUnknownError)) {
+                  await deps.draftStore.hardDeleteIfUnchanged(userEmail, draft.id, importedAt).catch((cleanupErr: unknown) => {
+                    console.error(
+                      `[profiles] could not remove the draft of a failed import: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
+                    );
+                  });
+                }
+                throw err;
               }
 
               sideChannel.outcome = {
@@ -641,44 +714,54 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
               return;
             }
 
-            // target === 'profile' — write into Bootstrap-Profile live state
-            const liveAgent = await liveStorage!.getAgentMd(manifestProfileId);
-            const liveKnowledge = await liveStorage!.listKnowledge(
-              manifestProfileId,
-            );
-            const diverged: string[] = [];
-            if (liveAgent && liveAgent.sha256 !== payload.manifest.agent.sha256) {
-              diverged.push('agent.md');
-            }
-            for (const k of payload.manifest.knowledge) {
-              const baseName = k.file.startsWith('knowledge/')
-                ? k.file.slice('knowledge/'.length)
-                : k.file;
-              const live = liveKnowledge.find((x) => x.filename === baseName);
-              if (live && live.sha256 !== k.sha256) {
-                diverged.push(k.file);
+            // target === 'profile' — write into Bootstrap-Profile live state.
+            // ADR 0482 — the divergence check and the writes are one step.
+            await runStep(deps.transaction, async (tx) => {
+              const liveAgent = await liveStorage!.getAgentMd(manifestProfileId, tx);
+              const liveKnowledge = await liveStorage!.listKnowledge(
+                manifestProfileId,
+                tx,
+              );
+              const diverged: string[] = [];
+              if (liveAgent && liveAgent.sha256 !== payload.manifest.agent.sha256) {
+                diverged.push('agent.md');
               }
-            }
-            if (diverged.length > 0 && !overwrite) {
-              sideChannel.conflict = { divergedAssets: diverged };
-              throw new Error('bundle import would overwrite live content');
-            }
+              for (const k of payload.manifest.knowledge) {
+                const baseName = k.file.startsWith('knowledge/')
+                  ? k.file.slice('knowledge/'.length)
+                  : k.file;
+                const live = liveKnowledge.find((x) => x.filename === baseName);
+                if (live && live.sha256 !== k.sha256) {
+                  diverged.push(k.file);
+                }
+              }
+              if (diverged.length > 0 && !overwrite) {
+                sideChannel.conflict = { divergedAssets: diverged };
+                throw new Error('bundle import would overwrite live content');
+              }
 
-            await storing(liveStorage!.setAgentMd(manifestProfileId, payload.agentMd, userEmail));
-            for (const k of knowledgeWithoutSpecJson) {
-              const filename = k.filename.startsWith('knowledge/')
-                ? k.filename.slice('knowledge/'.length)
-                : k.filename;
-              await storing(liveStorage!.setKnowledgeFile(manifestProfileId, filename, k.content, userEmail));
-            }
+              await storing(liveStorage!.setAgentMd(manifestProfileId, payload.agentMd, userEmail, tx));
+              for (const k of knowledgeWithoutSpecJson) {
+                const filename = k.filename.startsWith('knowledge/')
+                  ? k.filename.slice('knowledge/'.length)
+                  : k.filename;
+                await storing(liveStorage!.setKnowledgeFile(manifestProfileId, filename, k.content, userEmail, tx));
+              }
+              await writeAudit('profile.bundle_import', req, `profile:${manifestProfileId}`, {
+                imported_as: 'profile',
+                agent_sha256: payload.manifest.agent.sha256,
+                knowledge: importedKnowledge,
+                diverged_assets: diverged,
+              }, tx);
 
-            sideChannel.outcome = {
-              importedAs: 'profile',
-              profileId: manifestProfileId,
-              divergedAssets: diverged,
-              plugins: payload.plugins.map(toImportedPluginInfo),
-              specSource: 'profile_no_spec',
-            };
+              sideChannel.outcome = {
+                importedAs: 'profile',
+                profileId: manifestProfileId,
+                divergedAssets: diverged,
+                plugins: payload.plugins.map(toImportedPluginInfo),
+                specSource: 'profile_no_spec',
+              };
+            });
           },
         });
 
@@ -1033,12 +1116,19 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     action:
       | 'profile_snapshot.create'
       | 'profile_snapshot.mark_deploy_ready'
-      | 'profile_snapshot.rollback',
+      | 'profile_snapshot.rollback'
+      | 'profile.bundle_import',
     req: Request,
     target: string,
     after: unknown,
+    tx?: Transaction,
   ): Promise<void> => {
     if (!auditLog) return;
+    if (tx) {
+      // ADR 0482 — in the step: a failed row rolls the change back.
+      await auditLog.record({ actor: auditActorFromRequest(req), action, target, after }, tx);
+      return;
+    }
     try {
       await auditLog.record({
         actor: auditActorFromRequest(req),
@@ -1077,19 +1167,20 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         createdBy: admin,
         ...(notes !== undefined ? { notes } : {}),
         vendorPlugins: vendor,
+        // ADR 0482 — the audit row commits with the snapshot's rows.
+        onCreated: (created, tx) =>
+          writeAudit(
+            'profile_snapshot.create',
+            req,
+            `profile:${id}:snapshot:${created.snapshotId}`,
+            {
+              snapshot_id: created.snapshotId,
+              bundle_hash: created.bundleHash,
+              bundle_size_bytes: created.bundleSizeBytes,
+            },
+            tx,
+          ),
       });
-      if (!result.wasExisting) {
-        await writeAudit(
-          'profile_snapshot.create',
-          req,
-          `profile:${id}:snapshot:${result.snapshotId}`,
-          {
-            snapshot_id: result.snapshotId,
-            bundle_hash: result.bundleHash,
-            bundle_size_bytes: result.bundleSizeBytes,
-          },
-        );
-      }
       res.json({
         snapshot_id: result.snapshotId,
         bundle_hash: result.bundleHash,
@@ -1245,16 +1336,18 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
           });
           return;
         }
-        const summary = await snapshotService!.markDeployReady({
-          snapshotId: sid,
-          admin,
+        // ADR 0482 — the flag and its audit row commit together.
+        const summary = await runStep(deps.transaction, async (tx) => {
+          const marked = await snapshotService!.markDeployReady({ snapshotId: sid, admin }, tx);
+          await writeAudit(
+            'profile_snapshot.mark_deploy_ready',
+            req,
+            `profile:${id}:snapshot:${sid}`,
+            { snapshot_id: sid, profile_id: id },
+            tx,
+          );
+          return marked;
         });
-        await writeAudit(
-          'profile_snapshot.mark_deploy_ready',
-          req,
-          `profile:${id}:snapshot:${sid}`,
-          { snapshot_id: sid, profile_id: id },
-        );
         res.json(serializeSummary(summary));
       } catch (err) {
         handleSnapshotError(err, res);
@@ -1294,47 +1387,66 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         });
         return;
       }
-      let draftRestored: { spec: boolean; slots: boolean } | null = null;
+      const captured: { draftSource: DraftSource | null } = { draftSource: null };
+      // ADR 0482 — agent.md, the knowledge files and the audit row commit
+      // together, inside the service's persistence step: it reports the
+      // rollback as applied only once they have. Strategy: write each
+      // captured file, then delete any live file not present in the snapshot,
+      // so the knowledge dir matches the snapshot exactly once the step commits.
       const result = await snapshotService!.rollback({
         snapshotId: sid,
         admin,
-        onPersist: async (payload) => {
-          if (draft && deps.draftStore) {
-            draftRestored = await restoreDraftFromSnapshot(deps.draftStore, draft, payload.knowledge);
-          }
-          // Restore agent.md
-          await liveStorage!.setAgentMd(id, payload.agentMd, admin);
-          // Restore knowledge files. Strategy: write each captured file,
-          // then delete any live file not present in the snapshot. This
-          // makes rollback transactional from the administrator's view: after
-          // it completes, the knowledge dir matches the snapshot exactly.
-          const wantedFilenames = new Set<string>();
-          for (const k of payload.knowledge) {
-            const baseName = bundleKnowledgeBaseName(k.filename);
-            // A draft's spec.json / slots.json went into the draft above.
-            if (draft && isDraftSourceFile(baseName)) continue;
-            await liveStorage!.setKnowledgeFile(id, baseName, k.content, admin);
-            wantedFilenames.add(baseName);
-          }
-          const live = await liveStorage!.listKnowledge(id);
-          for (const f of live) {
-            if (!wantedFilenames.has(f.filename)) {
-              await liveStorage!.removeKnowledgeFile(id, f.filename);
+        onPersist: async (payload, { divergedAssets }) => {
+          // An unusable spec.json refuses the rollback (422) before anything is written.
+          if (draft && deps.draftStore) captured.draftSource = draftSourceFromSnapshot(payload.knowledge);
+          await runStep(deps.transaction, async (tx) => {
+            await liveStorage!.setAgentMd(id, payload.agentMd, admin, tx);
+            const wantedFilenames = new Set<string>();
+            for (const k of payload.knowledge) {
+              const baseName = bundleKnowledgeBaseName(k.filename);
+              // A draft's spec.json / slots.json go into the draft below.
+              if (draft && isDraftSourceFile(baseName)) continue;
+              await liveStorage!.setKnowledgeFile(id, baseName, k.content, admin, tx);
+              wantedFilenames.add(baseName);
             }
-          }
+            const live = await liveStorage!.listKnowledge(id, tx);
+            for (const f of live) {
+              if (!wantedFilenames.has(f.filename)) {
+                await liveStorage!.removeKnowledgeFile(id, f.filename, tx);
+              }
+            }
+            await writeAudit(
+              'profile_snapshot.rollback',
+              req,
+              `profile:${id}:snapshot:${sid}`,
+              {
+                snapshot_id: sid,
+                profile_id: id,
+                bundle_hash: detail.bundleHash,
+                diverged_assets: divergedAssets,
+              },
+              tx,
+            );
+          });
         },
       });
-      await writeAudit(
-        'profile_snapshot.rollback',
-        req,
-        `profile:${id}:snapshot:${sid}`,
-        {
-          snapshot_id: sid,
-          profile_id: id,
-          bundle_hash: result.rolledBackTo.bundleHash,
-          diverged_assets: result.divergedAssets,
-        },
-      );
+      // The Builder draft lives in its own store (SQLite), outside the step:
+      // written only once the live state has committed, so a failed step
+      // leaves the draft as it was. The live state stands when this write
+      // fails, the draft is gone or Builder saved it meanwhile (that save is
+      // kept); the answer says the draft was not restored.
+      let draftRestored: { spec: boolean; slots: boolean } | null = null;
+      let draftRestoreFailed = false;
+      if (draft && deps.draftStore && captured.draftSource) {
+        try {
+          draftRestored = await restoreDraftFromSnapshot(deps.draftStore, draft, captured.draftSource);
+        } catch (err) {
+          console.error(
+            `[profiles] rollback of ${id} to ${sid} committed, but its draft could not be written: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        draftRestoreFailed = draftRestored === null;
+      }
       res.json({
         rolled_back_to: {
           snapshot_id: result.rolledBackTo.snapshotId,
@@ -1343,6 +1455,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         applied_at: result.appliedAt.toISOString(),
         diverged_assets: result.divergedAssets,
         ...(draftRestored ? { draft_restored: draftRestored } : {}),
+        ...(draftRestoreFailed ? { draft_restore_failed: true } : {}),
       });
       if (draft && draftRestored) deps.onDraftRestored?.(draft.userEmail, draft.id);
     } catch (err) {

@@ -97,6 +97,14 @@ export class ConductorAwaitWorker {
         }
       }
 
+      // A cancel acknowledged while the driver was parking is completed here when
+      // the driver's own finalizer did not commit; no deadline would ever do it.
+      try {
+        await this.deps.executor.recoverPendingCancels();
+      } catch (err) {
+        this.deps.log?.(`[conductor] await worker cancel recovery failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+
       // Open notices (#2569) and reminders (US5) — only when the delivery substrate is wired
       // (binding store + holder resolver + proactive sender). Resolve the optional deps into a
       // non-null bundle once, here.

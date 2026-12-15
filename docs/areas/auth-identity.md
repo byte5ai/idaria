@@ -21,13 +21,16 @@ runtime subset an administrator toggles; empty, or a subset none of which is whi
 Enabling a non-whitelisted id is `409 admin_auth.not_in_whitelist`; disabling an unknown id `404
 admin_auth.unknown_provider`, the own session's provider `409 admin_auth.self_lockout`, the last active one `409
 admin_auth.last_active_provider`; a missing id `400 admin_auth.missing_id`. Toggles are audited
-`auth.provider_enable` / `auth.provider_disable`.
+`auth.provider_enable` / `auth.provider_disable` and run one at a time per kernel process. Each decides and writes
+from the stored set it reads and locks in its step, never from the registry, which then follows that set. After a
+commit of unknown outcome (`503 admin_auth.outcome_unknown`) the registry is brought to the stored set, re-read once that transaction has ended; until then and while
+that set cannot be read the next toggle answers `503 admin_auth.provider_set_unverified` and writes nothing.
 *Source: ADR 0113.*
 Tested by: `test/auth/allowListEveryProvider.test.ts` › signs in an address on the allow-list
 Tested by: `test/auth/providerRegistry.test.ts` › registers + retrieves providers · lowercases + dedupes + trims · falls back to "all whitelisted" when stored is null/empty · falls back to "all whitelisted" when nothing stored is whitelisted any more · drops stored ids that are no longer in the whitelist
 Tested by: `test/auth/passwordHasher.test.ts` › produces an argon2id-encoded hash with stable parameters
-Tested by: `test/auth/adminAuthProvidersRoute.test.ts` › POST /providers/google/enable refuses with 409 not_in_whitelist · POST /providers/local/disable refuses with 409 self_lockout · POST /providers/last/disable refuses with 409 last_active_provider · POST /providers/entra/disable removes entra + persists + audits · POST /providers/entra/enable re-adds entra + persists
-Tested by: none for PKCE and `state`, and for the enable audit row
+Tested by: `test/auth/adminAuthProvidersRoute.test.ts` › POST /providers/google/enable refuses with 409 not_in_whitelist · POST /providers/local/disable refuses with 409 self_lockout · POST /providers/last/disable refuses with 409 last_active_provider · POST /providers/entra/disable removes entra + persists + audits · POST /providers/entra/enable re-adds entra + persists · two administrators disabling each other's provider leave one active, and the stored set matches · brings the registry to the stored set when the disable did commit · a later enable of another provider does not put the disabled one back · refuses the next toggle while the stored set cannot be read, then recovers
+Tested by: none for PKCE and `state`
 
 <a id="aut-25"></a>**AUT-25** — A `users` row is identified by `(provider, provider_user_id)`: the lower-cased e-mail
 for `local`, the IdP's stable id for OIDC (Entra: `oid`); the same person through two providers is two rows, with no

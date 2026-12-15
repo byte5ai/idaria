@@ -52,6 +52,8 @@ import {
   timeoutSignal,
 } from './routineRunControl.js';
 import { WEB_ROUTINE_CHANNEL } from './webChatProactiveSender.js';
+import { createKeyedMutex } from '../../platform/keyedMutex.js';
+import type { Transaction } from '../../platform/transaction.js';
 
 /**
  * Structural subset of `JobScheduler` the runner depends on. Typed as a
@@ -67,6 +69,8 @@ export interface JobSchedulerLike {
     /** #1743 — the zone the cron pattern is evaluated in (ADR 0240); absent = UTC. */
     opts?: { readonly timeZone?: string },
   ): () => void;
+  /** Throws what `register` would throw for this pattern, and changes nothing. */
+  checkSchedule?(cron: string, opts?: { readonly timeZone?: string }): void;
   stopForPlugin(agentId: string): void;
 }
 
@@ -226,6 +230,12 @@ function routineTurnScope(routine: Routine): {
     mcpUnattended: true,
     ...(routine.mcpUserKey ? { mcpUserKey: routine.mcpUserKey } : {}),
   };
+}
+
+/** ADR 0482 — run an in-memory effect after the step's commit, or now. */
+function afterCommit(tx: Transaction | undefined, effect: () => void): void {
+  if (tx) tx.afterCommit(effect);
+  else effect();
 }
 
 function ownerFilter(scope: RoutineActorScope): RoutineOwner | undefined {
@@ -421,6 +431,8 @@ export class RoutineRunner {
   private readonly bookManualRunCost: RoutineRunnerOptions['bookManualRunCost'];
   private readonly manualRunRefusalOf: RoutineRunnerOptions['manualRunRefusal'];
   private readonly purgeTranscripts: RoutineRunnerOptions['purgeTranscripts'];
+  /** History purges of routines deleted inside a step, until they settle. */
+  private readonly historyRemovals = new Map<string, Promise<void>>();
   private readonly senders: ProactiveSenderRegistry;
   private readonly log: (msg: string) => void;
   private readonly maxActivePerUser: number;
@@ -658,14 +670,22 @@ export class RoutineRunner {
   /**
    * #1744 — the agent ended service (disabled or deleted): its active
    * routines are paused with `message` (the owner reads it on the routine),
-   * unregistered, and a run in flight is cancelled. Returns how many.
+   * unregistered, and a run in flight is cancelled. Returns how many. Handed
+   * a step's `tx` (ADR 0482), the rows join it and the scheduler follows the
+   * commit: a status change that rolls back leaves the routines running.
    */
-  async pauseRoutinesOfAgent(agent: { readonly id: string; readonly slug: string }, message: string): Promise<number> {
-    const ids = await this.store.pauseForAgent(agent.id, agent.slug, message);
-    for (const id of ids) {
-      this.unregisterFromScheduler(id);
-      this.inFlight.cancel(id, 'paused');
-    }
+  async pauseRoutinesOfAgent(
+    agent: { readonly id: string; readonly slug: string },
+    message: string,
+    tx?: Transaction,
+  ): Promise<number> {
+    const ids = await this.store.pauseForAgent(agent.id, agent.slug, message, tx);
+    afterCommit(tx, () => {
+      for (const id of ids) {
+        this.unregisterFromScheduler(id);
+        this.inFlight.cancel(id, 'paused');
+      }
+    });
     return ids.length;
   }
 
@@ -795,49 +815,88 @@ export class RoutineRunner {
     return this.store.listForUser(tenant, userId);
   }
 
-  async pauseRoutine(id: string, scope: RoutineActorScope): Promise<Routine> {
+  private readonly withStatusLock = createKeyedMutex();
+
+  /**
+   * One pause or resume of a routine at a time, from its read of the row to
+   * the scheduler change. A step holds the row lock until its commit and
+   * touches the scheduler only after it; a resume that read "active and
+   * armed" meanwhile would skip arming, and the pause would then disarm a
+   * routine whose row says active. A caller that brings its own step runs the
+   * whole step in here; without a step, pause and resume take the lock
+   * themselves.
+   */
+  changingStatus<T>(id: string, work: () => Promise<T>): Promise<T> {
+    return this.withStatusLock(id, work);
+  }
+
+  /** Handed a step's `tx` (ADR 0482), the row joins it and the scheduler
+   *  and the run in flight are touched only after the commit; the caller
+   *  holds `changingStatus` around that step. */
+  async pauseRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<Routine> {
+    return tx ? this.pause(id, scope, tx) : this.changingStatus(id, () => this.pause(id, scope, undefined));
+  }
+
+  private async pause(id: string, scope: RoutineActorScope, tx: Transaction | undefined): Promise<Routine> {
     const updated = await this.store.setStatus(
       id,
       'paused',
       ownerFilter(scope),
+      tx,
     );
     // A scoped miss and a genuinely missing id both land here, and both
     // raise the same error: telling a caller "exists, but not yours" would
     // confirm the id.
     if (!updated) throw new RoutineNotFoundError(id);
-    this.unregisterFromScheduler(id);
-    // #1746 — a run in flight stops at its next step and delivers nothing.
-    this.inFlight.cancel(id, 'paused');
+    afterCommit(tx, () => {
+      this.unregisterFromScheduler(id);
+      // #1746 — a run in flight stops at its next step and delivers nothing.
+      this.inFlight.cancel(id, 'paused');
+    });
     return updated;
   }
 
-  async resumeRoutine(id: string, scope: RoutineActorScope): Promise<Routine> {
+  /** Handed a step's `tx` (ADR 0482), status and deadline join it and the
+   *  routine is scheduled only after the commit; the caller holds
+   *  `changingStatus` around that step. */
+  async resumeRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<Routine> {
+    return tx ? this.resume(id, scope, tx) : this.changingStatus(id, () => this.resume(id, scope, undefined));
+  }
+
+  private async resume(id: string, scope: RoutineActorScope, tx: Transaction | undefined): Promise<Routine> {
     // #1746 — resuming a routine that is already active and armed changes
     // nothing: re-registering would settle and re-create its trigger under a
     // run that is in flight.
-    const before = await this.store.get(id);
+    const before = await this.store.get(id, tx, true);
     const alreadyRunning = before?.status === 'active' && this.disposers.has(id);
     let updated = await this.store.setStatus(
       id,
       'active',
       ownerFilter(scope),
+      tx,
     );
     if (!updated) throw new RoutineNotFoundError(id);
     if (alreadyRunning && !(updated.until && updated.until.getTime() <= Date.now())) return updated;
+    // Arming follows the commit, where a refused pattern could only be
+    // logged: the step fails on it instead and the routine stays paused.
+    if (tx) this.scheduler.checkSchedule?.(updated.cron, updated.timezone ? { timeZone: updated.timezone } : {});
     // #2082 — resuming a routine past its deadline is its owner's choice to
     // go on: a new period starts when it is scheduled.
     if (updated.until && updated.until.getTime() <= Date.now()) {
-      updated = (await this.store.setUntil(id, null)) ?? updated;
+      updated = (await this.store.setUntil(id, null, tx)) ?? updated;
     }
-    if (!this.senders.get(updated.channel)) {
-      // Resume the row but report the misconfiguration; trigger will
-      // record an error each time it fires until a sender exists.
-      this.log(
-        `[routines/runner] resumed routine ${id} but no sender for channel '${updated.channel}'`,
-      );
-    }
-    this.registerInScheduler(updated);
-    return updated;
+    const resumed = updated;
+    afterCommit(tx, () => {
+      if (!this.senders.get(resumed.channel)) {
+        // Resume the row but report the misconfiguration; trigger will
+        // record an error each time it fires until a sender exists.
+        this.log(
+          `[routines/runner] resumed routine ${id} but no sender for channel '${resumed.channel}'`,
+        );
+      }
+      this.registerInScheduler(resumed);
+    });
+    return resumed;
   }
 
   /**
@@ -862,16 +921,60 @@ export class RoutineRunner {
    * while the row survived: the routine then looked active in `list` and
    * never fired again, which is harder to notice than a deleted row.
    */
-  async deleteRoutine(id: string, scope: RoutineActorScope): Promise<boolean> {
-    const deleted = await this.store.delete(id, ownerFilter(scope));
-    if (deleted) {
-      this.unregisterFromScheduler(id);
-      // #1746 — the run in flight stops spending; its history row goes with
-      // the routine (`routine_runs` cascades), like the rest of its history.
-      this.inFlight.cancel(id, 'deleted');
-      await this.removeTranscripts(id);
+  async deleteRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<boolean> {
+    const deleted = await this.store.delete(id, ownerFilter(scope), tx);
+    if (!deleted) return false;
+    // ADR 0482 — inside a step the scheduler, the run in flight and the
+    // history are touched only after the commit. An effect after the commit
+    // cannot be awaited, so the purge is kept for the caller, who waits for
+    // it with `historyRemoved` before reporting the delete.
+    if (tx) {
+      tx.afterCommit(() => {
+        this.unregisterFromScheduler(id);
+        this.inFlight.cancel(id, 'deleted');
+        const removal = this.removeTranscripts(id).finally(() => {
+          if (this.historyRemovals.get(id) === removal) this.historyRemovals.delete(id);
+        });
+        this.historyRemovals.set(id, removal);
+      });
+      return true;
     }
-    return deleted;
+    this.unregisterFromScheduler(id);
+    // #1746 — the run in flight stops spending; its history row goes with
+    // the routine (`routine_runs` cascades), like the rest of its history.
+    this.inFlight.cancel(id, 'deleted');
+    await this.removeTranscripts(id);
+    return true;
+  }
+
+  /**
+   * Resolves once the history purge of a routine deleted inside a step has
+   * settled (MEM-31: transcripts, then graph history). The step's caller
+   * awaits it after the commit, so the delete is reported only when the
+   * purge was attempted; a failed purge is logged and never rejects.
+   */
+  async historyRemoved(id: string): Promise<void> {
+    await this.historyRemovals.get(id);
+  }
+
+  /**
+   * Finishes the delete of a routine whose row is gone: disarms it, stops its
+   * run in flight and purges its history (MEM-31). A delete whose commit
+   * answer was lost, or whose process ended before the purge, leaves history
+   * without a routine; a repeated delete of the id ends here and removes it.
+   *
+   * Reads the row first and returns false while it exists, so a rolled-back
+   * delete purges nothing. Only the administrator surface calls this: with
+   * the row gone no owner is left to check a channel user against.
+   */
+  async settleDeletedRoutine(id: string): Promise<boolean> {
+    if (await this.store.get(id)) return false;
+    this.unregisterFromScheduler(id);
+    this.inFlight.cancel(id, 'deleted');
+    const running = this.historyRemovals.get(id);
+    if (running) await running;
+    else await this.removeTranscripts(id);
+    return true;
   }
 
   /**
@@ -897,9 +1000,11 @@ export class RoutineRunner {
 
   /** #1753 — a deleted routine's transcripts go with it; a failure is logged. */
   private async removeTranscripts(id: string): Promise<void> {
-    await this.purgeTranscripts?.(`routine:${id}`).catch((err: unknown) => {
+    try {
+      await this.purgeTranscripts?.(`routine:${id}`);
+    } catch (err) {
       this.log(`[routines/runner] removing the transcripts of routine ${id} failed: ${errMsg(err)}`);
-    });
+    }
   }
 
   private registerInScheduler(routine: Routine): void {

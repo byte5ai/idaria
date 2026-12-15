@@ -147,10 +147,13 @@ export class DockerSandboxBackend implements SandboxBackend {
         this.log(`DockerSandboxBackend: registry read failed for a cached scope, keeping the handle: ${String(err)}`);
         return cached;
       }
-      if (registered) {
+      // A row can outlive its container: a teardown removes the container
+      // first, and a failed registry delete keeps the row. Only Docker's own
+      // answer drops the handle; a probe that could not run keeps it.
+      if (registered && !(await this.containerConfirmedMissing(cached.id))) {
         // #576 P3: even a process-local cache hit is real usage — the reaper
         // must not treat a scope as idle while its sandbox is actively being
-        // reused just because Docker itself wasn't consulted this call.
+        // reused.
         await this.registry.touch(args.scopeKey, new Date());
         return cached;
       }
@@ -205,6 +208,13 @@ export class DockerSandboxBackend implements SandboxBackend {
       { timeoutMs: 15_000 },
     );
     return result.stdout.trim().split('\n').includes(name);
+  }
+
+  /** `true` only when `docker ps` ran and does not list the container. */
+  private async containerConfirmedMissing(name: string): Promise<boolean> {
+    const result = await this.tryExec(['ps', '-a', '--filter', `name=^${name}$`, '--format', '{{.Names}}']);
+    if (result?.exitCode !== 0 || result.timedOut) return false;
+    return !result.stdout.trim().split('\n').includes(name);
   }
 
   private async runContainer(name: string, profile: AgentComputerProfile): Promise<void> {

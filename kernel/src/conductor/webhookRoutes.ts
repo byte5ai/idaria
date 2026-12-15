@@ -9,9 +9,11 @@
 // Issue #1707 added three things to every mutation here:
 //   - an `admin_audit` row (`deps.auditWebhookChange`). Creating, rotating, disabling
 //     and deleting these objects decides what may start a workflow run and where run
-//     data goes; none of it was recorded before. Best-effort at the call site: an
-//     audit-write failure is logged loudly but never fails the mutation the admin
-//     already performed.
+//     data goes; none of it was recorded before. ADR 0482: the row commits in the
+//     same transaction as the change it describes, so an audit-write failure rolls
+//     the change back and the request fails. Vault keys are no part of that
+//     transaction: a new secret is written before the step and removed again when
+//     the step fails; a deleted object's keys are removed after the commit.
 //   - `GET /webhooks/posture` — the kill switch and the hardening windows, so the
 //     admin UI can SHOW that inbound webhooks are off instead of leaving the admin
 //     to infer it from senders that silently see success.
@@ -31,7 +33,9 @@ import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import type { WebhookAuditChange } from '../auth/adminAuditLog.js';
 import { signedInEmail, signedInSub } from '../auth/signedInUser.js';
 import type { ConductorRouterDeps } from './routes.js';
-import type { ConductorWebhookEndpoint } from './webhookEndpointStore.js';
+import { runConductorStep } from './governanceAudit.js';
+import type { Transaction } from '../platform/transaction.js';
+import { WebhookSecretRestoreFailedError, type ConductorWebhookEndpoint } from './webhookEndpointStore.js';
 import { CONDUCTOR_WEBHOOK_EVENTS, isConductorWebhookEvent } from './webhookEvents.js';
 
 /**
@@ -73,8 +77,8 @@ function paramStr(v: string | string[] | undefined): string {
  * Load the row a mutation targets, answering 404 when it is gone. `undefined` means
  * this helper has already answered and the caller must just return.
  *
- * Extracted because five routes need the identical guard (review finding: the
- * read-then-404 block was written out five times). Deliberately NOT a
+ * Used by the two rotate routes. The routes that change a row read it inside their
+ * step instead (ADR 0482), under a lock, and answer the same 404. Deliberately NOT a
  * load-mutate-audit wrapper: what each route reads, writes and records differs, and
  * flattening that into one generic helper hides the part worth reading.
  *
@@ -104,28 +108,47 @@ function withInboundUrl(endpoint: ConductorWebhookEndpoint, baseUrl: string | un
 }
 
 export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps): void {
-  /** #1707 — one audit write, never able to fail the mutation it describes. The
-   *  mutation has already happened when this runs; refusing the administrator a 204
-   *  because the trail write failed would be strictly worse than a loud log line.
+  /** #1707 — one audit write, inside the step of the change it describes (ADR 0482):
+   *  a failed write rolls that change back and the request answers 500.
    *
    *  `actor` reaches the free-text `admin_audit.actor_email`: the e-mail, like
    *  `auditGroupChange` — an Entra `sub` is a guid, unreadable to the administrator who has
    *  to answer "who disabled this?". Handlers read it before they change anything.
    *  `createdBy` stays the SUB: the existing values of that column are subs. */
-  const audit = async (req: Request, actor: string, entry: WebhookAuditChange): Promise<void> => {
+  const auditInStep = async (
+    req: Request,
+    actor: string,
+    entry: WebhookAuditChange,
+    tx: Transaction | undefined,
+  ): Promise<void> => {
     if (!deps.auditWebhookChange) return;
     // #775 lesson — the sub is an email under local auth and must never land in the
     // uuid `admin_audit.actor_id`; the uuid rides separately when the session has one.
     const actorUserId = auditActorFromRequest(req).id;
-    try {
-      await deps.auditWebhookChange({
+    await deps.auditWebhookChange(
+      {
         ...entry,
         actor,
         ...(actorUserId === undefined ? {} : { actorUserId }),
-      });
+      },
+      tx,
+    );
+  };
+
+  /** The one change here that is not in Postgres: a subscription's secret rotation
+   *  writes only the vault. Its audit row follows it and cannot undo it, so a failed
+   *  write is logged loudly instead of turning a done rotation into an error. */
+  const auditAfterVaultChange = async (req: Request, actor: string, entry: WebhookAuditChange): Promise<void> => {
+    try {
+      await auditInStep(req, actor, entry, undefined);
     } catch (err) {
       console.error('[conductor] webhook audit write failed:', err);
     }
+  };
+
+  /** The 404 of a step that found its row gone (the step returned `null`); same body as `loadOr404`. */
+  const notFound = (res: Response, missing: string): void => {
+    res.status(404).json({ code: 'conductor.not_found', message: missing });
   };
 
   // ── posture (issue #1707) ─────────────────────────────────────────────────
@@ -171,14 +194,23 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       return;
     }
     try {
-      const { endpoint, secret } = await deps.webhookEndpoints.create({
-        eventId,
-        description: typeof body.description === 'string' ? body.description : null,
-        createdBy: creator,
-      });
-      // `after` carries the routing decision (which event this endpoint can emit),
-      // never the secret that was just minted.
-      await audit(req, actor, { kind: 'endpoint', change: 'create', id: endpoint.endpointId, after: { eventId, enabled: endpoint.enabled } });
+      const { endpoint, secret } = await deps.webhookEndpoints.create(
+        {
+          eventId,
+          description: typeof body.description === 'string' ? body.description : null,
+          createdBy: creator,
+        },
+        // ADR 0482 — the row and its audit row in one step; the store removes the
+        // already-written secret again when the step fails.
+        (insertRow) =>
+          runConductorStep(deps, async (tx) => {
+            const created = await insertRow(tx);
+            // `after` carries the routing decision (which event this endpoint can emit),
+            // never the secret that was just minted.
+            await auditInStep(req, actor, { kind: 'endpoint', change: 'create', id: created.endpointId, after: { eventId, enabled: created.enabled } }, tx);
+            return created;
+          }),
+      );
       // secret is returned ONCE — the administrator must copy it now.
       res.status(201).json({ endpoint: withInboundUrl(endpoint, deps.webhookInboundBaseUrl), secret });
     } catch (err) {
@@ -206,17 +238,26 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
     const graceMs = queryFlag(req, 'immediate') ? 0 : (deps.webhookSecretGraceMs ?? 0);
     try {
       if (!(await loadOr404(res, () => deps.webhookEndpoints!.get(endpointId), 'endpoint not found'))) return;
-      const secret = await deps.webhookEndpoints.rotateSecret(endpointId, graceMs);
+      // ADR 0482 — the audit row is written inside the rotation's lock transaction,
+      // before the current secret is swapped: a failed write leaves the old secret
+      // in place and the deadline unchanged.
+      const secret = await deps.webhookEndpoints.rotateSecret(endpointId, graceMs, (tx, previousSecretValidUntil) =>
+        auditInStep(req, actor, {
+          kind: 'endpoint',
+          change: 'rotate_secret',
+          id: endpointId,
+          after: { graceSeconds: Math.round(graceMs / 1000), previousSecretValidUntil },
+        }, tx),
+      );
       const updated = await deps.webhookEndpoints.get(endpointId).catch(() => null);
-      await audit(req, actor, {
-        kind: 'endpoint',
-        change: 'rotate_secret',
-        id: endpointId,
-        after: { graceSeconds: Math.round(graceMs / 1000), previousSecretValidUntil: updated?.secretPreviousUntil ?? null },
-      });
       res.json({ secret, previousSecretValidUntil: updated?.secretPreviousUntil ?? null });
     } catch (err) {
-      res.status(500).json({ code: 'conductor.webhook_rotate_failed', message: errMsg(err) });
+      // Not a plain failed rotation: the old secret may be gone although nothing was
+      // rotated, and only another rotation gives the sender a secret that verifies.
+      const code = err instanceof WebhookSecretRestoreFailedError
+        ? 'conductor.webhook_rotate_restore_failed'
+        : 'conductor.webhook_rotate_failed';
+      res.status(500).json({ code, message: errMsg(err) });
     }
   });
 
@@ -236,16 +277,25 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       // Read before the write (#1707 review finding): an unknown id used to answer
       // 204 and still write an audit row, so the trail claimed a state change that
       // never happened.
-      const before = await loadOr404(res, () => deps.webhookEndpoints!.get(endpointId), 'endpoint not found');
-      if (!before) return;
-      await deps.webhookEndpoints.setEnabled(endpointId, enabled);
-      await audit(req, actor, {
-        kind: 'endpoint',
-        change: 'status',
-        id: endpointId,
-        before: { enabled: before.enabled },
-        after: { enabled },
+      // ADR 0482 — read (locked), change and audit row in one step.
+      const store = deps.webhookEndpoints;
+      const before = await runConductorStep(deps, async (tx) => {
+        const row = await store.get(endpointId, tx);
+        if (!row) return null;
+        await store.setEnabled(endpointId, enabled, tx);
+        await auditInStep(req, actor, {
+          kind: 'endpoint',
+          change: 'status',
+          id: endpointId,
+          before: { enabled: row.enabled },
+          after: { enabled },
+        }, tx);
+        return row;
       });
+      if (!before) {
+        notFound(res, 'endpoint not found');
+        return;
+      }
       res.status(204).end();
     } catch (err) {
       res.status(500).json({ code: 'conductor.webhook_status_failed', message: errMsg(err) });
@@ -263,15 +313,32 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       // #1706 — an unknown id is a 404, not a 204 for an endpoint that is not there.
       // Read before the DELETE (#1707): afterwards there is nothing left to describe
       // what the trail entry is about.
-      const before = await loadOr404(res, () => deps.webhookEndpoints!.get(endpointId), 'endpoint not found');
-      if (!before) return;
-      await deps.webhookEndpoints.delete(endpointId);
-      await audit(req, actor, {
-        kind: 'endpoint',
-        change: 'delete',
-        id: endpointId,
-        before: { eventId: before.eventId, enabled: before.enabled },
+      // ADR 0482 — the row and its audit row in one step; the vault keys after the commit.
+      const store = deps.webhookEndpoints;
+      const before = await runConductorStep(deps, async (tx) => {
+        const row = await store.get(endpointId, tx);
+        if (!row) return null;
+        await store.delete(endpointId, tx);
+        await auditInStep(req, actor, {
+          kind: 'endpoint',
+          change: 'delete',
+          id: endpointId,
+          before: { eventId: row.eventId, enabled: row.enabled },
+        }, tx);
+        return row;
       });
+      if (!before) {
+        notFound(res, 'endpoint not found');
+        return;
+      }
+      // Without a transaction `delete` already removed the keys. With one, a failure
+      // here leaves keys of a deleted endpoint: inert (verification reads the row
+      // first), logged, and not worth failing a delete that has committed.
+      if (deps.transaction) {
+        await store.deleteSecrets(endpointId).catch((err: unknown) => {
+          console.error(`[conductor] webhook endpoint ${endpointId} deleted, removing its secrets failed: ${errMsg(err)}`);
+        });
+      }
       res.status(204).end();
     } catch (err) {
       res.status(500).json({ code: 'conductor.webhook_delete_failed', message: errMsg(err) });
@@ -346,19 +413,28 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       return;
     }
     try {
-      const { subscription, secret } = await deps.webhookSubscriptions.create({
-        url,
-        event,
-        description: typeof body.description === 'string' ? body.description : null,
-        createdBy: creator,
-        includeContext,
-      });
-      await audit(req, actor, {
-        kind: 'subscription',
-        change: 'create',
-        id: subscription.id,
-        after: { url, event, enabled: subscription.enabled, includeContext: subscription.includeContext },
-      });
+      const { subscription, secret } = await deps.webhookSubscriptions.create(
+        {
+          url,
+          event,
+          description: typeof body.description === 'string' ? body.description : null,
+          createdBy: creator,
+          includeContext,
+        },
+        // ADR 0482 — the row and its audit row in one step; the store removes the
+        // already-written secret again when the step fails.
+        (insertRow) =>
+          runConductorStep(deps, async (tx) => {
+            const created = await insertRow(tx);
+            await auditInStep(req, actor, {
+              kind: 'subscription',
+              change: 'create',
+              id: created.id,
+              after: { url, event, enabled: created.enabled, includeContext: created.includeContext },
+            }, tx);
+            return created;
+          }),
+      );
       // secret is returned ONCE — the receiver must be configured with it now.
       res.status(201).json({ subscription, secret });
     } catch (err) {
@@ -382,7 +458,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const existing = await loadOr404(res, () => deps.webhookSubscriptions!.get(id), 'subscription not found');
       if (!existing) return;
       const secret = await deps.webhookSubscriptions.rotateSecret(id);
-      await audit(req, actor, { kind: 'subscription', change: 'rotate_secret', id, after: { url: existing.url } });
+      await auditAfterVaultChange(req, actor, { kind: 'subscription', change: 'rotate_secret', id, after: { url: existing.url } });
       res.json({ secret });
     } catch (err) {
       res.status(500).json({ code: 'conductor.webhook_rotate_failed', message: errMsg(err) });
@@ -404,16 +480,24 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
     try {
       // Same as the endpoint status route: 404 an unknown id instead of auditing a
       // state change that never happened.
-      const before = await loadOr404(res, () => deps.webhookSubscriptions!.get(id), 'subscription not found');
-      if (!before) return;
-      await deps.webhookSubscriptions.setEnabled(id, enabled);
-      await audit(req, actor, {
-        kind: 'subscription',
-        change: 'status',
-        id,
-        before: { enabled: before.enabled },
-        after: { enabled },
+      const store = deps.webhookSubscriptions;
+      const before = await runConductorStep(deps, async (tx) => {
+        const row = await store.get(id, tx);
+        if (!row) return null;
+        await store.setEnabled(id, enabled, tx);
+        await auditInStep(req, actor, {
+          kind: 'subscription',
+          change: 'status',
+          id,
+          before: { enabled: row.enabled },
+          after: { enabled },
+        }, tx);
+        return row;
       });
+      if (!before) {
+        notFound(res, 'subscription not found');
+        return;
+      }
       res.status(204).end();
     } catch (err) {
       res.status(500).json({ code: 'conductor.webhook_status_failed', message: errMsg(err) });
@@ -439,16 +523,24 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
     }
     const id = paramStr(req.params.subscriptionId);
     try {
-      const before = await loadOr404(res, () => deps.webhookSubscriptions!.get(id), 'subscription not found');
-      if (!before) return;
-      await deps.webhookSubscriptions.setIncludeContext(id, includeContext);
-      await audit(req, actor, {
-        kind: 'subscription',
-        change: 'payload_scope',
-        id,
-        before: { includeContext: before.includeContext },
-        after: { includeContext },
+      const store = deps.webhookSubscriptions;
+      const before = await runConductorStep(deps, async (tx) => {
+        const row = await store.get(id, tx);
+        if (!row) return null;
+        await store.setIncludeContext(id, includeContext, tx);
+        await auditInStep(req, actor, {
+          kind: 'subscription',
+          change: 'payload_scope',
+          id,
+          before: { includeContext: row.includeContext },
+          after: { includeContext },
+        }, tx);
+        return row;
       });
+      if (!before) {
+        notFound(res, 'subscription not found');
+        return;
+      }
       res.status(204).end();
     } catch (err) {
       res.status(500).json({ code: 'conductor.webhook_payload_scope_failed', message: errMsg(err) });
@@ -464,15 +556,29 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
     const id = paramStr(req.params.subscriptionId);
     try {
       // #1706 — 404 an unknown id; read before the DELETE for the audit row (#1707).
-      const before = await loadOr404(res, () => deps.webhookSubscriptions!.get(id), 'subscription not found');
-      if (!before) return;
-      await deps.webhookSubscriptions.delete(id);
-      await audit(req, actor, {
-        kind: 'subscription',
-        change: 'delete',
-        id,
-        before: { url: before.url, event: before.event, enabled: before.enabled },
+      // ADR 0482 — the row and its audit row in one step; the vault key after the commit.
+      const store = deps.webhookSubscriptions;
+      const before = await runConductorStep(deps, async (tx) => {
+        const row = await store.get(id, tx);
+        if (!row) return null;
+        await store.delete(id, tx);
+        await auditInStep(req, actor, {
+          kind: 'subscription',
+          change: 'delete',
+          id,
+          before: { url: row.url, event: row.event, enabled: row.enabled },
+        }, tx);
+        return row;
       });
+      if (!before) {
+        notFound(res, 'subscription not found');
+        return;
+      }
+      if (deps.transaction) {
+        await store.deleteSecret(id).catch((err: unknown) => {
+          console.error(`[conductor] webhook subscription ${id} deleted, removing its secret failed: ${errMsg(err)}`);
+        });
+      }
       res.status(204).end();
     } catch (err) {
       res.status(500).json({ code: 'conductor.webhook_delete_failed', message: errMsg(err) });

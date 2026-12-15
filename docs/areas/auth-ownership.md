@@ -126,12 +126,14 @@ Tested by: none for "no bearer link", the 4 KB bound, the page CSP and the outsi
 `service` credential is revoked by any administrator session. Every administrator session lists every credential's metadata (name,
 kind, owner, broker declaration, created, revoked) and its grants (principal, mode, purpose, expiry, use, revocation),
 with `can_revoke` / `can_revoke_grants`; the reads need `idaria_user_id` in the session (`401 auth.required` without). No body carries the secret, sealed material or fingerprint (the route cannot read
-secret material). Revocations are audited `credential.revoke` and `credential.grant_revoke`, names and principals only.
+secret material). Revocations are audited `credential.revoke` and `credential.grant_revoke`, names and principals only,
+in the transaction of the revocation (ADR 0482): a failed audit write answers `500 credential.revoke_failed` and
+revokes nothing.
 Other answers: `404 credential.not_found` / `credential.grant_not_found`, `409 credential.already_revoked` /
 `credential.grant_already_revoked`, `500 credential.list_failed` / `credential.revoke_failed`. Accepted: a grant's
 purpose is visible to all administrators; an owner who left blocks revocation of their personal credential.
 *Source: ADR 0360.*
-Tested by: `test/adminCredentialsRoute.test.ts` › refuses a non-owner revoking a personal credential or its grant, without an audit row · lets the owner revoke a grant and the credential, audited, and 409s a second revoke · lets any administrator revoke a service credential · lists metadata only, with can_revoke following the owner rule · lists the grants of a credential and 404s an unknown id · 401s without a session
+Tested by: `test/adminCredentialsRoute.test.ts` › refuses a non-owner revoking a personal credential or its grant, without an audit row · lets the owner revoke a grant and the credential, audited, and 409s a second revoke · lets any administrator revoke a service credential · lists metadata only, with can_revoke following the owner rule · lists the grants of a credential and 404s an unknown id · 401s without a session · ADR 0482 — a failed audit write answers 500 and revokes nothing
 
 ## Request identity
 

@@ -1,4 +1,6 @@
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
+
+import type { Queryable, Transaction } from '../platform/transaction.js';
 
 export interface ConductorGroup {
   key: string;
@@ -46,6 +48,12 @@ export class ConductorGroupStore {
     return () => this.changeListeners.delete(listener);
   }
 
+  /** ADR 0482 — inside a step the listeners wait for the commit; a rolled-back step fires none. */
+  private changedAfter(tx: Transaction | undefined): void {
+    if (tx) tx.afterCommit(() => this.changed());
+    else this.changed();
+  }
+
   private changed(): void {
     for (const listener of this.changeListeners) {
       try {
@@ -56,8 +64,11 @@ export class ConductorGroupStore {
     }
   }
 
-  async createGroup(input: { key: string; label: string; description?: string | null; scope?: string | null }): Promise<GroupRow> {
-    const { rows } = await this.pool.query<GroupRow>(
+  async createGroup(
+    input: { key: string; label: string; description?: string | null; scope?: string | null },
+    tx?: Transaction,
+  ): Promise<GroupRow> {
+    const { rows } = await (tx?.db ?? this.pool).query<GroupRow>(
       `INSERT INTO conductor_groups (key, label, description, scope)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (key) DO NOTHING
@@ -65,12 +76,12 @@ export class ConductorGroupStore {
       [input.key, input.label, input.description ?? null, input.scope ?? null],
     );
     if (!rows[0]) throw new ConductorGroupExistsError(input.key);
-    this.changed();
+    this.changedAfter(tx);
     return rows[0];
   }
 
-  async updateLabel(key: string, label: string): Promise<{ before: GroupRow; after: GroupRow }> {
-    const { rows } = await this.pool.query<GroupRow & { previous_label: string }>(
+  async updateLabel(key: string, label: string, tx?: Transaction): Promise<{ before: GroupRow; after: GroupRow }> {
+    const { rows } = await (tx?.db ?? this.pool).query<GroupRow & { previous_label: string }>(
       `WITH existing AS (
          SELECT key, label FROM conductor_groups WHERE key = $1 FOR UPDATE
        )
@@ -81,16 +92,16 @@ export class ConductorGroupStore {
     );
     if (!rows[0]) throw new ConductorGroupNotFoundError(key);
     const { previous_label, ...after } = rows[0];
-    this.changed();
+    this.changedAfter(tx);
     return { before: { ...after, label: previous_label }, after };
   }
 
-  async deleteGroup(key: string): Promise<GroupRow> {
-    return this.withLockedGroup(key, async (client, group) => {
+  async deleteGroup(key: string, tx?: Transaction): Promise<GroupRow> {
+    return this.withLockedGroup(key, tx, async (client, group) => {
       const { rows } = await client.query<{ referenced: boolean }>(
         `SELECT EXISTS (
            SELECT 1 FROM conductor_group_members
-            WHERE group_key = $1 AND (valid_to IS NULL OR valid_to > now())
+            WHERE group_key = $1 AND (valid_to IS NULL OR valid_to > (SELECT clock_timestamp()))
          ) OR EXISTS (
            SELECT 1 FROM conductor_workflows w
              JOIN conductor_workflow_versions v ON v.id = w.active_version_id
@@ -104,19 +115,38 @@ export class ConductorGroupStore {
     });
   }
 
+  /**
+   * Lock the group row and run `mutate` on it. Handed a step's transaction
+   * (ADR 0482), it runs on that client and the step commits; without one it
+   * opens its own transaction, as before.
+   *
+   * Membership is judged and stamped by the wall clock (`clock_timestamp()`), never by
+   * `now()`: `now()` is the transaction's start, which can lie before the commit of a
+   * change this transaction only sees once it holds the lock. Read at transaction start,
+   * a member removed by such a change would still count as current.
+   */
   private async withLockedGroup<T>(
     key: string,
-    mutate: (client: PoolClient, group: GroupRow) => Promise<T>,
+    tx: Transaction | undefined,
+    mutate: (client: Queryable, group: GroupRow) => Promise<T>,
   ): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    const lock = async (client: Queryable): Promise<T> => {
       const { rows } = await client.query<GroupRow>(
         'SELECT key, label, description, scope FROM conductor_groups WHERE key = $1 FOR UPDATE',
         [key],
       );
       if (!rows[0]) throw new ConductorGroupNotFoundError(key);
-      const result = await mutate(client, rows[0]);
+      return mutate(client, rows[0]);
+    };
+    if (tx) {
+      const result = await lock(tx.db);
+      this.changedAfter(tx);
+      return result;
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await lock(client);
       await client.query('COMMIT');
       this.changed();
       return result;
@@ -129,10 +159,10 @@ export class ConductorGroupStore {
   }
 
   /** Current members of a group (the default resolver). Re-resolved live — never frozen. */
-  async resolve(groupKey: string): Promise<string[]> {
-    const r = await this.pool.query<{ member_id: string }>(
+  async resolve(groupKey: string, tx?: Transaction): Promise<string[]> {
+    const r = await (tx?.db ?? this.pool).query<{ member_id: string }>(
       `SELECT member_id FROM conductor_group_members
-        WHERE group_key = $1 AND (valid_to IS NULL OR valid_to > now())
+        WHERE group_key = $1 AND (valid_to IS NULL OR valid_to > (SELECT clock_timestamp()))
         ORDER BY valid_from ASC`,
       [groupKey],
     );
@@ -155,14 +185,14 @@ export class ConductorGroupStore {
   }
 
   /** Add a member (open a new assignment). Fires conductor_group_changed (notify trigger). */
-  async addMember(groupKey: string, memberId: string): Promise<void> {
-    await this.withLockedGroup(groupKey, async (client) => {
+  async addMember(groupKey: string, memberId: string, tx?: Transaction): Promise<void> {
+    await this.withLockedGroup(groupKey, tx, async (client) => {
       await client.query(
-        `INSERT INTO conductor_group_members (group_key, member_id, provenance)
-         SELECT $1, $2, 'manual'
+        `INSERT INTO conductor_group_members (group_key, member_id, provenance, valid_from)
+         SELECT $1, $2, 'manual', clock_timestamp()
           WHERE NOT EXISTS (
             SELECT 1 FROM conductor_group_members
-             WHERE group_key = $1 AND member_id = $2 AND (valid_to IS NULL OR valid_to > now())
+             WHERE group_key = $1 AND member_id = $2 AND (valid_to IS NULL OR valid_to > (SELECT clock_timestamp()))
           )`,
         [groupKey, memberId],
       );
@@ -170,10 +200,10 @@ export class ConductorGroupStore {
   }
 
   /** Move the baton: close the open member's assignment (a removeMember + addMember = a move). */
-  async removeMember(groupKey: string, memberId: string): Promise<void> {
-    await this.withLockedGroup(groupKey, async (client) => {
+  async removeMember(groupKey: string, memberId: string, tx?: Transaction): Promise<void> {
+    await this.withLockedGroup(groupKey, tx, async (client) => {
       await client.query(
-        `UPDATE conductor_group_members SET valid_to = now()
+        `UPDATE conductor_group_members SET valid_to = clock_timestamp()
           WHERE group_key = $1 AND member_id = $2 AND valid_to IS NULL`,
         [groupKey, memberId],
       );

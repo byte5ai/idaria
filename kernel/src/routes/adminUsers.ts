@@ -18,6 +18,7 @@ import { LOCAL_PROVIDER_ID } from '../auth/providers/LocalPasswordProvider.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
 import { isUserAlreadyExistsError } from '../auth/userStore.js';
 import type { UserRecord, UserRole, UserStatus, UserStore } from '../auth/userStore.js';
+import type { RunInTransaction } from '../platform/transaction.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
@@ -30,6 +31,12 @@ export interface UserRoutinesPort {
 interface AdminUsersDeps {
   userStore: UserStore;
   audit: AdminAuditLog;
+  /**
+   * ADR 0482 — each change and its audit row commit together or not at all.
+   * The in-memory follow-ups (session announce, device cookies, sign-in
+   * backoff) run only after the commit.
+   */
+  transaction: RunInTransaction;
   /**
    * The active password policy (ADR 0396), applied by create and reset.
    * Optional so harnesses keep compiling, but never off: without it the
@@ -175,13 +182,28 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     const passwordHash = await hashPassword(password);
     let created: UserRecord;
     try {
-      created = await deps.userStore.create({
-        email,
-        provider: LOCAL_PROVIDER_ID,
-        providerUserId: email.toLowerCase(),
-        passwordHash,
-        displayName: displayName.length > 0 ? displayName : email,
-        role: 'admin',
+      created = await deps.transaction(async (tx) => {
+        const user = await deps.userStore.create(
+          {
+            email,
+            provider: LOCAL_PROVIDER_ID,
+            providerUserId: email.toLowerCase(),
+            passwordHash,
+            displayName: displayName.length > 0 ? displayName : email,
+            role: 'admin',
+          },
+          tx,
+        );
+        await deps.audit.record(
+          {
+            actor: auditActorFromRequest(req),
+            action: 'user.create',
+            target: `user:${user.id}`,
+            after: toPublicUser(user),
+          },
+          tx,
+        );
+        return user;
       });
     } catch (err) {
       // A concurrent create for the same address committed between the
@@ -192,13 +214,6 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     }
     // No cached "no such account" may outlive the account's creation (§10m).
     forgetDevices(deps, created);
-
-    await deps.audit.record({
-      actor: auditActorFromRequest(req),
-      action: 'user.create',
-      target: `user:${created.id}`,
-      after: toPublicUser(created),
-    });
 
     res.status(201).json({ user: toPublicUser(created) });
   });
@@ -246,10 +261,25 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     // moves the version so a later re-enable cannot revive an old cookie.
     // Re-enabling and renaming leave sessions alone.
     const revokes = changes.status === 'disabled';
-    const updated = await deps.userStore.update(
-      id,
-      revokes ? { ...changes, revokeSessions: true } : changes,
-    );
+    const updated = await deps.transaction(async (tx) => {
+      const row = await deps.userStore.update(
+        id,
+        revokes ? { ...changes, revokeSessions: true } : changes,
+        tx,
+      );
+      if (!row) return null;
+      await deps.audit.record(
+        {
+          actor: auditActorFromRequest(req),
+          action: 'user.update',
+          target: `user:${row.id}`,
+          before: toPublicUser(before),
+          after: toPublicUser(row),
+        },
+        tx,
+      );
+      return row;
+    });
     if (!updated) {
       // Race: row vanished between findById and update.
       res.status(404).json({ code: 'admin_users.not_found' });
@@ -267,14 +297,6 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     if (changes.status === 'active') {
       deps.loginLimiter?.clearAccount(loginAccountKey(updated.provider, updated.email));
     }
-
-    await deps.audit.record({
-      actor: auditActorFromRequest(req),
-      action: 'user.update',
-      target: `user:${updated.id}`,
-      before: toPublicUser(before),
-      after: toPublicUser(updated),
-    });
 
     res.json({ user: toPublicUser(updated) });
   });
@@ -303,10 +325,22 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     if (refusePassword(res, passwordPolicy, password, subject)) return;
     const passwordHash = await hashPassword(password);
     // One statement: the new hash and the end of every session issued under
-    // the old one land together or not at all.
-    const updated = await deps.userStore.update(id, {
-      passwordHash,
-      revokeSessions: true,
+    // the old one land together or not at all; the audit row commits with it.
+    const updated = await deps.transaction(async (tx) => {
+      const row = await deps.userStore.update(id, { passwordHash, revokeSessions: true }, tx);
+      if (!row) return null;
+      await deps.audit.record(
+        {
+          actor: auditActorFromRequest(req),
+          action: 'user.reset_password',
+          target: `user:${user.id}`,
+          // No before/after content — we never log password material, even
+          // hashed. Audit row alone tells administrators a reset happened, who
+          // did it, and when.
+        },
+        tx,
+      );
+      return row;
     });
     if (!updated) {
       // Race: row vanished between findById and update.
@@ -317,15 +351,6 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     // The new hash is a new epoch: device cookies minted before it are stale.
     forgetDevices(deps, user);
     deps.loginLimiter?.clearAccount(loginAccountKey(user.provider, user.email));
-
-    await deps.audit.record({
-      actor: auditActorFromRequest(req),
-      action: 'user.reset_password',
-      target: `user:${user.id}`,
-      // No before/after content — we never log password material, even
-      // hashed. Audit row alone tells administrators a reset happened, who
-      // did it, and when.
-    });
 
     res.json({ ok: true });
   });
@@ -347,7 +372,33 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       res.status(409).json({ code: 'admin_users.self_lockout' });
       return;
     }
-    const removed = await deps.userStore.deleteById(id);
+    // #1765 — the user's routines go with the account: they would keep
+    // running, spending and delivering into a chat nobody owns. Counted
+    // before the delete (their owner ids resolve through the account) and
+    // deleted after the commit: removing one also stops its schedule and
+    // purges its transcripts, which no rollback could undo.
+    const routines = deps.routines?.();
+    let routinesOwned: number | null;
+    try {
+      routinesOwned = (await routines?.countForUser(target.id)) ?? 0;
+    } catch (err) {
+      routinesOwned = null;
+      console.error(`[admin-users] counting the routines of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const removed = await deps.transaction(async (tx) => {
+      if (!(await deps.userStore.deleteById(id, tx))) return false;
+      await deps.audit.record(
+        {
+          actor: auditActorFromRequest(req),
+          action: 'user.delete',
+          target: `user:${target.id}`,
+          before: toPublicUser(target),
+          after: { routines_owned: routinesOwned },
+        },
+        tx,
+      );
+      return true;
+    });
     if (!removed) {
       res.status(404).json({ code: 'admin_users.not_found' });
       return;
@@ -358,23 +409,11 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       sub: target.providerUserId,
     });
     forgetDevices(deps, target);
-    // #1765 — the user's routines go with the account: they would keep
-    // running, spending and delivering into a chat nobody owns.
-    let routinesDeleted = 0;
-    let routinesDeleteFailed = false;
     try {
-      routinesDeleted = (await deps.routines?.()?.deleteForUser(target.id)) ?? 0;
+      await routines?.deleteForUser(target.id);
     } catch (err) {
-      routinesDeleteFailed = true;
       console.error(`[admin-users] deleting the routines of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-    await deps.audit.record({
-      actor: auditActorFromRequest(req),
-      action: 'user.delete',
-      target: `user:${target.id}`,
-      before: toPublicUser(target),
-      after: { routines_deleted: routinesDeleted, ...(routinesDeleteFailed ? { routines_delete_failed: true } : {}) },
-    });
     res.status(204).send();
   });
 

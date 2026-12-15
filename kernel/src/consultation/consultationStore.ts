@@ -6,6 +6,8 @@
 
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 import {
   liveAgentRow,
   parseDisclosurePolicy,
@@ -108,17 +110,24 @@ export class ConsultationStore {
     return pool;
   }
 
-  async getSwitches(agentId: string): Promise<ConsultationSwitches | undefined> {
-    const { rows } = await this.pool.query<{ consultable: boolean; may_consult: boolean }>(
-      `SELECT consultable, may_consult FROM agents a WHERE a.id = $1 AND ${liveAgentRow('a')}`,
+  /**
+   * `forUpdate` inside a step locks the agent's row until the step ends: a
+   * concurrent change of the same agent waits here and then reads what this
+   * step committed, so the `before` of its audit row is the real predecessor.
+   */
+  async getSwitches(agentId: string, tx?: Transaction, forUpdate = false): Promise<ConsultationSwitches | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<{ consultable: boolean; may_consult: boolean }>(
+      `SELECT consultable, may_consult FROM agents a WHERE a.id = $1 AND ${liveAgentRow('a')}${
+        tx && forUpdate ? ' FOR UPDATE' : ''
+      }`,
       [agentId],
     );
     const row = rows[0];
     return row ? { consultable: row.consultable, mayConsult: row.may_consult } : undefined;
   }
 
-  async setSwitches(agentId: string, patch: Partial<ConsultationSwitches>): Promise<ConsultationSwitches> {
-    const { rows } = await this.pool.query<{ consultable: boolean; may_consult: boolean }>(
+  async setSwitches(agentId: string, patch: Partial<ConsultationSwitches>, tx?: Transaction): Promise<ConsultationSwitches> {
+    const { rows } = await (tx?.db ?? this.pool).query<{ consultable: boolean; may_consult: boolean }>(
       `UPDATE agents
           SET consultable = COALESCE($2, consultable),
               may_consult = COALESCE($3, may_consult),
@@ -132,8 +141,8 @@ export class ConsultationStore {
     return { consultable: row.consultable, mayConsult: row.may_consult };
   }
 
-  async getGrant(fromAgentId: string, toAgentId: string): Promise<ConsultationGrant | undefined> {
-    const { rows } = await this.pool.query<GrantDbRow>(
+  async getGrant(fromAgentId: string, toAgentId: string, tx?: Transaction): Promise<ConsultationGrant | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
       `SELECT ${GRANT_COLUMNS} FROM agent_consultation_grants WHERE from_agent_id = $1 AND to_agent_id = $2`,
       [fromAgentId, toAgentId],
     );
@@ -151,14 +160,32 @@ export class ConsultationStore {
     return rows.map(mapGrant);
   }
 
+  /**
+   * Inside a step the pair is locked until the step ends, before the grant
+   * is read or removed: a concurrent change of the same pair waits and then
+   * reads what this step committed. A lock on the pair's key rather than its
+   * row: the first grant of a pair has no row yet, and a removed one has none
+   * any more. Transaction-scoped (safe behind a transaction pooler); its key
+   * differs from the day budget's.
+   */
+  private async lockGrantPair(fromAgentId: string, toAgentId: string, tx?: Transaction): Promise<void> {
+    if (!tx) return;
+    await tx.db.query("SELECT pg_advisory_xact_lock(hashtextextended('consultation-grant:' || $1 || ':' || $2, 0))", [
+      fromAgentId,
+      toAgentId,
+    ]);
+  }
+
   async upsertGrant(
     fromAgentId: string,
     toAgentId: string,
     input: ConsultationGrantInput,
     actor: string,
+    tx?: Transaction,
   ): Promise<{ before: ConsultationGrant | undefined; after: ConsultationGrant }> {
-    const before = await this.getGrant(fromAgentId, toAgentId);
-    const { rows } = await this.pool.query<GrantDbRow>(
+    await this.lockGrantPair(fromAgentId, toAgentId, tx);
+    const before = await this.getGrant(fromAgentId, toAgentId, tx);
+    const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
       `INSERT INTO agent_consultation_grants
          (from_agent_id, to_agent_id, channel_scope, allowed_capabilities, memory_access,
           disclosure, max_calls_per_turn, max_calls_per_day, created_by)
@@ -190,8 +217,10 @@ export class ConsultationStore {
     return { before, after: mapGrant(rows[0] as GrantDbRow) };
   }
 
-  async deleteGrant(fromAgentId: string, toAgentId: string): Promise<ConsultationGrant | undefined> {
-    const { rows } = await this.pool.query<GrantDbRow>(
+  /** Takes the pair's lock like an upsert: an upsert waiting behind a delete reads no grant as its `before`. */
+  async deleteGrant(fromAgentId: string, toAgentId: string, tx?: Transaction): Promise<ConsultationGrant | undefined> {
+    await this.lockGrantPair(fromAgentId, toAgentId, tx);
+    const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
       `DELETE FROM agent_consultation_grants WHERE from_agent_id = $1 AND to_agent_id = $2
        RETURNING ${GRANT_COLUMNS}`,
       [fromAgentId, toAgentId],

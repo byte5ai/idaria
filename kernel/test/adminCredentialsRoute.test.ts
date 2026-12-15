@@ -19,6 +19,7 @@ import { InMemoryCredentialStore, makePrincipal, type Principal } from '@idaria/
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createAdminCredentialsRouter } from '../src/routes/adminCredentials.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const SECRET = 'super-secret-token-value';
 
@@ -35,7 +36,22 @@ function newStore(): InMemoryCredentialStore {
   );
 }
 
-function buildApp(store: InMemoryCredentialStore, audit: AuditEntryInput[]): Express {
+/** Snapshot of the fake store's two maps; the returned function puts them back (a rollback). */
+function captureStore(store: InMemoryCredentialStore): () => () => void {
+  const maps = store as unknown as { credentials: Map<string, unknown>; grants: Map<string, unknown> };
+  return () => {
+    const credentials = new Map(maps.credentials);
+    const grants = new Map(maps.grants);
+    return () => {
+      maps.credentials.clear();
+      for (const [k, v] of credentials) maps.credentials.set(k, v);
+      maps.grants.clear();
+      for (const [k, v] of grants) maps.grants.set(k, v);
+    };
+  };
+}
+
+function buildApp(store: InMemoryCredentialStore, audit: AuditEntryInput[], failAudit = false): Express {
   const app = express();
   app.use(express.json());
   app.use('/api/v1/admin/credentials', (req, _res, next) => {
@@ -58,9 +74,11 @@ function buildApp(store: InMemoryCredentialStore, audit: AuditEntryInput[]): Exp
       store,
       adminAudit: {
         record: async (entry) => {
+          if (failAudit) throw new Error('audit down');
           audit.push(entry);
         },
       },
+      transaction: inMemoryTransaction(captureStore(store)),
     }),
   );
   return app;
@@ -209,5 +227,20 @@ describe('#2320 admin credentials route', () => {
       assert.equal(res.status, 200);
     });
     assert.ok((await store.getCredential(service.id))?.revokedAt);
+  });
+
+  it('ADR 0482 — a failed audit write answers 500 and revokes nothing', async () => {
+    const store = newStore();
+    const { personal, grant } = await seed(store);
+    const audit: AuditEntryInput[] = [];
+    await withServer(buildApp(store, audit, true), async (base) => {
+      const revokeGrant = await call(`${base}/grants/${grant.id}/revoke`, 'alice', 'POST');
+      assert.equal(revokeGrant.status, 500);
+      const revokeCredential = await call(`${base}/${personal.id}/revoke`, 'alice', 'POST');
+      assert.equal(revokeCredential.status, 500);
+    });
+    assert.equal((await store.getGrant(grant.id))?.revokedAt, undefined);
+    assert.equal((await store.getCredential(personal.id))?.revokedAt, undefined);
+    assert.deepEqual(audit, []);
   });
 });

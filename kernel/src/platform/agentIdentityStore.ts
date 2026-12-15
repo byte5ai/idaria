@@ -27,6 +27,8 @@
 
 import { ofLiveAgent } from '@idaria/orchestrator';
 import type { Pool } from 'pg';
+
+import type { Transaction } from './transaction.js';
 import type { AnswerVerbosity } from '@idaria/orchestrator';
 
 import type {
@@ -347,8 +349,9 @@ export class AgentIdentityStore {
   /** `undefined` = this agent has no authored identity. Failures surface. */
   async getByAgentId(
     agentId: string,
+    tx?: Transaction,
   ): Promise<AgentIdentityRecord | undefined> {
-    const res = await this.pool.query<AgentIdentityMetaRow>(
+    const res = await (tx?.db ?? this.pool).query<AgentIdentityMetaRow>(
       `SELECT ${META_COLUMNS} FROM agent_identities WHERE agent_id = $1`,
       [agentId],
     );
@@ -420,12 +423,13 @@ export class AgentIdentityStore {
   async adoptDisplayName(
     agentId: string,
     displayName: string,
+    tx?: Transaction,
   ): Promise<AgentIdentityRecord | undefined> {
     const name = nonEmpty(displayName);
     // Nothing to adopt. Seeding a blank would create an empty row whose only
     // effect is to switch the manifest onto the revision-based version.
-    if (name === null) return this.getByAgentId(agentId);
-    const res = await this.pool.query<AgentIdentityMetaRow>(
+    if (name === null) return this.getByAgentId(agentId, tx);
+    const res = await (tx?.db ?? this.pool).query<AgentIdentityMetaRow>(
       `INSERT INTO agent_identities (agent_id, display_name)
        VALUES ($1, $2)
        ON CONFLICT (agent_id) DO UPDATE SET
@@ -439,14 +443,15 @@ export class AgentIdentityStore {
     const row = res.rows[0];
     // No RETURNING row = the WHERE refused the update: this agent already has
     // an authored name. Report what is actually stored rather than nothing.
-    return row ? mapRow(row) : this.getByAgentId(agentId);
+    return row ? mapRow(row) : this.getByAgentId(agentId, tx);
   }
 
   async save(
     agentId: string,
     input: AgentIdentitySaveInput,
+    tx?: Transaction,
   ): Promise<AgentIdentityRecord> {
-    const existing = await this.getByAgentId(agentId);
+    const existing = await this.getByAgentId(agentId, tx);
     // A save that changes nothing loses nothing, whatever revision it read.
     if (sameContent(existing, input)) return existing as AgentIdentityRecord;
     const expected = input.expectedRevision ?? null;
@@ -474,7 +479,7 @@ export class AgentIdentityStore {
     ];
     // The check above fails fast; the `WHERE` makes it atomic against a
     // write that lands between that read and this statement.
-    const res = await this.pool.query<AgentIdentityMetaRow>(
+    const res = await (tx?.db ?? this.pool).query<AgentIdentityMetaRow>(
       `INSERT INTO agent_identities (
          agent_id, display_name, short_description, long_description,
          instructions, accent_color, verbosity, personality, quality,
@@ -501,7 +506,7 @@ export class AgentIdentityStore {
     );
     const row = res.rows[0];
     if (!row) {
-      const current = await this.getByAgentId(agentId);
+      const current = await this.getByAgentId(agentId, tx);
       throw new AgentIdentityRevisionConflictError(expected ?? 0, current?.revision ?? 0);
     }
     return mapRow(row);
@@ -521,8 +526,9 @@ export class AgentIdentityStore {
   async recompose(
     agentId: string,
     composed: AgentIdentityComposedPrompt,
+    tx?: Transaction,
   ): Promise<AgentIdentityRecord | undefined> {
-    const res = await this.pool.query<AgentIdentityMetaRow>(
+    const res = await (tx?.db ?? this.pool).query<AgentIdentityMetaRow>(
       `UPDATE agent_identities SET
          composed_prompt  = $2,
          composed_family  = $3,

@@ -115,7 +115,7 @@ import {
   namedHttpHosts,
   type AuditMode,
 } from './httpAccessor.js';
-import { readStoredTlsTrust } from './pluginTlsTrust.js';
+import { tlsTrustInEffect } from './pluginTlsTrust.js';
 import { audienceDeniesHost } from './audienceHostPolicy.js';
 import { createNetAccessor, type NetTarget } from './netAccessor.js';
 import { signFlowState, verifyFlowState } from './flowState.js';
@@ -2508,7 +2508,8 @@ export function namedHttpHostsOf(
 
 /**
  * ADR-0395 — the stored TLS trust that applies to this activation: entries
- * whose host the plugin names. An entry for any other host (the manifest or
+ * whose host the plugin names. Trust of a consent change that has not
+ * committed yet is not among them. An entry for any other host (the manifest or
  * the configured host changed since the administrator set it) stays stored, shows
  * as not applied in the grants view, and is said here once per activation.
  */
@@ -2518,7 +2519,7 @@ function appliedTlsTrust(
   hostsOf: Parameters<typeof namedHttpHosts>[0],
   log: (...args: unknown[]) => void,
 ): Array<{ host: string; caPem: string }> {
-  const stored = readStoredTlsTrust(registry.get(agentId), (index) => {
+  const stored = tlsTrustInEffect(registry, agentId, (index) => {
     log(
       `[security-audit] ctx.http of ${agentId}: stored TLS trust entry ${String(index)} is not a well-formed entry and is ignored`,
     );

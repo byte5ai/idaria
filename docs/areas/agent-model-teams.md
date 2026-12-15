@@ -53,14 +53,21 @@ agents. Adding a member and the team GET answer `consultation: { ready, by, reas
 lead_may_consult, member_consultable, granted }` by the broker's rule: `by: 'team'` when the
 assignment suffices; otherwise `reason` ∈ `lead_is_default_agent`, `lead_not_active`,
 `member_not_active`, `blueprint`; only for the default agent as lead do a grant and both switches
-make it ready (`by: 'grant'`). It cannot know the turn's person or room.
-*Source: ADR 0384 items 2c, 5.*
+make it ready (`by: 'grant'`). It cannot know the turn's person or room. The edge, the revision and
+both audit rows commit as one step: an audit row that cannot be written answers 500 and leaves no
+edge, no revision and no co-invitation behind (ADR 0482).
+*Source: ADR 0384 items 2c, 5; ADR 0482.*
+Tested by: `test/adminAgentTeamsRouter.test.ts` › ADR 0482 — add: an audit row that cannot be written leaves no edge, no revision, no coupling · ADR 0482 — remove: an audit row that cannot be written keeps the edge and the revision
 
 <a id="agt-84"></a>**AGT-84** — A deleted agent leads no team and belongs to none: the delete route
-removes its edges at soft delete and audits each on the agent that stays; reads list edges between
-live agents only; the next write drops an edge a tombstone left. Edges are keyed by agent id and the
-purge removes the rest.
-*Source: ADR 0384 item 6.*
+removes its edges at soft delete and audits each on the agent that stays, in the step that writes
+the tombstone (ADR 0482). The step's first statement locks the rows of the agent and of its leads together in id
+order, before the tombstone and the edges: a lead's row before its edges is the order a member removal takes them in,
+and one ordered lock keeps two deletes from each holding a row the other waits for; reads list edges between live agents only; the next write drops an edge a
+tombstone left. Edges are keyed by agent id and the purge removes the rest.
+*Source: ADR 0384 item 6; ADR 0482.*
+Tested by: `test/adminAgentsTransaction.test.ts` › DELETE: tombstone, team edges and audit rows in one step; the team notice after the commit · DELETE: a failed audit row → 500, no tombstone, the team edges stay, no notice
+Tested by: `test/adminAgentsTransaction.test.ts` › DELETE of a member: its row and its lead's row are taken in one lock before the tombstone is written
 
 <a id="agt-85"></a>**AGT-85** — Under a lead available to everyone, whatever a member holds beyond the
 base modules is reachable by everyone, so three writes ask for broad-reach confirmation (`409

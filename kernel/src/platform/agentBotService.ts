@@ -24,6 +24,7 @@ import {
   type AgentBotRecord,
   type AgentBotStore,
 } from './agentBotStore.js';
+import type { RunInTransaction, Transaction } from './transaction.js';
 
 /** The longest credential value accepted (a Slack token is ~60 characters). */
 export const MAX_CREDENTIAL_LENGTH = 4096;
@@ -59,9 +60,26 @@ export interface IdentityAgent {
   readonly name: string;
 }
 
+/**
+ * ADR 0482 — what the caller writes with the row (its audit row), inside the
+ * row's step. Throwing rolls the row back.
+ */
+export type AgentBotStepWrite = (tx: Transaction | undefined, record: AgentBotRecord) => Promise<void>;
+/** {@link AgentBotStepWrite} of a removal; `released` = the plugin stopped the bot. */
+export type AgentBotRemoveStepWrite = (
+  tx: Transaction | undefined,
+  record: AgentBotRecord,
+  released: boolean,
+) => Promise<void>;
+
 export interface AgentBotServiceDeps {
   readonly providers: AgentIdentityProviders;
   readonly store: AgentBotStore;
+  /**
+   * ADR 0482 — the row and what the caller writes with it commit together.
+   * Absent (no database seam) = one after the other.
+   */
+  readonly transaction?: RunInTransaction;
   /** Makes the new or removed bot key visible to routing. */
   readonly reload: () => Promise<void>;
   readonly log?: (msg: string) => void;
@@ -235,16 +253,40 @@ export function createAgentBotService(deps: AgentBotServiceDeps) {
     return refusal(REFUSAL_STATUS[code] ?? 502, code, bounded);
   }
 
-  /** Stop a bot nobody owns; a failure is logged without the plugin's text. */
-  async function releaseOrphan(provider: AgentIdentityProvider, channelKey: string, why: string): Promise<void> {
+  /**
+   * A started bot whose row was not stored: stop it unless an agent owns it
+   * by now (then it is that agent's). `running` = it could not be stopped, or
+   * nobody could say whose it is, so it was left alone: it may still run in
+   * the plugin without a row. Failures are logged without the plugin's text.
+   */
+  async function stopUnstored(provider: AgentIdentityProvider, channelKey: string): Promise<'stopped' | 'owned' | 'running'> {
+    let owner: string | undefined;
+    try {
+      owner = await deps.store.ownerOf(provider.channelType, channelKey);
+    } catch {
+      log(`[agent-identities] the ${provider.channelType} bot ${channelKey} (not stored) was not stopped: its owner could not be read; it may still run in the plugin`);
+      return 'running';
+    }
+    if (owner !== undefined) return 'owned';
     try {
       await provider.release(channelKey);
+      return 'stopped';
     } catch {
-      log(`[agent-identities] the ${provider.channelType} bot ${channelKey} (${why}) could not be stopped; it may still run in the plugin`);
+      log(`[agent-identities] the ${provider.channelType} bot ${channelKey} (not stored) could not be stopped; it may still run in the plugin`);
+      return 'running';
     }
   }
 
-  async function provision(agent: IdentityAgent, channelType: string, rawCredentials: unknown): Promise<ProvisionResult> {
+  /** One step for the row and the caller's writes with it. */
+  const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
+    deps.transaction ? deps.transaction(work) : work(undefined);
+
+  async function provision(
+    agent: IdentityAgent,
+    channelType: string,
+    rawCredentials: unknown,
+    withRow?: AgentBotStepWrite,
+  ): Promise<ProvisionResult> {
     const provider = deps.providers.get(channelType);
     if (!provider) {
       return refusal(404, 'channel_not_available', `no active channel plugin runs agent bots on '${channelType}'`);
@@ -293,20 +335,39 @@ export function createAgentBotService(deps: AgentBotServiceDeps) {
       return pluginFailed('provision', err);
     }
     if ((started as { ok?: unknown } | null)?.ok !== true) return refusalOf(started, credentials, channelType);
+    // ADR 0482 — the plugin started the bot (outside Postgres, first); the
+    // row and the caller's audit row are one step. When the step fails, the
+    // bot nobody owns is stopped again.
     let record: AgentBotRecord;
     try {
-      record = await deps.store.insert({
-        agentId: agent.id,
-        channelType,
-        channelKey,
-        displayName: described.displayName ?? null,
-        externalRef: described.externalRef ?? null,
+      record = await step(async (tx) => {
+        const row = await deps.store.insert({
+          agentId: agent.id,
+          channelType,
+          channelKey,
+          displayName: described.displayName ?? null,
+          externalRef: described.externalRef ?? null,
+        }, tx);
+        await withRow?.(tx, row);
+        return row;
       });
     } catch (err) {
-      // A concurrent request may have taken the agent or the bot meanwhile.
-      // Stop the bot unless an agent now owns it (then it is that agent's).
-      if ((await deps.store.ownerOf(channelType, channelKey).catch(() => 'unknown')) === undefined) {
-        await releaseOrphan(provider, channelKey, 'not stored');
+      // A concurrent request may have taken the agent or the bot meanwhile,
+      // or the step failed.
+      const left = await stopUnstored(provider, channelKey);
+      // The database refused the key because an agent owns the bot.
+      const takenByAnAgent = err instanceof AgentBotConflict && err.reason === 'bot_taken';
+      if (left === 'running' && !takenByAnAgent) {
+        // The bot has no row, so removing the agent's bot would not find it.
+        // The administrator is told what brings it back under a row:
+        // registering the same credentials again stores it, since nobody
+        // owns the key.
+        log(`[agent-identities] ${channelType} bot for '${agent.slug}' was started and not stored: ${err instanceof Error ? err.name : 'error'}`);
+        return refusal(
+          500,
+          'bot_left_running',
+          `the ${channelType} bot was started, but it could not be stored and could not be stopped again. Register it again with the same credentials and remove it then, or revoke its credentials on the platform.`,
+        );
       }
       if (err instanceof AgentBotConflict) return refusal(409, err.reason, err.message);
       throw err;
@@ -316,14 +377,19 @@ export function createAgentBotService(deps: AgentBotServiceDeps) {
     return { ok: true, bot: view(record, await statusOf(provider, channelKey, log)) };
   }
 
-  async function remove(agent: IdentityAgent, channelType: string): Promise<RemoveResult> {
+  async function remove(agent: IdentityAgent, channelType: string, withRow?: AgentBotRemoveStepWrite): Promise<RemoveResult> {
     const record = await deps.store.get(agent.id, channelType);
     if (!record) return refusal(404, 'bot_not_found', `the agent has no ${channelType} bot`);
     const released = await releaseRecord(record);
     if (released === 'failed') {
       return refusal(502, 'unreachable', 'the channel plugin could not stop the bot — nothing was removed');
     }
-    await deps.store.delete(agent.id, channelType);
+    // ADR 0482 — the plugin stopped the bot (outside Postgres, first); the
+    // row goes with the caller's audit row in one step.
+    await step(async (tx) => {
+      await deps.store.delete(agent.id, channelType, tx);
+      await withRow?.(tx, record, released === 'released');
+    });
     await deps.reload();
     log(`[agent-identities] '${agent.slug}' no longer has its own ${channelType} bot (${record.channelKey})`);
     return { ok: true, removed: record, released: released === 'released' };

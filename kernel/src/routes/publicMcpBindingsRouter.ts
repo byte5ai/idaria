@@ -24,7 +24,8 @@
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 
-import { readAdminAuditState, recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import type {
   PublicMcpKeyBindingAdminRow,
   PublicMcpKeyBindingAdminStore,
@@ -106,6 +107,10 @@ export interface PublicMcpBindingsRouterOptions {
    *  pre-#571 behaviour. Wired, it turns a typo'd `agent_id` into a 400 and a
    *  typo'd `key_id` into a warning. */
   readonly existence?: BindingExistenceCheck;
+  /** ADR 0482 — the locked read, the write and the audit row of a save,
+   *  revoke or restore commit together. Absent (no pool, tests) ⇒ the steps
+   *  run without a transaction. */
+  readonly transaction?: RunInTransaction;
 }
 
 export function createPublicMcpBindingsRouter(
@@ -124,24 +129,38 @@ export function createPublicMcpBindingsRouter(
     };
   }
 
-  function priorBinding(store: PublicMcpKeyBindingAdminStore, keyId: string) {
-    const get = store.get?.bind(store);
-    return options.audit && get
-      ? readAdminAuditState(() => get(keyId))
-      : Promise.resolve('unknown' as const);
+  /** One step: the locked read, the write and the audit row (ADR 0482). */
+  function step<T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> {
+    return options.transaction ? options.transaction(work) : work(undefined);
   }
 
+  /** The stored row, read inside the step under the key's lock; `'unknown'`
+   *  when the store cannot read one row. A failed read fails the step. */
+  async function lockedBinding(
+    store: PublicMcpKeyBindingAdminStore,
+    keyId: string,
+    tx: Transaction | undefined,
+  ): Promise<PublicMcpKeyBindingAdminRow | undefined | 'unknown'> {
+    if (tx && store.lock) await store.lock(keyId, tx);
+    if (!store.get) return 'unknown';
+    return store.get(keyId, tx);
+  }
+
+  /** The audit row, inside the step: a failed write rolls the change back. */
   async function auditBinding(
     req: Request,
     before: PublicMcpKeyBindingAdminRow | undefined | 'unknown',
     after: PublicMcpKeyBindingAdminRow,
+    tx: Transaction | undefined,
   ): Promise<void> {
-    await recordAdminAudit(options.audit, req, {
+    if (!options.audit) return;
+    await options.audit.record({
       action: 'mcp_server.public_binding_change',
       target: 'public-mcp-key:' + after.keyId,
       before: before === 'unknown' ? before : auditView(before),
       after: auditView(after),
-    });
+      actor: auditActorFromRequest(req),
+    }, tx);
   }
 
   // Fail-closed admin-session gate, applied to every route below. Copied
@@ -391,25 +410,33 @@ export function createPublicMcpBindingsRouter(
       // replaces agent, tools and budget. That needs the administrator's explicit
       // `replace: true`; without it the save is a 409 naming what is stored, so
       // a mistyped or already-bound key id cannot silently wipe a colleague's
-      // binding. Check-then-write is not atomic; two administrators racing on the
-      // same key within milliseconds is accepted.
-      if (rawReplace !== true) {
-        const existing = (await store.list()).find((r) => r.keyId === validated.value.keyId);
-        if (existing) {
-          res.status(409).json({
-            error: 'conflict',
-            code: 'binding_exists',
-            message:
-              'this API key already has a public MCP binding; send replace: true to overwrite it',
-            binding: existing,
-          });
-          return;
+      // binding. ADR 0482 — check and write run in one step under a per-key
+      // lock, so two administrators saving the same key cannot both pass the
+      // check: the second waits and then sees the first one's row.
+      const saved = await step(async (tx) => {
+        const previous = await lockedBinding(store, validated.value.keyId, tx);
+        if (rawReplace !== true) {
+          const existing =
+            previous === 'unknown'
+              ? (await store.list()).find((r) => r.keyId === validated.value.keyId)
+              : previous;
+          if (existing) return { conflict: existing } as const;
         }
+        const result = await store.upsert(validated.value, tx);
+        await auditBinding(req, result.created ? undefined : previous ?? 'unknown', result.binding, tx);
+        return result;
+      });
+      if ('conflict' in saved) {
+        res.status(409).json({
+          error: 'conflict',
+          code: 'binding_exists',
+          message:
+            'this API key already has a public MCP binding; send replace: true to overwrite it',
+          binding: saved.conflict,
+        });
+        return;
       }
-
-      const previous = await priorBinding(store, validated.value.keyId);
-      const { binding, created } = await store.upsert(validated.value);
-      await auditBinding(req, created ? undefined : previous ?? 'unknown', binding);
+      const { binding, created } = saved;
 
       // The key is only ever a WARNING (see `keyUnknownWarning`): the write
       // still succeeds and the row is stored, but the administrator is told the key
@@ -455,14 +482,17 @@ export function createPublicMcpBindingsRouter(
       }
 
       try {
-        const previous = await priorBinding(store, keyId);
-        const binding = await store.setEnabled(keyId, enabled);
+        const binding = await step(async (tx) => {
+          const previous = await lockedBinding(store, keyId, tx);
+          const changed = await store.setEnabled(keyId, enabled, tx);
+          if (changed && (previous === 'unknown' || previous?.enabled !== changed.enabled)) {
+            await auditBinding(req, previous ?? 'unknown', changed, tx);
+          }
+          return changed;
+        });
         if (!binding) {
           res.status(404).json({ error: 'not_found', keyId });
           return;
-        }
-        if (previous === 'unknown' || previous?.enabled !== binding.enabled) {
-          await auditBinding(req, previous ?? 'unknown', binding);
         }
         res.json({ binding });
       } catch (err) {

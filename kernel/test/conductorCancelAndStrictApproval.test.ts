@@ -15,12 +15,17 @@ import express from 'express';
 import { validate } from '@idaria/conductor-core';
 import type { WorkflowGraph } from '@idaria/conductor-core';
 import {
+  AwaitNotPendingError,
+  AwaitRunNotParkedError,
   ConductorRunExecutor,
   RunAlreadyEndedError,
   WorkflowNotFoundError,
 } from '../src/conductor/runExecutor.js';
+import type { ConductorAwait } from '../src/conductor/awaitStore.js';
+import { ConductorAwaitWorker } from '../src/conductor/awaitWorker.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 // ── executor harness ────────────────────────────────────────────────────────
 
@@ -63,11 +68,17 @@ function makeHarness(opts: {
   /** #1698 — let effects RUN (recording the step ids) instead of throwing, so a test can
    *  assert that the gated action did or did not execute. */
   recordEffects?: boolean;
+  /** ADR 0482 — run cancel / answer as one step over an in-memory transaction. */
+  transaction?: boolean;
+  /** Make the step record (the last write of the step) fail. */
+  recordThrows?: boolean;
 }) {
   const recorded: RecordedStep[] = [];
   const effectCalls: string[] = [];
   const cancelledAwaitRuns: string[] = [];
   const ended: string[] = [];
+  const recordedResponses: string[] = [];
+  const locks: string[] = [];
   const awaitRow = {
     id: 'aw1', runId: 'run1', stepId: 'h1', principalKind: 'group', principalRef: 'approvers',
     channelType: 'teams', message: 'ok?', quorum: opts.quorum ?? 'any', reminderIntervalMs: null,
@@ -75,16 +86,23 @@ function makeHarness(opts: {
   };
   const awaitStore = {
     async get() { return awaitRow; },
-    async recordResponse() {},
+    async lockWaiting() { locks.push('await'); return awaitRow.status === 'waiting'; },
+    async recordResponse(_awaitId: string, responderId: string) { recordedResponses.push(responderId); },
     async listResponses() { return opts.responses ?? []; },
-    async close() { return true; },
+    async close() { awaitRow.status = 'resolved'; return true; },
     async cancelForRun(runId: string) { cancelledAwaitRuns.push(runId); return 1; },
   };
   const runStore = {
     async get() { return opts.run; },
+    async lockForStep() { locks.push('run'); },
+    async tryLockForStep() { locks.push('run'); return true; },
     async acquireLease() {},
     async stepsForRun() { return []; },
     async isCancelRequested() { return opts.cancelRequested ?? false; },
+    async listWaitingWithCancelRequested() {
+      const run = opts.run as { id: string; status: string; cancelRequestedAt: Date | null };
+      return run.status === 'waiting' && run.cancelRequestedAt ? [run.id] : [];
+    },
     async requestCancel(_runId: string, requestedBy: string) {
       if ('requestCancelResult' in opts) return opts.requestCancelResult;
       // Model the real store: the flag columns are written on the run row.
@@ -93,6 +111,9 @@ function makeHarness(opts: {
       return opts.run;
     },
     async recordStepAndAdvance(input: RecordedStep & { runId: string; transitionTaken?: string | null }) {
+      if (opts.recordThrows) throw new Error('step record failed');
+      // As the real store: a terminal step ends the run.
+      if (input.status === 'cancelled') (opts.run as { status: string }).status = 'cancelled';
       recorded.push({
         stepId: input.stepId,
         actor: input.actor,
@@ -106,6 +127,22 @@ function makeHarness(opts: {
     async getVersion() { return { id: 'v1', workflowId: 'w1', version: 1, graph: opts.graph }; },
   };
   const executor = new ConductorRunExecutor({
+    ...(opts.transaction
+      ? {
+          transaction: inMemoryTransaction(() => {
+            const lengths = [recorded.length, cancelledAwaitRuns.length, recordedResponses.length] as const;
+            const runCopy = opts.run ? { ...opts.run } : null;
+            const awaitStatus = awaitRow.status;
+            return () => {
+              recorded.length = lengths[0];
+              cancelledAwaitRuns.length = lengths[1];
+              recordedResponses.length = lengths[2];
+              if (runCopy) Object.assign(opts.run, runCopy);
+              awaitRow.status = awaitStatus;
+            };
+          }),
+        }
+      : {}),
     workflowStore: workflowStore as never,
     runStore: runStore as never,
     awaitStore: awaitStore as never,
@@ -128,7 +165,7 @@ function makeHarness(opts: {
     }),
     notifyRunEnded: (run) => { ended.push(String((run as { status: string }).status)); },
   });
-  return { executor, recorded, cancelledAwaitRuns, ended, effectCalls };
+  return { executor, recorded, cancelledAwaitRuns, ended, effectCalls, recordedResponses, awaitRow, locks };
 }
 
 const WAITING_RUN = {
@@ -191,6 +228,203 @@ describe('#759 ConductorRunExecutor.cancelRun', () => {
     assert.equal(h.recorded.length, 1);
     assert.equal(h.recorded[0]!.status, 'cancelled');
     assert.deepEqual(h.recorded[0]!.actor, { kind: 'admin_cancel' });
+  });
+});
+
+describe('ADR 0482 — cancel and answer are one step', () => {
+  it("a failed step record rolls back a waiting run's cancel and fires no run-ended", async () => {
+    const run = { ...WAITING_RUN };
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true, recordThrows: true });
+    await assert.rejects(h.executor.cancelRun('run1', 'marcel'), /step record failed/);
+    assert.deepEqual(h.cancelledAwaitRuns, []);
+    assert.equal(run.cancelRequestedBy, null);
+    assert.deepEqual(h.ended, []);
+  });
+
+  it('a committed cancel fires run-ended after the step', async () => {
+    const run = { ...WAITING_RUN };
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    const cancelled = await h.executor.cancelRun('run1', 'marcel');
+    assert.deepEqual(h.cancelledAwaitRuns, ['run1']);
+    assert.equal(h.recorded.length, 1);
+    assert.equal(run.cancelRequestedBy, 'marcel');
+    assert.equal(cancelled.status, 'cancelled');
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('an answer locks the run before its await, the order a cancel takes them in', async () => {
+    const h = makeHarness({ graph: humanGraph(false), run: { ...WAITING_RUN }, members: ['alice'], transaction: true });
+    await h.executor.resolveAwait('aw1', 'alice', { approved: true });
+    assert.deepEqual(h.locks, ['run', 'await']);
+  });
+
+  it('a failed step record rolls back the answer: no response, await still waiting, run not driven', async () => {
+    const graph = {
+      entryStepId: 'h1',
+      steps: [
+        { id: 'h1', kind: 'human', human: { principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?' } },
+        { id: 'a1', kind: 'agent', agentId: 'fallback' },
+      ],
+      transitions: [{ id: 't1', from: 'h1', to: 'a1' }],
+    } as unknown as WorkflowGraph;
+    const h = makeHarness({ graph, run: { ...WAITING_RUN }, members: ['alice'], transaction: true, recordThrows: true, recordEffects: true });
+    await assert.rejects(h.executor.resolveAwait('aw1', 'alice', { approved: true }), /step record failed/);
+    assert.deepEqual(h.recordedResponses, []);
+    assert.equal(h.awaitRow.status, 'waiting');
+    assert.deepEqual(h.effectCalls, []);
+  });
+
+  it('an answer to an await another answer already closed is refused inside the step', async () => {
+    const h = makeHarness({ graph: humanGraph(false), run: { ...WAITING_RUN }, members: ['alice'], transaction: true });
+    // The pre-check read 'waiting'; by the time the step holds the row lock it is not.
+    const original = h.awaitRow.status;
+    h.executor['awaitStore'].get = async () => ({ ...h.awaitRow, status: original }) as ConductorAwait;
+    h.awaitRow.status = 'resolved';
+    await assert.rejects(h.executor.resolveAwait('aw1', 'alice', {}), /not pending/);
+    assert.deepEqual(h.recordedResponses, []);
+  });
+});
+
+describe('a cancel flag left on a parked run is completed by the recovery', () => {
+  const flagged = () => ({ ...WAITING_RUN, cancelRequestedBy: 'marcel', cancelRequestedAt: new Date(0) });
+
+  it('finalizes the run once: awaits closed, one cancellation step, run-ended', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    await h.executor.recoverPendingCancels();
+    await h.executor.recoverPendingCancels();
+    assert.deepEqual(h.cancelledAwaitRuns, ['run1']);
+    assert.deepEqual(h.recorded.map((s) => [s.status, s.actor]), [['cancelled', { kind: 'admin_cancel', requestedBy: 'marcel' }]]);
+    assert.deepEqual(h.locks, ['run'], 'the run row is locked before its status is read');
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('writes nothing for a run the driver finalized between the listing and the lock', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    h.executor['runStore'].tryLockForStep = async () => { run.status = 'cancelled'; return true; };
+    await h.executor.recoverPendingCancels();
+    assert.deepEqual(h.recorded, []);
+    assert.deepEqual(h.cancelledAwaitRuns, []);
+    assert.deepEqual(h.ended, []);
+  });
+
+  it('a failed step record leaves the run waiting for the next tick', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true, recordThrows: true });
+    await h.executor.recoverPendingCancels();
+    assert.equal(run.status, 'waiting');
+    assert.deepEqual(h.cancelledAwaitRuns, []);
+    assert.deepEqual(h.ended, []);
+  });
+
+  it('skips a run whose row another step holds and finalizes it on a later pass', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    let held = true;
+    h.executor['runStore'].tryLockForStep = async () => !held;
+    h.executor['runStore'].lockForStep = async () => { throw new Error('the recovery must not wait for the run row'); };
+    await h.executor.recoverPendingCancels();
+    assert.equal(run.status, 'waiting');
+    assert.deepEqual(h.recorded, []);
+    assert.deepEqual(h.cancelledAwaitRuns, []);
+    held = false;
+    await h.executor.recoverPendingCancels();
+    assert.equal(run.status, 'cancelled');
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('an answer to a flagged parked run ends it as cancelled instead of recording the answer', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, members: ['alice'], transaction: true });
+    await assert.rejects(
+      h.executor.resolveAwait('aw1', 'alice', { approved: true }),
+      (err: unknown) => err instanceof AwaitNotPendingError && /cancelled/.test(err.message),
+    );
+    assert.deepEqual(h.recordedResponses, []);
+    assert.deepEqual(h.cancelledAwaitRuns, ['run1']);
+    assert.deepEqual(h.recorded.map((s) => [s.status, s.actor]), [['cancelled', { kind: 'admin_cancel', requestedBy: 'marcel' }]]);
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('a deadline on a flagged parked run ends it as cancelled instead of timing the await out', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    await h.executor.expireAwait('aw1');
+    assert.equal(h.awaitRow.status, 'waiting', 'the await is closed by the cancel, not as timed out');
+    assert.deepEqual(h.cancelledAwaitRuns, ['run1']);
+    assert.deepEqual(h.recorded.map((s) => [s.status, s.actor]), [['cancelled', { kind: 'admin_cancel', requestedBy: 'marcel' }]]);
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('the await worker runs the recovery on every tick', async () => {
+    let recoveries = 0;
+    const worker = new ConductorAwaitWorker({
+      awaitStore: { listDue: async () => [] } as never,
+      executor: { recoverPendingCancels: async () => { recoveries += 1; } } as never,
+    });
+    await worker.tick();
+    await worker.tick();
+    assert.equal(recoveries, 2);
+  });
+});
+
+describe('an answer reads the run under its lock', () => {
+  it('is refused as not ready while the driver has not parked the run: nothing recorded, await open', async () => {
+    const run = { ...WAITING_RUN, status: 'running' };
+    const h = makeHarness({ graph: humanGraph(false), run, members: ['alice'], transaction: true });
+    let leases = 0;
+    h.executor['runStore'].acquireLease = async () => { leases += 1; };
+    await assert.rejects(h.executor.resolveAwait('aw1', 'alice', { approved: true }), AwaitRunNotParkedError);
+    assert.deepEqual(h.recordedResponses, []);
+    assert.equal(h.awaitRow.status, 'waiting');
+    assert.deepEqual(h.recorded, []);
+    assert.equal(leases, 0, "the driver's lease is left alone, so its park still goes through");
+  });
+
+  it('is refused as not ready while the run is parked on another step', async () => {
+    const h = makeHarness({ graph: humanGraph(false), run: { ...WAITING_RUN, currentStepId: 'h0' }, members: ['alice'], transaction: true });
+    await assert.rejects(h.executor.resolveAwait('aw1', 'alice', { approved: true }), AwaitRunNotParkedError);
+    assert.deepEqual(h.recorded, []);
+  });
+
+  it('checkpoints the context the run was parked with, not the one read before the lock', async () => {
+    const run: typeof WAITING_RUN & { context: Record<string, unknown> } = { ...WAITING_RUN, status: 'running', context: {} };
+    const h = makeHarness({ graph: humanGraph(false), run, members: ['alice'], transaction: true });
+    // Each read is its own copy of the row, as from the database.
+    h.executor['runStore'].get = (async () => ({ ...run })) as never;
+    // The driver parks while the answer waits for the run lock.
+    h.executor['runStore'].lockForStep = async () => {
+      run.status = 'waiting';
+      run.context = { stepAttempts: { h1: 1 } };
+    };
+    await h.executor.resolveAwait('aw1', 'alice', { approved: true });
+    assert.equal(h.recorded.length, 1);
+    assert.deepEqual(h.recorded[0]!.context, { stepAttempts: { h1: 1 }, steps: { h1: { approved: true } } });
+  });
+});
+
+describe('a deadline expiry reads the run under its lock', () => {
+  it('leaves the await open while the driver has not parked the run', async () => {
+    const run = { ...WAITING_RUN, status: 'running' };
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    await h.executor.expireAwait('aw1');
+    assert.equal(h.awaitRow.status, 'waiting');
+    assert.deepEqual(h.recorded, []);
+    assert.deepEqual(h.ended, []);
+  });
+
+  it('checkpoints the context the run was parked with, not the one read before the lock', async () => {
+    const run: typeof WAITING_RUN & { context: Record<string, unknown> } = { ...WAITING_RUN, status: 'running', context: {} };
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    // The driver parks while the expiry waits for the run lock.
+    h.executor['runStore'].lockForStep = async () => {
+      run.status = 'waiting';
+      run.context = { stepAttempts: { h1: 1 } };
+    };
+    await h.executor.expireAwait('aw1');
+    assert.equal(h.recorded.length, 1);
+    assert.deepEqual(h.recorded[0]!.context, { stepAttempts: { h1: 1 } });
   });
 });
 
@@ -489,7 +723,9 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
 
   async function serve(overrides: {
     cancelRun?: (runId: string, requestedBy: string) => Promise<unknown>;
+    resolveAwait?: () => Promise<unknown>;
     auditGroupChange?: (entry: unknown) => Promise<void>;
+    auditGovernanceChange?: (entry: unknown) => Promise<void>;
   }): Promise<{ baseUrl: string; memberCalls: string[] }> {
     const memberCalls: string[] = [];
     const app = express();
@@ -504,11 +740,30 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
       next();
     });
     const deps = {
+      // ADR 0482 — the member change and its audit row are one step; a throw undoes
+      // the recorded member call, as a rollback would.
+      transaction: inMemoryTransaction(() => {
+        const length = memberCalls.length;
+        return () => { memberCalls.length = length; };
+      }),
       workflowStore: {} as never,
       runStore: {} as never,
       awaitStore: {} as never,
       groupStore: {
         async addMember(key: string, member: string) { memberCalls.push(`add:${key}:${member}`); },
+        async createGroup(input: { key: string; label: string }) {
+          memberCalls.push(`create:${input.key}`);
+          return { key: input.key, label: input.label, description: null, scope: null };
+        },
+        async updateLabel(key: string, label: string) {
+          memberCalls.push(`label:${key}`);
+          const row = { key, label, description: null, scope: null };
+          return { before: { ...row, label: 'old' }, after: row };
+        },
+        async deleteGroup(key: string) {
+          memberCalls.push(`delete:${key}`);
+          return { key, label: 'old', description: null, scope: null };
+        },
         async removeMember() {},
         async resolve() { return ['op-1']; },
         async listGroups() { return []; },
@@ -516,9 +771,11 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
       scheduleStore: {} as never,
       executor: {
         cancelRun: overrides.cancelRun ?? (async () => ({ id: 'run1', status: 'cancelled' })),
+        ...(overrides.resolveAwait ? { resolveAwait: overrides.resolveAwait } : {}),
       } as never,
       eventRouter: {} as never,
       ...(overrides.auditGroupChange ? { auditGroupChange: overrides.auditGroupChange } : {}),
+      ...(overrides.auditGovernanceChange ? { auditGovernanceChange: overrides.auditGovernanceChange } : {}),
     };
     app.use('/api/v1/admin/conductors', createConductorRouter(deps as never));
     const server: Server = await new Promise((resolve) => {
@@ -562,6 +819,19 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
     assert.equal(missing.status, 404);
   });
 
+  it('an answer to an await whose run is not parked yet is a 409 the client can repeat', async () => {
+    const { baseUrl } = await serve({
+      resolveAwait: async () => { throw new AwaitRunNotParkedError(RUN_UUID); },
+    });
+    const res = await fetch(`${baseUrl}/awaits/${RUN_UUID}/respond`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ response: { approved: true } }),
+    });
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as { code: string }).code, 'conductor.await_not_ready');
+  });
+
   it('a group-member change lands in the audit sink with actor + resulting members', async () => {
     const audited: unknown[] = [];
     const { baseUrl, memberCalls } = await serve({
@@ -587,8 +857,26 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
     });
   });
 
-  it('an audit-sink failure never fails the mutation (loud, not blocking)', async () => {
-    const { baseUrl } = await serve({
+  it('group create, relabel and delete commit with their audit row, or neither does (ADR 0482)', async () => {
+    const audited: string[] = [];
+    const ok = await serve({ auditGovernanceChange: async (entry) => { audited.push((entry as { action: string }).action); } });
+    const json = { 'content-type': 'application/json' };
+    assert.equal((await fetch(`${ok.baseUrl}/groups`, { method: 'POST', headers: json, body: JSON.stringify({ key: 'g', label: 'G' }) })).status, 201);
+    assert.equal((await fetch(`${ok.baseUrl}/groups/g`, { method: 'PATCH', headers: json, body: JSON.stringify({ label: 'H' }) })).status, 200);
+    assert.equal((await fetch(`${ok.baseUrl}/groups/g`, { method: 'DELETE' })).status, 204);
+    assert.deepEqual(ok.memberCalls, ['create:g', 'label:g', 'delete:g']);
+    assert.deepEqual(audited, ['conductor.group_created', 'conductor.group_updated', 'conductor.group_deleted']);
+
+    const failing = await serve({ auditGovernanceChange: async () => { throw new Error('audit db down'); } });
+    const created = await fetch(`${failing.baseUrl}/groups`, { method: 'POST', headers: json, body: JSON.stringify({ key: 'g', label: 'G' }) });
+    assert.equal(created.status, 500);
+    assert.equal((await fetch(`${failing.baseUrl}/groups/g`, { method: 'PATCH', headers: json, body: JSON.stringify({ label: 'H' }) })).status, 500);
+    assert.equal((await fetch(`${failing.baseUrl}/groups/g`, { method: 'DELETE' })).status, 500);
+    assert.deepEqual(failing.memberCalls, []);
+  });
+
+  it('an audit-sink failure fails the request and rolls the member change back (ADR 0482)', async () => {
+    const { baseUrl, memberCalls } = await serve({
       auditGroupChange: async () => { throw new Error('audit db down'); },
     });
     const res = await fetch(`${baseUrl}/groups/approvers/members`, {
@@ -596,6 +884,8 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ memberId: 'op-1' }),
     });
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 500);
+    assert.equal(((await res.json()) as { code: string }).code, 'conductor.group_assign_failed');
+    assert.deepEqual(memberCalls, []);
   });
 });

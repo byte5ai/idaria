@@ -232,6 +232,7 @@ test('applyMcpToolAllowlist wraps every grant and revoke in one BEGIN/COMMIT', a
     revokeIds: ['00000000-0000-0000-0000-0000000000aa'],
   });
   assert.equal(calls[0], 'BEGIN');
+  assert.match(calls[1]!, /FROM mcp_servers WHERE id = \$1 FOR UPDATE/, 'the server row is locked before any grant row');
   assert.equal(calls.at(-1), 'COMMIT');
   const inserts = calls.filter((c) => /INSERT INTO agent_tool_grants/.test(c));
   const deletes = calls.filter((c) => /DELETE FROM agent_tool_grants/.test(c));
@@ -325,4 +326,24 @@ test('ADR-0418: upsertSkillToolBinding refuses a binding to a reserved server', 
     isPluginOnlyRefusal,
   );
   assert.ok(!sqls.some((s) => /INSERT INTO skill_tool_bindings/.test(s)));
+});
+
+test('deleteToolGrant in a step locks the grant\'s server row before it deletes the grant', async () => {
+  const calls: string[] = [];
+  const db = {
+    query: async (sql: string) => {
+      calls.push(sql);
+      return { rows: [] };
+    },
+  };
+  const pool = {
+    query: async () => {
+      throw new Error('a delete in a step runs on the step\'s client');
+    },
+  } as unknown as Pool;
+  const store = new AgentGraphStore(pool);
+  await store.deleteToolGrant('00000000-0000-0000-0000-0000000000aa', { db: db as never, afterCommit: () => undefined });
+  assert.equal(calls.length, 2);
+  assert.match(calls[0]!, /FROM mcp_servers[\s\S]*FROM agent_tool_grants WHERE id = \$1[\s\S]*FOR UPDATE/);
+  assert.match(calls[1]!, /^DELETE FROM agent_tool_grants/);
 });

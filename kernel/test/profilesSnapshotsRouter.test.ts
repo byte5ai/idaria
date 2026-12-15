@@ -13,6 +13,7 @@ import { DraftStore } from '../src/plugins/builder/draftStore.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createProfilesRouter } from '../src/routes/profiles.js';
+import { renderSnapshotsAdminUi } from '../src/profileSnapshots/adminUiSnapshots.js';
 import type {
   AssetDiff,
   CreateSnapshotInput,
@@ -31,6 +32,8 @@ import {
 } from '../src/profileSnapshots/snapshotService.js';
 import type { LiveProfileStorageService } from '../src/profileStorage/liveProfileStorageService.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
+import type { Transaction } from '../src/platform/transaction.js';
 
 /**
  * Phase 2.2-D — HTTP routes for profile snapshots.
@@ -51,10 +54,17 @@ interface AuditCapture {
   entries: AuditEntryInput[];
 }
 
-function makeAuditStub(): { log: { record: (e: AuditEntryInput) => Promise<void>; list: () => Promise<[]> }; capture: AuditCapture } {
+function makeAuditStub(
+  fail = false,
+  onRecord?: () => Promise<void>,
+  outsideStep: string[] = [],
+): { log: { record: (e: AuditEntryInput, tx?: Transaction) => Promise<void>; list: () => Promise<[]> }; capture: AuditCapture } {
   const capture: AuditCapture = { entries: [] };
   const log = {
-    record: async (e: AuditEntryInput) => {
+    record: async (e: AuditEntryInput, tx?: Transaction) => {
+      if (!tx) outsideStep.push(`audit ${e.action}`);
+      if (fail) throw new Error('admin_audit is unwritable');
+      await onRecord?.();
       capture.entries.push(e);
     },
     list: async () => [],
@@ -69,7 +79,11 @@ interface StorageCapture {
   liveKnowledge: string[];
 }
 
-function makeStorageStub(initialLiveKnowledge: string[] = []): {
+function makeStorageStub(
+  initialLiveKnowledge: string[] = [],
+  /** Names every write that was not handed the step's transaction. */
+  outsideStep: string[] = [],
+): {
   storage: LiveProfileStorageService;
   capture: StorageCapture;
 } {
@@ -80,7 +94,8 @@ function makeStorageStub(initialLiveKnowledge: string[] = []): {
     liveKnowledge: [...initialLiveKnowledge],
   };
   const storage = {
-    async setAgentMd(profileId: string, content: Buffer, updatedBy: string) {
+    async setAgentMd(profileId: string, content: Buffer, updatedBy: string, tx?: Transaction) {
+      if (!tx) outsideStep.push('setAgentMd');
       capture.setAgentMd.push({ id: profileId, content, updatedBy });
       return {
         content,
@@ -94,7 +109,10 @@ function makeStorageStub(initialLiveKnowledge: string[] = []): {
       profileId: string,
       filename: string,
       content: Buffer,
+      _updatedBy?: string,
+      tx?: Transaction,
     ) {
+      if (!tx) outsideStep.push('setKnowledgeFile');
       capture.setKnowledgeFile.push({ id: profileId, filename, content });
       if (!capture.liveKnowledge.includes(filename)) capture.liveKnowledge.push(filename);
       return {
@@ -112,7 +130,8 @@ function makeStorageStub(initialLiveKnowledge: string[] = []): {
         updatedAt: new Date(),
       }));
     },
-    async removeKnowledgeFile(profileId: string, filename: string) {
+    async removeKnowledgeFile(profileId: string, filename: string, tx?: Transaction) {
+      if (!tx) outsideStep.push('removeKnowledgeFile');
       capture.removed.push({ id: profileId, filename });
       capture.liveKnowledge = capture.liveKnowledge.filter((f) => f !== filename);
       return { removed: true };
@@ -127,6 +146,7 @@ interface SnapshotStubConfig {
   /** When set, getSnapshot returns this regardless of id. Set null to force 404. */
   override?: SnapshotDetail | null;
   diffOverride?: AssetDiff[];
+  outsideStep?: string[];
 }
 
 function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
@@ -141,13 +161,17 @@ function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
           wasExisting: true,
         };
       }
-      return {
+      const created: CreateSnapshotResult = {
         snapshotId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         bundleHash: 'h'.repeat(64),
         bundleSizeBytes: 200,
         createdAt: new Date('2026-05-08T10:00:00Z'),
         wasExisting: false,
       };
+      // The real service calls this inside the transaction of the new rows.
+      const tx = { db: {}, afterCommit: (fn: () => void) => fn() } as unknown as Transaction;
+      await input.onCreated?.(created, tx);
+      return created;
     },
     async listSnapshots(): Promise<SnapshotSummary[]> {
       if (!cfg.detail) return [];
@@ -164,7 +188,8 @@ function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
     async assembleBundle() {
       return Buffer.from('PK\x03\x04 stub-zip-bytes');
     },
-    async markDeployReady(input: MarkDeployReadyInput): Promise<SnapshotSummary> {
+    async markDeployReady(input: MarkDeployReadyInput, tx?: Transaction): Promise<SnapshotSummary> {
+      if (!tx) cfg.outsideStep?.push('markDeployReady');
       if (!cfg.detail || cfg.detail.snapshotId !== input.snapshotId) {
         throw new SnapshotNotFoundError(input.snapshotId);
       }
@@ -202,7 +227,7 @@ function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
           { filename: 'knowledge/style.md', content: Buffer.from('s', 'utf8') },
         ],
         plugins: [],
-      });
+      }, { divergedAssets: ['agent.md'] });
       return {
         rolledBackTo: {
           snapshotId: input.snapshotId,
@@ -275,6 +300,10 @@ interface Harness {
   baseUrl: string;
   audit: AuditCapture;
   storage: StorageCapture;
+  /** Writes that were not handed the step's transaction. */
+  outsideStep: string[];
+  /** The snapshot the stub holds, as the last committed or rolled-back step left it. */
+  snapshot: () => SnapshotDetail | undefined;
   close: () => Promise<void>;
 }
 
@@ -288,11 +317,37 @@ async function startHarness(opts: {
   rollbackKnowledge?: Array<{ filename: string; content: Buffer }>;
   draftStore?: DraftStore;
   onDraftRestored?: (userEmail: string, draftId: string) => void;
+  /** ADR 0482 — run the steps in a fake transaction; a failing audit row. */
+  inStep?: boolean;
+  failAudit?: boolean;
+  /** Runs while the step writes its audit row. */
+  onAudit?: () => Promise<void>;
 }): Promise<Harness> {
   const tmpDir = mkdtempSync(join(tmpdir(), 'snap-routes-'));
   const registry = new InMemoryInstalledRegistry();
-  const audit = makeAuditStub();
-  const stor = makeStorageStub(opts.initialLiveKnowledge);
+  const outsideStep: string[] = [];
+  const audit = makeAuditStub(opts.failAudit === true, opts.onAudit, outsideStep);
+  const stor = makeStorageStub(opts.initialLiveKnowledge, outsideStep);
+  const snapshotCfg: SnapshotStubConfig = {
+    detail: opts.detail,
+    ...(opts.override !== undefined ? { override: opts.override } : {}),
+    ...(opts.diffOverride !== undefined ? { diffOverride: opts.diffOverride } : {}),
+    ...(opts.rollbackKnowledge ? { rollbackKnowledge: opts.rollbackKnowledge } : {}),
+    outsideStep,
+  };
+  const transaction = inMemoryTransaction(() => {
+    const was = {
+      setAgentMd: [...stor.capture.setAgentMd],
+      setKnowledgeFile: [...stor.capture.setKnowledgeFile],
+      removed: [...stor.capture.removed],
+      liveKnowledge: [...stor.capture.liveKnowledge],
+    };
+    const detailWas = snapshotCfg.detail;
+    return () => {
+      Object.assign(stor.capture, was);
+      snapshotCfg.detail = detailWas;
+    };
+  });
 
   const router = createProfilesRouter({
     catalog: emptyCatalog,
@@ -301,17 +356,13 @@ async function startHarness(opts: {
     liveStorage: stor.storage,
     ...(opts.withSnapshot !== false
       ? {
-          snapshotService: makeSnapshotStub({
-            detail: opts.detail,
-            ...(opts.override !== undefined ? { override: opts.override } : {}),
-            ...(opts.diffOverride !== undefined ? { diffOverride: opts.diffOverride } : {}),
-            ...(opts.rollbackKnowledge ? { rollbackKnowledge: opts.rollbackKnowledge } : {}),
-          }),
+          snapshotService: makeSnapshotStub(snapshotCfg),
         }
       : {}),
     ...(opts.withAudit !== false ? { auditLog: audit.log as never } : {}),
     ...(opts.draftStore ? { draftStore: opts.draftStore } : {}),
     ...(opts.onDraftRestored ? { onDraftRestored: opts.onDraftRestored } : {}),
+    ...(opts.inStep ? { transaction } : {}),
   });
 
   const app = express();
@@ -332,6 +383,8 @@ async function startHarness(opts: {
     baseUrl,
     audit: audit.capture,
     storage: stor.capture,
+    outsideStep,
+    snapshot: () => snapshotCfg.detail,
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(tmpDir, { recursive: true, force: true });
@@ -637,6 +690,216 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
     }
   });
 
+  describe('ADR 0482 — live-state writes commit with their audit row', () => {
+    it('mark-deploy-ready: a failing audit row answers 500', async () => {
+      const detail = makeDetail();
+      const local = await startHarness({ detail, inStep: true, failAudit: true });
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/demo-bot/snapshots/${detail.snapshotId}/mark-deploy-ready`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 500);
+        assert.equal(local.snapshot()?.isDeployReady, false, 'the flag rolls back with the step');
+        assert.deepEqual(local.outsideStep, []);
+      } finally {
+        console.error = errors;
+        await local.close();
+      }
+    });
+
+    it('rollback: a failing audit row answers 500, the live state and the draft stay as they were', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+      const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
+      await draftStore.open();
+      const draft = await draftStore.create('op@example.com', 'Weather');
+      await draftStore.update('op@example.com', draft.id, {
+        spec: { ...draft.spec, description: 'after snapshot' },
+      });
+      const detail = { ...makeDetail(), profileId: draft.id };
+      const restored: string[] = [];
+      const local = await startHarness({
+        detail,
+        draftStore,
+        inStep: true,
+        failAudit: true,
+        initialLiveKnowledge: ['stale.md'],
+        onDraftRestored: (u, d) => restored.push(`${u}/${d}`),
+        rollbackKnowledge: [
+          {
+            filename: 'knowledge/spec.json',
+            content: Buffer.from(JSON.stringify({ ...draft.spec, description: 'at snapshot' })),
+          },
+          { filename: 'knowledge/style.md', content: Buffer.from('s', 'utf8') },
+        ],
+      });
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/${draft.id}/rollback/${detail.snapshotId}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 500);
+        assert.deepEqual(local.outsideStep, [], 'every write of the step was handed its transaction');
+        assert.deepEqual(local.storage.setAgentMd, []);
+        assert.deepEqual(local.storage.liveKnowledge, ['stale.md']);
+        const after = await draftStore.findById(draft.id);
+        assert.equal(after!.spec.description, 'after snapshot');
+        assert.deepEqual(restored, []);
+      } finally {
+        console.error = errors;
+        await local.close();
+        await draftStore.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('rollback of a draft keeps the snapshot\'s agent.md: the draft write does not mirror a rendering over it', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+      const mirrored: string[] = [];
+      const draftStore = new DraftStore({
+        dbPath: join(dir, 'd.db'),
+        onUpdated: async ({ draft }) => {
+          mirrored.push(draft.id);
+        },
+      });
+      await draftStore.open();
+      const draft = await draftStore.create('op@example.com', 'Weather');
+      const detail = { ...makeDetail(), profileId: draft.id };
+      const local = await startHarness({
+        detail,
+        draftStore,
+        inStep: true,
+        rollbackKnowledge: [
+          {
+            filename: 'knowledge/spec.json',
+            content: Buffer.from(JSON.stringify({ ...draft.spec, description: 'at snapshot' })),
+          },
+        ],
+      });
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/${draft.id}/rollback/${detail.snapshotId}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 200);
+        assert.equal((await draftStore.findById(draft.id))!.spec.description, 'at snapshot');
+        assert.deepEqual(mirrored, []);
+        assert.equal(local.storage.setAgentMd.length, 1);
+      } finally {
+        await local.close();
+        await draftStore.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('rollback: a draft deleted meanwhile is reported as not restored, and no rebuild is scheduled', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+      const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
+      await draftStore.open();
+      const draft = await draftStore.create('op@example.com', 'Weather');
+      const detail = { ...makeDetail(), profileId: draft.id };
+      const restored: string[] = [];
+      const local = await startHarness({
+        detail,
+        draftStore,
+        inStep: true,
+        onDraftRestored: (u, d) => restored.push(`${u}/${d}`),
+        rollbackKnowledge: [
+          {
+            filename: 'knowledge/spec.json',
+            content: Buffer.from(JSON.stringify({ ...draft.spec, description: 'at snapshot' })),
+          },
+        ],
+        // The draft goes while the live state is being written.
+        onAudit: () => draftStore.hardDelete('op@example.com', draft.id).then(() => undefined),
+      });
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/${draft.id}/rollback/${detail.snapshotId}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { draft_restored?: unknown; draft_restore_failed?: boolean };
+        assert.equal(body.draft_restored, undefined);
+        assert.equal(body.draft_restore_failed, true);
+        assert.deepEqual(restored, []);
+        assert.equal(local.storage.setAgentMd.length, 1, 'the live state was rolled back');
+      } finally {
+        await local.close();
+        await draftStore.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('rollback: a draft saved in Builder meanwhile keeps that save and is reported as not restored', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+      const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
+      await draftStore.open();
+      const draft = await draftStore.create('op@example.com', 'Weather');
+      const detail = { ...makeDetail(), profileId: draft.id };
+      const restored: string[] = [];
+      // The save lands in the millisecond of the draft's last write.
+      const clock = Date.now;
+      Date.now = () => draft.updatedAt;
+      const local = await startHarness({
+        detail,
+        draftStore,
+        inStep: true,
+        onDraftRestored: (u, d) => restored.push(`${u}/${d}`),
+        rollbackKnowledge: [
+          {
+            filename: 'knowledge/spec.json',
+            content: Buffer.from(JSON.stringify({ ...draft.spec, description: 'at snapshot' })),
+          },
+        ],
+        // Builder saves the draft while the live state is being written.
+        onAudit: () =>
+          draftStore
+            .update('op@example.com', draft.id, { spec: { ...draft.spec, description: 'saved in Builder' } })
+            .then(() => undefined),
+      });
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/${draft.id}/rollback/${detail.snapshotId}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { draft_restored?: unknown; draft_restore_failed?: boolean };
+        assert.equal(body.draft_restored, undefined);
+        assert.equal(body.draft_restore_failed, true);
+        assert.equal((await draftStore.findById(draft.id))!.spec.description, 'saved in Builder');
+        assert.deepEqual(restored, []);
+        assert.equal(local.storage.setAgentMd.length, 1, 'the live state was rolled back');
+      } finally {
+        Date.now = clock;
+        await local.close();
+        await draftStore.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('snapshot: the audit row is written inside the service\'s transaction', async () => {
+      const local = await startHarness({ failAudit: true });
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        const res = await fetch(`${local.baseUrl}/api/v1/profiles/demo-bot/snapshot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        assert.equal(res.status, 500);
+      } finally {
+        console.error = errors;
+        await local.close();
+      }
+    });
+  });
+
   it('#2819: another administrator\'s draft id answers 404 on snapshot create, list, get, download and mark-ready', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
     const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
@@ -768,4 +1031,36 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
   // typecheck's perspective; kept available in case follow-up tests want
   // direct instanceof checks against the route's error mapper.
   void SnapshotValidationError;
+});
+
+describe('snapshot admin page — rollback notice', () => {
+  // The page's script is inline; its notice function is taken from the
+  // rendered page and run as the browser would run it.
+  function rollbackNotice(result: Record<string, unknown>): { warning: boolean; text: string } {
+    const html = renderSnapshotsAdminUi('production');
+    const source = /function rollbackNotice\(result\) \{[\s\S]*?\n {2}\}\n/.exec(html)?.[0];
+    assert.ok(source, 'the page defines rollbackNotice');
+    const fn = new Function(`${source}; return rollbackNotice;`)() as (r: unknown) => {
+      warning: boolean;
+      text: string;
+    };
+    return fn(result);
+  }
+
+  it('reports a complete rollback as rolled back', () => {
+    const notice = rollbackNotice({ diverged_assets: ['agent.md', 'knowledge/a.md'] });
+    assert.deepEqual(notice, { warning: false, text: 'Rolled back · 2 asset(s) restored' });
+  });
+
+  it('warns when the live files were restored but the draft was not', () => {
+    const notice = rollbackNotice({ diverged_assets: ['agent.md'], draft_restore_failed: true });
+    assert.equal(notice.warning, true);
+    assert.match(notice.text, /^Partly rolled back/);
+    assert.match(notice.text, /draft was not restored/);
+  });
+
+  it('shows the notice the rollback answer asks for', () => {
+    const html = renderSnapshotsAdminUi('production');
+    assert.match(html, /const notice = rollbackNotice\(result\);\s+toast\(notice\.text, notice\.warning/);
+  });
 });

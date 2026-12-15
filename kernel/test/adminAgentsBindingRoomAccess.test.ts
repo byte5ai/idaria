@@ -1,7 +1,7 @@
 /**
- * ADR-0389 item 12, review finding 1 — `PUT /:slug/bindings` gives room
- * access only for a binding that is NEW for the agent in this PUT. Saving the
- * set again is no decision about latecomers in the rooms it keeps (item 5).
+ * ADR-0389 item 12 — `PUT /:slug/bindings` gives room access only for a
+ * binding the PUT inserts. Saving the set again is no decision about
+ * latecomers in the rooms it keeps (item 5).
  */
 
 import { strict as assert } from 'node:assert';
@@ -9,6 +9,8 @@ import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
 import express from 'express';
+
+import { ConfigValidationError } from '@idaria/orchestrator';
 
 import { createAdminAgentsRouter } from '../src/routes/adminAgents.js';
 import type { BindingRoomAccess } from '../src/routes/bindingRoomAccess.js';
@@ -29,22 +31,29 @@ class FakeStore {
   configRevisions = this.revisionTwin.configRevisions;
   claimConfigRevision = this.revisionTwin.claimConfigRevision;
   bindings: Binding[] = [];
+  /** Runs once after the step read the agent's bindings: another step's commit in between. */
+  afterList: (() => void) | undefined;
   getAgentBySlug(slug: string) {
     return Promise.resolve(slug === AGENT.slug ? AGENT : undefined);
   }
   listChannelBindingsForAgent(agentId: string) {
-    return Promise.resolve(this.bindings.filter((b) => b.agentId === agentId));
+    const listed = this.bindings.filter((b) => b.agentId === agentId);
+    this.afterList?.();
+    this.afterList = undefined;
+    return Promise.resolve(listed);
   }
   removeChannelBinding(channelType: string, channelKey: string) {
-    this.bindings = this.bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
-    return Promise.resolve();
+    const removed = this.bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+    this.bindings = this.bindings.filter((b) => b !== removed);
+    return Promise.resolve(removed);
   }
   createChannelBinding(agentId: string, b: { channelType: string; channelKey: string }) {
+    // The store's contract: a taken key throws, whoever holds it.
     if (this.bindings.some((x) => x.channelType === b.channelType && x.channelKey === b.channelKey)) {
-      return Promise.resolve();
+      return Promise.reject(new ConfigValidationError(`channel binding (${b.channelType}, ${b.channelKey}) already bound`));
     }
     this.bindings = [...this.bindings, { agentId, ...b }];
-    return Promise.resolve();
+    return Promise.resolve({ agentId, ...b });
   }
   resolveBinding(channelType: string, channelKey: string) {
     return Promise.resolve(this.bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey));
@@ -128,5 +137,23 @@ describe('ADR-0389 item 12 — the bindings set gives only new bindings their ro
     const body = (await res.json()) as { roomAccess: Array<{ channel_key: string; status: string }> };
     assert.deepEqual(bound, ['room-new'], 'a latecomer in room-kept stays uncovered');
     assert.deepEqual(body.roomAccess.map((r) => r.channel_key), ['room-new']);
+  });
+
+  it('a binding the step read as kept but had to insert again is given', async () => {
+    store.bindings = [{ agentId: AGENT.id, channelType: 'discord', channelKey: 'room-cleared' }];
+    // A clear of the channel commits between the step's read and its insert.
+    store.afterList = () => {
+      store.bindings = [];
+    };
+    const res = await fetch(`${baseUrl}/dritter/bindings`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bindings: [{ channel_type: 'discord', channel_key: 'room-cleared' }] }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { roomAccess: Array<{ channel_key: string; status: string }> };
+    assert.deepEqual(store.bindings.map((b) => b.channelKey), ['room-cleared']);
+    assert.deepEqual(bound, ['room-cleared']);
+    assert.deepEqual(body.roomAccess.map((r) => r.channel_key), ['room-cleared']);
   });
 });

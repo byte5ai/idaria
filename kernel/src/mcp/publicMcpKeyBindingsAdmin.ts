@@ -36,6 +36,8 @@
 
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 import { isValidMcpWriteToolName } from '@idaria/api-key-auth';
 
 import { normalizeBindingRow } from './publicMcpKeyBindings.js';
@@ -120,13 +122,20 @@ export interface PublicMcpKeyBindingAdminStore {
   /** Every row, parked ones included. An administrator reviewing what a key may do
    *  needs to see the disabled rows; the endpoint never does. */
   list(): Promise<readonly PublicMcpKeyBindingAdminRow[]>;
-  get?(keyId: string): Promise<PublicMcpKeyBindingAdminRow | undefined>;
+  /** With `tx` the read joins the step and locks the row (`FOR UPDATE`). */
+  get?(keyId: string, tx?: Transaction): Promise<PublicMcpKeyBindingAdminRow | undefined>;
+  /** ADR 0482 — holds a per-key lock until the step ends, so a check for an
+   *  existing binding and the write after it cannot race another save of the
+   *  same key (a missing row gives `FOR UPDATE` nothing to lock). */
+  lock?(keyId: string, tx: Transaction): Promise<void>;
   /** Creates or replaces the row for `input.keyId`. An absent `input.enabled`
-   *  PRESERVES the stored flag rather than defaulting it — see the input type. */
-  upsert(input: PublicMcpKeyBindingInput): Promise<PublicMcpKeyBindingUpsertResult>;
+   *  PRESERVES the stored flag rather than defaulting it — see the input type.
+   *  With `tx` the write joins the caller's step. */
+  upsert(input: PublicMcpKeyBindingInput, tx?: Transaction): Promise<PublicMcpKeyBindingUpsertResult>;
   /** Parks (or un-parks) a binding without losing what it was configured to
-   *  grant. `undefined` when there is no such row. */
-  setEnabled(keyId: string, enabled: boolean): Promise<PublicMcpKeyBindingAdminRow | undefined>;
+   *  grant. `undefined` when there is no such row. With `tx` the write joins
+   *  the caller's step. */
+  setEnabled(keyId: string, enabled: boolean, tx?: Transaction): Promise<PublicMcpKeyBindingAdminRow | undefined>;
   /** Deletes the row outright. `false` when there was nothing to delete. */
   remove(keyId: string): Promise<boolean>;
 }
@@ -287,14 +296,21 @@ export function createPublicMcpKeyBindingAdminStore(pool: Pool): PublicMcpKeyBin
       );
       return (rows as AdminRowShape[]).map(toAdminRow);
     },
-    async get(keyId) {
-      const { rows } = await pool.query<AdminRowShape>(
-        `SELECT ${SELECT_COLUMNS} FROM public_mcp_key_bindings WHERE key_id = $1`, [keyId],
+    async get(keyId, tx) {
+      const { rows } = await (tx?.db ?? pool).query<AdminRowShape>(
+        `SELECT ${SELECT_COLUMNS} FROM public_mcp_key_bindings WHERE key_id = $1${tx ? ' FOR UPDATE' : ''}`,
+        [keyId],
       );
       return rows[0] ? toAdminRow(rows[0]) : undefined;
     },
+    async lock(keyId, tx) {
+      await tx.db.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended('public_mcp_key_binding:' || $1, 0))`,
+        [keyId],
+      );
+    },
 
-    async upsert(input) {
+    async upsert(input, tx) {
       // `enabled` binds NULL when the administrator did not mention it, and the two
       // branches then resolve that NULL differently — `true` on insert (a new
       // binding has no prior state), the CURRENT COLUMN on conflict.
@@ -311,7 +327,7 @@ export function createPublicMcpKeyBindingAdminStore(pool: Pool): PublicMcpKeyBin
       // `now()` semantics rather than the usual `xmax = 0` idiom, which reads a
       // storage-layer detail that also moves when an unrelated transaction holds
       // a row lock.
-      const { rows } = await pool.query(
+      const { rows } = await (tx?.db ?? pool).query(
         `INSERT INTO public_mcp_key_bindings
            (key_id, agent_id, read_tools, write_tools, write_rate_limit_per_minute, enabled, updated_at)
          VALUES ($1, $2, $3, $4, $5, COALESCE($6::boolean, true), now())
@@ -336,8 +352,8 @@ export function createPublicMcpKeyBindingAdminStore(pool: Pool): PublicMcpKeyBin
       return { binding: toAdminRow(raw), created: raw.inserted === true };
     },
 
-    async setEnabled(keyId, enabled) {
-      const { rows } = await pool.query(
+    async setEnabled(keyId, enabled, tx) {
+      const { rows } = await (tx?.db ?? pool).query(
         `UPDATE public_mcp_key_bindings
             SET enabled = $2, updated_at = now()
           WHERE key_id = $1

@@ -95,7 +95,9 @@ skill-bound tools and the purge preview and promote routes are not swept.
 topic only when `acl_owners` contains them for every current member and it has a member; otherwise `list` omits it and
 `getWithMembers` returns `null` (HTTP `404 topics.not_found`, as unknown). A topic whose live member count differs from
 its stored one is hidden from everyone until the next re-cluster. `recluster` clusters each exact owner set on its own,
-with one Privacy Shield run per set; ownerless entries get no topic. `list(viewer)` requires the viewer; `GET
+with one Privacy Shield run per set; ownerless entries get no topic. It names every cluster first and only then deletes
+the old topics and creates the new ones, so no model call runs between the writes (ADR 0482); the contract has no
+single replace call, so the delete and the creates are separate graph transactions. `list(viewer)` requires the viewer; `GET
 /api/v1/admin/topics` passes the session user (`401 auth.required` without); the detail route reads through
 `getMemorableKnowledge(id, viewer)` and must agree with `list` for every viewer. `GET /api/dev/graph/topics` takes no
 viewer; `POST /api/v1/admin/topics/recluster` is open to every signed-in account. Accepted: different owner sets never

@@ -152,8 +152,13 @@ every kernel change and every 30 s, emptied when the read fails. Every change is
 principals, never message content. `GET /api/v1/admin/agents/:slug/room-access` lists rooms,
 outcome, giver, covered and not covered; `DELETE` on a room takes access back for everyone there
 (invitation and binding rows) until the next invitation; `POST …/refresh` reads the roster now and
-covers it with the administrator as giver.
+covers it with the administrator as giver. Covering a complete roster replaces the one the same source (invitation or
+binding) gave the agent in that chat: the upsert, the read of the open rows and the end of the stale ones run in one
+transaction under a transaction-scoped advisory lock on (channel type, chat, agent, source), so of two replacements at
+the same time the second waits and one roster stays open; the roster itself is read before the transaction.
 *Source: ADR 0389 items 9–10.*
+Tested by: `test/roomAccess.test.ts` › an administrator's refresh holds the roster before it writes and before it reads the open rows · an invitation and a binding hold the roster of their own source
+Tested by: `test/roomAccessStep.pg.test.ts` › two refreshes of one room at the same time leave the roster of one of them
 
 <a id="agt-111"></a>**AGT-111** — Room access changes nothing else: discretion by labels and readers,
 masking, and knowledge from other chats stay; whether a team comes along is still the
@@ -168,8 +173,43 @@ nobody anything); covered is the chat's complete roster, read through the agent'
 else the channel's default bot; later joiners per AGT-108; how = `bound`. The route answers
 `roomAccess: { status, covered, notCovered, detail? }`. It ends when the binding is removed or names
 another agent; invitation access in the room is independent. A binding still routes only to an
-agent the sender may use; covered people count there. No backfill for existing bindings.
-*Source: ADR 0389 item 12.*
+agent the sender may use; covered people count there. No backfill for existing bindings. The binding change itself
+(delete, insert, its `channel.binding_change` audit row and the end of the access a removed binding gave) commits in
+one transaction (ADR 0482) on every route that removes a binding: `PUT`/`DELETE /api/v1/admin/channels/binding`,
+`PUT /api/v1/admin/agents/:slug/bindings` and the canvas line. A step that changes a channel key holds a
+transaction-scoped advisory lock on the key (`ConfigStore.lockChannelKey`), so a second change of the same key waits;
+audit row and room cleanup name the agent of the row the delete removed, and the agent's bindings route and the canvas
+line remove a key only while it still names that agent (otherwise no audit row and no cleanup). The room-access index reload, the registry reload and the access a new binding
+gives run after the commit; a failed write answers 500 with the previous binding and its access in place. The step
+that covers a binding's roster first reads the binding `FOR KEY SHARE`: a binding that is gone or names another agent
+by then covers nobody (`roster_unavailable`), and a removal waits for the step and ends its rows, so no `bound` row
+outlives its binding and a later binding of the same agent that covers nobody lets nobody in.
+*Source: ADR 0389 item 12; ADR 0034; ADR 0482.*
+Tested by: `test/adminChannelsBindingRoomAccess.test.ts` › clear, DELETE and rebind: a room access that cannot be ended fails the request and keeps the binding · audit row and room cleanup name the agent of the removed row, not one read before the step · a clear whose room-access audit row fails keeps binding and access; cleared again and rebound with roster_unavailable, the person stays out · a clear whose room-access audit row fails keeps binding and access; cleared again and rebound with inviter_not_available, the person stays out
+Tested by: `test/roomAccess.test.ts` › a binding that is gone or names another agent by the time its roster is covered gives nobody anything
+Tested by: `test/agentBuilderTransaction.test.ts` › a line whose room is bound to another agent by now removes nothing there
+Tested by: `test/roomAccessStep.pg.test.ts` › a binding that is gone gives nobody anything; a removal waits for a cover in flight and ends its rows · a clear whose room-access audit row fails keeps binding and access; cleared again and rebound with roster_unavailable, the person stays out · a clear whose room-access audit row fails keeps binding and access; cleared again and rebound with inviter_not_available, the person stays out
+Tested by: `test/channelBindingStep.pg.test.ts` › a second step on the same channel key waits for the first and removes the binding that one committed
+Tested by: `test/agentBuilderTransaction.test.ts` › the access ends for the agent the removed row named, and its index reloads before the registry
+Tested by: `test/adminAgentsTransaction.test.ts` › leaves a key that names another agent by the time of the delete, without an audit row
+
+<a id="agt-185"></a>**AGT-185** — A write of an agent's settings compares against the row it replaces. Inside its
+step the route takes the agent's row (`SELECT … FOR UPDATE`, or the revision claim) and then reads the agent on the
+step's connection; the audit row's `before` and the "nothing changed" check that skips the audit row use that read,
+never the row the route read before the step. This holds for `PATCH /api/v1/admin/agents/:slug` and for `PUT`
+`context-memory`, `agent-to-agent`, `fast-lane`, `upload-ingest`, `auto-memory`, `area`, `model-policy` and
+`PUT`/`DELETE peer-channels/…`; `PUT …/bindings` reads the agent's bindings after it took the row and uses that one
+read for the channel-type check and the removals; room access is given for exactly the bindings the step inserted. `PUT …/identity` takes the row
+before it compiles, so the prompt is compiled for the model policy that row holds. Checks that answer 4xx before
+the step (blueprint limits, the shared-memory confirmation) still use the earlier read. End of service runs before
+the step, outside Postgres; a disable whose step finds the row enabled although the request ended nothing writes
+nothing, ends the service and runs the step again. Accepted: when the step then fails, what end of service ended
+(processes, subscriptions, execution scopes, notices) stays ended while the agent stays enabled; the retry completes it.
+*Source: ADR 0277; ADR 0482.*
+Tested by: `test/adminAgentsTransaction.test.ts` › PUT fast-lane: a value a concurrent request changed in between is audited, not taken for unchanged · PATCH: name and status `before` come from the row the step replaces · clears a binding a concurrent request added after the route could have read the set · PATCH disable: an agent a concurrent request enabled after the route read it is taken out of service before it is disabled
+Tested by: `test/adminAgentsIdentityRoutes.test.ts` › a model policy that committed after the route read the agent decides the compiled family
+Tested by: `test/adminAgentsBindingRoomAccess.test.ts` › a binding the step read as kept but had to insert again is given
+Tested by: `test/agentAdminTransaction.pg.test.ts` › a step that takes the agent's row reads what the step before it committed
 
 ## Accepted residual risks
 

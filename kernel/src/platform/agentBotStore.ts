@@ -5,6 +5,8 @@
 
 import type { Pool } from 'pg';
 
+import type { Transaction } from './transaction.js';
+
 export interface AgentBotRecord {
   readonly agentId: string;
   readonly channelType: string;
@@ -40,9 +42,10 @@ export interface AgentBotStore {
   get(agentId: string, channelType: string): Promise<AgentBotRecord | undefined>;
   /** The agent that owns this bot key, whatever its state. */
   ownerOf(channelType: string, channelKey: string): Promise<string | undefined>;
-  insert(input: AgentBotInput): Promise<AgentBotRecord>;
+  /** `tx` = the step it belongs to (ADR 0482). A conflict throws and aborts that step. */
+  insert(input: AgentBotInput, tx?: Transaction): Promise<AgentBotRecord>;
   /** `true` when a row was removed. */
-  delete(agentId: string, channelType: string): Promise<boolean>;
+  delete(agentId: string, channelType: string, tx?: Transaction): Promise<boolean>;
 }
 
 interface Row {
@@ -98,9 +101,9 @@ export function createAgentBotStore(pool: Pool): AgentBotStore {
       );
       return rows[0]?.agent_id;
     },
-    async insert(input) {
+    async insert(input, tx) {
       try {
-        const { rows } = await pool.query<Row>(
+        const { rows } = await (tx?.db ?? pool).query<Row>(
           `INSERT INTO agent_bots (agent_id, channel_type, channel_key, display_name, external_ref)
            VALUES ($1, $2, $3, $4, $5)
            RETURNING ${COLUMNS}`,
@@ -121,8 +124,8 @@ export function createAgentBotStore(pool: Pool): AgentBotStore {
         throw err;
       }
     },
-    async delete(agentId, channelType) {
-      const { rowCount } = await pool.query(
+    async delete(agentId, channelType, tx) {
+      const { rowCount } = await (tx?.db ?? pool).query(
         'DELETE FROM agent_bots WHERE agent_id = $1 AND channel_type = $2',
         [agentId, channelType],
       );

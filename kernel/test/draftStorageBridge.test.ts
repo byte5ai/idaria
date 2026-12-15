@@ -114,6 +114,14 @@ describe('DraftStore + onUpdated hook integration', () => {
     assert.equal(calls.length, 0);
   });
 
+  it('stores a spec without the mirror for a caller that writes agent.md itself (import, rollback)', async () => {
+    const draft = await store.create('op@example.com', 'Demo Bot');
+    const spec = { ...emptyAgentSpec(), id: draft.id, name: 'Demo Bot', description: 'from a bundle' };
+    const updated = await store.update('op@example.com', draft.id, { spec }, undefined, { skipOnUpdated: true });
+    assert.equal(updated?.spec.description, 'from a bundle');
+    assert.equal(calls.length, 0);
+  });
+
   it('does NOT fire the hook for empty patch', async () => {
     const draft = await store.create('op@example.com', 'Demo Bot');
     await store.update('op@example.com', draft.id, {});

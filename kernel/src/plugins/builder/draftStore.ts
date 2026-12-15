@@ -223,6 +223,12 @@ export interface DraftStoreOptions {
 
 const DEFAULT_PUBLISHED_PURGE_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * The `updated_at` of a write, bound to the current time: the clock, or one
+ * past the stored value when the clock has not moved since (or went back).
+ */
+const NEXT_REVISION = 'MAX(?, updated_at + 1)';
+
 function shouldFireOnUpdated(patch: DraftUpdate): boolean {
   return patch.spec !== undefined || patch.name !== undefined;
 }
@@ -261,7 +267,67 @@ export class DraftStore {
   // ── CRUD ──────────────────────────────────────────────────────────────────
 
   async create(userEmail: string, name: string): Promise<Draft> {
+    return this.insertDraftRow(this.required(), userEmail, name);
+  }
+
+  /**
+   * ADR 0482 — create a draft and fill it in one SQLite transaction (the
+   * clone from an installed plugin): a failed fill leaves no empty draft
+   * behind. `onUpdated` runs after the commit, as for `update`.
+   */
+  async createWith(userEmail: string, name: string, patch: DraftUpdate): Promise<Draft | null> {
     const db = this.required();
+    const id = db.transaction(() => {
+      const fresh = this.insertDraftRow(db, userEmail, name);
+      this.updateDraftRow(db, userEmail, fresh.id, patch, undefined);
+      return fresh.id;
+    }).immediate();
+    return this.afterUpdate(userEmail, id, patch);
+  }
+
+  /**
+   * ADR 0482 — `update` and its `builder_audit` row in one SQLite
+   * transaction. `auditOf` sees the draft before and after the write and
+   * names the audit event (or none, when nothing changed); a failed audit
+   * write rolls the update back. `onUpdated` runs after the commit.
+   *
+   * A `patch` function builds the patch from the row read inside the
+   * transaction: an edit of one part of a field (one slot of the slot map)
+   * then keeps what another save wrote to the rest since the caller's read.
+   */
+  async updateWithAudit(
+    userEmail: string,
+    id: string,
+    patch: DraftUpdate | ((current: Draft) => DraftUpdate),
+    expectedSpec: AgentSpecSkeleton | undefined,
+    auditOf: (
+      before: Draft,
+      after: Draft,
+    ) => { action: string; details: Readonly<Record<string, unknown>> } | undefined,
+  ): Promise<Draft | null> {
+    const db = this.required();
+    const written = db.transaction((): DraftUpdate | undefined => {
+      const before = this.loadRow(db, userEmail, id);
+      if (!before) return undefined;
+      const applied = typeof patch === 'function' ? patch(before) : patch;
+      if (!this.updateDraftRow(db, userEmail, id, applied, expectedSpec)) return undefined;
+      const after = this.loadRow(db, userEmail, id);
+      const event = after ? auditOf(before, after) : undefined;
+      if (event) this.appendAuditRow(db, { draftId: id, userEmail, ...event });
+      return applied;
+    }).immediate();
+    if (!written) return null;
+    return this.afterUpdate(userEmail, id, written);
+  }
+
+  private loadRow(db: SqliteDatabase, userEmail: string, id: string): Draft | null {
+    const row = db
+      .prepare('SELECT * FROM drafts WHERE id = ? AND user_email = ? AND deleted_at IS NULL')
+      .get(id, userEmail) as DraftRow | undefined;
+    return row ? rowToDraft(row) : null;
+  }
+
+  private insertDraftRow(db: SqliteDatabase, userEmail: string, name: string): Draft {
     const now = Date.now();
     const id = randomUUID();
     const safeName = name.trim() || 'New plugin';
@@ -419,20 +485,52 @@ export class DraftStore {
     return row.n;
   }
 
+  /**
+   * `skipOnUpdated`: for a caller that writes the profile's `agent.md` itself
+   * from bytes of its own (a bundle import, a snapshot rollback). The hook
+   * would render the spec over those bytes, outside the caller's step.
+   *
+   * `ifUpdatedAt`: write only while the draft is still at that revision (the
+   * `updatedAt` of an earlier read). Null when another write came between,
+   * as for a draft that is gone.
+   */
   async update(
     userEmail: string,
     id: string,
     patch: DraftUpdate,
     expectedSpec?: AgentSpecSkeleton,
+    options: { skipOnUpdated?: boolean; ifUpdatedAt?: number } = {},
   ): Promise<Draft | null> {
-    const db = this.required();
+    if (!this.updateDraftRow(this.required(), userEmail, id, patch, expectedSpec, options.ifUpdatedAt)) return null;
+    if (options.skipOnUpdated === true) return this.load(userEmail, id);
+    return this.afterUpdate(userEmail, id, patch);
+  }
+
+  /**
+   * The row write of `update`, synchronous so it can run inside a SQLite
+   * transaction. False when no live draft `id` of `userEmail` exists, or when
+   * it is no longer at `ifUpdatedAt`; throws `StaleDraftSpecError` when
+   * `expectedSpec` no longer matches.
+   *
+   * `updated_at` doubles as the draft's revision: every write moves it
+   * strictly forward, also within one millisecond, so two writes never leave
+   * the same value behind.
+   */
+  private updateDraftRow(
+    db: SqliteDatabase,
+    userEmail: string,
+    id: string,
+    patch: DraftUpdate,
+    expectedSpec: AgentSpecSkeleton | undefined,
+    ifUpdatedAt?: number,
+  ): boolean {
     const exists = db
       .prepare(
         `SELECT ${expectedSpec ? 'spec_json' : 'NULL AS spec_json'}
          FROM drafts WHERE id = ? AND user_email = ? AND deleted_at IS NULL`,
       )
       .get(id, userEmail) as { spec_json: string } | undefined;
-    if (!exists) return null;
+    if (!exists) return false;
     if (expectedSpec && JSON.stringify(normalizeSkeletonArrays(JSON.parse(exists.spec_json))) !== JSON.stringify(expectedSpec)) {
       throw new StaleDraftSpecError('The draft specification changed while the edit was being saved.');
     }
@@ -479,23 +577,33 @@ export class DraftStore {
       params.push(patch.publishedAgentId);
     }
 
-    if (fields.length === 0) {
-      return this.load(userEmail, id);
-    }
+    if (fields.length === 0) return true;
 
-    fields.push('updated_at = ?');
+    fields.push(`updated_at = ${NEXT_REVISION}`);
     params.push(Date.now());
     params.push(id, userEmail);
+    if (ifUpdatedAt !== undefined) params.push(ifUpdatedAt);
     if (expectedSpec) params.push(exists.spec_json);
 
     const result = db.prepare(
       `UPDATE drafts SET ${fields.join(', ')}
-       WHERE id = ? AND user_email = ? AND deleted_at IS NULL${expectedSpec ? ' AND spec_json = ?' : ''}`,
+       WHERE id = ? AND user_email = ? AND deleted_at IS NULL${ifUpdatedAt !== undefined ? ' AND updated_at = ?' : ''}${expectedSpec ? ' AND spec_json = ?' : ''}`,
     ).run(...params);
-    if (expectedSpec && result.changes === 0) {
+    if (result.changes > 0) return true;
+    if (ifUpdatedAt !== undefined) {
+      const current = db
+        .prepare('SELECT updated_at FROM drafts WHERE id = ? AND user_email = ? AND deleted_at IS NULL')
+        .get(id, userEmail) as { updated_at: number } | undefined;
+      if (current?.updated_at !== ifUpdatedAt) return false;
+    }
+    if (expectedSpec) {
       throw new StaleDraftSpecError('The draft specification changed while the edit was being saved.');
     }
+    return true;
+  }
 
+  /** After a committed write: the draft as stored, then the `onUpdated` hook. */
+  private async afterUpdate(userEmail: string, id: string, patch: DraftUpdate): Promise<Draft | null> {
     const updated = await this.load(userEmail, id);
     if (updated && this.onUpdated && shouldFireOnUpdated(patch)) {
       try {
@@ -515,7 +623,7 @@ export class DraftStore {
     const now = Date.now();
     const result = db
       .prepare(
-        `UPDATE drafts SET deleted_at = ?, updated_at = ?
+        `UPDATE drafts SET deleted_at = ?, updated_at = ${NEXT_REVISION}
          WHERE id = ? AND user_email = ? AND deleted_at IS NULL`,
       )
       .run(now, now, id, userEmail);
@@ -526,7 +634,7 @@ export class DraftStore {
     const db = this.required();
     const result = db
       .prepare(
-        `UPDATE drafts SET deleted_at = NULL, updated_at = ?
+        `UPDATE drafts SET deleted_at = NULL, updated_at = ${NEXT_REVISION}
          WHERE id = ? AND user_email = ? AND deleted_at IS NOT NULL`,
       )
       .run(Date.now(), id, userEmail);
@@ -542,6 +650,20 @@ export class DraftStore {
     const result = db
       .prepare('DELETE FROM drafts WHERE id = ? AND user_email = ?')
       .run(id, userEmail);
+    return result.changes > 0;
+  }
+
+  /**
+   * Hard-delete the row only while it is still at the write the caller made
+   * (`updatedAt` of the draft that write returned). Every later write moves
+   * `updated_at` strictly forward, so a draft its owner changed in the
+   * meantime stays, also when both writes fall into the same millisecond.
+   */
+  async hardDeleteIfUnchanged(userEmail: string, id: string, updatedAt: number): Promise<boolean> {
+    const db = this.required();
+    const result = db
+      .prepare('DELETE FROM drafts WHERE id = ? AND user_email = ? AND updated_at = ?')
+      .run(id, userEmail, updatedAt);
     return result.changes > 0;
   }
 
@@ -733,7 +855,21 @@ export class DraftStore {
     action: string;
     details: Readonly<Record<string, unknown>>;
   }): Promise<void> {
-    const db = this.required();
+    this.appendAuditRow(this.required(), event);
+    return Promise.resolve();
+  }
+
+  /** `appendAudit`, synchronous so it can join a SQLite transaction (a
+   *  nested `db.transaction` runs as a savepoint). */
+  private appendAuditRow(
+    db: SqliteDatabase,
+    event: {
+      draftId: string;
+      userEmail: string;
+      action: string;
+      details: Readonly<Record<string, unknown>>;
+    },
+  ): void {
     const now = Date.now();
     const insert = () => db.prepare(
       `INSERT INTO builder_audit (draft_id, user_email, action, details_json, created_at)

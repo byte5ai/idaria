@@ -31,6 +31,21 @@ function ok(stdout = ''): DockerExecResult {
   return { exitCode: 0, stdout, stderr: '', timedOut: false, outputTruncated: false };
 }
 
+/** A daemon that lists the containers `docker run` created and nothing else. */
+function statefulDaemon() {
+  const containers = new Set<string>();
+  const answer = (ctx: DockerExecContext): DockerExecResult => {
+    if (ctx.args[0] === 'run') {
+      const name = ctx.args[ctx.args.indexOf('--name') + 1];
+      if (name !== undefined) containers.add(name);
+      return ok();
+    }
+    if (ctx.args[0] === 'ps') return ok([...containers].join('\n'));
+    return ok();
+  };
+  return { containers, answer };
+}
+
 describe('DockerSandboxBackend — without a registry (regression: byte-identical to P1/P2)', () => {
   it('provision() uses the deterministic container name, same as before P3', async () => {
     const { exec, calls } = stubExec((ctx) => (ctx.args[0] === 'ps' ? ok('') : ok()));
@@ -115,8 +130,9 @@ describe('DockerSandboxBackend — torn down from outside (#2320)', () => {
     assert.ok(await registry.get('personal:reaped'), 'the scope is registered again');
   });
 
-  it('keeps the cached handle while the row exists', async () => {
-    const { exec, calls } = stubExec((ctx) => (ctx.args[0] === 'ps' ? ok('') : ok()));
+  it('keeps the cached handle while the row and the container exist', async () => {
+    const daemon = statefulDaemon();
+    const { exec, calls } = stubExec(daemon.answer);
     const registry = new InMemorySandboxRegistry();
     const backend = new DockerSandboxBackend({ execDocker: exec, registry });
     const profile = resolveAgentComputerProfile();
@@ -124,7 +140,48 @@ describe('DockerSandboxBackend — torn down from outside (#2320)', () => {
     const callsBefore = calls.length;
     const second = await backend.provision({ scopeKey: 'personal:live', profile });
     assert.equal(second, first);
-    assert.equal(calls.length, callsBefore, 'no docker call on a cache hit');
+    assert.deepEqual(
+      calls.slice(callsBefore).map((c) => c.args[0]),
+      ['ps'],
+      'a cache hit only asks Docker whether the container is still there',
+    );
+  });
+
+  it('re-provisions a cached scope whose container is gone while its row stayed', async () => {
+    const daemon = statefulDaemon();
+    const { exec, calls } = stubExec(daemon.answer);
+    const registry = new InMemorySandboxRegistry();
+    const backend = new DockerSandboxBackend({ execDocker: exec, registry });
+    const profile = resolveAgentComputerProfile();
+    const first = await backend.provision({ scopeKey: 'personal:row-stayed', profile });
+    const runsBefore = calls.filter((c) => c.args[0] === 'run').length;
+
+    // A teardown removed the container, then its registry delete rolled back.
+    daemon.containers.clear();
+
+    const second = await backend.provision({ scopeKey: 'personal:row-stayed', profile });
+    assert.notEqual(second, first, 'the handle of the removed container is not reused');
+    assert.equal(calls.filter((c) => c.args[0] === 'run').length, runsBefore + 1, 'a new container is created');
+    assert.ok(daemon.containers.has(second.id));
+  });
+
+  it('keeps the cached handle when Docker cannot answer whether the container exists', async () => {
+    const daemon = statefulDaemon();
+    let psFails = false;
+    const { exec, calls } = stubExec((ctx) =>
+      psFails && ctx.args[0] === 'ps'
+        ? { exitCode: 1, stdout: '', stderr: 'daemon unreachable', timedOut: false, outputTruncated: false }
+        : daemon.answer(ctx),
+    );
+    const registry = new InMemorySandboxRegistry();
+    const backend = new DockerSandboxBackend({ execDocker: exec, registry });
+    const profile = resolveAgentComputerProfile();
+    const first = await backend.provision({ scopeKey: 'personal:daemon-down', profile });
+    const runsBefore = calls.filter((c) => c.args[0] === 'run').length;
+    psFails = true;
+    const second = await backend.provision({ scopeKey: 'personal:daemon-down', profile });
+    assert.equal(second, first);
+    assert.equal(calls.filter((c) => c.args[0] === 'run').length, runsBefore);
   });
 
   it('keeps the cached handle when the registry read fails', async () => {

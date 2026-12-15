@@ -8,6 +8,7 @@ import type { DiscretionLabel, LabelSet } from '@idaria/orchestrator';
 import { asRunErrorCode, type ConductorRunError, type ConductorRunErrorCode } from './runError.js';
 import type { StoredActionResult } from './typedActionResult.js';
 import { growRunLabels, readRunLabels, storableRunLabels } from './runDiscretion.js';
+import type { Queryable, Transaction } from '../platform/transaction.js';
 
 export type RunStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled';
 /**
@@ -419,15 +420,35 @@ export class ConductorRunStore {
    * 'waiting' run that no driver currently owns). Unconditional: the resuming caller becomes
    * the authoritative owner; its subsequent step writes are then fenced on this token.
    */
-  async acquireLease(runId: string, claimedBy: string): Promise<void> {
-    await this.pool.query(
+  async acquireLease(runId: string, claimedBy: string, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE conductor_runs SET claimed_by = $2, claimed_at = now() WHERE id = $1`,
       [runId, claimedBy],
     );
   }
 
-  async get(runId: string): Promise<ConductorRun | null> {
-    const r = await this.pool.query<RunRow>(`SELECT ${RUN_COLS} FROM conductor_runs WHERE id = $1`, [runId]);
+  /**
+   * Lock the run row for a step that will go on to change it. Every step that
+   * touches a run and one of its awaits takes this lock first: a cancel
+   * updates the run before it closes the awaits, so an answer that locked its
+   * await first and the run second would deadlock against it.
+   */
+  async lockForStep(runId: string, tx: Transaction): Promise<void> {
+    await tx.db.query('SELECT 1 FROM conductor_runs WHERE id = $1 FOR UPDATE', [runId]);
+  }
+
+  /**
+   * The same lock without the wait: `false` when another step holds the run row
+   * (or the run is gone). For a poll that comes round again and must not stand
+   * behind one run while it has others to serve.
+   */
+  async tryLockForStep(runId: string, tx: Transaction): Promise<boolean> {
+    const r = await tx.db.query('SELECT 1 FROM conductor_runs WHERE id = $1 FOR UPDATE SKIP LOCKED', [runId]);
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  async get(runId: string, tx?: Transaction): Promise<ConductorRun | null> {
+    const r = await (tx?.db ?? this.pool).query<RunRow>(`SELECT ${RUN_COLS} FROM conductor_runs WHERE id = $1`, [runId]);
     return r.rows[0] ? toRun(r.rows[0]) : null;
   }
 
@@ -499,88 +520,17 @@ export class ConductorRunStore {
     runLabels?: LabelSet;
     /** ADR 0438 — the labels this step added to the run; absent = none. */
     stepLabels?: LabelSet;
-  }): Promise<void> {
+  }, tx?: Transaction): Promise<void> {
+    // ADR 0482 — handed a step's transaction, the step row and the run update join
+    // it (the outer step commits); otherwise they run in their own transaction.
+    if (tx) {
+      await this.writeStepAndAdvance(tx.db, input);
+      return;
+    }
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      // ADR 0438 — the step's addition joins the STORED set, read under a row lock: a
-      // user purge that narrowed the set while the step ran is not overwritten by the
-      // drive's in-memory copy. Without a stored set the drive's copy is written.
-      let runLabels = input.runLabels;
-      let stepLabels = input.stepLabels;
-      if (runLabels !== undefined) {
-        const { rows } = await client.query<{ discretion_labels: unknown }>(
-          'SELECT discretion_labels FROM conductor_runs WHERE id = $1 AND claimed_by = $2 FOR UPDATE',
-          [input.runId, input.claimedBy],
-        );
-        // After the lock (a purge holds it until it commits): a person purged while
-        // the step ran is filtered out of what the step adds.
-        if (stepLabels !== undefined) stepLabels = await this.withoutPurgedReaders(client, stepLabels);
-        const stored = rows.length > 0 ? readRunLabels(rows[0]!.discretion_labels) : null;
-        if (stored !== null) runLabels = growRunLabels(stored, stepLabels);
-      }
-      await client.query(
-        `INSERT INTO conductor_run_steps
-           (run_id, step_id, seq, actor, postcondition_outcome, transition_taken, started_at, ended_at,
-            error_code, error_message, error_detail, result, personal_data_until, discretion_labels)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6, COALESCE($7::timestamptz, now()), now(), $8, $9, $10::jsonb,
-                 $11::jsonb,
-                 CASE WHEN $11::jsonb IS NULL THEN NULL ELSE now() + make_interval(days => $12::int) END,
-                 $13::jsonb)`,
-        [
-          input.runId,
-          input.stepId,
-          input.seq,
-          input.actor === null ? null : JSON.stringify(input.actor),
-          input.postconditionOutcome,
-          input.transitionTaken,
-          input.startedAt ?? null,
-          input.error?.code ?? null,
-          input.error?.message ?? null,
-          input.error?.detail == null ? null : JSON.stringify(input.error.detail),
-          input.result === undefined ? null : JSON.stringify(input.result),
-          input.personalDataDays ?? DEFAULT_PERSONAL_DATA_RETENTION_DAYS,
-          stepLabels === undefined || stepLabels.labels.length === 0
-            ? null
-            : JSON.stringify(storableRunLabels(stepLabels)),
-        ],
-      );
-      const ended =
-        input.status === 'completed' || input.status === 'failed' || input.status === 'cancelled';
-      const upd = await client.query(
-        // Fence on claimed_by: if a resume worker has taken this run over, the lease no longer
-        // matches and 0 rows update — we roll back (the step row too) and signal RunLeaseLostError.
-        // While the run stays 'running', refresh claimed_at — the per-step heartbeat the resume
-        // worker uses to tell a live drive from an orphaned one.
-        // #1699 — the run-level copy of the cause is written ONLY on the write that
-        // ends the run, and only from that write's own error: a mid-run step that
-        // recovered (a skipped human step) must not stamp the run as failed, and a
-        // later terminal write must not inherit an earlier step's cause. On a
-        // non-terminal write the columns are left exactly as they are rather than
-        // nulled, so nothing can clobber a cause already recorded.
-        // ADR 0438 — a completed run keeps no run-level cause: a step that completed with
-        // a recorded cause (a refused `say`) leaves it on the step row only.
-        `UPDATE conductor_runs
-            SET current_step_id = $2, context = $3::jsonb, status = $4,
-                ended_at = CASE WHEN $5 THEN now() ELSE ended_at END,
-                error_code = CASE WHEN $5 THEN (CASE WHEN $4 = 'completed' THEN NULL ELSE $7 END) ELSE error_code END,
-                error_message = CASE WHEN $5 THEN (CASE WHEN $4 = 'completed' THEN NULL ELSE $8 END) ELSE error_message END,
-                claimed_at = CASE WHEN $4 = 'running' THEN now() ELSE claimed_at END,
-                discretion_labels = COALESCE($9::jsonb, discretion_labels)
-          WHERE id = $1 AND claimed_by = $6`,
-        [
-          input.runId,
-          input.nextStepId,
-          JSON.stringify(input.context),
-          input.status,
-          ended,
-          input.claimedBy,
-          input.error?.code ?? null,
-          input.error?.message ?? null,
-          runLabels === undefined ? null : JSON.stringify(storableRunLabels(runLabels)),
-        ],
-      );
-      if ((upd.rowCount ?? 0) === 0) throw new RunLeaseLostError(input.runId);
+      await this.writeStepAndAdvance(client, input);
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
@@ -588,6 +538,90 @@ export class ConductorRunStore {
     } finally {
       client.release();
     }
+  }
+
+  private async writeStepAndAdvance(
+    client: Queryable,
+    input: Parameters<ConductorRunStore['recordStepAndAdvance']>[0],
+  ): Promise<void> {
+    // ADR 0438 — the step's addition joins the STORED set, read under a row lock: a
+    // user purge that narrowed the set while the step ran is not overwritten by the
+    // drive's in-memory copy. Without a stored set the drive's copy is written.
+    let runLabels = input.runLabels;
+    let stepLabels = input.stepLabels;
+    if (runLabels !== undefined) {
+      const { rows } = await client.query<{ discretion_labels: unknown }>(
+        'SELECT discretion_labels FROM conductor_runs WHERE id = $1 AND claimed_by = $2 FOR UPDATE',
+        [input.runId, input.claimedBy],
+      );
+      // After the lock (a purge holds it until it commits): a person purged while
+      // the step ran is filtered out of what the step adds.
+      if (stepLabels !== undefined) stepLabels = await this.withoutPurgedReaders(client, stepLabels);
+      const stored = rows.length > 0 ? readRunLabels(rows[0]!.discretion_labels) : null;
+      if (stored !== null) runLabels = growRunLabels(stored, stepLabels);
+    }
+    await client.query(
+      `INSERT INTO conductor_run_steps
+         (run_id, step_id, seq, actor, postcondition_outcome, transition_taken, started_at, ended_at,
+          error_code, error_message, error_detail, result, personal_data_until, discretion_labels)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6, COALESCE($7::timestamptz, now()), now(), $8, $9, $10::jsonb,
+               $11::jsonb,
+               CASE WHEN $11::jsonb IS NULL THEN NULL ELSE now() + make_interval(days => $12::int) END,
+               $13::jsonb)`,
+      [
+        input.runId,
+        input.stepId,
+        input.seq,
+        input.actor === null ? null : JSON.stringify(input.actor),
+        input.postconditionOutcome,
+        input.transitionTaken,
+        input.startedAt ?? null,
+        input.error?.code ?? null,
+        input.error?.message ?? null,
+        input.error?.detail == null ? null : JSON.stringify(input.error.detail),
+        input.result === undefined ? null : JSON.stringify(input.result),
+        input.personalDataDays ?? DEFAULT_PERSONAL_DATA_RETENTION_DAYS,
+        stepLabels === undefined || stepLabels.labels.length === 0
+          ? null
+          : JSON.stringify(storableRunLabels(stepLabels)),
+      ],
+    );
+    const ended =
+      input.status === 'completed' || input.status === 'failed' || input.status === 'cancelled';
+    const upd = await client.query(
+      // Fence on claimed_by: if a resume worker has taken this run over, the lease no longer
+      // matches and 0 rows update — we roll back (the step row too) and signal RunLeaseLostError.
+      // While the run stays 'running', refresh claimed_at — the per-step heartbeat the resume
+      // worker uses to tell a live drive from an orphaned one.
+      // #1699 — the run-level copy of the cause is written ONLY on the write that
+      // ends the run, and only from that write's own error: a mid-run step that
+      // recovered (a skipped human step) must not stamp the run as failed, and a
+      // later terminal write must not inherit an earlier step's cause. On a
+      // non-terminal write the columns are left exactly as they are rather than
+      // nulled, so nothing can clobber a cause already recorded.
+      // ADR 0438 — a completed run keeps no run-level cause: a step that completed with
+      // a recorded cause (a refused `say`) leaves it on the step row only.
+      `UPDATE conductor_runs
+          SET current_step_id = $2, context = $3::jsonb, status = $4,
+              ended_at = CASE WHEN $5 THEN now() ELSE ended_at END,
+              error_code = CASE WHEN $5 THEN (CASE WHEN $4 = 'completed' THEN NULL ELSE $7 END) ELSE error_code END,
+              error_message = CASE WHEN $5 THEN (CASE WHEN $4 = 'completed' THEN NULL ELSE $8 END) ELSE error_message END,
+              claimed_at = CASE WHEN $4 = 'running' THEN now() ELSE claimed_at END,
+              discretion_labels = COALESCE($9::jsonb, discretion_labels)
+        WHERE id = $1 AND claimed_by = $6`,
+      [
+        input.runId,
+        input.nextStepId,
+        JSON.stringify(input.context),
+        input.status,
+        ended,
+        input.claimedBy,
+        input.error?.code ?? null,
+        input.error?.message ?? null,
+        runLabels === undefined ? null : JSON.stringify(storableRunLabels(runLabels)),
+      ],
+    );
+    if ((upd.rowCount ?? 0) === 0) throw new RunLeaseLostError(input.runId);
   }
 
   /** Park a run as `waiting` at a step (a durable human await is open) without a step record. */
@@ -633,8 +667,8 @@ export class ConductorRunStore {
    * observes the flag at the next step boundary; a 'waiting' run is
    * finalized immediately by the executor's cancel path.
    */
-  async requestCancel(runId: string, requestedBy: string): Promise<ConductorRun | null> {
-    const r = await this.pool.query<RunRow>(
+  async requestCancel(runId: string, requestedBy: string, tx?: Transaction): Promise<ConductorRun | null> {
+    const r = await (tx?.db ?? this.pool).query<RunRow>(
       `UPDATE conductor_runs
           SET cancel_requested_by = $2, cancel_requested_at = now()
         WHERE id = $1 AND status IN ('running', 'waiting')
@@ -642,6 +676,21 @@ export class ConductorRunStore {
       [runId, requestedBy],
     );
     return r.rows[0] ? toRun(r.rows[0]) : null;
+  }
+
+  /**
+   * 'waiting' runs that carry a cancel flag, oldest request first. A cancel of a
+   * waiting run ends it in the same transaction as the flag, so these are runs
+   * whose driver parked after the flag was set and did not get to finalize.
+   */
+  async listWaitingWithCancelRequested(limit = 100): Promise<string[]> {
+    const r = await this.pool.query<{ id: string }>(
+      `SELECT id FROM conductor_runs
+        WHERE status = 'waiting' AND cancel_requested_at IS NOT NULL
+        ORDER BY cancel_requested_at ASC LIMIT $1`,
+      [Math.min(Math.max(1, Math.trunc(limit)), 200)],
+    );
+    return r.rows.map((row) => row.id);
   }
 
   /** #759 — cheap per-step-boundary poll the driver uses to honour a cancel. */
@@ -655,8 +704,8 @@ export class ConductorRunStore {
 
   /** The run's step trace. `withResult` (ADR 0417) adds each step's typed-result
    *  overview (`result`), for the run route; positions are never included. */
-  async stepsForRun(runId: string, opts: { withResult?: boolean } = {}): Promise<ConductorRunStep[]> {
-    const r = await this.pool.query<StepRow>(
+  async stepsForRun(runId: string, opts: { withResult?: boolean } = {}, tx?: Transaction): Promise<ConductorRunStep[]> {
+    const r = await (tx?.db ?? this.pool).query<StepRow>(
       `SELECT ${opts.withResult ? STEP_COLS_WITH_RESULT : STEP_COLS} FROM conductor_run_steps WHERE run_id = $1 ORDER BY seq ASC`,
       [runId],
     );
@@ -798,7 +847,7 @@ export class ConductorRunStore {
   }
 
   /** `set` without every person a purge marker names (see migration 0021). */
-  private async withoutPurgedReaders(client: PoolClient, set: LabelSet): Promise<LabelSet> {
+  private async withoutPurgedReaders(client: Queryable, set: LabelSet): Promise<LabelSet> {
     const ids = namedUserIds(set);
     if (ids.length === 0) return set;
     const byHash = new Map(ids.map((id) => [userHash(id), id]));

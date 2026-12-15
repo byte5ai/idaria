@@ -7,7 +7,9 @@
  * "<name> was deleted", never another agent (spec 2042 §5.10, criterion 39).
  */
 
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+
+import type { StepTransaction } from './transaction.js';
 
 import { ofLiveAgent } from './tombstones.js';
 
@@ -108,9 +110,10 @@ export class RoutingTables {
     }
   }
 
-  /** Creates or replaces the entry for exactly this (principal, channel) scope. */
-  async upsertDefaultEntry(input: DefaultAgentEntryInput): Promise<DefaultAgentEntryRow> {
-    const { rows } = await this.pool.query<DefaultEntryDbRow>(
+  /** Creates or replaces the entry for exactly this (principal, channel) scope.
+   *  Handed a step's `tx` (ADR 0482), it commits or rolls back with the step. */
+  async upsertDefaultEntry(input: DefaultAgentEntryInput, tx?: StepTransaction): Promise<DefaultAgentEntryRow> {
+    const { rows } = await (tx?.db ?? this.pool).query<DefaultEntryDbRow>(
       `INSERT INTO agent_default_entries (principal, channel_type, agent_id, updated_by, updated_at)
        VALUES ($1, $2, $3, $4, now())
        ON CONFLICT (COALESCE(principal, ''), COALESCE(channel_type, ''))
@@ -126,8 +129,8 @@ export class RoutingTables {
   }
 
   /** Removes one entry. The instance entry cannot be removed, only set to `off`. */
-  async deleteDefaultEntry(id: string): Promise<boolean> {
-    const { rowCount } = await this.pool.query(
+  async deleteDefaultEntry(id: string, tx?: StepTransaction): Promise<boolean> {
+    const { rowCount } = await (tx?.db ?? this.pool).query(
       `DELETE FROM agent_default_entries
         WHERE id = $1 AND NOT (principal IS NULL AND channel_type IS NULL)`,
       [id],
@@ -170,9 +173,9 @@ export class RoutingTables {
     );
   }
 
-  async listAvailabilityPrincipals(): Promise<readonly AvailabilityPrincipalRow[]> {
+  async listAvailabilityPrincipals(tx?: StepTransaction): Promise<readonly AvailabilityPrincipalRow[]> {
     try {
-      const { rows } = await this.pool.query<{ agent_id: string; principal: string }>(
+      const { rows } = await (tx?.db ?? this.pool).query<{ agent_id: string; principal: string }>(
         // A deleted agent is available to nobody; its rows stay for the purge.
         `SELECT agent_id, principal FROM agent_availability_principals
           WHERE ${ofLiveAgent('agent_id')}
@@ -187,7 +190,9 @@ export class RoutingTables {
 
   /**
    * Replaces an agent's availability in one transaction: everyone or not, the
-   * channels (null = all) and the named people and groups.
+   * channels (null = all) and the named people and groups. ADR 0482 — with
+   * `tx` the statements join the caller's step instead of a transaction of
+   * their own.
    */
   async setAvailability(
     agentId: string,
@@ -196,22 +201,16 @@ export class RoutingTables {
       readonly channels: readonly string[] | null;
       readonly principals: readonly string[];
     },
+    tx?: StepTransaction,
   ): Promise<void> {
+    if (tx) {
+      await writeAvailability(tx.db, agentId, availability);
+      return;
+    }
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
-        `UPDATE agents SET available_to_everyone = $2, available_channels = $3, updated_at = now()
-          WHERE id = $1`,
-        [agentId, availability.everyone, availability.channels],
-      );
-      await client.query('DELETE FROM agent_availability_principals WHERE agent_id = $1', [agentId]);
-      for (const principal of new Set(availability.principals)) {
-        await client.query(
-          'INSERT INTO agent_availability_principals (agent_id, principal) VALUES ($1, $2)',
-          [agentId, principal],
-        );
-      }
+      await writeAvailability(client, agentId, availability);
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -219,5 +218,29 @@ export class RoutingTables {
     } finally {
       client.release();
     }
+  }
+}
+
+/** The statements of {@link RoutingTables.setAvailability} on an open transaction. */
+async function writeAvailability(
+  db: Pick<PoolClient, 'query'>,
+  agentId: string,
+  availability: {
+    readonly everyone: boolean;
+    readonly channels: readonly string[] | null;
+    readonly principals: readonly string[];
+  },
+): Promise<void> {
+  await db.query(
+    `UPDATE agents SET available_to_everyone = $2, available_channels = $3, updated_at = now()
+      WHERE id = $1`,
+    [agentId, availability.everyone, availability.channels],
+  );
+  await db.query('DELETE FROM agent_availability_principals WHERE agent_id = $1', [agentId]);
+  for (const principal of new Set(availability.principals)) {
+    await db.query(
+      'INSERT INTO agent_availability_principals (agent_id, principal) VALUES ($1, $2)',
+      [agentId, principal],
+    );
   }
 }

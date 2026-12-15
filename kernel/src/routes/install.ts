@@ -242,13 +242,39 @@ export function createInstallRouter(deps: InstallDeps): Router {
           return;
         }
         const grants = await readGrantsForAudit(deps, agentId);
-        await deps.service.uninstall(agentId);
-        await recordAudit(deps, {
+        // Two rows, like `plugin.data_purge`. This one commits with the purge
+        // of the plugin's grants (ADR 0482; a failed write leaves the plugin
+        // installed) and says so: the plugin is not gone yet, and the row
+        // that reports the outcome is best effort. Alone it never reads as a
+        // completed uninstall. Without a database there is no step and this
+        // write is best effort too.
+        const entry: AuditEntryInput = {
           actor: auditActorFromRequest(req),
           action: 'plugin.uninstall',
           target: `plugin:${agentId}`,
           ...(grants ? { before: { grants } } : {}),
-        });
+          after: { phase: 'grants_removed', completed: false },
+        };
+        const recordOutcome = (after: Record<string, unknown>): Promise<void> =>
+          recordAudit(deps, { actor: entry.actor, action: 'plugin.uninstall', target: entry.target, after });
+        try {
+          await deps.service.uninstall(agentId, async (tx) => {
+            if (tx) await deps.audit?.record(entry, tx);
+            else await recordAudit(deps, entry);
+          });
+        } catch (err) {
+          // The purge is committed and the plugin stopped, but it is still installed.
+          if (err instanceof InstallError && err.code === 'install.registry_write_failed') {
+            await recordOutcome({
+              phase: 'registry_entry_kept',
+              completed: false,
+              grants_removed: true,
+              registry_entry_removed: false,
+            });
+          }
+          throw err;
+        }
+        await recordOutcome({ phase: 'completed', completed: true });
         res.status(204).end();
       });
     },

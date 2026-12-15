@@ -53,6 +53,7 @@ import type {
   RoutineStatus,
   RoutineStore,
 } from '../src/plugins/routines/routineStore.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 /**
  * Stub scheduler that satisfies the runner's `JobSchedulerLike` surface.
@@ -382,6 +383,7 @@ interface MakeHarnessOptions {
   sender?: StubSender;
   registerSender?: boolean;
   maxActivePerUser?: number;
+  purgeTranscripts?: (sessionScope: string) => Promise<void>;
   /** #1745 — the agent binding seam. */
   resolveAgent?: RoutineRunnerOptions['resolveAgent'];
   /** When set, every `register()` call throws this error. Used to test the
@@ -417,6 +419,7 @@ function makeHarness(options: MakeHarnessOptions = {}): Harness {
     maxActivePerUser: options.maxActivePerUser,
     ...(options.resolveAgent ? { resolveAgent: options.resolveAgent } : {}),
     ...(options.manualRunRefusal ? { manualRunRefusal: options.manualRunRefusal } : {}),
+    ...(options.purgeTranscripts ? { purgeTranscripts: options.purgeTranscripts } : {}),
   });
   return {
     store,
@@ -783,7 +786,159 @@ describe('RoutineRunner — pause / resume / delete', () => {
   });
 });
 
+describe('RoutineRunner — pause / delete inside a step (ADR 0482)', () => {
+  it('touches the scheduler only after the commit, never for a rolled-back step', async () => {
+    const h = makeHarness();
+    const r = await h.runner.createRoutine(baseInput);
+    const failing = inMemoryTransaction();
+    await assert.rejects(
+      failing(async (tx) => {
+        await h.runner.pauseRoutine(r.id, OWNER_SCOPE, tx);
+        assert.equal(h.scheduler.list().length, 1, 'still armed inside the step');
+        throw new Error('the audit row failed');
+      }),
+    );
+    assert.equal(h.scheduler.list().length, 1, 'a rolled-back pause leaves it armed');
+
+    await inMemoryTransaction()(async (tx) => {
+      assert.equal(await h.runner.deleteRoutine(r.id, OWNER_SCOPE, tx), true);
+      assert.equal(h.scheduler.list().length, 1, 'still armed until the commit');
+    });
+    assert.equal(h.scheduler.list().length, 0);
+  });
+
+  it('an agent\'s end of service inside a step: the scheduler follows the commit, a rolled-back step leaves the routines armed', async () => {
+    const agent = { id: 'agent-1', slug: 'seo' };
+    const h = makeHarness({ resolveAgent: (r) => resolveRoutineAgent(r, { get: () => ({ agent }) }) });
+    await h.runner.createRoutine({ ...baseInput, agentSlug: 'seo' });
+    await assert.rejects(
+      inMemoryTransaction()(async (tx) => {
+        assert.equal(await h.runner.pauseRoutinesOfAgent(agent, 'paused: its agent was disabled', tx), 1);
+        assert.equal(h.scheduler.list().length, 1, 'still armed inside the step');
+        throw new Error('the audit row failed');
+      }),
+    );
+    assert.equal(h.scheduler.list().length, 1, 'a rolled-back status change leaves it armed');
+  });
+
+  it('purges the history after the commit and lets the caller wait for it', async () => {
+    const purged: string[] = [];
+    let finishPurge: () => void = () => undefined;
+    const h = makeHarness({
+      purgeTranscripts: (scope) =>
+        new Promise<void>((resolve) => {
+          finishPurge = () => {
+            purged.push(scope);
+            resolve();
+          };
+        }),
+    });
+    const rolledBack = await h.runner.createRoutine(baseInput);
+    await assert.rejects(
+      inMemoryTransaction()(async (tx) => {
+        await h.runner.deleteRoutine(rolledBack.id, OWNER_SCOPE, tx);
+        throw new Error('the audit row failed');
+      }),
+    );
+    await h.runner.historyRemoved(rolledBack.id);
+    finishPurge();
+    assert.deepEqual(purged, [], 'a rolled-back delete purges nothing');
+
+    const r = await h.runner.createRoutine({ ...baseInput, name: 'second' });
+    await inMemoryTransaction()(async (tx) => {
+      assert.equal(await h.runner.deleteRoutine(r.id, OWNER_SCOPE, tx), true);
+    });
+    let settled = false;
+    const removed = h.runner.historyRemoved(r.id).then(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false, 'waits while the purge runs');
+    finishPurge();
+    await removed;
+    assert.deepEqual(purged, [`routine:${r.id}`]);
+  });
+
+  it('settles a delete whose effects never ran: purges once the row is gone, never while it exists', async () => {
+    const purged: string[] = [];
+    const h = makeHarness({
+      purgeTranscripts: async (scope) => {
+        purged.push(scope);
+      },
+    });
+    const r = await h.runner.createRoutine(baseInput);
+    assert.equal(await h.runner.settleDeletedRoutine(r.id), false);
+    assert.deepEqual(purged, [], 'a routine with a row keeps its history');
+    assert.equal(h.scheduler.list().length, 1, 'and stays armed');
+
+    // The commit happened and its effects did not: the row is gone, nothing else followed.
+    await h.runner.deleteRoutine(r.id, OWNER_SCOPE, { db: undefined as never, afterCommit: () => undefined });
+    assert.equal(h.scheduler.list().length, 1);
+    assert.equal(await h.runner.settleDeletedRoutine(r.id), true);
+    assert.deepEqual(purged, [`routine:${r.id}`]);
+    assert.equal(h.scheduler.list().length, 0);
+  });
+
+  it('a failing purge is logged and leaves the committed delete in place', async () => {
+    const h = makeHarness({
+      purgeTranscripts: () => Promise.reject(new Error('storage is down')),
+    });
+    const r = await h.runner.createRoutine(baseInput);
+    await inMemoryTransaction()(async (tx) => {
+      await h.runner.deleteRoutine(r.id, OWNER_SCOPE, tx);
+    });
+    await h.runner.historyRemoved(r.id);
+    assert.equal(h.store.rows.size, 0);
+    assert.equal(h.scheduler.list().length, 0);
+  });
+});
+
+describe('RoutineRunner — a resume that overlaps a pause step', () => {
+  it('waits for the step and its scheduler change, so the resumed routine ends armed', async () => {
+    const h = makeHarness();
+    const r = await h.runner.createRoutine(baseInput);
+    let writeAudit: () => void = () => undefined;
+    const auditWritten = new Promise<void>((resolve) => {
+      writeAudit = resolve;
+    });
+    const paused = h.runner.changingStatus(r.id, () =>
+      inMemoryTransaction()(async (tx) => {
+        await h.runner.pauseRoutine(r.id, OWNER_SCOPE, tx);
+        await auditWritten;
+      }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    const resumed = h.runner.resumeRoutine(r.id, OWNER_SCOPE);
+    writeAudit();
+    await paused;
+    assert.equal((await resumed).status, 'active');
+    assert.equal(h.scheduler.list().length, 1, 'active and armed');
+  });
+});
+
+describe('RoutineRunner — a resume inside a step with a refused pattern', () => {
+  it('fails the step, so the routine stays paused instead of active and never armed', async () => {
+    const h = makeHarness();
+    const r = await h.runner.createRoutine(baseInput);
+    await h.runner.pauseRoutine(r.id, OWNER_SCOPE);
+    const scheduler = h.scheduler as StubScheduler & { checkSchedule?: (cron: string) => void };
+    scheduler.checkSchedule = () => {
+      throw new Error('the pattern runs more often than allowed');
+    };
+    const paused = structuredClone(h.store.rows.get(r.id));
+    await assert.rejects(
+      inMemoryTransaction(() => () => {
+        if (paused) h.store.rows.set(r.id, paused);
+      })((tx) => h.runner.resumeRoutine(r.id, OWNER_SCOPE, tx)),
+      /more often than allowed/,
+    );
+    assert.equal(h.store.rows.get(r.id)?.status, 'paused');
+    assert.equal(h.scheduler.list().length, 0);
+  });
+});
+
 describe('RoutineRunner — run-once delivery path', () => {
+
   it('invokes the agent runtime and forwards the answer to the sender', async () => {
     const stub = makeStubAgentRuntime({ answerText: 'cron output' });
     const sender = new StubSender();

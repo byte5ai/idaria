@@ -372,4 +372,79 @@ describe('last_activated_at (OM-16)', () => {
 
     await fs.rm(dir, { recursive: true, force: true });
   });
+
+  it('a removal whose file write fails keeps the entry, so it can be tried again', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'installed-registry-'));
+    const file = path.join(dir, 'installed.json');
+    const reg = new FileInstalledRegistry(file);
+    await reg.load();
+    await reg.register(activeAgent('stuck'));
+
+    // A directory with content in the file's place: the rename onto it fails.
+    await fs.rm(file);
+    await fs.mkdir(file);
+    await fs.writeFile(path.join(file, 'blocker'), '', 'utf8');
+    await assert.rejects(reg.remove('stuck'));
+    assert.equal(reg.has('stuck'), true, 'memory says what the file would load');
+
+    await fs.rm(file, { recursive: true });
+    await reg.remove('stuck');
+    assert.equal(reg.has('stuck'), false);
+    const reloaded = new FileInstalledRegistry(file);
+    await reloaded.load();
+    assert.equal(reloaded.has('stuck'), false);
+
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('a config update whose file write fails keeps the stored config and leaves a later update intact', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'installed-registry-'));
+    const file = path.join(dir, 'installed.json');
+    const reg = new FileInstalledRegistry(file);
+    await reg.load();
+    await reg.register({ ...activeAgent('shield'), config: { fields: 'a' } });
+    await reg.register(activeAgent('other'));
+
+    // A directory with content in the file's place: the rename onto it fails.
+    await fs.rm(file);
+    await fs.mkdir(file);
+    await fs.writeFile(path.join(file, 'blocker'), '', 'utf8');
+    const failing = reg.updateConfig('shield', { fields: 'a,b' });
+    assert.deepEqual(reg.get('shield')?.config, { fields: 'a' }, 'not shown before the file holds it');
+    // A second writer queues behind the failing one and lands after the file is writable again.
+    const later = failing.catch(() => fs.rm(file, { recursive: true })).then(() => reg.updateConfig('other', { x: 1 }));
+    await assert.rejects(failing);
+    assert.deepEqual(reg.get('shield')?.config, { fields: 'a' }, 'memory says what the file would load');
+    await later;
+    assert.deepEqual(reg.get('other')?.config, { x: 1 });
+    assert.deepEqual(reg.get('shield')?.config, { fields: 'a' });
+
+    const reloaded = new FileInstalledRegistry(file);
+    await reloaded.load();
+    assert.deepEqual(reloaded.get('shield')?.config, { fields: 'a' });
+    assert.deepEqual(reloaded.get('other')?.config, { x: 1 });
+    assert.deepEqual((await fs.readdir(dir)).sort(), ['installed.json'], 'no temporary file is left behind');
+
+    await reg.updateConfig('shield', { fields: 'a,b' });
+    assert.deepEqual(reg.get('shield')?.config, { fields: 'a,b' });
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('concurrent writers each build on the stored entry and none is lost', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'installed-registry-'));
+    const file = path.join(dir, 'installed.json');
+    const reg = new FileInstalledRegistry(file);
+    await reg.load();
+    await reg.register(activeAgent('a'));
+    await Promise.all([
+      reg.markActivationFailed('a', 'one'),
+      reg.markActivationFailed('a', 'two'),
+      reg.updateConfig('a', { k: 1 }),
+    ]);
+    const reloaded = new FileInstalledRegistry(file);
+    await reloaded.load();
+    assert.equal(reloaded.get('a')?.activation_failure_count, 2);
+    assert.deepEqual(reloaded.get('a')?.config, { k: 1 });
+    await fs.rm(dir, { recursive: true, force: true });
+  });
 });

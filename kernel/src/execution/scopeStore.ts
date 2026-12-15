@@ -21,9 +21,10 @@ import type {
 } from '@idaria/plugin-api';
 import type { Pool, PoolClient } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 /** Advisory-lock namespace for "one process at a time" inside openScope. */
 const PROCESS_LOCK_NS = 4_430;
-const UNIQUE_VIOLATION = '23505';
 
 export interface ScopeRow extends ExecutionScope {
   readonly agentId: string;
@@ -492,8 +493,8 @@ export class ExecutionScopeStore {
 
   /** Release one held reservation by its id (administrator). `undefined`: no such
    *  reservation, or it was released already. */
-  async releaseReservation(id: string, reason: string): Promise<ReservationRow | undefined> {
-    const res = await this.pool.query<ReservationDbRow>(
+  async releaseReservation(id: string, reason: string, tx?: Transaction): Promise<ReservationRow | undefined> {
+    const res = await (tx?.db ?? this.pool).query<ReservationDbRow>(
       `UPDATE chat_reservations SET released_at = now(), release_reason = $2
         WHERE id = $1 AND released_at IS NULL RETURNING ${RESERVATION_COLS}`,
       [id, reason.slice(0, 200)],
@@ -661,36 +662,44 @@ export class ExecutionScopeStore {
     return res.rows.map(toKillSwitch);
   }
 
-  /** Set a switch. Setting one that is already set returns the existing one. */
-  async setKillSwitch(input: {
-    level: 'instance' | 'agent' | 'process';
-    agentId?: string;
-    processId?: string;
-    reason: string;
-    setBy: string;
-  }): Promise<KillSwitch> {
-    try {
-      const res = await this.pool.query<KillSwitchDbRow>(
-        `INSERT INTO execution_kill_switches AS k (level, agent_id, process_id, reason, set_by)
-         VALUES ($1, $2, $3, $4, $5) RETURNING ${KILL_COLS}`,
-        [input.level, input.agentId ?? null, input.processId ?? null, input.reason.slice(0, 500), input.setBy],
-      );
-      return toKillSwitch(res.rows[0] as KillSwitchDbRow);
-    } catch (err) {
-      if ((err as { code?: unknown } | null)?.code !== UNIQUE_VIOLATION) throw err;
-      const res = await this.pool.query<KillSwitchDbRow>(
-        `SELECT ${KILL_COLS} FROM execution_kill_switches k
-          WHERE k.cleared_at IS NULL AND k.level = $1
-            AND COALESCE(k.agent_id::text, '') = COALESCE($2::text, '')
-            AND COALESCE(k.process_id, '') = COALESCE($3::text, '')`,
-        [input.level, input.agentId ?? null, input.processId ?? null],
-      );
-      return toKillSwitch(res.rows[0] as KillSwitchDbRow);
-    }
+  /**
+   * Set a switch. Setting one that is already set returns the existing one.
+   * ADR 0482 — the conflict is answered by ON CONFLICT, not by a caught
+   * unique violation, so the statement can run inside a step (`tx`) without
+   * aborting it.
+   */
+  async setKillSwitch(
+    input: {
+      level: 'instance' | 'agent' | 'process';
+      agentId?: string;
+      processId?: string;
+      reason: string;
+      setBy: string;
+    },
+    tx?: Transaction,
+  ): Promise<KillSwitch> {
+    const db = tx?.db ?? this.pool;
+    const inserted = await db.query<KillSwitchDbRow>(
+      `INSERT INTO execution_kill_switches AS k (level, agent_id, process_id, reason, set_by)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (level, COALESCE(agent_id::text, ''), COALESCE(process_id, '')) WHERE cleared_at IS NULL
+       DO NOTHING
+       RETURNING ${KILL_COLS}`,
+      [input.level, input.agentId ?? null, input.processId ?? null, input.reason.slice(0, 500), input.setBy],
+    );
+    if (inserted.rows[0]) return toKillSwitch(inserted.rows[0]);
+    const res = await db.query<KillSwitchDbRow>(
+      `SELECT ${KILL_COLS} FROM execution_kill_switches k
+        WHERE k.cleared_at IS NULL AND k.level = $1
+          AND COALESCE(k.agent_id::text, '') = COALESCE($2::text, '')
+          AND COALESCE(k.process_id, '') = COALESCE($3::text, '')`,
+      [input.level, input.agentId ?? null, input.processId ?? null],
+    );
+    return toKillSwitch(res.rows[0] as KillSwitchDbRow);
   }
 
-  async clearKillSwitch(id: string, clearedBy: string): Promise<KillSwitch | undefined> {
-    const res = await this.pool.query<KillSwitchDbRow>(
+  async clearKillSwitch(id: string, clearedBy: string, tx?: Transaction): Promise<KillSwitch | undefined> {
+    const res = await (tx?.db ?? this.pool).query<KillSwitchDbRow>(
       `UPDATE execution_kill_switches k SET cleared_at = now(), cleared_by = $2
         WHERE k.id = $1 AND k.cleared_at IS NULL RETURNING ${KILL_COLS}`,
       [id, clearedBy],

@@ -2,7 +2,14 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { isDeepStrictEqual } from 'node:util';
 
-import { readAdminAuditState, recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import {
+  readAdminAuditState,
+  recordAdminAudit,
+  recordAdminAuditInStep,
+  type AdminAuditLog,
+} from '../auth/adminAuditLog.js';
+import { CommitOutcomeUnknownError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
+import { runStep } from '../platform/optionalTransaction.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { nextCronRun, UTC_ZONE } from '../scheduler/zonedCron.js';
 import {
@@ -32,11 +39,27 @@ import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAIL
  */
 const ADMIN_SCOPE: RoutineActorScope = { kind: 'admin' };
 
+/** The audit row of a routine change: in the step when there is one
+ *  (ADR 0482, a failure rolls the change back), else best effort. */
+async function auditRoutineChange(
+  deps: RoutinesRouterDeps,
+  req: Request,
+  entry: Parameters<typeof recordAdminAudit>[2],
+  tx: Transaction | undefined,
+): Promise<void> {
+  if (tx) await recordAdminAuditInStep(deps.audit, req, entry, tx);
+  else await recordAdminAudit(deps.audit, req, entry);
+}
+
 export interface RoutinesRouterDeps {
   store: RoutineStore;
   runsStore: RoutineRunsStore;
   runner: RoutineRunner;
   audit?: Pick<AdminAuditLog, 'record'>;
+  /** ADR 0482 — a routine change and its audit row commit together; the
+   *  scheduler follows after the commit. Absent (no database in tests): the
+   *  change runs as before and its audit row stays best effort. */
+  transaction?: RunInTransaction;
   log?: (msg: string) => void;
 }
 
@@ -272,17 +295,26 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         // #1025 — cross-tenant on purpose, same rationale as the list
         // above: this router sits behind requireAuth. The
         // scope is stated rather than omitted so it reads as a decision.
-        const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id)) : undefined;
-        const updated =
-          status === 'paused'
-            ? await deps.runner.pauseRoutine(id, ADMIN_SCOPE)
-            : await deps.runner.resumeRoutine(id, ADMIN_SCOPE);
-        await recordAdminAudit(deps.audit, req, {
-          action: status === 'paused' ? 'routine.pause' : 'routine.resume',
-          target: `routine:${id}`,
-          before: previous === 'unknown' ? previous : previous && routineAuditStatus(previous),
-          after: routineAuditStatus(updated),
-        });
+        // ADR 0482 — status, deadline and the audit row commit together;
+        // the scheduler and a run in flight follow after the commit.
+        const change = (): Promise<Routine> =>
+          runStep(deps.transaction, async (tx) => {
+            const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
+            const changed =
+              status === 'paused'
+                ? await deps.runner.pauseRoutine(id, ADMIN_SCOPE, tx)
+                : await deps.runner.resumeRoutine(id, ADMIN_SCOPE, tx);
+            await auditRoutineChange(deps, req, {
+              action: status === 'paused' ? 'routine.pause' : 'routine.resume',
+              target: `routine:${id}`,
+              before: previous === 'unknown' ? previous : previous && routineAuditStatus(previous),
+              after: routineAuditStatus(changed),
+            }, tx);
+            return changed;
+          });
+        // The step holds the routine's status lock through its commit and
+        // the scheduler change after it; without a step the runner takes it.
+        const updated = deps.transaction ? await deps.runner.changingStatus(id, change) : await change();
         const body: RoutineResponse = { routine: toDto(updated, deps.runner.isRunning(updated.id), deps.runner.agentProblemOf(updated)) };
         res.json(body);
       } catch (err) {
@@ -487,8 +519,24 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         template = parsed.value;
       }
       try {
-        const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id)) : undefined;
-        const updated = await deps.store.setOutputTemplate(id, template);
+        // ADR 0482 — the template and its audit row commit together.
+        const updated = await runStep(deps.transaction, async (tx) => {
+          const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
+          const written = await deps.store.setOutputTemplate(id, template, tx);
+          if (!written) return null;
+          await auditRoutineChange(deps, req, {
+            action: 'routine.template_change',
+            target: `routine:${id}`,
+            before: previous === 'unknown' ? previous : previous && routineAuditTemplate(previous),
+            after: {
+              ...routineAuditTemplate(written),
+              contentChanged: previous === 'unknown'
+                ? null
+                : !isDeepStrictEqual(previous?.outputTemplate ?? null, written.outputTemplate),
+            },
+          }, tx);
+          return written;
+        });
         if (!updated) {
           res.status(404).json({
             code: 'routines.not_found',
@@ -496,17 +544,6 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
           });
           return;
         }
-        await recordAdminAudit(deps.audit, req, {
-          action: 'routine.template_change',
-          target: `routine:${id}`,
-          before: previous === 'unknown' ? previous : previous && routineAuditTemplate(previous),
-          after: {
-            ...routineAuditTemplate(updated),
-            contentChanged: previous === 'unknown'
-              ? null
-              : !isDeepStrictEqual(previous?.outputTemplate ?? null, updated.outputTemplate),
-          },
-        });
         const out: RoutineResponse = { routine: toDto(updated) };
         res.json(out);
       } catch (err) {
@@ -567,25 +604,47 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
     const id = typeof idRaw === 'string' ? idRaw : '';
     try {
       // #1025 — cross-tenant by design on this router (see PATCH).
-      const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id)) : undefined;
-      const ok = await deps.runner.deleteRoutine(id, ADMIN_SCOPE);
+      // ADR 0482 — the delete and its audit row commit together; the
+      // scheduler, the run in flight and the history purge follow the commit.
+      let ok: boolean;
+      try {
+        ok = await runStep(deps.transaction, async (tx) => {
+          const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
+          if (!(await deps.runner.deleteRoutine(id, ADMIN_SCOPE, tx))) return false;
+          await auditRoutineChange(deps, req, {
+            action: 'routine.delete',
+            target: `routine:${id}`,
+            before: previous === 'unknown' ? previous : previous && {
+              ...routineAuditStatus(previous),
+              name: previous.name,
+              cron: previous.cron,
+              channel: previous.channel,
+            },
+          }, tx);
+          return true;
+        });
+      } catch (err) {
+        // The commit may have happened without its effects having run. The
+        // row decides: gone means deleted, so the runner disarms and purges
+        // here; still there means nothing was deleted and nothing is purged.
+        if (!(err instanceof CommitOutcomeUnknownError) || !(await deps.runner.settleDeletedRoutine(id))) throw err;
+        res.status(204).end();
+        return;
+      }
       if (!ok) {
+        // A delete that committed without its purge (lost answer, process
+        // ended in between) is repeated by the admin and arrives here: the
+        // history of a routine without a row is removed before the 404.
+        await deps.runner.settleDeletedRoutine(id);
         res.status(404).json({
           code: 'routines.not_found',
           message: `routine '${id}' not found`,
         });
         return;
       }
-      await recordAdminAudit(deps.audit, req, {
-        action: 'routine.delete',
-        target: `routine:${id}`,
-        before: previous === 'unknown' ? previous : previous && {
-          ...routineAuditStatus(previous),
-          name: previous.name,
-          cron: previous.cron,
-          channel: previous.channel,
-        },
-      });
+      // 204 waits for the purge attempt; its failure is logged and the
+      // delete stands.
+      await deps.runner.historyRemoved(id);
       res.status(204).end();
     } catch (err) {
       answerInternalError(res, { code: 'routines.delete_failed', text: CHANGE_FAILED_TEXT }, err, 'routines');

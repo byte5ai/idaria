@@ -98,6 +98,27 @@ export function createMemoryOwnerlessRouter(deps: MemoryOwnerlessDeps): Router {
     const body = DeleteBodySchema.safeParse(req.body ?? {});
     const reason = body.success ? body.data.reason : undefined;
 
+    // ADR 0482 — the refusals are checked before the audit row, so a 404/409
+    // leaves no record of a delete that never happened. The row stays first:
+    // the graph cannot take the kernel's transaction, and a delete that
+    // cannot be recorded does not run.
+    try {
+      const node = await kg.getMemorableKnowledge(id);
+      if (!node) {
+        res.status(404).json({ code: 'memory.not_found' });
+        return;
+      }
+      const owners = node.props['acl_owners'];
+      if (Array.isArray(owners) && owners.length > 0) {
+        res.status(409).json({ code: 'memory.has_owners' });
+        return;
+      }
+    } catch (err) {
+      console.error('[memory-ownerless] lookup failed:', err instanceof Error ? err.message : err);
+      res.status(500).json({ code: 'memory.internal_error' });
+      return;
+    }
+
     if (deps.adminAudit) {
       try {
         await deps.adminAudit.record({

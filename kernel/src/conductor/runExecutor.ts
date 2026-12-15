@@ -32,6 +32,7 @@ import { renderAwaitMessage } from './runInterpolation.js';
 import type { GroupMemberResolver } from './groupMemberResolver.js';
 import type { AggregateMemberLookup } from '@idaria/channel-sdk';
 import { growRunLabels, type RunDiscretion } from './runDiscretion.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 
 /** ADR 0438 — what a human step shows when the run's labels may not reach its holders. */
 export const WITHHELD_AWAIT_MESSAGE =
@@ -53,6 +54,17 @@ export class WorkflowNotFoundError extends Error {}
 export class WorkflowDisabledError extends Error {}
 export class WorkflowNotPublishedError extends Error {}
 export class AwaitNotPendingError extends Error {}
+/**
+ * The await is open but its run is not parked on the step yet: the driver opens the
+ * await first and parks the run after it. Nothing is recorded; the same answer is
+ * accepted once the run is parked.
+ */
+export class AwaitRunNotParkedError extends Error {
+  constructor(awaitId: string) {
+    super(`await '${awaitId}' is not ready for an answer yet: its run is still being parked; answer again`);
+    this.name = 'AwaitRunNotParkedError';
+  }
+}
 /** #1706 — no await row carries this id at all (a stale or made-up awaitId), as
  *  opposed to one that exists but has already been answered/expired/cancelled.
  *  Separate so the administrator route can answer 404 instead of the 409 that reads
@@ -187,6 +199,9 @@ export class ConductorRunExecutor {
   private readonly notifyRunEnded?: (run: ConductorRun) => void;
   /** ADR 0438 — the flow rule at the run's egresses the executor owns (a human step). */
   private readonly discretion?: RunDiscretion;
+  /** ADR 0482 — runs an administrator's cancel and a human's answer as one step.
+   *  Absent (tests with in-memory stores): each write runs on its own, as before. */
+  private readonly transaction?: RunInTransaction;
   private readonly log: (msg: string) => void;
 
   constructor(deps: {
@@ -197,6 +212,7 @@ export class ConductorRunExecutor {
     resolveGroupMembers: GroupMemberResolver;
     notifyRunEnded?: (run: ConductorRun) => void;
     discretion?: RunDiscretion;
+    transaction?: RunInTransaction;
     log?: (msg: string) => void;
   }) {
     this.workflowStore = deps.workflowStore;
@@ -206,7 +222,13 @@ export class ConductorRunExecutor {
     this.resolveGroupMembers = deps.resolveGroupMembers;
     this.notifyRunEnded = deps.notifyRunEnded;
     if (deps.discretion) this.discretion = deps.discretion;
+    if (deps.transaction) this.transaction = deps.transaction;
     this.log = deps.log ?? (() => undefined);
+  }
+
+  /** One business step (ADR 0482): in a transaction when one is wired, else write by write. */
+  private inStep<T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> {
+    return this.transaction ? this.transaction((tx) => work(tx)) : work(undefined);
   }
 
   async startRun(input: {
@@ -660,18 +682,24 @@ export class ConductorRunExecutor {
    * {@link RunAlreadyEndedError} (409 at the route).
    */
   async cancelRun(runId: string, requestedBy: string): Promise<ConductorRun> {
-    const flagged = await this.runStore.requestCancel(runId, requestedBy);
-    if (!flagged) {
-      // Either unknown or already terminal — distinguish for the caller.
-      const existing = await this.runStore.get(runId);
-      if (!existing) throw new WorkflowNotFoundError(`run '${runId}' not found`);
-      throw new RunAlreadyEndedError(`run '${runId}' is already ${existing.status}`);
-    }
-    if (flagged.status === 'waiting') {
-      return this.finalizeCancelledWaitingRun(runId);
-    }
+    // ADR 0482 — the flag, the closed awaits, the lease and the synthetic step commit
+    // together; run-ended (the webhook fan-out) fires only after the commit.
+    const outcome = await this.inStep(async (tx) => {
+      const flagged = await this.runStore.requestCancel(runId, requestedBy, tx);
+      if (!flagged) {
+        // Either unknown or already terminal — distinguish for the caller.
+        const existing = await this.runStore.get(runId, tx);
+        if (!existing) throw new WorkflowNotFoundError(`run '${runId}' not found`);
+        throw new RunAlreadyEndedError(`run '${runId}' is already ${existing.status}`);
+      }
+      if (flagged.status === 'waiting') {
+        return { finalized: true, run: await this.recordCancelledWaitingRun(runId, undefined, tx) } as const;
+      }
+      return { finalized: false, run: flagged } as const;
+    });
+    if (outcome.finalized) return this.finalizeIfEnded(outcome.run);
     this.log(`[conductor] run ${runId} cancel requested by '${requestedBy}' — driver will honour at the next step boundary`);
-    return flagged;
+    return outcome.run;
   }
 
   /**
@@ -684,11 +712,59 @@ export class ConductorRunExecutor {
    * cleared, they are the load-bearing backstop for every cancel race.
    */
   private async finalizeCancelledWaitingRun(runId: string, lease?: string): Promise<ConductorRun> {
-    const run = await this.requireRun(runId);
-    const closed = await this.awaitStore.cancelForRun(runId);
+    // ADR 0482 — the closed awaits and the synthetic step commit together, the run row
+    // locked first as in every step on a run and its awaits. A step record that fails
+    // (or a lost lease) rolls the closed awaits back; run-ended fires after the commit.
+    const run = await this.inStep(async (tx) => {
+      if (tx) await this.runStore.lockForStep(runId, tx);
+      return this.recordCancelledWaitingRun(runId, lease, tx);
+    });
+    return this.finalizeIfEnded(run);
+  }
+
+  /**
+   * Finalize every 'waiting' run that still carries a cancel flag. A cancel
+   * finalizes a waiting run in its own step, so such a run exists only where the
+   * flag was set on a running run and the driver's finalizer after the park did
+   * not commit: the cancel was acknowledged and nothing else completes it. Called
+   * on the await worker's tick.
+   *
+   * The same step as every other cancel: the run row locked first and its status
+   * read under the lock, so a driver that finalizes at the same moment and this
+   * recovery write one cancellation step between them (the driver's lease check
+   * refuses a run that is no longer waiting).
+   *
+   * The lock is taken without waiting: the tick that calls this also sends the
+   * notices and reminders of every other run, and a run whose row another step
+   * holds stays flagged and `waiting`, so the next tick lists it again.
+   */
+  async recoverPendingCancels(): Promise<void> {
+    for (const runId of await this.runStore.listWaitingWithCancelRequested()) {
+      try {
+        const run = await this.inStep(async (tx) => {
+          if (tx && !(await this.runStore.tryLockForStep(runId, tx))) return null;
+          const current = await this.runStore.get(runId, tx);
+          if (!current || current.status !== 'waiting' || current.cancelRequestedAt == null) return null;
+          return this.recordCancelledWaitingRun(runId, undefined, tx);
+        });
+        if (run) this.finalizeIfEnded(run);
+      } catch (err) {
+        this.log(`[conductor] run ${runId} pending cancel not finalized: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  /** The writes of a cancel of a 'waiting' run; `tx` joins them to the caller's step. */
+  private async recordCancelledWaitingRun(runId: string, lease?: string, tx?: Transaction): Promise<ConductorRun> {
+    const run = await this.runStore.get(runId, tx);
+    if (!run) throw new WorkflowNotFoundError(`run '${runId}' not found`);
+    // A driver that parked the run finalizes only while it is still parked: an answer,
+    // an expiry or another cancel that got to the run first has taken it over.
+    if (lease && run.status !== 'waiting') throw new RunLeaseLostError(runId);
+    const closed = await this.awaitStore.cancelForRun(runId, tx);
     const l = lease ?? randomUUID();
-    if (!lease) await this.runStore.acquireLease(runId, l);
-    const seq = (await this.runStore.stepsForRun(runId)).length;
+    if (!lease) await this.runStore.acquireLease(runId, l, tx);
+    const seq = (await this.runStore.stepsForRun(runId, {}, tx)).length;
     await this.runStore.recordStepAndAdvance({
       runId, seq, stepId: run.currentStepId ?? '(cancel)',
       actor: {
@@ -697,11 +773,11 @@ export class ConductorRunExecutor {
       },
       postconditionOutcome: 'n/a', transitionTaken: null, nextStepId: null,
       context: run.context, status: 'cancelled', claimedBy: l,
-    });
+    }, tx);
     this.log(
       `[conductor] run ${runId} cancelled by '${run.cancelRequestedBy ?? 'admin'}' (${closed} await(s) closed)`,
     );
-    return this.finalizeIfEnded((await this.runStore.get(runId)) ?? run);
+    return (await this.runStore.get(runId, tx)) ?? run;
   }
 
   /**
@@ -754,67 +830,103 @@ export class ConductorRunExecutor {
       if (!check.ok) throw new AwaitResponseInvalidError(awaitId, check.problems);
     }
 
-    for (const id of answering) await this.awaitStore.recordResponse(awaitId, id, response);
-
-    // Quorum: 'any' resumes on the first response (feeding that response on). 'all' records each
-    // response and resumes only once EVERY current holder has answered — holders resolved live, so a
-    // baton move correctly changes who is required. The aggregate is fed to the engine for 'all'.
-    //
-    // #759 strictApproval — the executor NORMALIZES the result it feeds the engine: `approved`
-    // becomes true only for an explicit `{approved:true}`. Postconditions keep reading
-    // `stepResult.approved` unchanged. An object response keeps its other keys; a non-object
-    // response (string/array/number — always a rejection under strict) survives under `raw` so
-    // the step record and run context never lose the payload the decision was made on.
-    let stepResult: JsonValue = normalizeHumanResult(response, strict);
-    if (aw.quorum === 'all') {
-      const responses = await this.awaitStore.listResponses(awaitId);
-      const respondedRequired = new Set(
-        responses.map((r) => canonicalizePrincipalId(r.responderId)).filter((id) => requiredSet.has(id)),
-      );
-      // Empty `required` (a group with no current members, e.g. all batons moved away) is NOT
-      // vacuously complete — that would let one stray response resolve a no-holder await. Such a
-      // run stays waiting until its deadline fires the fallback (FR-024).
-      //
-      // #333 phase 3 — nor is a PARTIAL member list ever complete. The pre-existing guard above
-      // covers the empty case; the partial case could not arise while members came only from the
-      // local table, and it is the more dangerous one: `required` looks plausible and non-empty
-      // while silently omitting whoever the unreachable source knows about, so a four-eyes
-      // approval would complete on two. Failing closed stalls the run until its deadline fires
-      // the fallback — the same well-trodden path an unanswered await already takes.
-      const complete =
-        !membersPartial && required.length > 0 && required.every((h) => respondedRequired.has(h));
-      if (!complete) {
-        if (membersPartial) {
-          this.log(
-            `[conductor] await ${awaitId} quorum 'all': REFUSING to complete — member list is partial (${groupMembers.bySource
-              .filter((s) => s.lookup.outcome === 'unavailable')
-              .map((s) => s.sourceId)
-              .join(', ')} unavailable)`,
-          );
-        }
-        this.log(`[conductor] await ${awaitId} quorum 'all': ${respondedRequired.size}/${required.length} required responded`);
-        return (await this.runStore.get(aw.runId)) ?? (await this.requireRun(aw.runId));
+    // ADR 0482 — the responses, the closed await, the lease and the step record commit
+    // together; the run drives on (agent turns, actions) only after the commit.
+    const outcome = await this.inStep(async (tx) => {
+      // The run before the await, the order a cancel takes them in.
+      if (tx) await this.runStore.lockForStep(aw.runId, tx);
+      // Serialises two answers to one await (see `lockWaiting`); a closed await stops here.
+      if (tx && !(await this.awaitStore.lockWaiting(awaitId, tx))) {
+        throw new AwaitNotPendingError(`await '${awaitId}' is not pending`);
       }
-      // Aggregate over CURRENT required holders only — a holder who lost the baton (or whose stale
-      // answer predates a baton move) must not skew `approved` or appear in `responses` (review C#1).
-      const counted = responses.filter((r) => requiredSet.has(canonicalizePrincipalId(r.responderId)));
-      stepResult = {
-        quorum: 'all',
-        approved: counted.every((r) => isApproved(r.response, strict)),
-        responses: Object.fromEntries(counted.map((r) => [canonicalizePrincipalId(r.responderId), r.response])),
-      };
+      // Read under the lock. The driver opens the await before it parks the run, and
+      // the park writes the context the step counts with: an answer that got in
+      // between would take the lease the park is fenced on and checkpoint the context
+      // from before it. The await stays open and the responder answers again.
+      const parked = await this.runStore.get(aw.runId, tx);
+      if (!parked || parked.status === 'completed' || parked.status === 'failed' || parked.status === 'cancelled') {
+        throw new AwaitNotPendingError(`await '${awaitId}' is not pending`);
+      }
+      if (parked.status !== 'waiting' || parked.currentStepId !== aw.stepId) {
+        throw new AwaitRunNotParkedError(awaitId);
+      }
+      // A cancel recorded while the driver was parking outranks the answer: the run
+      // ends with the cancellation step, as the recovery on the await worker's tick
+      // would end it.
+      if (parked.cancelRequestedAt != null) {
+        return { cancelled: await this.recordCancelledWaitingRun(aw.runId, undefined, tx) } as const;
+      }
+      for (const id of answering) await this.awaitStore.recordResponse(awaitId, id, response, tx);
+
+      // Quorum: 'any' resumes on the first response (feeding that response on). 'all' records each
+      // response and resumes only once EVERY current holder has answered — holders resolved live, so a
+      // baton move correctly changes who is required. The aggregate is fed to the engine for 'all'.
+      //
+      // #759 strictApproval — the executor NORMALIZES the result it feeds the engine: `approved`
+      // becomes true only for an explicit `{approved:true}`. Postconditions keep reading
+      // `stepResult.approved` unchanged. An object response keeps its other keys; a non-object
+      // response (string/array/number — always a rejection under strict) survives under `raw` so
+      // the step record and run context never lose the payload the decision was made on.
+      let stepResult: JsonValue = normalizeHumanResult(response, strict);
+      if (aw.quorum === 'all') {
+        const responses = await this.awaitStore.listResponses(awaitId, tx);
+        const respondedRequired = new Set(
+          responses.map((r) => canonicalizePrincipalId(r.responderId)).filter((id) => requiredSet.has(id)),
+        );
+        // Empty `required` (a group with no current members, e.g. all batons moved away) is NOT
+        // vacuously complete — that would let one stray response resolve a no-holder await. Such a
+        // run stays waiting until its deadline fires the fallback (FR-024).
+        //
+        // #333 phase 3 — nor is a PARTIAL member list ever complete. The pre-existing guard above
+        // covers the empty case; the partial case could not arise while members came only from the
+        // local table, and it is the more dangerous one: `required` looks plausible and non-empty
+        // while silently omitting whoever the unreachable source knows about, so a four-eyes
+        // approval would complete on two. Failing closed stalls the run until its deadline fires
+        // the fallback — the same well-trodden path an unanswered await already takes.
+        const complete =
+          !membersPartial && required.length > 0 && required.every((h) => respondedRequired.has(h));
+        if (!complete) {
+          if (membersPartial) {
+            this.log(
+              `[conductor] await ${awaitId} quorum 'all': REFUSING to complete — member list is partial (${groupMembers.bySource
+                .filter((s) => s.lookup.outcome === 'unavailable')
+                .map((s) => s.sourceId)
+                .join(', ')} unavailable)`,
+            );
+          }
+          this.log(`[conductor] await ${awaitId} quorum 'all': ${respondedRequired.size}/${required.length} required responded`);
+          return { pending: true } as const;
+        }
+        // Aggregate over CURRENT required holders only — a holder who lost the baton (or whose stale
+        // answer predates a baton move) must not skew `approved` or appear in `responses` (review C#1).
+        const counted = responses.filter((r) => requiredSet.has(canonicalizePrincipalId(r.responderId)));
+        stepResult = {
+          quorum: 'all',
+          approved: counted.every((r) => isApproved(r.response, strict)),
+          responses: Object.fromEntries(counted.map((r) => [canonicalizePrincipalId(r.responderId), r.response])),
+        };
+      }
+
+      const won = await this.awaitStore.close(awaitId, 'resolved', tx);
+      if (!won) throw new AwaitNotPendingError(`await '${awaitId}' was already resolved`);
+
+      const lease = randomUUID();
+      await this.runStore.acquireLease(aw.runId, lease, tx); // take over the parked run's lease
+      const decision = nextStep(graph, aw.stepId, stepResult, parked.context);
+      const context = this.accumulate(parked.context, aw.stepId, stepResult);
+      const seq = (await this.runStore.stepsForRun(aw.runId, {}, tx)).length;
+      const next = await this.applyDecision(
+        aw.runId, seq, aw.stepId, { kind: 'human', quorum: aw.quorum, resolvedUserId: responder }, decision, context, lease, aw.createdAt,
+        undefined, undefined, undefined, tx,
+      );
+      return { pending: false, next, context, lease } as const;
+    });
+    if (outcome.cancelled) {
+      this.finalizeIfEnded(outcome.cancelled);
+      throw new AwaitNotPendingError(`await '${awaitId}' is not pending: its run was cancelled`);
     }
-
-    const won = await this.awaitStore.close(awaitId, 'resolved');
-    if (!won) throw new AwaitNotPendingError(`await '${awaitId}' was already resolved`);
-
-    const lease = randomUUID();
-    await this.runStore.acquireLease(aw.runId, lease); // take over the parked run's lease
-    const decision = nextStep(graph, aw.stepId, stepResult, run.context);
-    const context = this.accumulate(run.context, aw.stepId, stepResult);
-    const seq = (await this.runStore.stepsForRun(aw.runId)).length;
-    const next = await this.applyDecision(aw.runId, seq, aw.stepId, { kind: 'human', quorum: aw.quorum, resolvedUserId: responder }, decision, context, lease, aw.createdAt);
-    if (next) return this.driveFrom(aw.runId, graph, next, context, lease);
+    if (outcome.pending) return (await this.runStore.get(aw.runId)) ?? (await this.requireRun(aw.runId));
+    if (outcome.next) return this.driveFrom(aw.runId, graph, outcome.next, outcome.context, outcome.lease);
     return this.finalizeIfEnded((await this.runStore.get(aw.runId)) ?? run);
   }
 
@@ -822,13 +934,8 @@ export class ConductorRunExecutor {
   async expireAwait(awaitId: string): Promise<void> {
     const aw = await this.awaitStore.get(awaitId);
     if (!aw || aw.status !== 'waiting') return;
-    const won = await this.awaitStore.close(awaitId, 'timed_out');
-    if (!won) return;
 
-    const { graph, run } = await this.loadRunGraph(aw.runId);
-    const lease = randomUUID();
-    await this.runStore.acquireLease(aw.runId, lease); // take over the parked run's lease
-    const seq = (await this.runStore.stepsForRun(aw.runId)).length;
+    const { graph } = await this.loadRunGraph(aw.runId);
     const fallback = aw.fallbackTransitionId ? graph.transitions.find((tr) => tr.id === aw.fallbackTransitionId) : undefined;
     // #330 C3 — a timer expiry is the step doing exactly its job, not a
     // missed deadline; the actor says so, and the trace stays honest.
@@ -851,23 +958,50 @@ export class ConductorRunExecutor {
               ...(fallback ? { fallbackTransitionId: fallback.id } : {}),
             },
           );
-    if (!fallback) {
+
+    // ADR 0482 — the closed await, the lease and the step record commit together; the
+    // fallback is driven and run-ended fires only after the commit.
+    const expired = await this.inStep(async (tx) => {
+      // The run before the await and the step row, the order a cancel and an answer take
+      // them in: whichever step gets the run first finishes, and the other one finds the
+      // await closed or the run ended instead of waiting on a row the first one holds.
+      if (tx) await this.runStore.lockForStep(aw.runId, tx);
+      // Read under the lock. The driver opens the await before it parks the run, and
+      // the park writes the context the step counts with: an expiry that got in
+      // between leaves the await open for the next tick instead of checkpointing the
+      // context from before the park.
+      const run = await this.runStore.get(aw.runId, tx);
+      if (!run || run.status !== 'waiting' || run.currentStepId !== aw.stepId) return null;
+      // A cancel recorded while the driver was parking outranks the deadline: the
+      // await closes as cancelled, not as timed out, and no fallback is driven.
+      if (run.cancelRequestedAt != null) {
+        return { cancelled: await this.recordCancelledWaitingRun(aw.runId, undefined, tx) } as const;
+      }
+      const won = await this.awaitStore.close(awaitId, 'timed_out', tx);
+      if (!won) return null;
+      const l = randomUUID();
+      await this.runStore.acquireLease(aw.runId, l, tx); // take over the parked run's lease
+      const seq = (await this.runStore.stepsForRun(aw.runId, {}, tx)).length;
       await this.runStore.recordStepAndAdvance({
         runId: aw.runId, seq, stepId: aw.stepId, actor,
-        postconditionOutcome: expiredOutcome, transitionTaken: null, nextStepId: null, context: run.context, status: 'failed', claimedBy: lease,
+        postconditionOutcome: expiredOutcome, transitionTaken: fallback?.id ?? null, nextStepId: fallback?.target ?? null,
+        context: run.context, status: fallback ? 'running' : 'failed', claimedBy: l,
         startedAt: aw.createdAt, error: expiryError,
-      });
+      }, tx);
+      return { lease: l, context: run.context };
+    });
+    if (expired === null) return;
+    if (expired.cancelled) {
+      this.finalizeIfEnded(expired.cancelled);
+      return;
+    }
+    if (!fallback) {
       const ended = await this.runStore.get(aw.runId);
       if (ended) this.finalizeIfEnded(ended);
       return;
     }
-    await this.runStore.recordStepAndAdvance({
-      runId: aw.runId, seq, stepId: aw.stepId, actor,
-      postconditionOutcome: expiredOutcome, transitionTaken: fallback.id, nextStepId: fallback.target, context: run.context, status: 'running', claimedBy: lease,
-      startedAt: aw.createdAt, error: expiryError,
-    });
     this.log(`[conductor] await ${awaitId} timed out → fallback '${fallback.id}' (run ${aw.runId})`);
-    await this.driveFrom(aw.runId, graph, fallback.target, run.context, lease);
+    await this.driveFrom(aw.runId, graph, fallback.target, expired.context, expired.lease);
   }
 
   /**
@@ -1146,13 +1280,15 @@ export class ConductorRunExecutor {
     labelled?: LabelledStepRecord,
     /** ADR 0438 — a cause recorded on a step that completed (a refused `say`). */
     stepError?: ConductorRunError,
+    /** ADR 0482 — the step's transaction, when the decision is part of one (an answered await). */
+    tx?: Transaction,
   ): Promise<string | null> {
     if (decision.kind === 'advance') {
       await this.runStore.recordStepAndAdvance({
         runId, seq, stepId, actor, postconditionOutcome: decision.postcondition, transitionTaken: decision.transitionId,
         nextStepId: decision.targetStepId, context, status: 'running', claimedBy: lease, startedAt, ...typed, ...labelled,
         ...(stepError ? { error: stepError } : {}),
-      });
+      }, tx);
       return decision.targetStepId;
     }
     if (decision.kind === 'complete') {
@@ -1160,7 +1296,7 @@ export class ConductorRunExecutor {
         runId, seq, stepId, actor, postconditionOutcome: decision.postcondition, transitionTaken: null,
         nextStepId: null, context, status: 'completed', claimedBy: lease, startedAt, ...typed, ...labelled,
         ...(stepError ? { error: stepError } : {}),
-      });
+      }, tx);
       return null;
     }
     this.log(`[conductor] run ${runId} stuck at '${stepId}': ${decision.message}`);
@@ -1172,7 +1308,7 @@ export class ConductorRunExecutor {
       // that classification used to reach the log line above and nothing else.
       // Its `StuckCode` values are part of the stored vocabulary unchanged.
       error: runError(decision.code, decision.message, { nodeIds: decision.nodeIds }),
-    });
+    }, tx);
     return null;
   }
 

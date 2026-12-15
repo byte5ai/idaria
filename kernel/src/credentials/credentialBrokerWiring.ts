@@ -18,6 +18,7 @@ import type { Router } from 'express';
 
 import { systemAuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import { createAdminCredentialGrantRouter } from '../routes/adminCredentialGrants.js';
+import { transactionRunner, type Transaction } from '../platform/transaction.js';
 import type { CredentialAsk, CredentialAskStore } from './asks.js';
 import {
   AgentCredentialGrantSnapshot,
@@ -63,7 +64,8 @@ export interface CredentialBrokerWiringDeps {
   readonly currentChat: () => { readonly channel: string; readonly chatRef: unknown } | undefined;
   readonly getConfigStore: () => Pick<ConfigStore, 'getAgentBySlug'> | undefined;
   readonly notices: Omit<CredentialAskNoticeDeps, 'log'>;
-  readonly recordAudit: (entry: AuditEntryInput) => Promise<void>;
+  /** With `tx` the row joins the caller's step (ADR 0482) and a failure is thrown. */
+  readonly recordAudit: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   readonly log: (message: string) => void;
 }
 
@@ -210,6 +212,7 @@ export function wireCredentialBroker(deps: CredentialBrokerWiringDeps): Credenti
     grants,
     refresh: () => snapshot.refresh(),
     recordAudit: deps.recordAudit,
+    ...(deps.pool ? { transaction: transactionRunner(deps.pool) } : {}),
   });
 
   return {

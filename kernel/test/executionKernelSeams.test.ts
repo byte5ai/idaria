@@ -11,6 +11,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 
 import express from 'express';
 
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
@@ -226,6 +227,8 @@ describe('#2090 administrator routes: open scopes and the kill switch', () => {
   let reservations: ReservationRow[];
   let releaseReasons: string[];
   let accessChanges: number;
+  let auditFails = false;
+  let haltRefreshes = 0;
 
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(`${base}${path}`, {
@@ -294,10 +297,26 @@ describe('#2090 administrator routes: open scopes and the kill switch', () => {
         onAccessChanged: () => {
           accessChanges += 1;
         },
-        audit: (entry) => {
+        audit: (entry, tx) => {
+          if (entry.action !== 'conductor.discussion_stop') assert.ok(tx, 'the audit row is written inside the step');
+          if (auditFails) return Promise.reject(new Error('audit insert failed'));
           audits.push(entry);
           return Promise.resolve();
         },
+        onKillSwitchesChanged: () => {
+          haltRefreshes += 1;
+          return Promise.resolve();
+        },
+        transaction: inMemoryTransaction(() => {
+          const k = [...switches];
+          const r = [...reservations];
+          const rr = [...releaseReasons];
+          return () => {
+            switches = k;
+            reservations = r;
+            releaseReasons = rr;
+          };
+        }),
       }),
     );
     server = await listenLoopback(app);
@@ -319,6 +338,30 @@ describe('#2090 administrator routes: open scopes and the kill switch', () => {
     reservations = [RESERVATION];
     releaseReasons = [];
     accessChanges = 0;
+    auditFails = false;
+    haltRefreshes = 0;
+  });
+
+  it('ADR 0482: a switch whose audit row cannot be written is not set, and the gateway is not told', async () => {
+    auditFails = true;
+    const res = await call('POST', '/kill-switches', { level: 'instance', reason: 'incident' });
+    assert.equal(res.status, 500);
+    assert.deepEqual(switches, []);
+    assert.equal(haltRefreshes, 0);
+    auditFails = false;
+    assert.equal((await call('POST', '/kill-switches', { level: 'instance', reason: 'incident' })).status, 201);
+    assert.equal(haltRefreshes, 1);
+  });
+
+  it('ADR 0482: a clear or a release whose audit row cannot be written changes nothing', async () => {
+    const id = (await call('POST', '/kill-switches', { level: 'instance' })).json['kill_switch'].id as string;
+    auditFails = true;
+    assert.equal((await call('DELETE', `/kill-switches/${id}`)).status, 500);
+    assert.equal(switches.length, 1);
+    assert.equal((await call('POST', `/reservations/${RESERVATION.id}/release`)).status, 500);
+    assert.deepEqual(reservations, [RESERVATION]);
+    assert.deepEqual(releaseReasons, []);
+    assert.equal(accessChanges, 0);
   });
 
   it('lists open scopes with their budgets and no participant ids', async () => {

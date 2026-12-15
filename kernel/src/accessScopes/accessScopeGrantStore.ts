@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 
 import { systemAuditActor, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { Transaction } from '../platform/transaction.js';
 
 /**
  * ADR 0424 §2 — durable administrator bindings of a plugin's access scopes.
@@ -29,16 +30,16 @@ export interface AccessScopeGrantStore {
   /** Every binding on record for one plugin, including bindings of scopes its
    *  manifest no longer declares; the caller decides what is in effect.
    *  THROWS when the bindings cannot be read. */
-  listForPlugin(pluginId: string): Promise<readonly AccessScopeBinding[]>;
+  listForPlugin(pluginId: string, tx?: Transaction): Promise<readonly AccessScopeBinding[]>;
   /** Idempotent by primary key; re-binding keeps who bound it first. */
-  bind(pluginId: string, scopeId: string, principal: string, grantedBy: string): Promise<void>;
+  bind(pluginId: string, scopeId: string, principal: string, grantedBy: string, tx?: Transaction): Promise<void>;
   /** True when a row was removed. */
-  unbind(pluginId: string, scopeId: string, principal: string): Promise<boolean>;
+  unbind(pluginId: string, scopeId: string, principal: string, tx?: Transaction): Promise<boolean>;
   /** Uninstall: drop every row of the plugin. Returns how many went. */
-  revokeAllForPlugin(pluginId: string): Promise<number>;
+  revokeAllForPlugin(pluginId: string, tx?: Transaction): Promise<number>;
   /** Update: drop every row whose scope is not in `keepScopeIds`, in one
    *  statement. THROWS on failure. Returns how many went. */
-  revokeAllExceptScopes(pluginId: string, keepScopeIds: readonly string[]): Promise<number>;
+  revokeAllExceptScopes(pluginId: string, keepScopeIds: readonly string[], tx?: Transaction): Promise<number>;
   /** Whether bindings can be written (a database is configured). Absent:
    *  assumed. The consent surface answers 503 when not. */
   hasDatabase?(): boolean;
@@ -64,8 +65,8 @@ interface BindingRow {
 export class PostgresAccessScopeGrantStore implements AccessScopeGrantStore {
   constructor(private readonly pool: Pool) {}
 
-  async listForPlugin(pluginId: string): Promise<readonly AccessScopeBinding[]> {
-    const result = await this.pool.query<BindingRow>(
+  async listForPlugin(pluginId: string, tx?: Transaction): Promise<readonly AccessScopeBinding[]> {
+    const result = await (tx?.db ?? this.pool).query<BindingRow>(
       `SELECT scope_id, principal, granted_by, granted_at
          FROM plugin_access_scope_grants
         WHERE plugin_id = $1
@@ -80,8 +81,8 @@ export class PostgresAccessScopeGrantStore implements AccessScopeGrantStore {
     }));
   }
 
-  async bind(pluginId: string, scopeId: string, principal: string, grantedBy: string): Promise<void> {
-    await this.pool.query(
+  async bind(pluginId: string, scopeId: string, principal: string, grantedBy: string, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO plugin_access_scope_grants (plugin_id, scope_id, principal, granted_by)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (plugin_id, scope_id, principal) DO NOTHING`,
@@ -89,8 +90,8 @@ export class PostgresAccessScopeGrantStore implements AccessScopeGrantStore {
     );
   }
 
-  async unbind(pluginId: string, scopeId: string, principal: string): Promise<boolean> {
-    const result = await this.pool.query(
+  async unbind(pluginId: string, scopeId: string, principal: string, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       `DELETE FROM plugin_access_scope_grants
         WHERE plugin_id = $1 AND scope_id = $2 AND principal = $3`,
       [pluginId, scopeId, principal],
@@ -98,13 +99,13 @@ export class PostgresAccessScopeGrantStore implements AccessScopeGrantStore {
     return (result.rowCount ?? 0) > 0;
   }
 
-  async revokeAllForPlugin(pluginId: string): Promise<number> {
-    const result = await this.pool.query(`DELETE FROM plugin_access_scope_grants WHERE plugin_id = $1`, [pluginId]);
+  async revokeAllForPlugin(pluginId: string, tx?: Transaction): Promise<number> {
+    const result = await (tx?.db ?? this.pool).query(`DELETE FROM plugin_access_scope_grants WHERE plugin_id = $1`, [pluginId]);
     return result.rowCount ?? 0;
   }
 
-  async revokeAllExceptScopes(pluginId: string, keepScopeIds: readonly string[]): Promise<number> {
-    const result = await this.pool.query(
+  async revokeAllExceptScopes(pluginId: string, keepScopeIds: readonly string[], tx?: Transaction): Promise<number> {
+    const result = await (tx?.db ?? this.pool).query(
       `DELETE FROM plugin_access_scope_grants
         WHERE plugin_id = $1 AND NOT (scope_id = ANY($2::text[]))`,
       [pluginId, [...keepScopeIds]],
@@ -124,11 +125,11 @@ export function createLazyAccessScopeGrantStore(getPool: () => Pool | undefined)
     return pool ? new PostgresAccessScopeGrantStore(pool) : NULL_ACCESS_SCOPE_GRANT_STORE;
   };
   return {
-    listForPlugin: (pluginId) => resolve().listForPlugin(pluginId),
-    bind: (pluginId, scopeId, principal, grantedBy) => resolve().bind(pluginId, scopeId, principal, grantedBy),
-    unbind: (pluginId, scopeId, principal) => resolve().unbind(pluginId, scopeId, principal),
-    revokeAllForPlugin: (pluginId) => resolve().revokeAllForPlugin(pluginId),
-    revokeAllExceptScopes: (pluginId, keep) => resolve().revokeAllExceptScopes(pluginId, keep),
+    listForPlugin: (pluginId, tx) => resolve().listForPlugin(pluginId, tx),
+    bind: (pluginId, scopeId, principal, grantedBy, tx) => resolve().bind(pluginId, scopeId, principal, grantedBy, tx),
+    unbind: (pluginId, scopeId, principal, tx) => resolve().unbind(pluginId, scopeId, principal, tx),
+    revokeAllForPlugin: (pluginId, tx) => resolve().revokeAllForPlugin(pluginId, tx),
+    revokeAllExceptScopes: (pluginId, keep, tx) => resolve().revokeAllExceptScopes(pluginId, keep, tx),
     hasDatabase: () => getPool() !== undefined,
   };
 }
@@ -181,7 +182,9 @@ export type BindingCleanupReason = 'uninstall' | 'install' | 'update';
  * `keepScopeIds` (all of them for `[]`), and record what went as one
  * `access_scope.revoke` row with the kernel as actor: an update or an
  * uninstall ends access no administrator revoked. THROWS when the removal fails;
- * the audit write is best-effort and loud.
+ * the audit write is best-effort and loud — except inside a step (`tx`,
+ * ADR 0482), where the row commits with the removal and a failed write throws
+ * and rolls it back.
  */
 export async function cleanUpBindings(
   store: AccessScopeGrantStore,
@@ -189,24 +192,33 @@ export async function cleanUpBindings(
   keepScopeIds: readonly string[],
   reason: BindingCleanupReason,
   audit: Pick<AdminAuditLog, 'record'> | undefined,
+  tx?: Transaction,
 ): Promise<number> {
   // The removal below decides; an unreadable prior state makes the row say
-  // `unknown`.
-  const before: readonly AccessScopeBinding[] = await store.listForPlugin(pluginId).catch(() => []);
+  // `unknown`. Inside a step a failed read has aborted the transaction, so
+  // the removal below throws.
+  const before: readonly AccessScopeBinding[] = await store.listForPlugin(pluginId, tx).catch(() => []);
   const removedCount =
-    keepScopeIds.length === 0 ? await store.revokeAllForPlugin(pluginId) : await store.revokeAllExceptScopes(pluginId, keepScopeIds);
+    keepScopeIds.length === 0
+      ? await store.revokeAllForPlugin(pluginId, tx)
+      : await store.revokeAllExceptScopes(pluginId, keepScopeIds, tx);
   if (removedCount === 0) return 0;
   const removed = before
     .filter((binding) => !keepScopeIds.includes(binding.scopeId))
     .map((binding) => ({ scope: binding.scopeId, principal: binding.principal }));
+  const entry = {
+    actor: systemAuditActor('system:access-scope'),
+    action: 'access_scope.revoke' as const,
+    target: `plugin:${pluginId}`,
+    before: removed.length > 0 ? { plugin: pluginId, bindings: removed } : 'unknown',
+    after: { plugin: pluginId, reason, removed: removedCount },
+  };
+  if (tx) {
+    await audit?.record(entry, tx);
+    return removedCount;
+  }
   try {
-    await audit?.record({
-      actor: systemAuditActor('system:access-scope'),
-      action: 'access_scope.revoke',
-      target: `plugin:${pluginId}`,
-      before: removed.length > 0 ? { plugin: pluginId, bindings: removed } : 'unknown',
-      after: { plugin: pluginId, reason, removed: removedCount },
-    });
+    await audit?.record(entry);
   } catch (err) {
     console.error(
       `[access-scopes] audit of the ${reason} clean-up of ${JSON.stringify(pluginId)} failed:`,

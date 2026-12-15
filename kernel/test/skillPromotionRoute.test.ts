@@ -27,12 +27,15 @@ import { SkillAutomationWriteBlocked } from '../src/services/skillLifecycle.js';
 import { SkillPromotionRefusedError, type PgSkillOwnershipLifecycleStore } from '../src/services/skillLifecycleStore.js';
 import type { ScopeId } from '@idaria/channel-sdk';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 type PromoteArgs = Parameters<PgSkillOwnershipLifecycleStore['promoteSkillOwnerScope']>;
 
 class FakeSkillLifecycleStore {
   public calls: PromoteArgs[] = [];
   public behavior: 'ok' | 'not-found' | 'not-published' | 'automation-blocked' = 'ok';
+  /** The stored owner scope; a promotion moves it, a rolled-back step restores it. */
+  public ownerScope = 'personal:op-1';
 
   // #2320 — the prior owner for the audit row.
   async getSkill(skillId: string) {
@@ -42,7 +45,7 @@ class FakeSkillLifecycleStore {
       name: 'Demo Skill',
       frontmatter: {},
       body: '',
-      ownerScope: 'personal:op-1',
+      ownerScope: this.ownerScope,
       lifecycleStatus: 'published' as const,
       manifestSignature: 'deadbeef',
       manifestSignedAt: new Date('2026-08-20T12:00:00Z'),
@@ -87,14 +90,14 @@ class FakeSkillLifecycleStore {
     if (this.behavior === 'automation-blocked') {
       throw new SkillAutomationWriteBlocked({ kind: 'system', origin: 'schedule', id: 'x' });
     }
+    this.ownerScope = targetScope.kind === 'group' ? `group:${targetScope.groupRef}` : `org:${targetScope.orgId}`;
     return {
       id: skillId,
       slug: 'demo-skill',
       name: 'Demo Skill',
       frontmatter: {},
       body: '',
-      ownerScope:
-        targetScope.kind === 'group' ? `group:${targetScope.groupRef}` : `org:${targetScope.orgId}`,
+      ownerScope: this.ownerScope,
       lifecycleStatus: 'published' as const,
       manifestSignature: 'deadbeef',
       manifestSignedAt: new Date('2026-08-20T12:00:00Z'),
@@ -123,7 +126,17 @@ function buildApp(store: FakeSkillLifecycleStore, deps: Partial<SkillPromotionRo
   });
   app.use(
     '/api/v1/admin/skill-promotions',
-    createSkillPromotionRouter({ store, signingKey: 'test-signing-key', ...deps }),
+    createSkillPromotionRouter({
+      store,
+      signingKey: 'test-signing-key',
+      transaction: inMemoryTransaction(() => {
+        const ownerScope = store.ownerScope;
+        return () => {
+          store.ownerScope = ownerScope;
+        };
+      }),
+      ...deps,
+    }),
   );
   return app;
 }
@@ -283,5 +296,21 @@ describe('#2320 skill admin list + promotion audit', () => {
     assert.deepEqual(rows, [
       { action: 'skill.promote', target: 'skill:skill-1', before: { slug: 'demo-skill', ownerScope: 'personal:op-1' } },
     ]);
+  });
+
+  it('a failed audit write answers 500 and leaves the skill where it was (ADR 0482)', async () => {
+    const store = new FakeSkillLifecycleStore();
+    const adminAudit = {
+      record: async () => {
+        throw new Error('audit down');
+      },
+    };
+    const app = buildApp(store, { adminAudit });
+    await withServer(app, async (baseUrl) => {
+      const res = await postJson(`${baseUrl}/skill-1/promote`, { targetScope: { kind: 'org', orgId: 'byte5' } });
+      assert.equal(res.status, 500);
+    });
+    assert.equal(store.calls.length, 1, 'the promotion ran inside the step');
+    assert.equal(store.ownerScope, 'personal:op-1', 'the rollback restored the owner scope');
   });
 });

@@ -21,6 +21,7 @@ import { createCompositeTemplateCatalog } from '../src/conductor/templateCatalog
 import type { CompositeTemplateCatalog, TemplateSummary } from '../src/conductor/templateCatalog.js';
 import type { WorkflowWithTemplateHint } from '../src/conductor/templateHints.js';
 import { signIn, TEST_ADMIN } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 // Conductor workflow-template routes: the #429 surface (GET /templates, resolve,
 // instantiate) plus the #478 v2 surface (CRUD, versioning, viewer-scoped
@@ -83,6 +84,8 @@ interface FakeTemplateStore {
   store: ConductorTemplateStore;
   instantiations: Array<{ templateId: string; templateName: string; version: number; workflowSlug: string }>;
   stamps: Array<{ workflowId: string; templateId: string; version: number }>;
+  /** ADR 0482 — capture every row's status and reviewer; the returned function restores them. */
+  snapshot: () => () => void;
 }
 
 /** In-memory ConductorTemplateStore — the composite catalog and routes run for
@@ -172,7 +175,19 @@ function fakeTemplateStore(): FakeTemplateStore {
       stamps.push({ workflowId, templateId, version });
     },
   };
-  return { store, instantiations, stamps };
+  const snapshot = (): (() => void) => {
+    const saved = [...rows.entries()].map(([id, r]) => [id, r.status, r.reviewedBy] as const);
+    return () => {
+      for (const [id, status, reviewedBy] of saved) {
+        const r = rows.get(id);
+        if (r) {
+          r.status = status;
+          r.reviewedBy = reviewedBy;
+        }
+      }
+    };
+  };
+  return { store, instantiations, stamps, snapshot };
 }
 
 interface Harness {
@@ -199,6 +214,7 @@ async function makeHarness(opts?: {
   manifest?: TemplateManifest;
   otherAdmin?: boolean;
   audit?: AuditEntryInput[];
+  auditThrows?: boolean;
 }): Promise<Harness> {
   const publishCalls: PublishCall[] = [];
   const reconcileCalls: Array<{ workflowId: string; graph: WorkflowGraph }> = [];
@@ -253,6 +269,8 @@ async function makeHarness(opts?: {
         });
 
   const deps = {
+    // ADR 0482 — a status change and its audit row are one step.
+    transaction: inMemoryTransaction(() => fake.snapshot()),
     workflowStore,
     runStore: {},
     awaitStore: {},
@@ -273,7 +291,10 @@ async function makeHarness(opts?: {
       eventIds: [],
     }),
     hasOtherActiveAdmin: async () => opts?.otherAdmin === true,
-    auditGovernanceChange: async (entry: AuditEntryInput) => { opts?.audit?.push(entry); },
+    auditGovernanceChange: async (entry: AuditEntryInput) => {
+      opts?.audit?.push(entry);
+      if (opts?.auditThrows) throw new Error('audit down');
+    },
   } as unknown as ConductorRouterDeps;
 
   const app: Express = express();
@@ -815,6 +836,21 @@ describe('review gate: POST /templates/:id/{submit,approve,reject}', () => {
     const res = await post(`${h.baseUrl}/templates/a-tpl/submit`, {}, 'admin-b');
     assert.equal(res.status, 403);
     assert.equal(((await res.json()) as { code: string }).code, 'conductor.template_forbidden');
+  });
+
+  it('a failed audit write rolls back submit and approve (ADR 0482)', async () => {
+    const h = await makeHarness({ auditThrows: true });
+    await h.templateStore.create(fixtureManifest('mine'), 'admin-a');
+    const submitted = await post(`${h.baseUrl}/templates/mine/submit`, {}, 'admin-a');
+    assert.equal(submitted.status, 500);
+    assert.equal((await h.templateStore.get('mine'))!.status, 'private');
+
+    await h.templateStore.setStatus('mine', 'pending');
+    const approved = await post(`${h.baseUrl}/templates/mine/approve`, {}, 'admin-b');
+    assert.equal(approved.status, 500);
+    const row = (await h.templateStore.get('mine'))!;
+    assert.equal(row.status, 'pending');
+    assert.equal(row.reviewedBy, null);
   });
 
   it('submit on a non-private template → 409 template_status_conflict', async () => {

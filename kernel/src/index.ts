@@ -28,6 +28,7 @@ import type { RequestHandler } from 'express';
 import cookieParser from 'cookie-parser';
 import { config, pluginSourceSeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
+import { transactionRunner, withTransaction, type RunInTransaction, type Transaction } from './platform/transaction.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
 import type { AttachmentBindingStore, AttachmentStoreUrls } from '@idaria/orchestrator';
@@ -124,7 +125,7 @@ import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
 import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
-import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller, discussionReservationsOn } from './conductor/index.js';
+import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitRunNotParkedError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller, discussionReservationsOn } from './conductor/index.js';
 import { readAgentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/shieldConfig.js';
@@ -277,7 +278,7 @@ import { createPluginUiStaticRouter } from './routes/pluginUiStatic.js';
 import { createStoreRouter, sourceEntryToPlugin } from './routes/store.js';
 import { computeReadiness } from './plugins/readiness.js';
 import { createInstallRouter } from './routes/install.js';
-import { readGrantSnapshot } from './routes/runtimeGrants.js';
+import { isConsentInFlight, readGrantSnapshot } from './routes/runtimeGrants.js';
 import { createAdminPluginSourcesRouter } from './routes/adminPluginSources.js';
 import { PluginSourceClient } from './plugins/pluginSourceClient.js';
 import { addPluginSourceCapabilityProviders } from './plugins/pluginSourceCapabilityProviders.js';
@@ -885,6 +886,7 @@ import { TeamCoInvite } from './agentTeams/teamCoInvite.js';
 import { RoomAccess } from './agentTeams/roomAccess.js';
 import { RoomAccessIndex } from './agentTeams/roomAccessIndex.js';
 import { RoomAccessStore } from './agentTeams/roomAccessStore.js';
+import { StoreNotReadyError } from './agentTeams/storeNotReady.js';
 import { createAdminAgentRoomAccessRouter } from './routes/adminAgentRoomAccess.js';
 import {
   KERNEL_TEAMS_CO_INVITE_OWNER,
@@ -1270,15 +1272,27 @@ async function main(): Promise<void> {
   };
   const mcpToolGrantStore = createPluginMcpToolGrantStore(
     {
-      listMcpServers: async () => (await lazyMcpGraph()?.listMcpServers()) ?? [],
-      listPluginMcpGrantsForPlugins: async (ids) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids)) ?? [],
-      upsertPluginMcpGrant: (pluginId, serverId, by, tools) =>
-        requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools),
-      deletePluginMcpGrant: (pluginId, serverId) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId),
+      listMcpServers: async (tx) => (await lazyMcpGraph()?.listMcpServers(tx)) ?? [],
+      listPluginMcpGrantsForPlugins: async (ids, tx) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids, tx)) ?? [],
+      upsertPluginMcpGrant: (pluginId, serverId, by, tools, tx) =>
+        requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools, tx),
+      deletePluginMcpGrant: (pluginId, serverId, tx) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId, tx),
     },
     async () => {
-      const graph = lazyMcpGraph();
-      if (graph) await refreshMcpGrantPolicy();
+      if (!lazyMcpGraph()) return;
+      // A refresh that a newer one took over published nothing, and the newer
+      // one may fail: the write counts as applied only once a refresh that
+      // started after it has published.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (await refreshMcpGrantPolicy()) return;
+      }
+      throw new Error('the reach policy was not published: concurrent refreshes kept taking over');
+    },
+    // A grant change on record that the policy could not take up: refuse the
+    // plugin's reserved-server calls until a retry publishes its lists.
+    {
+      onRefreshFailed: (pluginId) => mcpGrantPolicy.closePluginToolLists(pluginId),
+      holdToolLists: (pluginId) => mcpGrantPolicy.holdPluginToolLists(pluginId),
     },
   );
   const mcpServerSettingSource: McpServerSettingSource = {
@@ -1864,8 +1878,8 @@ async function main(): Promise<void> {
     emitSystemNotice,
     // #1744 — an agent that ends service takes its routines with it (paused,
     // with the reason on the routine), instead of each failing at its next run.
-    pauseRoutinesOf: async (agent, reason) =>
-      (await routinesHandle?.runner.pauseRoutinesOfAgent(agent, agentEndedText(agent.name, reason))) ?? 0,
+    pauseRoutinesOf: async (agent, reason, tx) =>
+      (await routinesHandle?.runner.pauseRoutinesOfAgent(agent, agentEndedText(agent.name, reason), tx)) ?? 0,
     log: (m) => console.log(m),
   });
   const moderationEngineSources = (): ModerationEngineSources => ({
@@ -2206,6 +2220,15 @@ async function main(): Promise<void> {
   // questions: does the asking agent lead the asked one, and which pairs is
   // `consult` offered for.
   const agentTeamStore = new AgentTeamStore(() => serviceRegistry.get<Pool>('graphPool'));
+  // ADR 0482 — the step transaction of the agent administration routes and
+  // the services behind them, on the pool their stores, the config store and
+  // the audit log use. Late-bound like those stores: without a database a
+  // step fails like the store it would have run.
+  const graphStepTransaction: RunInTransaction = (work) => {
+    const pool = serviceRegistry.get<Pool>('graphPool');
+    if (!pool) return Promise.reject(new StoreNotReadyError('admin step transaction'));
+    return withTransaction(pool, work);
+  };
   const leadPairsBySlug = (edges: Parameters<typeof teamPairsOf>[0]): ReturnType<typeof teamPairsOf> => {
     const view = serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.routingView();
     return teamPairsOf(edges, (id) => {
@@ -2254,8 +2277,8 @@ async function main(): Promise<void> {
     store: roomAccessStore,
     // The presence row takes what an invitation came to; it gives nobody anything.
     presence: {
-      note: (channelType, chatId, agentId, result) =>
-        agentTeamStore.noteRoomAccess(channelType, chatId, agentId, result),
+      note: (channelType, chatId, agentId, result, tx) =>
+        agentTeamStore.noteRoomAccess(channelType, chatId, agentId, result, tx),
       noteUncovered: (channelType, rooms, agentId, people) =>
         agentTeamStore.noteRoomAccessUncovered(channelType, rooms, agentId, people),
       presentIn: (channelType, rooms) => agentTeamStore.presentIn(channelType, rooms),
@@ -2276,9 +2299,10 @@ async function main(): Promise<void> {
     // Own availability only: what was handed on cannot be handed on again.
     mayGive: (agentId, sender) => isAgentAvailableTo(agentId, sender),
     onChanged: () => roomAccessIndex.refresh(),
-    audit: async (entry) => {
-      await adminAudit?.record(entry);
+    audit: async (entry, tx) => {
+      await adminAudit?.record(entry, tx);
     },
+    transaction: graphStepTransaction,
     log: (m) => console.log(m),
   });
   // ADR-0386 — the co-invitation of a team when its lead's own bot is added
@@ -2869,6 +2893,7 @@ async function main(): Promise<void> {
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
+    consentInFlight: isConsentInFlight,
     // #2574 — a missing SQL grant over leftover data says so in activation_state.
     hasLeftoverSqlData: async (pluginId) =>
       pluginData.available() &&
@@ -2885,6 +2910,11 @@ async function main(): Promise<void> {
     kernelCapabilityGrantStore,
     accessScopeGrantStore,
     audit: () => pluginAdminAudit.current,
+    // ADR 0482 — install clean-up and uninstall purge, each one step.
+    transaction: () => {
+      const pool = serviceRegistry.get<Pool>('graphPool');
+      return pool ? transactionRunner(pool) : undefined;
+    },
     directMessageGrantStore,
     // ADR-0418 — `missing[]` of declared MCP tools; `mcp_server` settings.
     mcpToolGrantStore,
@@ -4646,6 +4676,20 @@ async function main(): Promise<void> {
         hydrateHelperTools: (slug, built) => hydrateHelperTools(reg, slug, built),
         log: (m: string) => console.log(`[kernel] ${m}`),
       });
+      // The hydration filter reads the MCP grant policy. A reload that is
+      // about to rebuild refreshes it first, so an agent rebuilt because a
+      // verdict, an acknowledgement or a reservation changed is never built
+      // from the policy of before that change. A refresh that a newer one
+      // took over published nothing; it is tried again. Rejecting tells the
+      // registry that its builds read an older policy: it repeats them after
+      // the next refresh that publishes.
+      reg.setBeforeRebuild(async () => {
+        if (!graphPool) return;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await refreshMcpGrantPolicy()) return;
+        }
+        throw new Error('the mcp grant policy was not published: concurrent refreshes kept taking over');
+      });
     };
     if (registryForHydrate) hydrateRegistry(registryForHydrate);
 
@@ -5313,7 +5357,9 @@ async function main(): Promise<void> {
     createChatUploadsRouter({
       store: () => attachmentStore.store,
       bindings: attachmentBindings,
-      recordUpload: (key, owner) => generatedObjects.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner),
+      recordUpload: (key, owner, tx) => generatedObjects.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner, tx),
+      // ADR 0482 — binding and ledger row in one step; both stores sit on the graph pool.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       uploadsOf: async (owner) =>
         (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }))
           .filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
@@ -5569,6 +5615,7 @@ async function main(): Promise<void> {
         store: skillLifecycleStore,
         signingKey: skillManifestSigningKey,
         adminAudit: new AdminAuditLog(graphPool),
+        transaction: transactionRunner(graphPool),
       }),
     );
     console.log(
@@ -5588,7 +5635,12 @@ async function main(): Promise<void> {
     requireAuth,
     createAdminSandboxesRouter(
       graphPool
-        ? { registry: new PostgresSandboxRegistry(graphPool), adminAudit: new AdminAuditLog(graphPool) }
+        ? {
+            registry: new PostgresSandboxRegistry(graphPool),
+            adminAudit: new AdminAuditLog(graphPool),
+            // ADR 0482 — the registry row and the audit row of a teardown.
+            transaction: transactionRunner(graphPool),
+          }
         : {},
     ),
   );
@@ -5648,7 +5700,7 @@ async function main(): Promise<void> {
     requireAuth,
     createAdminCredentialsRouter({
       store: credentialStoreForAsks,
-      ...(graphPool ? { adminAudit: new AdminAuditLog(graphPool) } : {}),
+      ...(graphPool ? { adminAudit: new AdminAuditLog(graphPool), transaction: transactionRunner(graphPool) } : {}),
     }),
   );
 
@@ -5997,6 +6049,7 @@ async function main(): Promise<void> {
     ? createAgentBotService({
         providers: agentIdentityProviderRegistry,
         store: createAgentBotStore(graphPool),
+        transaction: graphStepTransaction,
         reload: async () => {
           await serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.reload();
         },
@@ -6042,8 +6095,8 @@ async function main(): Promise<void> {
         const agent = await serviceRegistry.get<AgentConfigStore>('configStore')?.getAgentBySlug(slug);
         return agent ? { id: agent.id, slug: agent.slug, name: agent.name ?? agent.slug } : undefined;
       },
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
     }),
   );
@@ -6062,9 +6115,10 @@ async function main(): Promise<void> {
       getAgent: async (slug) =>
         (await serviceRegistry.get<AgentConfigStore>('configStore')?.getAgentBySlug(slug)) ?? undefined,
       getStore: () => agentBlueprintSettingsStore,
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
       log: (m) => console.warn(m),
     }),
   );
@@ -6106,11 +6160,12 @@ async function main(): Promise<void> {
       // #1881 (ADR-0218) — see `agentSlugState` above.
       slugState: agentSlugState,
       // ADR-0420 — see the delete route.
-      removeAgentFromDirectMessageGrants: async (agentSlug: string) =>
-        (await directMessageGrantStore.removeAgent?.(agentSlug)) ?? [],
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      removeAgentFromDirectMessageGrants: async (agentSlug: string, tx?: Transaction) =>
+        (await directMessageGrantStore.removeAgent?.(agentSlug, tx)) ?? [],
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
       tombstoneRetentionDays: config.AGENT_TOMBSTONE_RETENTION_DAYS,
       getPeerChatDirectory: peerChatDirectoryFor,
       // …and how those chats get a name: the plugin's directory (topic /
@@ -6280,9 +6335,10 @@ async function main(): Promise<void> {
       consultationStore,
       discretionStore,
       refreshBroker: () => consultationBroker.refresh(),
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
     }),
   );
   // ADR-0389 — room access. Same auth gate, a router of its own.
@@ -6323,9 +6379,10 @@ async function main(): Promise<void> {
         installed: installedRegistry,
         graph: graphPool ? new AgentGraphStore(graphPool) : undefined,
       }),
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
     }),
   );
   // ADR-0385 — prompt to workforce: a plan from a prompt, checked against the
@@ -6425,8 +6482,8 @@ async function main(): Promise<void> {
         return typeof raw === 'string' ? raw : undefined;
       },
     },
-    recordAudit: async (entry) => {
-      await adminAudit?.record(entry);
+    recordAudit: async (entry, tx) => {
+      await adminAudit?.record(entry, tx);
     },
     log: (m) => console.log(m),
   });
@@ -6534,9 +6591,10 @@ async function main(): Promise<void> {
           );
         });
       },
-      audit: async (entry) => {
-        await adminAudit?.record(entry);
+      audit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
     }),
   );
   // ADR 0368 — the turns agents are working on right now (this process).
@@ -6567,9 +6625,10 @@ async function main(): Promise<void> {
       },
       jobs: () => jobScheduler.list(),
       batchJobs: () => batchJobRegistry.list(),
-      audit: async (entry) => {
-        await adminAudit?.record(entry);
+      audit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
     }),
   );
   app.use(
@@ -6579,6 +6638,8 @@ async function main(): Promise<void> {
       // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       getAudit: () => adminAudit,
+      // ADR 0482 — delete, insert and audit row of a binding change commit together.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       getConfigStore: () =>
         serviceRegistry.get<AgentConfigStore>('configStore'),
       getRegistry: () =>
@@ -6600,9 +6661,11 @@ async function main(): Promise<void> {
       installed: installedRegistry,
       graph: graphPool ? new AgentGraphStore(graphPool) : undefined,
     }),
-    audit: async (entry: AuditEntryInput) => {
-      await adminAudit?.record(entry);
+    audit: async (entry: AuditEntryInput, tx?: Transaction) => {
+      await adminAudit?.record(entry, tx);
     },
+    // ADR 0482 — a default-agent entry commits with its audit rows.
+    ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
   };
   app.use(
     '/api/v1/admin/default-agents',
@@ -6727,10 +6790,12 @@ async function main(): Promise<void> {
       // #2054 — the broad-reach confirmation on MCP grants sees plugins too.
       getReachPluginSources: () => ({ catalog: pluginCatalog, installed: installedRegistry }),
       // Closure: adminAudit is constructed further down (undefined = log only).
-      recordAudit: async (entry) => {
-        if (adminAudit) await adminAudit.record(entry);
+      recordAudit: async (entry, tx) => {
+        if (adminAudit) await adminAudit.record(entry, tx);
         else console.log(`[security-audit] ${entry.action} ${entry.target}`);
       },
+      // ADR 0482 — one transaction per business step on the graph pool.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       getGraphStore: () =>
         graphPool ? new AgentGraphStore(graphPool) : undefined,
       getRegistry: () =>
@@ -6798,9 +6863,10 @@ async function main(): Promise<void> {
       // further down, and stays undefined without Postgres (log line only).
       mcpStdioEnabled: config.MCP_STDIO_ENABLED,
       ...(mcpStdioIsolation ? { mcpStdioIsolation } : {}),
-      auditMcpStdioServerSaved: async (entry) => {
+      auditMcpStdioServerSaved: async (entry, tx) => {
         // #775 lesson — the SUB is an email and must NEVER land in the uuid
         // actor_id column; the uuid rides separately when the session has one.
+        // ADR 0482 — with `tx` the row joins the save's step.
         await adminAudit?.record({
           actor: {
             ...(entry.actorUserId ? { id: entry.actorUserId } : {}),
@@ -6809,7 +6875,7 @@ async function main(): Promise<void> {
           action: 'mcp_server.stdio_create',
           target: `mcp-server:${entry.serverId}`,
           after: { name: entry.serverName, source: entry.source },
-        });
+        }, tx);
       },
       // Issue #1925 — one row per removed MCP OAuth authorization.
       auditMcpOAuthDisconnect: async (entry) => {
@@ -7564,21 +7630,22 @@ async function main(): Promise<void> {
       // #759 — baton changes land in the admin audit trail. Closure, not the
       // instance: `adminAudit` is constructed further down this block, and the
       // route handler only dereferences it at request time.
-      auditGroupChange: async (entry) => {
+      // ADR 0482 — `tx` is the route's step: the audit row commits with the change.
+      auditGroupChange: async (entry, tx) => {
         // #775 — the mapping lives in groupChangeAuditEntry so it is testable:
         // the previous inline version put an EMAIL into the uuid actor_id
         // column and every audit write failed.
-        await adminAudit?.record(groupChangeAuditEntry(entry));
+        await adminAudit?.record(groupChangeAuditEntry(entry), tx);
       },
-      auditGovernanceChange: async (entry) => { await adminAudit?.record(entry); },
+      auditGovernanceChange: async (entry, tx) => { await adminAudit?.record(entry, tx); },
       webhooksEnabled: config.CONDUCTOR_WEBHOOKS_ENABLED,
       // #1707 — webhook administration lands in the admin trail. Closure, not the
       // instance, for the same reason as auditGroupChange: `adminAudit` is constructed
       // further down this block and the route only dereferences it at request time.
-      auditWebhookChange: async (entry) => {
+      auditWebhookChange: async (entry, tx) => {
         // #775 — the mapping (and the "an email must never reach the uuid actor_id
         // column" rule) lives in webhookChangeAuditEntry so it is testable.
-        await adminAudit?.record(webhookChangeAuditEntry(entry));
+        await adminAudit?.record(webhookChangeAuditEntry(entry), tx);
       },
       webhookTimestampToleranceMs: config.CONDUCTOR_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS * 1000,
       webhookRequireTimestamp: config.CONDUCTOR_WEBHOOK_REQUIRE_TIMESTAMP,
@@ -7666,7 +7733,19 @@ async function main(): Promise<void> {
           ),
         resolve: async (awaitId, responderIds, approved) => {
           try {
-            const run = await conductorWiring.executor.resolveAwait(awaitId, responderIds, { approved });
+            // A card can be clicked in the moment between the await's creation and the
+            // driver parking the run; the park follows at once, so the answer is repeated
+            // a few times instead of failing the click.
+            let run;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                run = await conductorWiring.executor.resolveAwait(awaitId, responderIds, { approved });
+                break;
+              } catch (err) {
+                if (!(err instanceof AwaitRunNotParkedError) || attempt >= 4) throw err;
+                await new Promise((resolve) => setTimeout(resolve, 200));
+              }
+            }
             // 'waiting' ⇒ vote recorded but a quorum='all' await still needs other holders.
             return run.status === 'waiting' ? 'recorded' : 'resumed';
           } catch (err) {
@@ -7858,6 +7937,8 @@ async function main(): Promise<void> {
     console.log('[kernel] provenance verify/export wired at /api/v1/admin/provenance (auth-gated)');
 
     const userStore = new UserStore(graphPool);
+    // ADR 0482 — a business step commits its rows, audit row included, together.
+    const adminTransaction = transactionRunner(graphPool);
     sessionRevocation.attach(userStore);
     purgeSessionUserStore = userStore;
     linkableUsers.current = userStore;
@@ -8135,6 +8216,7 @@ async function main(): Promise<void> {
       createAdminUsersRouter({
         userStore,
         audit: adminAudit,
+        transaction: adminTransaction,
         passwordPolicy,
         // #1765 — a deleted account takes its routines with it.
         // The account resolves to the person's routine owner ids (their
@@ -8190,6 +8272,7 @@ async function main(): Promise<void> {
         catalog: providerCatalog,
         settings: platformSettings,
         audit: adminAudit,
+        transaction: adminTransaction,
         passwordPolicy,
       }),
     );
@@ -8230,6 +8313,8 @@ async function main(): Promise<void> {
   const pluginSourceConfigStore = new VaultBackedPluginSourceConfigStore({
     settings: pluginSourceSettings,
     vault: secretVault,
+    // ADR 0482 — a source list change commits with its audit row.
+    ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
   });
   await seedPluginSourcesOnFirstBoot(
     pluginSourceConfigStore,
@@ -8398,6 +8483,8 @@ async function main(): Promise<void> {
         runsStore: routinesHandle.runsStore,
         runner: routinesHandle.runner,
         ...(adminAudit ? { audit: adminAudit } : {}),
+        // ADR 0482 — a routine change commits with its audit row.
+        ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
         log: (msg) => console.log(msg),
       }),
     );
@@ -8706,6 +8793,8 @@ async function main(): Promise<void> {
         editor: nonPersonalFieldsEditor,
         // ADR 0430 — the columns plugins declare not personal, read live.
         declaringTools: nativeToolRegistry,
+        // ADR 0482 — decision rows and their audit rows in one step.
+        ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       }),
     );
     console.log(
@@ -8729,6 +8818,7 @@ async function main(): Promise<void> {
       reactivate: reactivateAgent,
       onGrantsChanged: () => attachModerationEngine(),
       restartPending: (agentId) => installService.restartPending(agentId),
+      uninstalling: (agentId) => installService.isUninstalling(agentId),
       // Spec 2042 §5.10 — setup options come from the tool the plugin
       // registered with the kernel.
       setupOptions: createSetupOptionsResolver({ tools: nativeToolRegistry }),
@@ -8765,6 +8855,8 @@ async function main(): Promise<void> {
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
+      // ADR 0482 — a consent change and its audit rows commit together.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       // #2574 (ADR 0425) — plugin data inventory, preview and purge.
       pluginData,
       pluginDataPreviewTokens,
@@ -9193,6 +9285,8 @@ async function main(): Promise<void> {
       ...(snapshotService ? { snapshotService } : {}),
       ...(graphPool && snapshotService ? { driftSweepPool: graphPool } : {}),
       ...(adminAudit ? { auditLog: adminAudit } : {}),
+      // ADR 0482 — live-state writes commit with their audit row.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       // Phase 2.4 — Profile-Bundle import (OB-66). DraftStore is always
       // present; uploadedPackageStore is the catalog-of-uploads index.
       // packageUploadService is required only when bundles vendor plugins

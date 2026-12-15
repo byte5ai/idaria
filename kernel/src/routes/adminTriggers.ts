@@ -29,6 +29,7 @@ import { spendMonth, type TriggerStore } from '../triggers/triggerStore.js';
 import { triggerSummary } from '../triggers/triggerTools.js';
 import type { JobStatus } from '../plugins/jobScheduler.js';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 
 const MAX_TRIGGERS = 1_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,7 +51,13 @@ export interface AdminTriggersDeps {
    * names no `delivery_ref`. Undefined = not known.
    */
   readonly knownChatRef?: (channel: string, chatId: string) => Promise<unknown>;
-  readonly audit?: (entry: AuditEntryInput) => Promise<void>;
+  /** `tx` = the step the row commits with (ADR 0482); a failure must throw. */
+  readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /**
+   * ADR 0482 (AUT-114) — a pause, resume, end, profile or grant and its admin
+   * audit row commit together. Absent (no database seam) = one after the other.
+   */
+  readonly transaction?: RunInTransaction;
   /** Plugin background jobs and their recovery state (`JobScheduler.list`). */
   readonly jobs?: () => readonly JobStatus[];
   /** Registered batch jobs (learning, consolidation). */
@@ -71,9 +78,19 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
     res.status(400).json({ code: 'triggers.invalid_id', message: 'id must be a trigger id' });
     return undefined;
   };
-  const audit = async (req: Request, action: AuditEntryInput['action'], target: string, after: unknown): Promise<void> => {
-    await deps.audit?.({ actor: auditActorFromRequest(req), action, target, after }).catch(() => undefined);
+  /** ADR 0482 — the admin audit row of a change, inside its step: never swallowed. */
+  const audit = async (
+    req: Request,
+    action: AuditEntryInput['action'],
+    target: string,
+    after: unknown,
+    tx: Transaction | undefined,
+  ): Promise<void> => {
+    await deps.audit?.({ actor: auditActorFromRequest(req), action, target, after }, tx);
   };
+  /** ADR 0482 — one step; the stores join through `tx`. */
+  const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
+    deps.transaction ? deps.transaction(work) : work(undefined);
 
   router.get('/', async (_req: Request, res: Response) => {
     const t = deps.triggers();
@@ -135,12 +152,15 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
     const id = idOf(req, res);
     if (!id) return;
     try {
-      const paused = await t.service.pause(id, 'admin', admin);
+      const paused = await step(async (tx) => {
+        const row = await t.service.pause(id, 'admin', admin, tx);
+        if (row) await audit(req, 'trigger.pause', `trigger:${id}`, { agent: row.agentSlug, purpose: row.purpose }, tx);
+        return row;
+      });
       if (!paused) {
         res.status(404).json({ code: 'triggers.not_found', message: 'no such trigger' });
         return;
       }
-      await audit(req, 'trigger.pause', `trigger:${id}`, { agent: paused.agentSlug, purpose: paused.purpose });
       res.json({ trigger: triggerSummary(paused) });
     } catch (err) {
       fail(res, err);
@@ -154,12 +174,15 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
     const id = idOf(req, res);
     if (!id) return;
     try {
-      const resumed = await t.service.resume(id, admin);
+      const resumed = await step(async (tx) => {
+        const row = await t.service.resume(id, admin, tx);
+        if (row) await audit(req, 'trigger.resume', `trigger:${id}`, { agent: row.agentSlug, purpose: row.purpose }, tx);
+        return row;
+      });
       if (!resumed) {
         res.status(404).json({ code: 'triggers.not_found', message: 'no such trigger' });
         return;
       }
-      await audit(req, 'trigger.resume', `trigger:${id}`, { agent: resumed.agentSlug, purpose: resumed.purpose });
       res.json({ trigger: triggerSummary(resumed) });
     } catch (err) {
       fail(res, err);
@@ -173,12 +196,15 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
     const id = idOf(req, res);
     if (!id) return;
     try {
-      const ended = await t.service.end(id, 'cancelled', { by: admin });
+      const ended = await step(async (tx) => {
+        const done = await t.service.end(id, 'cancelled', { by: admin }, tx);
+        if (done) await audit(req, 'trigger.end', `trigger:${id}`, {}, tx);
+        return done;
+      });
       if (!ended) {
         res.status(404).json({ code: 'triggers.not_found', message: 'no such trigger' });
         return;
       }
-      await audit(req, 'trigger.end', `trigger:${id}`, {});
       res.status(204).end();
     } catch (err) {
       fail(res, err);
@@ -221,8 +247,10 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
         ...(hasQuiet ? { quiet: { from: from as string, to: to as string } } : {}),
         ...(typeof rate === 'number' ? { maxPerHour: rate } : {}),
       };
-      await t.profiles.set(key, profile, admin);
-      await audit(req, 'trigger.recipient_profile', `recipient:${key}`, profile);
+      await step(async (tx) => {
+        await t.profiles.set(key, profile, admin, tx);
+        await audit(req, 'trigger.recipient_profile', `recipient:${key}`, profile, tx);
+      });
       res.json({ recipient_key: key, ...profile });
     } catch (err) {
       fail(res, err);
@@ -270,8 +298,12 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
         res.status(400).json({ code: 'triggers.invalid_grant', message: 'delivery_ref names another chat than chat_id' });
         return;
       }
-      const grant = await t.grants.grant({ ...parsed, deliveryRef, grantedBy: admin });
-      await audit(req, 'trigger.recipient_grant', `agent:${grant.agentId}`, grantView(grant));
+      // The chat reference was looked up above, before the step.
+      const grant = await step(async (tx) => {
+        const row = await t.grants.grant({ ...parsed, deliveryRef, grantedBy: admin }, tx);
+        await audit(req, 'trigger.recipient_grant', `agent:${row.agentId}`, grantView(row), tx);
+        return row;
+      });
       res.json({ grant: grantView(grant) });
     } catch (err) {
       // 23503: the agent does not exist.
@@ -292,12 +324,15 @@ export function createAdminTriggersRouter(deps: AdminTriggersDeps): Router {
       return;
     }
     try {
-      const revoked = await t.grants.revoke(id);
+      const revoked = await step(async (tx) => {
+        const row = await t.grants.revoke(id, tx);
+        if (row) await audit(req, 'trigger.recipient_grant_revoke', `agent:${row.agentId}`, grantView(row), tx);
+        return row;
+      });
       if (!revoked) {
         res.status(404).json({ code: 'triggers.grant_not_found', message: 'no such recipient grant' });
         return;
       }
-      await audit(req, 'trigger.recipient_grant_revoke', `agent:${revoked.agentId}`, grantView(revoked));
       res.status(204).end();
     } catch (err) {
       fail(res, err);

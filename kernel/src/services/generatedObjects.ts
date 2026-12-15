@@ -1,3 +1,4 @@
+import type { Transaction } from '../platform/transaction.js';
 import type { Pool } from 'pg';
 import {
   GENERATED_OBJECTS_SERVICE_NAME,
@@ -36,7 +37,8 @@ export type GeneratedObjectFilter =
   | { readonly all: true };
 
 export interface GeneratedObjectStore {
-  insert(row: GeneratedObjectRow): Promise<void>;
+  /** ADR 0482 — with `tx` the row joins the caller's step. */
+  insert(row: GeneratedObjectRow, tx?: Transaction): Promise<void>;
   select(filter: GeneratedObjectFilter): Promise<GeneratedObjectRow[]>;
   /** Keys (per producer) that keep a row outside `rows`. */
   stillReferenced(rows: readonly GeneratedObjectRow[]): Promise<Set<string>>;
@@ -105,8 +107,8 @@ const fromDb = (r: DbRow): GeneratedObjectRow => ({
 export class PostgresGeneratedObjectStore implements GeneratedObjectStore {
   constructor(private readonly pool: Pool) {}
 
-  async insert(row: GeneratedObjectRow): Promise<void> {
-    await this.pool.query(
+  async insert(row: GeneratedObjectRow, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO generated_objects (storage_key, producer, owner_idaria_user_id, scope)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT DO NOTHING`,
@@ -207,7 +209,7 @@ export interface GeneratedObjectsRegistry extends GeneratedObjectsService {
    * Throws when the store fails or is not bound yet, so the caller can undo
    * the write: a file without its row would never be deleted.
    */
-  recordFor(producer: string, storageKey: string, turn: GeneratedObjectTurn): Promise<void>;
+  recordFor(producer: string, storageKey: string, turn: GeneratedObjectTurn, tx?: Transaction): Promise<void>;
 }
 
 export interface GeneratedObjectsRegistryDeps {
@@ -261,7 +263,7 @@ export function createGeneratedObjectsRegistry(deps: GeneratedObjectsRegistryDep
       }
     },
 
-    async recordFor(producer, storageKey, turn) {
+    async recordFor(producer, storageKey, turn, tx) {
       const store = deps.store();
       if (!store) throw new Error('[generated-objects] no store bound; the file would never be released');
       await store.insert({
@@ -269,7 +271,7 @@ export function createGeneratedObjectsRegistry(deps: GeneratedObjectsRegistryDep
         producer,
         ownerIdariaUserId: turn.ownerIdariaUserId ?? '',
         scope: turn.scope ?? '',
-      });
+      }, tx);
     },
 
     registerDeleter(producer, deleter) {

@@ -42,6 +42,8 @@ import {
   type ScopeId,
 } from '@idaria/channel-sdk';
 
+import type { StepTransaction } from './registry/transaction.js';
+
 /** The room a handle belongs to, as stored. */
 export interface AttachmentScopeBinding {
   readonly scopeKind: string;
@@ -123,12 +125,15 @@ export interface AttachmentBindingStore {
    * Record the minting room. MUST NOT overwrite an existing row — the first
    * sighting is the minting, and a later write would let a wider room re-bind a
    * handle to itself and then read it. ADR-0415: `upload` is written with the
-   * row and only with it (a quoted file is not bound again).
+   * row and only with it (a quoted file is not bound again). ADR 0482 — with
+   * `tx` the row joins the caller's step (the web-chat upload commits it with
+   * its ledger row).
    */
   bindIfAbsent(
     storageKey: string,
     binding: AttachmentScopeBinding,
     upload?: AttachmentUploadFacts,
+    tx?: StepTransaction,
   ): Promise<void>;
   /**
    * ADR-0433 — mark the key withheld from models. Only ever narrows: the mark

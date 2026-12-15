@@ -10,6 +10,7 @@ import { strict as assert } from 'node:assert';
 import { after, before, describe, it } from 'node:test';
 import { Pool } from 'pg';
 
+import { transactionRunner } from '../../src/platform/transaction.js';
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
 import { PostgresSandboxRegistry } from '../../packages/harness-sandbox/src/postgresSandboxRegistry.js';
@@ -89,6 +90,25 @@ describeIf('PostgresSandboxRegistry (#576 P3)', () => {
     assert.equal(entry!.sandboxRef, 'ref-2');
     assert.equal(entry!.createdAt.getTime(), createdAt.getTime());
     assert.ok(entry!.lastUsedAt.getTime() >= second.getTime() - 1000);
+  });
+
+  it('upsert inside a step rolls back with it, and a first insert takes the given createdAt', async () => {
+    const scopeKey = `personal:pg-step-${String(Date.now())}`;
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    const now = new Date('2026-02-01T00:00:00Z');
+    const input = { scopeKey, backend: 'docker', sandboxRef: 'ref-step', profile: resolveAgentComputerProfile(), now, createdAt };
+    await assert.rejects(
+      transactionRunner(pool)(async (tx) => {
+        await registry.upsert(input, tx);
+        throw new Error('the step failed');
+      }),
+    );
+    assert.equal(await registry.get(scopeKey), undefined);
+
+    await transactionRunner(pool)((tx) => registry.upsert(input, tx));
+    const entry = await registry.get(scopeKey);
+    assert.equal(entry?.createdAt.toISOString(), createdAt.toISOString());
+    assert.equal(entry?.lastUsedAt.toISOString(), now.toISOString());
   });
 
   it('touch bumps lastUsedAt without changing anything else', async () => {

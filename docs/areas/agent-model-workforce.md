@@ -38,8 +38,11 @@ another default entry) → 409 again with the current `changes`, the current tok
 `staleConfirmation: true`, nothing written; no check left → the write goes on. `confirmBroadReach:
 true` without a token confirms whatever applies at that moment. The audit entry of a confirmed
 change (`agent.broad_reach_grant`, `agent.broad_reach_default` with `target` in `after`,
-`agent.broad_reach_team`) carries every check it covered.
-*Source: ADR 0388 items 5–7; ADR 0410 items 2–3.*
+`agent.broad_reach_team`) carries every check it covered. The default-agent table (`PUT|DELETE
+/api/v1/admin/default-agents`) writes its entry, `agent.default_entry.set|delete` and `agent.broad_reach_default` in one
+transaction ([AUT-114](auth-api.md#aut-114)): a failed row answers 500 with no entry written, and the routing registry
+reloads only after the commit.
+*Source: ADR 0388 items 5–7; ADR 0410 items 2–3; ADR 0482.*
 
 <a id="agt-120"></a>**AGT-120** — Every caller passes `confirmToken` to the gate: the agents router's
 plugin grant and availability routes, the team member route, the default-agent table, and the Agent
@@ -174,8 +177,19 @@ store the model does not see every offer, and an instance with thousands of agen
 ## Routine routes
 
 <a id="agt-148"></a>**AGT-148** — `/routines/:id` and `/routines/:id/…/:runId` answer a malformed id with `404
-routines.not_found` / `404 routines.run_not_found` (`requireUuidParam`) before any store call.
-*Source: ADR 0038.*
+routines.not_found` / `404 routines.run_not_found` (`requireUuidParam`) before any store call. `PATCH /routines/:id/status`,
+`PUT /routines/:id/template` and `DELETE /routines/:id` write the routine row (status and deadline, template, delete;
+the row locked `FOR UPDATE` for the audit's `before`) and its `routine.*` audit row in one transaction
+([AUT-114](auth-api.md#aut-114)): a failed row answers 500 and the routine is as it was. The scheduler, a run in flight
+and the transcript purge follow only after the commit; a pause or resume of one routine, by an administrator or its
+owner, waits for another one's step and scheduler change (per kernel process), so a resumed routine ends armed. The
+deadline sweep pauses a routine and ends its trigger only while the row still has the deadline it read, so a resume or
+renewal that commits in between stands. `POST /routines/:id/trigger` starts a run, not a row change; its
+`routine.trigger` row stays best effort.
+*Source: ADR 0038; ADR 0482.*
+Tested by: `test/routinesAuditStep.test.ts` › pause: a failing audit row answers 500, the routine stays active and armed · delete: a failing audit row answers 500, the routine stays and stays armed
+Tested by: `test/routineRunner.test.ts` › touches the scheduler only after the commit, never for a rolled-back step · waits for the step and its scheduler change, so the resumed routine ends armed
+Tested by: `test/routineTriggers.pg.test.ts` › a deadline cleared after the sweep read it does not pause the routine or end its trigger
 
 <a id="agt-149"></a>**AGT-149** — A web routine (`channel = 'web'`) runs its turns with the account origin built from
 `routine.userId`; routines of other channels run without an origin. `routines.origin_scope` (routines migration 0013): a

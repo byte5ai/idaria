@@ -162,6 +162,55 @@ export class PostgresMemoryStore implements MemoryStore {
     );
   }
 
+  /**
+   * ADR 0482 — overwrite `virtualPath` and delete the FILE `dropVirtualPath`
+   * in one transaction: a chat document and its dropped delivery journal
+   * (`ChatSessionStore.save`) commit together or not at all. Resolves `true`
+   * when a file was dropped. Outside the `MemoryStore` contract; callers
+   * detect it structurally.
+   */
+  async writeFileAndDropFile(
+    virtualPath: string,
+    content: string,
+    dropVirtualPath: string,
+  ): Promise<boolean> {
+    const p = this.normalize(virtualPath);
+    const drop = this.normalize(dropVirtualPath);
+    if (await this.directoryExists(p)) {
+      throw new MemoryIsDirectoryError(virtualPath);
+    }
+    const size = Buffer.byteLength(content, 'utf8');
+    const client = await this.pool.connect();
+    let broken: Error | undefined;
+    try {
+      await client.query('BEGIN');
+      try {
+        await client.query(
+          `INSERT INTO memory_files (virtual_path, content, size_bytes)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (virtual_path) DO UPDATE
+             SET content = EXCLUDED.content,
+                 size_bytes = EXCLUDED.size_bytes,
+                 updated_at = now()`,
+          [p, content, size],
+        );
+        const dropped = await client.query(
+          'DELETE FROM memory_files WHERE virtual_path = $1',
+          [drop],
+        );
+        await client.query('COMMIT');
+        return (dropped.rowCount ?? 0) > 0;
+      } catch (err) {
+        await client.query('ROLLBACK').catch((rollbackErr: unknown) => {
+          broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
+        });
+        throw err;
+      }
+    } finally {
+      client.release(broken);
+    }
+  }
+
   async delete(virtualPath: string): Promise<void> {
     const p = this.normalize(virtualPath);
     if (p === MEMORY_ROOT) {

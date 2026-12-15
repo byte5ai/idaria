@@ -2,7 +2,7 @@
 // with a tool list: the runtime call guard, the plugin accessor, the Conductor
 // action catalog and invoker, and the consent rules of the tool grants.
 
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, mock } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import { turnContext, type AgentGraphStore, type McpCallResult, type McpServerRow, type PluginMcpGrantRow } from '@idaria/orchestrator';
@@ -17,14 +17,17 @@ import { createPluginMcpAccessor } from '../src/platform/pluginContext.js';
 import { createMcpActionInvoker, listMcpActions } from '../src/conductor/mcpActionInvoker.js';
 import {
   checkMcpToolRequest,
+  createPluginMcpToolGrantStore,
   mcpToolGap,
   parseMcpToolsBody,
   pruneMcpToolGrantsForVersion,
+  readMcpToolSnapshot,
   type PluginMcpToolGrantStore,
 } from '../src/plugins/pluginMcpToolGrants.js';
 import { readMcpDependencies } from '../src/plugins/mcpDependencies.js';
+import type { Transaction } from '../src/platform/transaction.js';
 import { CURRENT_VERIFIER_VERSION } from '../src/services/skillVerdict.js';
-import { refreshMcpGrantPolicyFrom, resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
+import { mcpGrantPolicy, refreshMcpGrantPolicyFrom, resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
 
 const RESERVED = '00000000-0000-4000-8000-00000000000a';
 const OPEN = '00000000-0000-4000-8000-00000000000b';
@@ -285,6 +288,242 @@ describe('consent to MCP tools (grants surface)', () => {
     const s = store([server()], [grant()]);
     await pruneMcpToolGrantsForVersion(s, PLUGIN, null, DEPS);
     assert.deepEqual(s.log, [`revoke ${RESERVED}`]);
+  });
+});
+
+describe('audit snapshot of a plugin\'s MCP tool grants', () => {
+  it('reads the grants and the servers on the step\'s transaction, so the step needs no second connection', async () => {
+    const step = { db: { query: async () => ({ rows: [] }) }, afterCommit: () => undefined } as unknown as Transaction;
+    const readOn: Array<Transaction | undefined> = [];
+    const s: PluginMcpToolGrantStore = {
+      listServers: async (tx) => {
+        readOn.push(tx);
+        return [server()];
+      },
+      listForPlugin: async (_id, tx) => {
+        readOn.push(tx);
+        return [grant()];
+      },
+      setTools: async () => undefined,
+      revoke: async () => undefined,
+    };
+    const snapshot = await readMcpToolSnapshot(s, PLUGIN, step);
+    assert.equal(snapshot.length, 1);
+    assert.deepEqual(readOn, [step, step]);
+  });
+});
+
+describe('reach-policy refresh after a grant change inside a step', () => {
+  it('policyRefreshed settles only after the refresh that followed the commit', async () => {
+    const effects: Array<() => void> = [];
+    const step = { db: { query: async () => ({ rows: [] }) }, afterCommit: (e: () => void) => effects.push(e) } as unknown as Transaction;
+    let finishRefresh: () => void = () => undefined;
+    let refreshed = false;
+    const graph = {
+      listMcpServers: async () => [],
+      listPluginMcpGrantsForPlugins: async () => [],
+      upsertPluginMcpGrant: async () => undefined,
+      deletePluginMcpGrant: async () => true,
+    };
+    const s = createPluginMcpToolGrantStore(graph as never, () =>
+      new Promise<void>((resolve) => {
+        finishRefresh = () => {
+          refreshed = true;
+          resolve();
+        };
+      }),
+    );
+    await s.setTools(PLUGIN, RESERVED, ['read_a'], 'admin@example.com', step);
+    assert.equal(effects.length, 1, 'the refresh waits for the commit');
+    for (const effect of effects) effect();
+    let settled = false;
+    const waiting = s.policyRefreshed!().then(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false);
+    finishRefresh();
+    await waiting;
+    assert.equal(refreshed, true);
+  });
+
+  it('a refresh that fails after the commit closes the plugin\'s tool lists, reports it and retries', async () => {
+    const OTHER = '@idaria/integration-other';
+    const servers = [server()];
+    // The table after the commit: the plugin's grant is revoked.
+    const committed = [grant({ pluginId: OTHER })];
+    await refreshMcpGrantPolicyFrom(graphWith(servers, [grant(), grant({ pluginId: OTHER })]));
+    assert.equal(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }), null);
+
+    const effects: Array<() => void> = [];
+    const step = { db: { query: async () => ({ rows: [] }) }, afterCommit: (e: () => void) => effects.push(e) } as unknown as Transaction;
+    let policyReadable = false;
+    let attempts = 0;
+    const s = createPluginMcpToolGrantStore(
+      {
+        listMcpServers: async () => servers,
+        listPluginMcpGrantsForPlugins: async () => [],
+        upsertPluginMcpGrant: async () => undefined,
+        deletePluginMcpGrant: async () => true,
+      },
+      async () => {
+        attempts += 1;
+        if (!policyReadable) throw new Error('policy tables unreadable');
+        await refreshMcpGrantPolicyFrom(graphWith(servers, committed));
+      },
+      { onRefreshFailed: (pluginId) => mcpGrantPolicy.closePluginToolLists(pluginId), retryDelaysMs: [5] },
+    );
+    const errors = mock.method(console, 'error', () => undefined);
+    try {
+      await s.revoke(PLUGIN, RESERVED, step);
+      assert.equal(s.policyPending!(PLUGIN), false, 'nothing is pending before the commit');
+      for (const effect of effects) effect();
+      await s.policyRefreshed!();
+
+      assert.equal(s.policyPending!(PLUGIN), true, 'committed, not yet published');
+      assert.match(
+        mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }) ?? '',
+        /not on the tool list/,
+        'the revoked tool is refused although the refresh failed',
+      );
+      assert.equal(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: OTHER }), null, 'other plugins keep their lists');
+
+      policyReadable = true;
+      const failedAttempts = attempts;
+      while (s.policyPending!(PLUGIN)) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.ok(attempts > failedAttempts, 'the refresh was retried');
+      assert.match(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }) ?? '', /not on the tool list/);
+      assert.equal(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: OTHER }), null);
+    } finally {
+      errors.mock.restore();
+    }
+  });
+
+  it('a revocation with an unknown commit outcome is reconciled from the table or closed', async () => {
+    const OTHER = '@idaria/integration-other';
+    const servers = [server()];
+    await refreshMcpGrantPolicyFrom(graphWith(servers, [grant(), grant({ pluginId: OTHER })]));
+    // The table after a step whose commit went through unanswered.
+    const committed = [grant({ pluginId: OTHER })];
+    const effects: Array<() => void> = [];
+    const step = { db: { query: async () => ({ rows: [] }) }, afterCommit: (e: () => void) => effects.push(e) } as unknown as Transaction;
+    let policyReadable = true;
+    const s = createPluginMcpToolGrantStore(
+      {
+        listMcpServers: async () => servers,
+        listPluginMcpGrantsForPlugins: async () => [],
+        upsertPluginMcpGrant: async () => undefined,
+        deletePluginMcpGrant: async () => true,
+      },
+      async () => {
+        if (!policyReadable) throw new Error('policy tables unreadable');
+        await refreshMcpGrantPolicyFrom(graphWith(servers, committed));
+      },
+      { onRefreshFailed: (pluginId) => mcpGrantPolicy.closePluginToolLists(pluginId), retryDelaysMs: [5] },
+    );
+    const errors = mock.method(console, 'error', () => undefined);
+    try {
+      // The step's effects never run: the runner threw instead.
+      await s.revoke(PLUGIN, RESERVED, step);
+      assert.equal(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }), null, 'the list before the change still answers');
+      await s.reconcilePolicy!(PLUGIN, async () => true);
+      assert.match(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }) ?? '', /not on the tool list/);
+      assert.equal(s.policyPending!(PLUGIN), false);
+
+      // The same with a policy that cannot be read: closed, pending, retried.
+      await refreshMcpGrantPolicyFrom(graphWith(servers, [grant(), grant({ pluginId: OTHER })]));
+      policyReadable = false;
+      await s.reconcilePolicy!(PLUGIN, async () => true);
+      assert.equal(s.policyPending!(PLUGIN), true);
+      assert.match(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }) ?? '', /not on the tool list/);
+      assert.equal(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: OTHER }), null, 'other plugins keep their lists');
+      policyReadable = true;
+      while (s.policyPending!(PLUGIN)) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.match(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }) ?? '', /not on the tool list/);
+    } finally {
+      errors.mock.restore();
+    }
+  });
+
+  it('a revocation that commits after the reconcile asked stays closed across every refresh', async () => {
+    const OTHER = '@idaria/integration-other';
+    const servers = [server()];
+    let table = [grant(), grant({ pluginId: OTHER })];
+    const publish = (): Promise<void> => refreshMcpGrantPolicyFrom(graphWith(servers, table));
+    await publish();
+    let ended = false;
+    const s = createPluginMcpToolGrantStore(
+      {
+        listMcpServers: async () => servers,
+        listPluginMcpGrantsForPlugins: async () => [],
+        upsertPluginMcpGrant: async () => undefined,
+        deletePluginMcpGrant: async () => true,
+      },
+      publish,
+      {
+        onRefreshFailed: (pluginId) => mcpGrantPolicy.closePluginToolLists(pluginId),
+        holdToolLists: (pluginId) => mcpGrantPolicy.holdPluginToolLists(pluginId),
+        retryDelaysMs: [5],
+      },
+    );
+    const reach = (id: string): string | null => mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id });
+    const errors = mock.method(console, 'error', () => undefined);
+    try {
+      await s.reconcilePolicy!(PLUGIN, async () => ended);
+      assert.equal(s.policyPending!(PLUGIN), true);
+      assert.notEqual(reach(PLUGIN), null);
+      // Any other refresh reads the row the open transaction has not removed yet.
+      await publish();
+      assert.notEqual(reach(PLUGIN), null, 'another refresh does not open the lists');
+      assert.equal(reach(OTHER), null);
+
+      table = [grant({ pluginId: OTHER })];
+      ended = true;
+      while (s.policyPending!(PLUGIN)) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.notEqual(reach(PLUGIN), null, 'the committed revocation is published');
+
+      // The same with a transaction that rolls back: the list on record answers again.
+      table = [grant(), grant({ pluginId: OTHER })];
+      ended = false;
+      await s.reconcilePolicy!(PLUGIN, async () => ended);
+      assert.notEqual(reach(PLUGIN), null);
+      ended = true;
+      while (s.policyPending!(PLUGIN)) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.equal(reach(PLUGIN), null);
+    } finally {
+      errors.mock.restore();
+    }
+  });
+
+  it('a failed refresh after a grant keeps the tool closed until the retry publishes it', async () => {
+    const servers = [server()];
+    await refreshMcpGrantPolicyFrom(graphWith(servers, []));
+    let policyReadable = false;
+    const s = createPluginMcpToolGrantStore(
+      {
+        listMcpServers: async () => servers,
+        listPluginMcpGrantsForPlugins: async () => [],
+        upsertPluginMcpGrant: async () => undefined,
+        deletePluginMcpGrant: async () => true,
+      },
+      async () => {
+        if (!policyReadable) throw new Error('policy tables unreadable');
+        await refreshMcpGrantPolicyFrom(graphWith(servers, [grant()]));
+      },
+      { onRefreshFailed: (pluginId) => mcpGrantPolicy.closePluginToolLists(pluginId), retryDelaysMs: [5] },
+    );
+    const errors = mock.method(console, 'error', () => undefined);
+    try {
+      // Without a step the write still throws, and the plugin is reported.
+      await assert.rejects(s.setTools(PLUGIN, RESERVED, ['read_a'], 'admin@example.com'), /policy tables unreadable/);
+      assert.equal(s.policyPending!(PLUGIN), true);
+      assert.notEqual(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }), null);
+      policyReadable = true;
+      while (s.policyPending!(PLUGIN)) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.equal(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }), null);
+    } finally {
+      errors.mock.restore();
+    }
   });
 });
 

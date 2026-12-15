@@ -57,7 +57,9 @@ only by a real `buildN`; the key is released on every non-firing return; the sam
 disconnect does not cancel the turn. Frames are kept per turn (1,024 events, dropped 10 minutes after the
 turn); `GET /drafts/:id/turn/:turnId/resume?since=N` replays and continues (heartbeats not recorded). The
 spec event stream (`GET /drafts/:id/events`, SSE) ends with its session and re-checks it on every heartbeat.
-Mutating tools are audited in `builder_audit`, best effort; manual saves are `spec_edited` / `slot_edited`,
+Mutating tools are audited in `builder_audit`, best effort; manual saves (`PATCH /drafts/:id/spec`, `/slot`) write the
+draft and their `spec_edited` / `slot_edited` row in one SQLite transaction (`DraftStore.updateWithAudit`, ADR 0482; a
+slot save merges its slot into the slot map read in that transaction, so a save of another slot in between is kept),
 coalesced into the latest event of the same owner's draft when the next edit has the same action and slot
 within two seconds of the last (counts summed or bytes replaced, no spec values or source stored; an
 intervening event starts a new burst; agent events append). A choice card offers options, a free answer
@@ -122,8 +124,9 @@ owner lookup refuses. Accepted (ADR 0058): a draft removed from the store leaves
 knowledge without an owner, and they then read like a bootstrap profile's. Deletion is
 soft (`deleted_at`). At most 50 active drafts per administrator, a warning from 40 (published count, soft-deleted
 not). Statuses `draft`, `published`, `archived`; after install a draft pins `published_agent_id`. Edit is a
-clone (`POST /drafts/from-installed/:agentId` copies the administrator's own source draft; none: `404
-source_not_found`; at the cap `409 quota_exceeded`); republishing needs a version bump. A save is mirrored
+clone (`POST /drafts/from-installed/:agentId` copies the administrator's own source draft in one SQLite transaction,
+`DraftStore.createWith`, so a failed copy leaves no empty draft; none: `404 source_not_found`; at the cap `409
+quota_exceeded`); republishing needs a version bump. A save is mirrored
 into profile storage without failing the save. Accepted: single owner; the owner key is the e-mail; a local
 SQLite file binds the Builder to one instance per volume; two clones publish independently.
 Tested by: `test/profilesSnapshotsRouter.test.ts` › #2819: another administrator's draft id answers 404 on snapshot create, list, get, download and mark-ready · #2819: a soft-deleted draft of another administrator stays theirs, on every /:id route

@@ -43,7 +43,8 @@ to the day's transcript and writes the header only for a new file. A routine del
 `{ message, at }` appended to `/memories/chat-sessions/<id>.deliveries.jsonl`; the chat document is only checked for
 existence. `get` and `list` return the document plus journaled deliveries it does not hold yet (matched by message id,
 `at` bumps `updatedAt`); the next `save` (under the session lock, from a `get`) writes the merged document and drops the
-journal, so a reset drops journaled deliveries; `delete` removes the journal with the document; a corrupt journal line is
+journal in one transaction where the store offers `writeFileAndDropFile` (Postgres, passed through by the labelled store;
+ADR 0482), so a reset drops journaled deliveries; `delete` removes the journal with the document; a corrupt journal line is
 skipped with a warning. Accepted: until the next save deliveries live in two files; a Postgres row still grows per
 append; the session lock is per process (two processes can lose an append); a delivery into an unparseable chat is
 dropped by the next client PUT.
@@ -61,9 +62,16 @@ injective). `purgeChatRecords` deletes the transcripts, then the graph history, 
 on routine deletion (`routine:<id>`, without an owner), nowhere else. For a chat the graph purge carries the deleting
 person's idaria user id, so only their turns go; without it the graph is left alone. A scope with upper case is purged
 only by its injective key and keeps its transcript directory. A graph without the purge, or a failing purge, is logged
-and does not undo the deletion. Accepted: irreversible, without a preview (the audit row records the deletion, not a
+and does not undo the deletion. The admin routine delete purges after its commit and answers 204 only once the purge
+has settled. A delete that committed without its purge (commit outcome unknown, process ended in between) is finished
+by the row: an admin `DELETE` of a routine id without a row disarms it and purges its history before the 404, and an
+unknown commit outcome answers 204 with the purge when the row is gone, 500 without a purge while it exists. Accepted:
+until such a repeat the history stays, and a channel user's repeat does not purge; irreversible, without a preview (the audit row records the deletion, not a
 count); promoted knowledge stays; older turns without the owner's id stay; the match cannot use an index.
 *Source: ADR 0323.*
+Tested by: `test/routinesAuditStep.test.ts` › delete: answers 204 only once the history purge has settled
+Tested by: `test/routineRunner.test.ts` › purges the history after the commit and lets the caller wait for it · a failing purge is logged and leaves the committed delete in place · settles a delete whose effects never ran: purges once the row is gone, never while it exists
+Tested by: `test/routinesAuditStep.test.ts` › delete: a commit whose outcome is unknown answers 204 and purges when the row is gone · delete: a commit whose outcome is unknown answers 500 and purges nothing while the row exists · delete: a repeated delete of a routine without a row purges its history and answers 404
 
 ## Chat ids
 

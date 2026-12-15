@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import type { SecretVault } from '../secrets/vault.js';
+import { CommitOutcomeUnknownError, TransactionAbortedError, type Transaction } from '../platform/transaction.js';
 
 /**
  * Issue #437 — inbound Conductor webhooks: `conductor_webhook_endpoints` (metadata)
@@ -194,24 +195,59 @@ export class ConductorWebhookEndpointStore {
   constructor(
     private readonly pool: Pool,
     private readonly vault: SecretVault,
+    /** `restoreRetryMs`: the pause between two attempts to put a rotation's keys back. */
+    private readonly opts: { restoreRetryMs?: number } = {},
   ) {}
 
-  /** Create a new inbound endpoint. Returns the plaintext secret ONCE — the caller
-   *  (the admin route) must show it to the administrator now; it is never retrievable again. */
-  async create(input: { eventId: string; description?: string | null; createdBy: string }): Promise<{
+  /**
+   * Create a new inbound endpoint. Returns the plaintext secret ONCE — the caller
+   * (the admin route) must show it to the administrator now; it is never retrievable again.
+   *
+   * ADR 0482 — the vault is not part of a database transaction, so the secret is
+   * written FIRST and the row after it, through `inStep`: the route runs the INSERT
+   * together with its audit row in one step. When that step fails, the secret is
+   * deleted again, so a failed create leaves neither a row nor a secret. (A secret
+   * without a row is inert in any case: verification reads the row first.) A step
+   * whose commit outcome cannot be read keeps the secret: the row may exist.
+   */
+  async create(
+    input: { eventId: string; description?: string | null; createdBy: string },
+    inStep: (
+      insertRow: (tx: Transaction | undefined) => Promise<ConductorWebhookEndpoint>,
+    ) => Promise<ConductorWebhookEndpoint> = (insertRow) => insertRow(undefined),
+  ): Promise<{
     endpoint: ConductorWebhookEndpoint;
     secret: string;
   }> {
     const endpointId = mintEndpointId();
     const secret = mintSecret();
-    const r = await this.pool.query<EndpointRow>(
-      `INSERT INTO conductor_webhook_endpoints (endpoint_id, event_id, description, created_by)
-       VALUES ($1, $2, $3, $4)
-       RETURNING endpoint_id, event_id, description, enabled, secret_previous_until, created_by, created_at`,
-      [endpointId, input.eventId, input.description ?? null, input.createdBy],
-    );
-    await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
-    return { endpoint: toEndpoint(r.rows[0]!), secret };
+    try {
+      await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
+      const endpoint = await inStep(async (tx) => {
+        const r = await (tx?.db ?? this.pool).query<EndpointRow>(
+          `INSERT INTO conductor_webhook_endpoints (endpoint_id, event_id, description, created_by)
+           VALUES ($1, $2, $3, $4)
+           RETURNING endpoint_id, event_id, description, enabled, secret_previous_until, created_by, created_at`,
+          [endpointId, input.eventId, input.description ?? null, input.createdBy],
+        );
+        return toEndpoint(r.rows[0]!);
+      });
+      return { endpoint, secret };
+    } catch (err) {
+      // The row may be there: its secret stays, or the endpoint could verify no
+      // delivery. Every other error is a confirmed rollback (the transaction runner
+      // settles a COMMIT that got no answer).
+      if (err instanceof CommitOutcomeUnknownError) {
+        console.error(`[conductor] webhook endpoint ${endpointId}: the create did not confirm its commit; its secret is kept`);
+        throw err;
+      }
+      await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId)).catch((cleanupErr: unknown) => {
+        console.error(
+          `[conductor] webhook endpoint create failed and its secret could not be removed: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
+        );
+      });
+      throw err;
+    }
   }
 
   async list(): Promise<ConductorWebhookEndpoint[]> {
@@ -222,11 +258,12 @@ export class ConductorWebhookEndpointStore {
     return r.rows.map(toEndpoint);
   }
 
-  /** Metadata only — NEVER returns the secret. */
-  async get(endpointId: string): Promise<ConductorWebhookEndpoint | null> {
-    const r = await this.pool.query<EndpointRow>(
+  /** Metadata only — NEVER returns the secret. `lockIn` (ADR 0482): read inside that
+   *  step under `FOR UPDATE`, so the row the step changes cannot change under it. */
+  async get(endpointId: string, lockIn?: Transaction): Promise<ConductorWebhookEndpoint | null> {
+    const r = await (lockIn?.db ?? this.pool).query<EndpointRow>(
       `SELECT endpoint_id, event_id, description, enabled, secret_previous_until, created_by, created_at
-         FROM conductor_webhook_endpoints WHERE endpoint_id = $1`,
+         FROM conductor_webhook_endpoints WHERE endpoint_id = $1${lockIn ? ' FOR UPDATE' : ''}`,
       [endpointId],
     );
     return r.rows[0] ? toEndpoint(r.rows[0]) : null;
@@ -253,50 +290,194 @@ export class ConductorWebhookEndpointStore {
    * The old key is then deleted rather than stored, so a leaked secret is not kept
    * around in the vault for an hour.
    */
-  async rotateSecret(endpointId: string, graceMs = 0): Promise<string> {
+  async rotateSecret(
+    endpointId: string,
+    graceMs = 0,
+    /**
+     * ADR 0482 — runs inside the lock's transaction after the deadline is written and
+     * BEFORE the current vault key is swapped (the route writes its audit row here).
+     * A failure rolls the deadline back and leaves the current secret as it was, so the
+     * sender keeps working and no secret exists that nobody was shown.
+     */
+    beforeSwap?: (tx: Transaction, previousSecretValidUntil: Date | null) => Promise<void>,
+  ): Promise<string> {
     const secret = mintSecret();
+    // What a COMMIT that does not confirm needs to settle the swapped keys: the
+    // transaction's id (its outcome can be asked for afterwards) and the keys as
+    // they were.
+    let swapped: { txid: string | undefined; current: string | undefined; parked: string | undefined } | undefined;
     // Under the secret-lifecycle lock (see SECRET_LIFECYCLE_LOCK_NAMESPACE): the
     // deadline and the previous vault key live in different stores, so the lock —
     // not a transaction — is what keeps the lazy cleanup from observing this
     // rotation half-done and deleting the key it just wrote. It also serialises two
     // concurrent rotations of the same endpoint, so the second one supersedes the
     // first's secret rather than both reading the same original.
-    return this.withSecretLifecycleLock(endpointId, async (client) => {
-      const superseded = graceMs > 0 ? await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId)) : undefined;
-      if (superseded !== undefined) {
-        // ORDER IS LOAD-BEARING (review finding). The lock keeps the cleanup out, but
-        // `getVerificationSecrets` READS without it, so every intermediate state here
-        // is observable by a delivery in flight. Park the superseded secret and stamp
-        // its deadline BEFORE swapping the current key: that way no instant exists in
-        // which the deadline still says "no grace" while the current key already holds
-        // the new secret — which is precisely the window where the old secret would
-        // answer 401 despite the grace that was just granted. Written the other way
-        // round, the grace promised the administrator an hour and the sender lost it for a
-        // few milliseconds of every rotation.
-        await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundPreviousSecretKey(endpointId), superseded);
-        await client.query(
-          `UPDATE conductor_webhook_endpoints
-              SET secret_previous_until = now() + make_interval(secs => $2), updated_at = now()
-            WHERE endpoint_id = $1`,
-          [endpointId, graceMs / 1000],
-        );
-        await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
-      } else {
-        // No grace: nothing this call leaves behind may still verify — otherwise a
-        // zero-grace "the secret leaked" rotation would leave an EARLIER rotation's
-        // secret live. Here the order is the mirror image, for the mirror reason: kill
-        // the deadline FIRST, so no delivery in flight can still be handed a previous
-        // secret while we are tearing it down.
-        await client.query(
-          `UPDATE conductor_webhook_endpoints SET secret_previous_until = NULL, updated_at = now()
-            WHERE endpoint_id = $1`,
-          [endpointId],
-        );
-        await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, inboundPreviousSecretKey(endpointId));
-        await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
+    const rotation = this.withSecretLifecycleLock(endpointId, async (client, tx) => {
+      const currentKey = inboundSecretKey(endpointId);
+      const previousKey = inboundPreviousSecretKey(endpointId);
+      const txid = (await client.query<{ txid: string }>('SELECT txid_current()::text AS txid')).rows[0]?.txid;
+      const current = await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, currentKey);
+      const parked = await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, previousKey);
+      const superseded = graceMs > 0 ? current : undefined;
+      try {
+        if (superseded !== undefined) {
+          // ORDER IS LOAD-BEARING (review finding). The lock keeps the cleanup out, but
+          // `getVerificationSecrets` READS without it, so every intermediate state here
+          // is observable by a delivery in flight. Park the superseded secret and stamp
+          // its deadline BEFORE swapping the current key: that way no instant exists in
+          // which the deadline still says "no grace" while the current key already holds
+          // the new secret — which is precisely the window where the old secret would
+          // answer 401 despite the grace that was just granted. Written the other way
+          // round, the grace promised the administrator an hour and the sender lost it for a
+          // few milliseconds of every rotation.
+          await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, previousKey, superseded);
+          const stamped = await client.query<{ secret_previous_until: Date | null }>(
+            `UPDATE conductor_webhook_endpoints
+                SET secret_previous_until = now() + make_interval(secs => $2), updated_at = now()
+              WHERE endpoint_id = $1
+              RETURNING secret_previous_until`,
+            [endpointId, graceMs / 1000],
+          );
+          await beforeSwap?.(tx, stamped.rows[0]?.secret_previous_until ?? null);
+          await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, currentKey, secret);
+        } else {
+          // No grace: nothing this call leaves behind may still verify — otherwise a
+          // zero-grace "the secret leaked" rotation would leave an EARLIER rotation's
+          // secret live. Here the order is the mirror image, for the mirror reason: kill
+          // the deadline FIRST, so no delivery in flight can still be handed a previous
+          // secret while we are tearing it down.
+          await client.query(
+            `UPDATE conductor_webhook_endpoints SET secret_previous_until = NULL, updated_at = now()
+              WHERE endpoint_id = $1`,
+            [endpointId],
+          );
+          await beforeSwap?.(tx, null);
+          await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, previousKey);
+          await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, currentKey, secret);
+        }
+      } catch (err) {
+        // The throw rolls the deadline back; the vault is not in that transaction.
+        // Both keys go back to what they held, still under the lock, so the secrets
+        // that verified before the refused rotation verify after it: a sender inside
+        // an earlier rotation's grace keeps its window.
+        let restored = false;
+        for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !restored; attempt++) {
+          if (attempt > 0) await this.pauseBeforeRestoreRetry();
+          restored = await this.restoreSecretKeys(endpointId, { current, parked });
+        }
+        if (!restored) throw new WebhookSecretRestoreFailedError(endpointId, err);
+        throw err;
       }
+      swapped = { txid, current, parked };
       return secret;
     });
+    try {
+      return await rotation;
+    } catch (err) {
+      if (!(err instanceof SecretLifecycleCommitError) || !swapped) throw err;
+      // The keys are swapped and the COMMIT did not confirm. The administrator is
+      // handed the new secret only when the rotation did commit; a rotation that
+      // rolled back gets its keys put back, so the sender's secret keeps verifying.
+      const outcome = await this.settleUnconfirmedRotation(endpointId, secret, swapped, err.rolledBack);
+      if (outcome === 'committed') {
+        err.runEffects();
+        return secret;
+      }
+      if (outcome === 'rolled_back') throw err.cause;
+      if (outcome === 'restore_failed') throw new WebhookSecretRestoreFailedError(endpointId, err.cause);
+      throw new Error(
+        'the rotation could not be confirmed and its outcome could not be read; the signing secret may have changed, rotate again',
+        { cause: err },
+      );
+    }
+  }
+
+  /**
+   * Decide a rotation whose COMMIT did not confirm, under the lifecycle lock again.
+   *
+   * The lock is transaction-scoped, so taking it anew waits for the unconfirmed
+   * transaction to end; `txid_status` then answers for certain whether it committed.
+   * A rolled-back rotation gets both keys put back, unless a later rotation got the
+   * lock in between: the current key then no longer holds this rotation's secret,
+   * and that rotation's keys stand. When the outcome cannot be read (the database
+   * is unreachable) the keys are left as they are and the caller reports the
+   * rotation as failed.
+   *
+   * A rollback is only reported as one once the keys are known to be back. The
+   * lock and the vault are tried a bounded number of times; when the keys still
+   * could not be put back the answer is `restore_failed`, because the current key
+   * may then hold a secret nobody was shown. The keys are never restored without
+   * the lock: a later rotation's secret could be overwritten.
+   */
+  private async settleUnconfirmedRotation(
+    endpointId: string,
+    secret: string,
+    swapped: { txid: string | undefined; current: string | undefined; parked: string | undefined },
+    rolledBack: boolean,
+  ): Promise<'committed' | 'rolled_back' | 'restore_failed' | 'unknown'> {
+    let outcome: 'committed' | 'rolled_back' | 'unknown' = rolledBack ? 'rolled_back' : 'unknown';
+    let restored = false;
+    const settled = (): boolean => outcome === 'committed' || (outcome === 'rolled_back' && restored);
+    for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !settled(); attempt++) {
+      if (attempt > 0) await this.pauseBeforeRestoreRetry();
+      try {
+        await this.withSecretLifecycleLock(endpointId, async (client) => {
+          if (outcome === 'unknown' && swapped.txid !== undefined) {
+            const r = await client.query<{ status: string | null }>('SELECT txid_status($1::bigint) AS status', [swapped.txid]);
+            const status = r.rows[0]?.status;
+            if (status === 'committed') outcome = 'committed';
+            else if (status === 'aborted') outcome = 'rolled_back';
+          }
+          if (outcome !== 'rolled_back') return;
+          // A later rotation stores a secret of its own. The secret from before
+          // this rotation is not one: an earlier attempt put it back and may
+          // have failed on the previous key.
+          const current = await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId));
+          if (current !== secret && current !== swapped.current) {
+            restored = true;
+            return;
+          }
+          restored = await this.restoreSecretKeys(endpointId, { current: swapped.current, parked: swapped.parked });
+        });
+        // Asked and not answered: asking again changes nothing.
+        if (outcome === 'unknown') break;
+      } catch (settleErr) {
+        console.error(
+          `[conductor] webhook secret rotation for endpoint ${endpointId} did not confirm its commit and could not be settled (outcome ${outcome}, attempt ${attempt + 1}/${RESTORE_ATTEMPTS}): ${settleErr instanceof Error ? settleErr.message : String(settleErr)}`,
+        );
+      }
+    }
+    if (outcome === 'rolled_back' && !restored) return 'restore_failed';
+    return outcome;
+  }
+
+  private pauseBeforeRestoreRetry(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, this.opts.restoreRetryMs ?? RESTORE_RETRY_MS));
+  }
+
+  /** Put the current and the previous vault key back to `before`; `false` when one of them could not be. */
+  private async restoreSecretKeys(
+    endpointId: string,
+    before: { current: string | undefined; parked: string | undefined },
+  ): Promise<boolean> {
+    const restore = async (key: string, value: string | undefined): Promise<void> => {
+      if ((await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, key)) === value) return;
+      if (value === undefined) await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, key);
+      else await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, key, value);
+    };
+    let restored = true;
+    for (const [key, value] of [
+      [inboundSecretKey(endpointId), before.current],
+      [inboundPreviousSecretKey(endpointId), before.parked],
+    ] as const) {
+      await restore(key, value).catch((restoreErr: unknown) => {
+        restored = false;
+        console.error(
+          `[conductor] webhook secret rotation failed and a signing key could not be put back: ${restoreErr instanceof Error ? restoreErr.message : String(restoreErr)}`,
+        );
+      });
+    }
+    return restored;
   }
 
   /**
@@ -358,34 +539,78 @@ export class ConductorWebhookEndpointStore {
     });
   }
 
-  /** Run `fn` holding this endpoint's secret-lifecycle advisory lock. The lock is
-   *  transaction-scoped, so it is released by the COMMIT/ROLLBACK and cannot leak
-   *  past a thrown callback. */
-  private async withSecretLifecycleLock<T>(endpointId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  /**
+   * Run `fn` holding this endpoint's secret-lifecycle advisory lock. The lock is
+   * transaction-scoped, so it is released by the COMMIT/ROLLBACK and cannot leak
+   * past a thrown callback.
+   *
+   * A COMMIT that does not confirm is reported apart from a failure of `fn`, as a
+   * {@link SecretLifecycleCommitError}: `fn` has finished by then, so what it did
+   * outside Postgres (the vault) is not undone by its own error handling. Postgres
+   * answers COMMIT on an aborted transaction with a ROLLBACK tag instead of an
+   * error; that is a confirmed rollback. A COMMIT that throws leaves the outcome open.
+   */
+  private async withSecretLifecycleLock<T>(
+    endpointId: string,
+    fn: (client: PoolClient, tx: Transaction) => Promise<T>,
+  ): Promise<T> {
     const client = await this.pool.connect();
+    const effects: Array<() => void> = [];
+    const runEffects = (): void => {
+      for (const effect of effects) {
+        try {
+          effect();
+        } catch (err) {
+          console.error(`[conductor] an effect after the commit failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    };
+    let result: T;
+    let broken: Error | undefined;
     try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [SECRET_LIFECYCLE_LOCK_NAMESPACE, endpointId]);
-      const result = await fn(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw err;
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [SECRET_LIFECYCLE_LOCK_NAMESPACE, endpointId]);
+        result = await fn(client, { db: client, afterCommit: (effect) => { effects.push(effect); } });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      }
+      let tag: string | undefined;
+      try {
+        tag = (await client.query('COMMIT'))?.command;
+      } catch (err) {
+        // The connection's state is as unknown as the commit's: it is not reused.
+        broken = err instanceof Error ? err : new Error(String(err));
+        throw new SecretLifecycleCommitError(false, broken, runEffects);
+      }
+      if (tag === 'ROLLBACK') throw new SecretLifecycleCommitError(true, new TransactionAbortedError(), runEffects);
     } finally {
-      client.release();
+      client.release(broken);
     }
+    runEffects();
+    return result;
   }
 
-  async setEnabled(endpointId: string, enabled: boolean): Promise<void> {
-    await this.pool.query(
+  async setEnabled(endpointId: string, enabled: boolean, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE conductor_webhook_endpoints SET enabled = $2, updated_at = now() WHERE endpoint_id = $1`,
       [endpointId, enabled],
     );
   }
 
-  async delete(endpointId: string): Promise<void> {
-    await this.pool.query(`DELETE FROM conductor_webhook_endpoints WHERE endpoint_id = $1`, [endpointId]);
+  /**
+   * Delete the row. Without `tx` the secrets go with it at once. Handed a step's
+   * transaction (ADR 0482), only the row is deleted; the caller removes the secrets
+   * with `deleteSecrets` after the commit — the vault is no part of the transaction.
+   */
+  async delete(endpointId: string, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(`DELETE FROM conductor_webhook_endpoints WHERE endpoint_id = $1`, [endpointId]);
+    if (!tx) await this.deleteSecrets(endpointId);
+  }
+
+  /** Remove both vault keys of an endpoint (current and, from a rotation in grace, previous). */
+  async deleteSecrets(endpointId: string): Promise<void> {
     await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId));
     // #1707 — a rotation in grace leaves a second key behind; it must die with the
     // endpoint, or a recreated endpoint id could inherit a live secret.
@@ -511,6 +736,43 @@ export class ConductorWebhookEndpointStore {
       [endpointId, safe],
     );
     return r.rows.map(toDelivery);
+  }
+}
+
+/** How often, and how far apart, a rolled-back rotation tries to put its keys back. */
+const RESTORE_ATTEMPTS = 3;
+const RESTORE_RETRY_MS = 250;
+
+/**
+ * A rotation rolled back and its vault keys could not be put back as they were:
+ * nothing was audited and no secret was handed out, yet the endpoint may verify
+ * against a secret nobody was shown, so the sender may be locked out until the
+ * administrator rotates again.
+ */
+export class WebhookSecretRestoreFailedError extends Error {
+  constructor(endpointId: string, cause: unknown) {
+    super(
+      `the rotation of endpoint '${endpointId}' was rolled back, but its signing keys could not be put back; the sender's secret may no longer verify: rotate again`,
+      { cause },
+    );
+    this.name = 'WebhookSecretRestoreFailedError';
+  }
+}
+
+/**
+ * The COMMIT of a secret-lifecycle transaction did not confirm, after its work had
+ * finished. `rolledBack` tells a confirmed rollback from an outcome nobody was told;
+ * `runEffects` runs the transaction's after-commit effects once the caller has
+ * established that it did commit.
+ */
+class SecretLifecycleCommitError extends Error {
+  constructor(
+    readonly rolledBack: boolean,
+    override readonly cause: Error,
+    readonly runEffects: () => void,
+  ) {
+    super(`the secret-lifecycle transaction did not confirm its commit: ${cause.message}`);
+    this.name = 'SecretLifecycleCommitError';
   }
 }
 

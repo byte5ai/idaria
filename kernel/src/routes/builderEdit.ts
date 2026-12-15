@@ -1,7 +1,6 @@
 import type { Router, Request, Response } from 'express';
 import { isDeepStrictEqual } from 'node:util';
 
-import { createAuditLogger } from '../plugins/builder/audit.js';
 import { BuilderAuditAction } from '../plugins/builder/auditActions.js';
 import { StaleDraftSpecError, type DraftStore } from '../plugins/builder/draftStore.js';
 import {
@@ -59,7 +58,6 @@ export function registerBuilderEditRoutes(
   router: Router,
   deps: BuilderEditDeps,
 ): void {
-  const audit = createAuditLogger(deps.draftStore);
   // ── PATCH /drafts/:id/spec ──────────────────────────────────────────────
   router.patch('/drafts/:id/spec', async (req: Request, res: Response) => {
     const email = readEmail(req);
@@ -127,18 +125,23 @@ export function registerBuilderEditRoutes(
 
     let updated;
     try {
-      updated = await deps.draftStore.update(email, draftId, { spec: nextSpec }, guardedSetupEdit ? draft.spec : undefined);
+      // ADR 0482 — the draft write and its `builder_audit` row commit together.
+      updated = await deps.draftStore.updateWithAudit(
+        email,
+        draftId,
+        { spec: nextSpec },
+        guardedSetupEdit ? draft.spec : undefined,
+        (before, after) =>
+          isDeepStrictEqual(before.spec, after.spec)
+            ? undefined
+            : { action: BuilderAuditAction.SPEC_EDITED, details: { operationCount: patches.length } },
+      );
     } catch (err) {
       if (err instanceof StaleDraftSpecError) return staleSetupFields();
       throw err;
     }
     if (!updated) {
       return sendJson(res, 404, { code: 'builder.draft_not_found', message: 'Draft not found.' });
-    }
-    if (!isDeepStrictEqual(draft.spec, updated.spec)) {
-      await audit.log(draftId, email, BuilderAuditAction.SPEC_EDITED, {
-        operationCount: patches.length,
-      });
     }
     deps.bus.emit(draftId, { type: 'spec_patch', patches, cause: 'user' });
     deps.rebuildScheduler.schedule(email, draftId);
@@ -177,14 +180,22 @@ export function registerBuilderEditRoutes(
       });
     }
 
-    const nextSlots: Record<string, string> = { ...draft.slots, [slotKey]: source };
-    const updated = await deps.draftStore.update(email, draftId, { slots: nextSlots });
-    if (updated && draft.slots[slotKey] !== updated.slots[slotKey]) {
-      await audit.log(draftId, email, BuilderAuditAction.SLOT_EDITED, {
-        slotKey,
-        bytes: Buffer.byteLength(updated.slots[slotKey] ?? ''),
-      });
-    }
+    // ADR 0482 — the draft write and its `builder_audit` row commit together.
+    // The slot is merged into the slot map read inside that transaction, so
+    // a save of another slot since the load above is kept.
+    const updated = await deps.draftStore.updateWithAudit(
+      email,
+      draftId,
+      (current) => ({ slots: { ...current.slots, [slotKey]: source } }),
+      undefined,
+      (before, after) =>
+        before.slots[slotKey] === after.slots[slotKey]
+          ? undefined
+          : {
+              action: BuilderAuditAction.SLOT_EDITED,
+              details: { slotKey, bytes: Buffer.byteLength(after.slots[slotKey] ?? '') },
+            },
+    );
     deps.bus.emit(draftId, {
       type: 'slot_patch',
       slotKey,

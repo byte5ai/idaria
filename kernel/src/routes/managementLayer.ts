@@ -27,6 +27,8 @@ import {
 } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { runStep } from '../platform/optionalTransaction.js';
 import { requireBroadReachConfirmation } from '../agents/broadReachGate.js';
 import type { ReachSources } from '../agents/agentReachSources.js';
 import { buildAgentDirectory } from '../platform/agentDirectoryService.js';
@@ -39,7 +41,12 @@ import { assertSignedIn } from '../auth/signedInUser.js';
 export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
   readonly getRegistry: () => AgentRuntimeRegistry | undefined;
-  readonly audit?: (entry: AuditEntryInput) => Promise<void>;
+  /** Writes an admin audit row; handed the step's `tx`, it commits with it
+   *  and a failure rolls the step back (ADR 0482). */
+  readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /** ADR 0482 — a default-agent change and its audit rows commit together.
+   *  Absent (no database): written one after the other. */
+  readonly transaction?: RunInTransaction;
   /** #2054 — what an agent's reach is computed from (spec 2042 §5.7):
    *  making an agent with every connected system a default agent needs the
    *  administrator's confirmation. Absent (tests) = no reach check. */
@@ -225,20 +232,31 @@ export function createAdminDefaultAgentsRouter(options: ManagementLayerRouterOpt
       const previous = (await svc.store.routing.listDefaultEntries()).find(
         (e) => e.principal === principal && e.channelType === body.channel_type,
       );
-      const entry = await svc.store.routing.upsertDefaultEntry({
-        principal,
-        channelType: body.channel_type,
-        agentId,
-        updatedBy: actor.id ?? actor.email ?? null,
+      // ADR 0482 — the entry, its audit row and the broad-reach row commit
+      // together; the registry reloads after the commit.
+      const entry = await runStep(options.transaction, async (tx) => {
+        const written = await svc.store.routing.upsertDefaultEntry(
+          {
+            principal,
+            channelType: body.channel_type,
+            agentId,
+            updatedBy: actor.id ?? actor.email ?? null,
+          },
+          tx,
+        );
+        await options.audit?.(
+          {
+            actor,
+            action: 'agent.default_entry.set',
+            target: `${principal ?? '*'}@${body.channel_type ?? '*'}`,
+            before: previous ? { agent_id: previous.agentId, off: previous.agentId === null } : null,
+            after: { agent_slug: body.agent_slug, off: agentId === null },
+          },
+          tx,
+        );
+        if (broadReachAudit) await options.audit?.(broadReachAudit, tx);
+        return written;
       });
-      await options.audit?.({
-        actor,
-        action: 'agent.default_entry.set',
-        target: `${principal ?? '*'}@${body.channel_type ?? '*'}`,
-        before: previous ? { agent_id: previous.agentId, off: previous.agentId === null } : null,
-        after: { agent_slug: body.agent_slug, off: agentId === null },
-      });
-      if (broadReachAudit) await options.audit?.(broadReachAudit);
       await svc.registry.reload();
       res.json({ ok: true, entry: entryDto(entry, svc.registry) });
     } catch (err) {
@@ -251,17 +269,24 @@ export function createAdminDefaultAgentsRouter(options: ManagementLayerRouterOpt
     if (!svc) return unavailable(res);
     try {
       const id = z.string().uuid().parse(req.params['id']);
-      const removed = await svc.store.routing.deleteDefaultEntry(id);
+      // ADR 0482 — the delete and its audit row commit together.
+      const removed = await runStep(options.transaction, async (tx) => {
+        if (!(await svc.store.routing.deleteDefaultEntry(id, tx))) return false;
+        await options.audit?.(
+          {
+            actor: auditActorFromRequest(req),
+            action: 'agent.default_entry.delete',
+            target: id,
+          },
+          tx,
+        );
+        return true;
+      });
       if (!removed) {
         // Unknown, or the instance entry (it can be set to `off`, never removed).
         res.status(404).json({ error: 'not_found_or_instance_entry' });
         return;
       }
-      await options.audit?.({
-        actor: auditActorFromRequest(req),
-        action: 'agent.default_entry.delete',
-        target: id,
-      });
       await svc.registry.reload();
       res.json({ ok: true });
     } catch (err) {

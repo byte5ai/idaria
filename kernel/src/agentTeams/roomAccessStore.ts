@@ -11,6 +11,8 @@
 import type { Pool } from 'pg';
 
 import { liveAgentRow } from '@idaria/orchestrator';
+import type { Transaction } from '../platform/transaction.js';
+
 import { StoreNotReadyError } from './storeNotReady.js';
 
 /**
@@ -162,9 +164,9 @@ export class RoomAccessStore {
   }
 
   /** The open rows of an agent in a room (`agentId` undefined: of every agent). */
-  async openIn(place: RoomAccessPlace, agentId?: string): Promise<readonly RoomAccessRow[]> {
+  async openIn(place: RoomAccessPlace, agentId?: string, tx?: Transaction): Promise<readonly RoomAccessRow[]> {
     if (place.rooms.length === 0) return [];
-    const { rows } = await this.pool.query<RoomAccessDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<RoomAccessDbRow>(
       `SELECT ${COLUMNS} FROM chat_room_access
         WHERE channel_type = $1 AND (scope_id = ANY($2::text[]) OR chat_id = ANY($2::text[]))
           AND ($3::uuid IS NULL OR agent_id = $3) AND ended_at IS NULL
@@ -189,11 +191,11 @@ export class RoomAccessStore {
   /**
    * Cover these people in one statement (a room may hold hundreds): a new
    * row, or a row that ended or was given by somebody else taken over by this
-   * giver. Returns the rows as stored.
+   * giver. Returns the rows as stored. `tx` = the step it belongs to (ADR 0482).
    */
-  async cover(inputs: readonly RoomAccessInput[]): Promise<readonly RoomAccessRow[]> {
+  async cover(inputs: readonly RoomAccessInput[], tx?: Transaction): Promise<readonly RoomAccessRow[]> {
     if (inputs.length === 0) return [];
-    const { rows } = await this.pool.query<RoomAccessDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<RoomAccessDbRow>(
       `INSERT INTO chat_room_access (channel_type, chat_id, scope_id, agent_id, principal, given_by, how, source)
        SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::uuid[], $5::text[], $6::text[], $7::text[], $8::text[])
        ON CONFLICT (channel_type, chat_id, agent_id, principal, source) DO UPDATE
@@ -215,6 +217,42 @@ export class RoomAccessStore {
   }
 
   /**
+   * Hold the roster one source gave an agent in one chat until the step ends.
+   * Replacing a roster is an upsert, a read of the open rows and an end of
+   * the stale ones; a second replacement that ran beside it would not see the
+   * first one's uncommitted rows and both rosters would stay open. With the
+   * lock the second waits and reads what the first committed.
+   */
+  async lockRoster(
+    place: { readonly channelType: string; readonly chatId: string },
+    agentId: string,
+    source: RoomAccessSource,
+    tx: Transaction,
+  ): Promise<void> {
+    await tx.db.query(
+      `SELECT pg_advisory_xact_lock(
+         hashtextextended('room_access:' || $1::text || ':' || $2::text || ':' || $3::text || ':' || $4::text, 0))`,
+      [place.channelType, place.chatId, agentId, source],
+    );
+  }
+
+  /**
+   * Does the binding of this chat name the agent? The binding's row is held
+   * until the step ends (`FOR KEY SHARE`): a removal waits for the step and
+   * then ends the rows it wrote, and a binding that is gone answers `false`,
+   * so no row of a binding outlives it.
+   */
+  async bindingNames(channelType: string, channelKey: string, agentId: string, tx: Transaction): Promise<boolean> {
+    const { rows } = await tx.db.query(
+      `SELECT 1 FROM channel_bindings
+        WHERE channel_type = $1 AND channel_key = $2 AND agent_id = $3::uuid
+          FOR KEY SHARE`,
+      [channelType, channelKey, agentId],
+    );
+    return rows.length > 0;
+  }
+
+  /**
    * End open rows in a room: of one agent (or every agent with `agentId`
    * undefined), of these people only when `principals` is given, of one
    * source only when `source` is given. Returns the rows that ended.
@@ -225,9 +263,10 @@ export class RoomAccessStore {
     reason: string,
     principals?: readonly string[],
     source?: RoomAccessSource,
+    tx?: Transaction,
   ): Promise<readonly RoomAccessRow[]> {
     if (place.rooms.length === 0 || (principals !== undefined && principals.length === 0)) return [];
-    const { rows } = await this.pool.query<RoomAccessDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<RoomAccessDbRow>(
       `UPDATE chat_room_access
           SET ended_at = now(), end_reason = $5, updated_at = now()
         WHERE channel_type = $1 AND (scope_id = ANY($2::text[]) OR chat_id = ANY($2::text[]))

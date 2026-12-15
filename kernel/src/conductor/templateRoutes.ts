@@ -36,7 +36,7 @@ import type { ConductorRouterDeps } from './routes.js';
 import { lockPublishedGroups, PublishGroupUnavailableError, validatePublishGraph } from './publishValidation.js';
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import { signedInSub } from '../auth/signedInUser.js';
-import { recordGovernanceAudit } from './governanceAudit.js';
+import { recordGovernanceAuditInStep, runConductorStep } from './governanceAudit.js';
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -307,17 +307,23 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
         });
         return;
       }
-      const record = await deps.templateStore.setStatus(id, 'pending', undefined, { status: 'private', version: summary.version });
+      const store = deps.templateStore;
+      // ADR 0482 — the status change and its audit row commit together.
+      const record = await runConductorStep(deps, async (tx) => {
+        const changed = await store.setStatus(id, 'pending', undefined, { status: 'private', version: summary.version }, tx);
+        if (!changed) return undefined;
+        await recordGovernanceAuditInStep(deps, req, {
+          action: 'conductor.template_submitted',
+          target: `template:${id}`,
+          before: { status: 'private', version: summary.version },
+          after: { status: changed.status, version: changed.latestVersion },
+        }, tx);
+        return changed;
+      });
       if (!record) {
         res.status(409).json({ code: 'conductor.template_status_conflict', message: 'template changed before submission' });
         return;
       }
-      await recordGovernanceAudit(deps, req, {
-        action: 'conductor.template_submitted',
-        target: `template:${id}`,
-        before: { status: 'private', version: summary.version },
-        after: { status: record.status, version: record.latestVersion },
-      });
       res.json({ template: await deps.templateCatalog.get(id, viewer) });
     } catch (err) {
       console.error('[conductor] template submit failed:', err);
@@ -368,20 +374,26 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
         res.status(403).json({ code: 'conductor.template_self_approval_forbidden', message: 'another administrator must approve this template' });
         return;
       }
-      const record = await deps.templateStore.setStatus(id, action === 'approve' ? 'shared' : 'private', viewer, {
-        status: 'pending',
-        version: summary.version,
+      const store = deps.templateStore;
+      // ADR 0482 — the review decision and its audit row commit together.
+      const record = await runConductorStep(deps, async (tx) => {
+        const changed = await store.setStatus(id, action === 'approve' ? 'shared' : 'private', viewer, {
+          status: 'pending',
+          version: summary.version,
+        }, tx);
+        if (!changed) return undefined;
+        await recordGovernanceAuditInStep(deps, req, {
+          action: action === 'approve' ? 'conductor.template_approved' : 'conductor.template_rejected',
+          target: `template:${id}`,
+          before: { status: 'pending', version: summary.version },
+          after: { status: changed.status, version: changed.latestVersion, selfReview },
+        }, tx);
+        return changed;
       });
       if (!record) {
         res.status(409).json({ code: 'conductor.template_status_conflict', message: 'template changed before review' });
         return;
       }
-      await recordGovernanceAudit(deps, req, {
-        action: action === 'approve' ? 'conductor.template_approved' : 'conductor.template_rejected',
-        target: `template:${id}`,
-        before: { status: 'pending', version: summary.version },
-        after: { status: record.status, version: record.latestVersion, selfReview },
-      });
       res.json({ template: (await deps.templateCatalog.get(id, viewer)) ?? null });
     } catch (err) {
       console.error(`[conductor] template ${action} failed:`, err);

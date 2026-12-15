@@ -100,6 +100,20 @@ describe('a refused refresh marks the token', () => {
     });
   });
 
+  it('a client whose stored secret cannot be read sends no refresh and leaves the token unmarked', async () => {
+    const h = mcpOAuthHarness({
+      rows: expired(),
+      respond: () => jsonResponse(401, { error: 'invalid_client' }),
+    });
+    // The row names a secret the Vault does not hold, as after saves that kept replacing it.
+    Object.assign(h.graph, {
+      getMcpOAuthClient: async () => ({ clientId: 'cid', clientSecretRef: 'client/as/secret/retired', registeredVia: 'manual' }),
+    });
+    assert.equal(await h.svc.getValidAccessToken(h.server, 'alice'), 'AT-alice');
+    assert.deepEqual(h.requests, [], 'nothing went to the provider without the secret');
+    assert.equal(h.row('alice')?.invalidReason, null);
+  });
+
   it('a 200 without an access token is a refusal too', async () => {
     const h = mcpOAuthHarness({
       rows: expired(),

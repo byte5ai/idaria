@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import type { AgentId } from '../api/admin-v1.js';
+import { createKeyedMutex } from '../platform/keyedMutex.js';
 import type { ActivationFailure } from './activationFailure.js';
 import {
   blockActivation,
@@ -16,6 +17,9 @@ import {
  * non-secret metadata (id, version, timestamps, non-secret config values).
  * Atomic write via tmp + rename.
  */
+
+/** The file is written whole, so every write shares one queue. */
+const WRITE_KEY = 'file';
 
 interface RegistryFile {
   version: 1;
@@ -36,6 +40,7 @@ export class FileInstalledRegistry implements InstalledRegistry {
   private agents = new Map<AgentId, InstalledAgent>();
   private loaded = false;
   private configChangeGuard: ConfigChangeGuard | undefined;
+  private readonly oneWrite = createKeyedMutex();
 
   constructor(private readonly filePath: string) {}
 
@@ -97,18 +102,15 @@ export class FileInstalledRegistry implements InstalledRegistry {
   }
 
   async register(entry: InstalledAgent): Promise<void> {
-    this.ensureLoaded();
-    // #2727 — over an existing entry this replaces its config like `updateConfig`.
-    const current = this.agents.get(entry.id);
-    if (current) await this.guardConfigChange(entry.id, current.config, entry.config);
-    this.agents.set(entry.id, entry);
-    await this.persist();
+    // Over an existing entry this replaces its config like `updateConfig`.
+    await this.change(entry.id, async (current) => {
+      if (current) await this.guardConfigChange(entry.id, current.config, entry.config);
+      return entry;
+    });
   }
 
   async remove(id: AgentId): Promise<void> {
-    this.ensureLoaded();
-    this.agents.delete(id);
-    await this.persist();
+    await this.change(id, () => null);
   }
 
   async markActivationFailed(
@@ -116,93 +118,80 @@ export class FileInstalledRegistry implements InstalledRegistry {
     error: string | ActivationFailure,
     unresolvedRequires?: readonly string[],
   ): Promise<void> {
-    this.ensureLoaded();
-    const current = this.agents.get(id);
-    if (!current) return;
-    this.agents.set(
+    await this.change(
       id,
-      bumpFailure(current, error, new Date().toISOString(), unresolvedRequires),
+      (current) => current && bumpFailure(current, error, new Date().toISOString(), unresolvedRequires),
     );
-    await this.persist();
   }
 
   async markActivationBlocked(
     id: AgentId,
     error: string | ActivationFailure,
   ): Promise<void> {
-    this.ensureLoaded();
-    const current = this.agents.get(id);
-    if (!current) return;
-    this.agents.set(id, blockActivation(current, error, new Date().toISOString()));
-    await this.persist();
+    await this.change(id, (current) => current && blockActivation(current, error, new Date().toISOString()));
   }
 
   async markActivationSucceeded(id: AgentId): Promise<void> {
-    this.ensureLoaded();
-    const current = this.agents.get(id);
-    if (!current) return;
-    // OM-16 — `last_activated_at` is stamped on EVERY success, so the previous
-    // "nothing to clear → skip the write" short-circuit no longer applies:
-    // `readiness.verified_at` is derived from this timestamp and a stale one
-    // would misreport when the plugin was last proven to work.
-    const next: InstalledAgent = {
-      ...current,
-      last_activated_at: new Date().toISOString(),
-    };
-    delete next.activation_failure_count;
-    delete next.last_activation_error;
-    delete next.last_activation_error_at;
-    delete next.last_activation_error_code;
-    delete next.unresolved_requires;
-    this.agents.set(id, next);
-    await this.persist();
+    await this.change(id, (current) => {
+      if (!current) return undefined;
+      // OM-16 — `last_activated_at` is stamped on EVERY success:
+      // `readiness.verified_at` is derived from this timestamp and a stale one
+      // would misreport when the plugin was last proven to work.
+      const next: InstalledAgent = {
+        ...current,
+        last_activated_at: new Date().toISOString(),
+      };
+      delete next.activation_failure_count;
+      delete next.last_activation_error;
+      delete next.last_activation_error_at;
+      delete next.last_activation_error_code;
+      delete next.unresolved_requires;
+      return next;
+    });
   }
 
   async acceptConductorOnlyTools(id: AgentId, tools: readonly string[]): Promise<void> {
-    this.ensureLoaded();
-    const current = this.agents.get(id);
-    if (!current) return;
-    const sorted = [...tools].sort();
-    if (JSON.stringify(current.conductor_only_tools ?? null) === JSON.stringify(sorted)) return;
-    this.agents.set(id, { ...current, conductor_only_tools: sorted });
-    await this.persist();
+    await this.change(id, (current) => {
+      if (!current) return undefined;
+      const sorted = [...tools].sort();
+      if (JSON.stringify(current.conductor_only_tools ?? null) === JSON.stringify(sorted)) return undefined;
+      return { ...current, conductor_only_tools: sorted };
+    });
   }
 
   async clearActivationError(id: AgentId): Promise<void> {
-    this.ensureLoaded();
-    const current = this.agents.get(id);
-    if (!current) return;
-    const wasErrored = current.status === 'errored';
-    const hadAnyErrorField =
-      current.activation_failure_count !== undefined ||
-      current.last_activation_error !== undefined ||
-      current.last_activation_error_at !== undefined ||
-      current.last_activation_error_code !== undefined ||
-      current.unresolved_requires !== undefined;
-    if (!wasErrored && !hadAnyErrorField) return;
-    const next: InstalledAgent = { ...current };
-    delete next.activation_failure_count;
-    delete next.last_activation_error;
-    delete next.last_activation_error_at;
-    delete next.last_activation_error_code;
-    delete next.unresolved_requires;
-    if (wasErrored) next.status = 'active';
-    this.agents.set(id, next);
-    await this.persist();
+    await this.change(id, (current) => {
+      if (!current) return undefined;
+      const wasErrored = current.status === 'errored';
+      const hadAnyErrorField =
+        current.activation_failure_count !== undefined ||
+        current.last_activation_error !== undefined ||
+        current.last_activation_error_at !== undefined ||
+        current.last_activation_error_code !== undefined ||
+        current.unresolved_requires !== undefined;
+      if (!wasErrored && !hadAnyErrorField) return undefined;
+      const next: InstalledAgent = { ...current };
+      delete next.activation_failure_count;
+      delete next.last_activation_error;
+      delete next.last_activation_error_at;
+      delete next.last_activation_error_code;
+      delete next.unresolved_requires;
+      if (wasErrored) next.status = 'active';
+      return next;
+    });
   }
 
   async updateConfig(
     id: AgentId,
     config: Record<string, unknown>,
   ): Promise<void> {
-    this.ensureLoaded();
-    const current = this.agents.get(id);
-    if (!current) {
-      throw new Error(`FileInstalledRegistry: no agent with id '${id}'`);
-    }
-    await this.guardConfigChange(id, current.config, config);
-    this.agents.set(id, { ...current, config });
-    await this.persist();
+    await this.change(id, async (current) => {
+      if (!current) {
+        throw new Error(`FileInstalledRegistry: no agent with id '${id}'`);
+      }
+      await this.guardConfigChange(id, current.config, config);
+      return { ...current, config };
+    });
   }
 
   async updateVersion(
@@ -210,18 +199,41 @@ export class FileInstalledRegistry implements InstalledRegistry {
     newVersion: string,
     newConfig: Record<string, unknown>,
   ): Promise<void> {
-    this.ensureLoaded();
-    const current = this.agents.get(id);
-    if (!current) {
-      throw new Error(`FileInstalledRegistry: no agent with id '${id}'`);
-    }
-    await this.guardConfigChange(id, current.config, newConfig);
-    this.agents.set(id, {
-      ...current,
-      installed_version: newVersion,
-      config: newConfig,
+    await this.change(id, async (current) => {
+      if (!current) {
+        throw new Error(`FileInstalledRegistry: no agent with id '${id}'`);
+      }
+      await this.guardConfigChange(id, current.config, newConfig);
+      return { ...current, installed_version: newVersion, config: newConfig };
     });
-    await this.persist();
+  }
+
+  /**
+   * The one way an entry changes. Writes run one after the other; each reads
+   * the entry, builds its successor (`null` removes it, `undefined` changes
+   * nothing), writes the file from a copy of the map and swaps the copy in
+   * only once the file holds it. Memory therefore never shows a value the
+   * file lacks: a failed write leaves the prior entry in place and rejects,
+   * and a waiting writer builds on what was stored, so neither overwrites the
+   * other.
+   */
+  private change(
+    id: AgentId,
+    successor: (
+      current: InstalledAgent | undefined,
+    ) => InstalledAgent | null | undefined | Promise<InstalledAgent | null | undefined>,
+  ): Promise<void> {
+    this.ensureLoaded();
+    return this.oneWrite(WRITE_KEY, async () => {
+      const current = this.agents.get(id);
+      const entry = await successor(current);
+      if (entry === undefined || (entry === null && current === undefined)) return;
+      const agents = new Map(this.agents);
+      if (entry === null) agents.delete(id);
+      else agents.set(id, entry);
+      await this.persist(agents);
+      this.agents = agents;
+    });
   }
 
   private ensureLoaded(): void {
@@ -232,17 +244,22 @@ export class FileInstalledRegistry implements InstalledRegistry {
     }
   }
 
-  private async persist(): Promise<void> {
+  private async persist(agents: ReadonlyMap<AgentId, InstalledAgent>): Promise<void> {
     await fs.mkdir(path.dirname(this.filePath), { recursive: true });
     const file: RegistryFile = {
       version: 1,
-      agents: Object.fromEntries(this.agents),
+      agents: Object.fromEntries(agents),
     };
     const tmp = `${this.filePath}.tmp-${process.pid}-${Date.now()}`;
-    await fs.writeFile(tmp, JSON.stringify(file, null, 2), {
-      mode: 0o600,
-      encoding: 'utf8',
-    });
-    await fs.rename(tmp, this.filePath);
+    try {
+      await fs.writeFile(tmp, JSON.stringify(file, null, 2), {
+        mode: 0o600,
+        encoding: 'utf8',
+      });
+      await fs.rename(tmp, this.filePath);
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
   }
 }

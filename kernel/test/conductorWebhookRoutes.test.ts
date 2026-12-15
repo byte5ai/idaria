@@ -19,7 +19,21 @@ import type {
   ConductorWebhookSubscriptionStore,
 } from '../src/conductor/webhookSubscriptionStore.js';
 import { WebhookUrlNotAllowedError } from '../src/conductor/webhookOutbound.js';
+import { WebhookSecretRestoreFailedError } from '../src/conductor/webhookEndpointStore.js';
 import { signIn, TEST_ADMIN } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
+import type { Transaction } from '../src/platform/transaction.js';
+
+/** Snapshot a fake's maps; the returned function puts them back (a rolled-back step). */
+function snapshotMaps(...maps: Array<Map<string, unknown>>): () => void {
+  const copies = maps.map((m) => new Map(m));
+  return () => {
+    maps.forEach((m, i) => {
+      m.clear();
+      for (const [k, v] of copies[i]!) m.set(k, v);
+    });
+  };
+}
 
 type EndpointWithUrl = ConductorWebhookEndpoint & { inboundUrl?: string };
 
@@ -31,29 +45,48 @@ type EndpointWithUrl = ConductorWebhookEndpoint & { inboundUrl?: string };
 // about the HTTP contract — status codes, error codes, and the 503-when-unwired /
 // 404 / 400 branches the routes are responsible for.
 
-function fakeEndpointStore(): { store: ConductorWebhookEndpointStore; rotate: Array<{ endpointId: string; graceMs: number }> } {
+function fakeEndpointStore(): {
+  store: ConductorWebhookEndpointStore;
+  rotate: Array<{ endpointId: string; graceMs: number }>;
+  secrets: Map<string, string>;
+  snapshot: () => () => void;
+} {
   const rows = new Map<string, ConductorWebhookEndpoint>();
   const deliveries = new Map<string, ConductorWebhookInboundDelivery[]>();
   const secrets = new Map<string, string>();
   const rotate: Array<{ endpointId: string; graceMs: number }> = [];
   let seq = 0;
   const store: ConductorWebhookEndpointStore = {
-    async create(input) {
+    // Mirrors the real store (ADR 0482): the secret first, the row through `inStep`,
+    // and the secret removed again when the step fails.
+    async create(
+      input: { eventId: string; description?: string | null; createdBy: string },
+      inStep?: (insertRow: (tx: Transaction | undefined) => Promise<ConductorWebhookEndpoint>) => Promise<ConductorWebhookEndpoint>,
+    ) {
       seq += 1;
       const endpointId = `ep-${String(seq)}`;
       const secret = `secret-${String(seq)}`;
-      const endpoint: ConductorWebhookEndpoint = {
-        endpointId,
-        eventId: input.eventId,
-        description: input.description ?? null,
-        enabled: true,
-        secretPreviousUntil: null,
-        createdBy: input.createdBy,
-        createdAt: new Date('2026-07-28T00:00:00.000Z'),
-      };
-      rows.set(endpointId, endpoint);
       secrets.set(endpointId, secret);
-      return { endpoint, secret };
+      const insertRow = async (): Promise<ConductorWebhookEndpoint> => {
+        const endpoint: ConductorWebhookEndpoint = {
+          endpointId,
+          eventId: input.eventId,
+          description: input.description ?? null,
+          enabled: true,
+          secretPreviousUntil: null,
+          createdBy: input.createdBy,
+          createdAt: new Date('2026-07-28T00:00:00.000Z'),
+        };
+        rows.set(endpointId, endpoint);
+        return endpoint;
+      };
+      try {
+        const endpoint = inStep ? await inStep(insertRow) : await insertRow();
+        return { endpoint, secret };
+      } catch (err) {
+        secrets.delete(endpointId);
+        throw err;
+      }
     },
     async list() {
       return [...rows.values()];
@@ -72,25 +105,31 @@ function fakeEndpointStore(): { store: ConductorWebhookEndpointStore; rotate: Ar
     },
     // #1707 — records the grace the route asked for, so the test can assert that the
     // configured window (and `?immediate=true`'s zero) actually reaches the store.
-    async rotateSecret(endpointId: string, graceMs = 0) {
+    // Like the real store: the deadline is written, then `beforeSwap` runs (the audit
+    // row), then the current secret is swapped; a throwing `beforeSwap` changes nothing.
+    async rotateSecret(
+      endpointId: string,
+      graceMs = 0,
+      beforeSwap?: (tx: Transaction, previousSecretValidUntil: Date | null) => Promise<void>,
+    ) {
       rotate.push({ endpointId, graceMs });
       const secret = `rotated-${endpointId}`;
-      secrets.set(endpointId, secret);
       const row = rows.get(endpointId);
-      if (row) {
-        rows.set(endpointId, {
-          ...row,
-          secretPreviousUntil: graceMs > 0 ? new Date(Date.now() + graceMs) : null,
-        });
-      }
+      const previousUntil = graceMs > 0 ? new Date(Date.now() + graceMs) : null;
+      await beforeSwap?.({} as Transaction, previousUntil);
+      secrets.set(endpointId, secret);
+      if (row) rows.set(endpointId, { ...row, secretPreviousUntil: previousUntil });
       return secret;
     },
     async setEnabled(endpointId, enabled) {
       const row = rows.get(endpointId);
       if (row) rows.set(endpointId, { ...row, enabled });
     },
-    async delete(endpointId) {
+    async delete(endpointId: string, tx?: Transaction) {
       rows.delete(endpointId);
+      if (!tx) secrets.delete(endpointId);
+    },
+    async deleteSecrets(endpointId: string) {
       secrets.delete(endpointId);
     },
     async claim() {
@@ -105,35 +144,52 @@ function fakeEndpointStore(): { store: ConductorWebhookEndpointStore; rotate: Ar
     // test-only seam
     _seedDeliveries: (endpointId: string, rows2: ConductorWebhookInboundDelivery[]) => deliveries.set(endpointId, rows2),
   } as unknown as ConductorWebhookEndpointStore & { _seedDeliveries: (id: string, rows: ConductorWebhookInboundDelivery[]) => void };
-  return { store, rotate };
+  return { store, rotate, secrets, snapshot: () => snapshotMaps(rows) };
 }
 
-function fakeSubscriptionStore(): { store: ConductorWebhookSubscriptionStore; rotate: string[] } {
+function fakeSubscriptionStore(): {
+  store: ConductorWebhookSubscriptionStore;
+  rotate: string[];
+  secrets: Map<string, string>;
+  snapshot: () => () => void;
+} {
   const rows = new Map<string, ConductorWebhookSubscription>();
   const deliveries = new Map<string, ConductorWebhookDelivery[]>();
   const secrets = new Map<string, string>();
   const rotate: string[] = [];
   let seq = 0;
   const store: ConductorWebhookSubscriptionStore = {
-    async create(input) {
+    async create(
+      input: { url: string; event: string; description?: string | null; createdBy: string; includeContext?: boolean },
+      inStep?: (insertRow: (tx: Transaction | undefined) => Promise<ConductorWebhookSubscription>) => Promise<ConductorWebhookSubscription>,
+    ) {
       seq += 1;
       // uuid-shaped like the real `conductor_webhook_subscriptions.id` column —
       // the router's #1706 param guard refuses any other shape with a 400.
       const id = `00000000-0000-4000-8000-00000000000${String(seq)}`;
       const secret = `secret-${String(seq)}`;
-      const subscription: ConductorWebhookSubscription = {
-        id,
-        url: input.url,
-        event: input.event,
-        description: input.description ?? null,
-        enabled: true,
-        includeContext: input.includeContext ?? false,
-        createdBy: input.createdBy,
-        createdAt: new Date('2026-07-28T00:00:00.000Z'),
-      };
-      rows.set(id, subscription);
       secrets.set(id, secret);
-      return { subscription, secret };
+      const insertRow = async (): Promise<ConductorWebhookSubscription> => {
+        const subscription: ConductorWebhookSubscription = {
+          id,
+          url: input.url,
+          event: input.event,
+          description: input.description ?? null,
+          enabled: true,
+          includeContext: input.includeContext ?? false,
+          createdBy: input.createdBy,
+          createdAt: new Date('2026-07-28T00:00:00.000Z'),
+        };
+        rows.set(id, subscription);
+        return subscription;
+      };
+      try {
+        const subscription = inStep ? await inStep(insertRow) : await insertRow();
+        return { subscription, secret };
+      } catch (err) {
+        secrets.delete(id);
+        throw err;
+      }
     },
     async list() {
       return [...rows.values()];
@@ -161,8 +217,11 @@ function fakeSubscriptionStore(): { store: ConductorWebhookSubscriptionStore; ro
       const row = rows.get(id);
       if (row) rows.set(id, { ...row, includeContext });
     },
-    async delete(id) {
+    async delete(id: string, tx?: Transaction) {
       rows.delete(id);
+      if (!tx) secrets.delete(id);
+    },
+    async deleteSecret(id: string) {
       secrets.delete(id);
     },
     async redactDeliveryPayloadsOlderThan() {
@@ -191,7 +250,7 @@ function fakeSubscriptionStore(): { store: ConductorWebhookSubscriptionStore; ro
     // test-only seam
     _seedDeliveries: (id: string, rows2: ConductorWebhookDelivery[]) => deliveries.set(id, rows2),
   } as unknown as ConductorWebhookSubscriptionStore & { _seedDeliveries: (id: string, rows: ConductorWebhookDelivery[]) => void };
-  return { store, rotate };
+  return { store, rotate, secrets, snapshot: () => snapshotMaps(rows) };
 }
 
 /** #1707 — what `deps.auditWebhookChange` was handed, so the tests can assert the
@@ -205,6 +264,10 @@ interface Harness {
   urlChecks: string[];
   audits: AuditCall[];
   rejectUrl?: string;
+  /** Make every later audit write throw (or stop throwing). */
+  failAudit: (fail: boolean) => void;
+  /** Whether each audited endpoint still had its secret when its audit row was written. */
+  secretAtAudit: boolean[];
 }
 
 const servers: Server[] = [];
@@ -222,8 +285,20 @@ async function makeHarness(opts?: {
   const subscriptions = fakeSubscriptionStore();
   const urlChecks: string[] = [];
   const audits: AuditCall[] = [];
+  const secretAtAudit: boolean[] = [];
+  let auditThrows = opts?.auditThrows === true;
 
   const deps = {
+    // ADR 0482 — the routes run their writes and audit row as one step; a throw
+    // restores both fakes, as a rollback would.
+    transaction: inMemoryTransaction(() => {
+      const restoreEndpoints = endpoints.snapshot();
+      const restoreSubscriptions = subscriptions.snapshot();
+      return () => {
+        restoreEndpoints();
+        restoreSubscriptions();
+      };
+    }),
     workflowStore: {},
     runStore: {},
     awaitStore: {},
@@ -237,7 +312,8 @@ async function makeHarness(opts?: {
     ...(opts?.posture ? { webhookPosture: opts.posture } : {}),
     auditWebhookChange: async (entry: AuditCall) => {
       audits.push(entry);
-      if (opts?.auditThrows === true) throw new Error('audit sink exploded');
+      secretAtAudit.push(endpoints.secrets.has(entry.id));
+      if (auditThrows) throw new Error('audit sink exploded');
     },
     assertOutboundUrlAllowed: (url: string) => {
       urlChecks.push(url);
@@ -270,6 +346,10 @@ async function makeHarness(opts?: {
     subscriptions,
     urlChecks,
     audits,
+    secretAtAudit,
+    failAudit: (fail) => {
+      auditThrows = fail;
+    },
   };
 }
 
@@ -617,11 +697,85 @@ describe('webhook admin hardening (#1707)', () => {
     assert.deepEqual(entry?.before, { eventId: 'orders.created', enabled: true });
   });
 
-  it('an audit-sink failure never fails the mutation the administrator already made', async () => {
+  // ADR 0482 — the audit row commits with the change or neither does.
+  it('a failed audit write fails the create and leaves neither a row nor a secret', async () => {
     const h = await makeHarness({ auditThrows: true });
     const res = await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' });
-    assert.equal(res.status, 201);
+    assert.equal(res.status, 500);
     assert.equal(h.audits.length, 1);
+    assert.deepEqual(await h.endpoints.store.list(), []);
+    assert.equal(h.endpoints.secrets.size, 0);
+
+    const sub = await post(`${h.baseUrl}/webhooks/subscriptions`, { url: 'https://example.com/hook', event: 'run.completed' });
+    assert.equal(sub.status, 500);
+    assert.deepEqual(await h.subscriptions.store.list(), []);
+    assert.equal(h.subscriptions.secrets.size, 0);
+  });
+
+  it('a failed audit write rolls back status, payload scope and delete, and keeps the secrets', async () => {
+    const h = await makeHarness();
+    const ep = (await (await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' })).json()) as {
+      endpoint: ConductorWebhookEndpoint;
+    };
+    const sub = (await (
+      await post(`${h.baseUrl}/webhooks/subscriptions`, { url: 'https://example.com/hook', event: 'run.completed' })
+    ).json()) as { subscription: ConductorWebhookSubscription };
+    h.failAudit(true);
+    const failing = h.baseUrl;
+    const epId = ep.endpoint.endpointId;
+    const subId = sub.subscription.id;
+
+    assert.equal((await post(`${failing}/webhooks/endpoints/${epId}/status`, { enabled: false })).status, 500);
+    assert.equal((await h.endpoints.store.get(epId))?.enabled, true);
+    assert.equal((await del(`${failing}/webhooks/endpoints/${epId}`)).status, 500);
+    assert.notEqual(await h.endpoints.store.get(epId), null);
+    assert.equal(h.endpoints.secrets.has(epId), true);
+
+    assert.equal((await post(`${failing}/webhooks/subscriptions/${subId}/status`, { enabled: false })).status, 500);
+    assert.equal((await h.subscriptions.store.get(subId))?.enabled, true);
+    assert.equal((await post(`${failing}/webhooks/subscriptions/${subId}/payload-scope`, { includeContext: true })).status, 500);
+    assert.equal((await h.subscriptions.store.get(subId))?.includeContext, false);
+    assert.equal((await del(`${failing}/webhooks/subscriptions/${subId}`)).status, 500);
+    assert.notEqual(await h.subscriptions.store.get(subId), null);
+    assert.equal(h.subscriptions.secrets.has(subId), true);
+  });
+
+  it('a failed audit write leaves the endpoint secret unrotated', async () => {
+    const h = await makeHarness();
+    const ep = (await (await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' })).json()) as {
+      endpoint: ConductorWebhookEndpoint;
+      secret: string;
+    };
+    h.failAudit(true);
+    const failing = h.baseUrl;
+    const res = await post(`${failing}/webhooks/endpoints/${ep.endpoint.endpointId}/rotate-secret`, {});
+    assert.equal(res.status, 500);
+    assert.equal(h.endpoints.secrets.get(ep.endpoint.endpointId), ep.secret);
+  });
+
+  it('a rolled-back rotation whose keys could not be put back answers with its own code', async () => {
+    const h = await makeHarness();
+    const ep = (await (await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' })).json()) as {
+      endpoint: ConductorWebhookEndpoint;
+    };
+    h.endpoints.store.rotateSecret = async (endpointId) => {
+      throw new WebhookSecretRestoreFailedError(endpointId, new Error('audit sink exploded'));
+    };
+    const res = await post(`${h.baseUrl}/webhooks/endpoints/${ep.endpoint.endpointId}/rotate-secret`, {});
+    assert.equal(res.status, 500);
+    const body = (await res.json()) as { code: string; message: string };
+    assert.equal(body.code, 'conductor.webhook_rotate_restore_failed');
+    assert.match(body.message, /rotate again/);
+  });
+
+  it('a successful delete removes the secrets after the commit', async () => {
+    const h = await makeHarness();
+    const ep = (await (await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' })).json()) as {
+      endpoint: ConductorWebhookEndpoint;
+    };
+    assert.equal((await del(`${h.baseUrl}/webhooks/endpoints/${ep.endpoint.endpointId}`)).status, 204);
+    assert.equal(h.secretAtAudit.at(-1), true, 'the secret is still there while the step is open');
+    assert.equal(h.endpoints.secrets.has(ep.endpoint.endpointId), false);
   });
 
   // Rotation grace: the old secret used to 401 on the sender's very next request.

@@ -8,6 +8,7 @@ import {
   type DirectMessagePolicyView,
   type DirectMessagesDeclaration,
 } from '../channels/adminDirectSend/policy.js';
+import type { Transaction } from '../platform/transaction.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 
 /**
@@ -143,14 +144,15 @@ export async function writeDirectMessages(
   id: string,
   request: DirectMessagesRequest,
   actor: string,
+  tx?: Transaction,
 ): Promise<void> {
   const store = deps.directMessageGrantStore;
   if (!store) return;
   if (request === null) {
-    await store.revoke(id);
+    await store.revoke(id, tx);
     return;
   }
-  await store.put(id, request, actor);
+  await store.put(id, request, actor, tx);
 }
 
 export async function directMessagesViewOf(deps: DirectMessageGrantDeps, id: string): Promise<DirectMessagesGrantView> {
@@ -182,8 +184,9 @@ export async function directMessagesViewOf(deps: DirectMessageGrantDeps, id: str
 export async function directMessagesSnapshotOf(
   deps: DirectMessageGrantDeps,
   id: string,
+  tx?: Transaction,
 ): Promise<DirectMessagePolicyView | 'unreadable' | undefined> {
-  const grant = await deps.directMessageGrantStore?.get(id);
+  const grant = await deps.directMessageGrantStore?.get(id, tx);
   if (!grant) return undefined;
   return grant.policy ? policyView(grant.policy) : 'unreadable';
 }

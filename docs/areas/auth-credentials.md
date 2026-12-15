@@ -81,7 +81,9 @@ Tested by: none for the no-break-glass and vendor-header risks
 <a id="aut-17"></a>**AUT-17** — The broker reaches agents only as kernel capability `credentialBroker@1` with tools
 `credential_request` and `credential_ask`, never as a global tool, offered only to an agent holding at least one
 administrator grant of named credentials (`agent_credential_grants`, PK `(agent_id, credential_id)`, no wildcard),
-re-read on every call. Grant and revoke are audited `agent.credential_grant_change`; every broker decision
+re-read on every call. Grant and revoke are audited `agent.credential_grant_change`, the grant row and its audit row
+in one transaction (ADR 0482; a failed audit write answers 500, changes nothing, and the offer snapshot is refreshed
+only after a commit); every broker decision
 `credential.broker_use` (decision, principal, host, method, pathname, the compared agent id and the grant; never a
 query string, body or secret). The agent's reach lists its granted credentials and hosts. Every call runs as
 `user:<idaria_user_id>` of the account the turn speaks for: on a web account turn the session account; on a channel
@@ -94,7 +96,7 @@ or agent in the tool input (`principal`, `user`, `userId`, `user_id`, `requester
 Tested by: `test/credentialBrokerTools.test.ts` › is offered only to an agent holding a credential grant · refuses a credential not granted to this agent and names only the granted ones · carry the decision, never a query string or the secret · refuses a principal named in the input · refuses a turn that speaks for no account, before anything is looked up · refuses without an account and with an invalid validity · is the session account on a web turn · is the linked account on a channel turn and nothing for an unlinked one · is nothing for a channel identity linked to a disabled account · is the linked account on a minted channel identity too · is nothing for an HTTP turn without the session origin · refuses outside an agent turn
 Tested by: `test/credentialBrokerPersonal.test.ts` › stops when the credential is revoked or the administrator detaches it from the agent · the agent comes from the turn: an input field cannot name another
 Tested by: `test/agentCredentialGrants.pg.test.ts` › puts a grant once, lists it, and removes it
-Tested by: `test/credentialBrokerSurfaces.test.ts` › grant, list and revoke a named credential, audited · registers both tools as write tools, lists granted hosts and posts a decision once
+Tested by: `test/credentialBrokerSurfaces.test.ts` › grant, list and revoke a named credential, audited · a failed audit write answers 500, keeps the grants as they were and skips the refresh · registers both tools as write tools, lists granted hosts and posts a decision once
 
 <a id="aut-18"></a>**AUT-18** — Gates: the administrator's agent grant decides which credentials the agent may name (an
 ungranted or unknown name gets the same `not_granted`); the account's own grant, checked by the broker, decides the

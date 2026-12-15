@@ -17,6 +17,8 @@ import { createHash } from 'node:crypto';
 
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 import type { Trigger, TriggerTarget } from './types.js';
 
 export interface RecipientGrant {
@@ -132,8 +134,8 @@ export class RecipientGrantStore {
   }
 
   /** Grant (or re-grant with a new reference and label). */
-  async grant(input: NewRecipientGrant): Promise<RecipientGrant> {
-    const { rows } = await this.pool.query<GrantRow>(
+  async grant(input: NewRecipientGrant, tx?: Transaction): Promise<RecipientGrant> {
+    const { rows } = await (tx?.db ?? this.pool).query<GrantRow>(
       `INSERT INTO agent_recipient_grants (agent_id, channel, chat_id, delivery_ref, label, granted_by)
        VALUES ($1, $2, $3, $4::jsonb, $5, $6)
        ON CONFLICT (agent_id, channel, chat_id) DO UPDATE SET
@@ -145,8 +147,8 @@ export class RecipientGrantStore {
     return toGrant(rows[0] as GrantRow);
   }
 
-  async revoke(id: string): Promise<RecipientGrant | undefined> {
-    const { rows } = await this.pool.query<GrantRow>(`DELETE FROM agent_recipient_grants WHERE id = $1 RETURNING ${COLUMNS}`, [id]);
+  async revoke(id: string, tx?: Transaction): Promise<RecipientGrant | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<GrantRow>(`DELETE FROM agent_recipient_grants WHERE id = $1 RETURNING ${COLUMNS}`, [id]);
     return rows[0] ? toGrant(rows[0]) : undefined;
   }
 

@@ -86,6 +86,7 @@ async function makeHarness(input: HarnessInput = {}): Promise<Harness> {
       return undefined;
     },
     removeChannelBinding: async () => undefined,
+    resolveBinding: async () => undefined,
   };
 
   const store = (

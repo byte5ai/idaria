@@ -7,7 +7,7 @@ import express from 'express';
 import type { Express, NextFunction, Request, Response } from 'express';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
-import { MAX_TLS_TRUST_ENTRIES } from '../src/platform/pluginTlsTrust.js';
+import { MAX_TLS_TRUST_ENTRIES, holdTlsTrust, readStoredTlsTrust, tlsTrustInEffect } from '../src/platform/pluginTlsTrust.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -15,6 +15,7 @@ import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { readGrantSnapshot, type GrantsView } from '../src/routes/runtimeGrants.js';
 import { createRuntimeRouter } from '../src/routes/runtime.js';
+import { restoreTlsTrust } from '../src/routes/runtimeGrantsTlsTrust.js';
 import {
   createTestCa,
   skipWithoutOpenssl,
@@ -24,6 +25,7 @@ import {
 } from './_helpers/tlsFixtures.js';
 import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 /**
  * ADR-0395 — the administrator sets TLS trust for one host of one plugin through
@@ -67,6 +69,11 @@ interface Harness {
   auditRows: AuditEntryInput[];
   logLines: string[];
   reactivations: number;
+  /** Hosts whose trust the last activation built the HTTP client with. */
+  liveTrust: string[];
+  /** With `liveAccessor`: the plugin context the last activation built, whose
+   *  `http` holds the trust it read then. */
+  liveContext?: ReturnType<typeof createPluginContext>;
   /** #1860 — set to make the re-activation wait for the next restart. */
   restartPending: boolean;
   close(): Promise<void>;
@@ -75,6 +82,12 @@ interface Harness {
 async function makeHarness(opts: {
   network?: Record<string, unknown>;
   config?: Record<string, unknown>;
+  /** ADR 0482 — the audit write rejects, so the consent step rolls back. */
+  failAudit?: boolean;
+  /** Runs inside the consent step, before the audit write is answered. */
+  duringAudit?: (h: Harness) => Promise<void>;
+  /** Every activation builds a real plugin context (`liveContext`). */
+  liveAccessor?: boolean;
 } = {}): Promise<Harness> {
   const registry = new InMemoryInstalledRegistry();
   await registry.register({
@@ -85,7 +98,7 @@ async function makeHarness(opts: {
     config: opts.config ?? {},
   });
   const catalog = catalogOf(opts.network ?? { outbound: ['erp.internal.example', 'localhost'] });
-  const harness: Partial<Harness> = { reactivations: 0, auditRows: [], logLines: [], restartPending: false };
+  const harness: Partial<Harness> = { reactivations: 0, liveTrust: [], auditRows: [], logLines: [], restartPending: false };
 
   const app: Express = express();
   app.use(express.json({ limit: '1mb' }));
@@ -107,14 +120,20 @@ async function makeHarness(opts: {
       catalog,
       reactivate: async () => {
         harness.reactivations = (harness.reactivations ?? 0) + 1;
+        // What an activation does: it reads the trust in effect once and
+        // keeps it for the HTTP client of the running plugin.
+        harness.liveTrust = tlsTrustInEffect(registry, PLUGIN).map((t) => t.host);
+        if (opts.liveAccessor) harness.liveContext = contextFor(harness as Harness);
       },
       restartPending: () => harness.restartPending === true,
       audit: {
-        record: (entry: AuditEntryInput) => {
+        record: async (entry: AuditEntryInput) => {
+          await opts.duringAudit?.(harness as Harness);
+          if (opts.failAudit) throw new Error('admin_audit is unwritable');
           harness.auditRows?.push(entry);
-          return Promise.resolve();
         },
       },
+      transaction: inMemoryTransaction(),
       // `log` is read by the grants routes; RuntimeDeps does not name it.
       ...{ log: (m: string) => harness.logLines?.push(m) },
     }),
@@ -237,6 +256,149 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
       });
       assert.ok(h.logLines.some((l) => l.includes('set TLS trust for ["erp.internal.example"]')));
       assert.equal(JSON.stringify(h.auditRows).includes('BEGIN CERTIFICATE'), false);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry', async () => {
+    const h = await makeHarness({ failAudit: true });
+    try {
+      const res = await putGrants(h, { tls_trust: [{ host: 'erp.internal.example', ca_pem: ca.caPem }] });
+      assert.equal(res.status, 500);
+      assert.equal(h.registry.get(PLUGIN)!.http_tls_trust, undefined, 'no trust without its audit row');
+      assert.equal(h.reactivations, 0, 'the running plugin never had the trust, so it is left alone');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('an activation during an open consent change does not get the uncommitted trust', async () => {
+    const h = await makeHarness({
+      network: { outbound: ['erp.internal.example'], web_scanner: true },
+      failAudit: true,
+      // An audit-mode change lands between the trust write and the audit
+      // write that fails.
+      duringAudit: async (running) => {
+        assert.equal(readStoredTlsTrust(running.registry.get(PLUGIN)).length, 1, 'the registry holds the pending trust');
+        const res = await fetch(`${running.baseUrl}/api/v1/admin/runtime/installed/${encodeURIComponent(PLUGIN)}/audit-mode`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode: 'allowlist' }),
+        });
+        assert.equal(res.status, 200);
+        assert.equal(running.reactivations, 1);
+        assert.deepEqual(running.liveTrust, [], 'the activation in between did not see the pending trust');
+      },
+    });
+    try {
+      const res = await putGrants(h, { tls_trust: [{ host: 'erp.internal.example', ca_pem: ca.caPem }] });
+      assert.equal(res.status, 500);
+      assert.equal(h.registry.get(PLUGIN)!.http_tls_trust, undefined);
+      assert.deepEqual(h.liveTrust, []);
+      assert.equal(h.registry.get(PLUGIN)!.config['audit_mode'], 'allowlist', 'the mode change itself stands');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('an HTTP client built during an open consent change trusts only the CA on record', async () => {
+    const otherServer = await startHttpsServer(secondCa.issue(['localhost']));
+    const underPendingCa = `https://localhost:${String(server.port)}/`;
+    const underRecordedCa = `https://localhost:${String(otherServer.port)}/`;
+    const opts: Parameters<typeof makeHarness>[0] = {
+      network: { outbound: ['localhost'], web_scanner: true },
+      liveAccessor: true,
+    };
+    const h = await makeHarness(opts);
+    try {
+      assert.equal((await putGrants(h, { tls_trust: [{ host: 'localhost', ca_pem: secondCa.caPem }] })).status, 200);
+      assert.equal((await h.liveContext!.http!.fetch(underRecordedCa)).status, 200);
+
+      // An audit-mode change lands between the trust write and the audit
+      // write: the client it builds must not hold the pending CA.
+      let windows = 0;
+      opts.duringAudit = async (running) => {
+        windows += 1;
+        const res = await fetch(`${running.baseUrl}/api/v1/admin/runtime/installed/${encodeURIComponent(PLUGIN)}/audit-mode`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode: 'allowlist' }),
+        });
+        assert.equal(res.status, 200);
+        const between = running.liveContext!.http!;
+        await assert.rejects(() => between.fetch(underPendingCa), 'the pending CA is not trusted before its consent committed');
+        assert.equal((await between.fetch(underRecordedCa)).status, 200, 'the CA on record still is');
+      };
+
+      opts.failAudit = true;
+      assert.equal((await putGrants(h, { tls_trust: [{ host: 'localhost', ca_pem: ca.caPem }] })).status, 500);
+      const afterFailure = h.liveContext!.http!;
+      await assert.rejects(() => afterFailure.fetch(underPendingCa), 'the refused CA is not trusted');
+      assert.equal((await afterFailure.fetch(underRecordedCa)).status, 200);
+
+      opts.failAudit = false;
+      assert.equal((await putGrants(h, { tls_trust: [{ host: 'localhost', ca_pem: ca.caPem }] })).status, 200);
+      assert.equal(windows, 2, 'both changes had an activation inside their window');
+      const committed = h.liveContext!.http!;
+      assert.equal((await committed.fetch(underPendingCa)).status, 200, 'the committed CA is trusted after the re-activation');
+      await assert.rejects(() => committed.fetch(underRecordedCa), 'the replaced CA is not');
+    } finally {
+      await h.close();
+      await otherServer.close();
+    }
+  });
+
+  it('held trust is the registry\'s own, ends with its release, and does not pass to a plugin installed again', async () => {
+    const h = await makeHarness();
+    try {
+      const first = h.registry.get(PLUGIN)!;
+      const entry = { host: 'erp.internal.example', ca_pem: ca.caPem, granted_by: ADMIN, granted_at: first.installed_at };
+      const release = holdTlsTrust(h.registry, PLUGIN);
+      await h.registry.register({ ...first, http_tls_trust: [entry] });
+      assert.deepEqual(tlsTrustInEffect(h.registry, PLUGIN), []);
+      release();
+      assert.deepEqual(tlsTrustInEffect(h.registry, PLUGIN).map((t) => t.host), ['erp.internal.example']);
+
+      holdTlsTrust(h.registry, PLUGIN);
+      const { http_tls_trust: _earlier, ...rest } = first;
+      await h.registry.register({ ...rest, installed_at: '2031-01-01T00:00:00.000Z' });
+      assert.deepEqual(tlsTrustInEffect(h.registry, PLUGIN), [], 'another installation reads its own entry');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('takes the trust back out when the registry file cannot be written', async () => {
+    const h = await makeHarness();
+    try {
+      const register = h.registry.register.bind(h.registry);
+      let failing = true;
+      // As the file registry does: the entry is in memory before the persist that fails.
+      h.registry.register = async (entry) => {
+        await register(entry);
+        if (failing) {
+          failing = false;
+          throw new Error('registry file not writable');
+        }
+      };
+      const res = await putGrants(h, { tls_trust: [{ host: 'erp.internal.example', ca_pem: ca.caPem }] });
+      assert.equal(res.status, 500);
+      assert.equal(h.registry.get(PLUGIN)!.http_tls_trust, undefined, 'no trust without its audit row');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('a failed change does not put its earlier trust onto a plugin that was installed again meanwhile', async () => {
+    const h = await makeHarness();
+    try {
+      const first = h.registry.get(PLUGIN)!;
+      const earlierTrust = [{ host: 'erp.internal.example', ca_pem: ca.caPem, granted_by: 'a@example.org', granted_at: first.installed_at }];
+      const { http_tls_trust: _none, ...rest } = first;
+      await h.registry.register({ ...rest, installed_at: '2031-01-01T00:00:00.000Z' });
+      await restoreTlsTrust({ installedRegistry: h.registry }, PLUGIN, { ...first, http_tls_trust: earlierTrust });
+      assert.equal(h.registry.get(PLUGIN)!.http_tls_trust, undefined);
     } finally {
       await h.close();
     }

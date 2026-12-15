@@ -197,12 +197,28 @@ export function renderSnapshotsAdminUi(profileId: string): string {
   const PROFILE_ID = ${JSON.stringify(profileId)};
   const BASE = '../../../profiles/' + encodeURIComponent(PROFILE_ID);
   const $ = (id) => document.getElementById(id);
-  const toast = (msg, error = false) => {
+  let toastTimer;
+  const toast = (msg, error = false, ms = 2400) => {
     const t = $('toast');
     t.textContent = msg;
     t.className = 'toast show' + (error ? ' error' : '');
-    setTimeout(() => { t.className = 'toast'; }, 2400);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'toast'; }, ms);
   };
+  // A rollback restores the live files in one step and the Builder draft in
+  // a second write to another store; the answer flags a draft that was not
+  // written, and that is a warning, not a success.
+  function rollbackNotice(result) {
+    const restored = (result.diverged_assets?.length || 0) + ' asset(s) restored';
+    if (result.draft_restore_failed === true) {
+      return {
+        warning: true,
+        text: 'Partly rolled back · live files: ' + restored +
+          ' · the Builder draft was not restored and still has its old source; roll back again to restore it',
+      };
+    }
+    return { warning: false, text: 'Rolled back · ' + restored };
+  }
   const fmtDate = (iso) => {
     if (!iso) return '—';
     const d = new Date(iso);
@@ -312,7 +328,8 @@ export function renderSnapshotsAdminUi(profileId: string): string {
       btn.disabled = true;
       try {
         const result = await api('/rollback/' + snapshotId, { method: 'POST', body: '{}' });
-        toast('Rolled back · ' + (result.diverged_assets?.length || 0) + ' asset(s) restored');
+        const notice = rollbackNotice(result);
+        toast(notice.text, notice.warning, notice.warning ? 12000 : undefined);
         closeModal('rollback-modal');
         await loadList();
       } catch (err) {

@@ -1,6 +1,8 @@
 import type { Request } from 'express';
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 import { lastSessionOf } from './requestIdentity.js';
 
 /**
@@ -26,6 +28,9 @@ export type AuditAction =
   | 'profile_snapshot.create'
   | 'profile_snapshot.mark_deploy_ready'
   | 'profile_snapshot.rollback'
+  // A profile bundle replaced a profile's agent.md and knowledge files, or
+  // created a Builder draft from them. `after` holds hashes and file names.
+  | 'profile.bundle_import'
   // #759 — Conductor group-member (baton) changes: who may approve is a
   // security decision and belongs in the trail (any administrator can assign
   // themselves — the single-role system has no finer permission today).
@@ -473,6 +478,23 @@ export async function recordAdminAudit(
   }
 }
 
+/**
+ * Record an administrator mutation inside its step's transaction (ADR 0482,
+ * AUT-114): the row commits with the change, and a failed write rolls the
+ * whole step back. For a change stored in Postgres use this, not
+ * `recordAdminAudit`, which swallows the failure and is only for changes
+ * outside Postgres.
+ */
+export async function recordAdminAuditInStep(
+  audit: Pick<AdminAuditLog, 'record'> | undefined,
+  req: Request,
+  entry: Omit<AuditEntryInput, 'actor'>,
+  tx: Transaction,
+): Promise<void> {
+  if (!audit) return;
+  await audit.record({ ...entry, actor: auditActorFromRequest(req) }, tx);
+}
+
 export interface AuditEntry {
   id: string;
   actorId: string | null;
@@ -522,9 +544,13 @@ export function auditInsertStatement(entry: AuditEntryInput): {
 export class AdminAuditLog {
   constructor(private readonly pool: Pool) {}
 
-  async record(entry: AuditEntryInput): Promise<void> {
+  /**
+   * Write one row. Handed the step's `tx`, the row commits or rolls back with
+   * the change it records (ADR 0482); without it, the row is its own statement.
+   */
+  async record(entry: AuditEntryInput, tx?: Transaction): Promise<void> {
     const { text, values } = auditInsertStatement(entry);
-    await this.pool.query(text, values);
+    await (tx?.db ?? this.pool).query(text, values);
   }
 
   /**

@@ -20,7 +20,8 @@
  * plugin's own sandbox, #2522). A ref that is not a Docker container name is refused
  * before it reaches the CLI. A container Docker no longer knows counts as
  * removed; any other failure keeps the registry row so the next sweep
- * retries it (the reaper's own rule).
+ * retries it (the reaper's own rule). A single teardown takes its row out
+ * with the audit row first and puts it back when the removal fails.
  */
 
 import { Router, type Request, type Response } from 'express';
@@ -34,13 +35,24 @@ import {
   type SandboxRegistryEntry,
 } from '@idaria/sandbox';
 
-import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import {
+  recordAdminAudit,
+  recordAdminAuditInStep,
+  type AdminAuditLog,
+  type AuditEntryInput,
+} from '../auth/adminAuditLog.js';
+import { CommitOutcomeUnknownError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
+import { runStep } from '../platform/optionalTransaction.js';
 
 export interface AdminSandboxesRouteDeps {
   /** Absent without a graph pool — every route then answers 503. */
   readonly registry?: SandboxRegistry;
   readonly execDocker?: DockerExec;
   readonly adminAudit?: Pick<AdminAuditLog, 'record'>;
+  /** ADR 0482 — a teardown's registry delete and its audit row commit
+   *  together, before the container is removed. Absent: written one after
+   *  the other, the audit row best effort. */
+  readonly transaction?: RunInTransaction;
   readonly now?: () => Date;
 }
 
@@ -98,6 +110,39 @@ export function createAdminSandboxesRouter(deps: AdminSandboxesRouteDeps): Route
   const execDocker = deps.execDocker ?? execDockerViaSpawn;
 
   const teardown = (sandboxRef: string): Promise<void> => removeSandboxContainer(sandboxRef, execDocker);
+
+  /**
+   * The container outlived its teardown: put its row back, with a row saying
+   * so, so the admin view and the next sweep still find it. When that step
+   * fails the row alone is written; a container without a row is registered
+   * again by the scope's next provision, which finds it by its name.
+   */
+  async function reRegister(
+    registry: SandboxRegistry,
+    entry: SandboxRegistryEntry,
+    recordFailure: (tx: Transaction | undefined) => Promise<void>,
+  ): Promise<void> {
+    const row = {
+      scopeKey: entry.scopeKey,
+      backend: entry.backend,
+      sandboxRef: entry.sandboxRef,
+      profile: entry.profile,
+      ...(entry.roLayerHash !== undefined ? { roLayerHash: entry.roLayerHash } : {}),
+      now: entry.lastUsedAt,
+      createdAt: entry.createdAt,
+    };
+    try {
+      await runStep(deps.transaction, async (tx) => {
+        await registry.upsert(row, tx);
+        await recordFailure(tx);
+      });
+    } catch (err) {
+      console.error('[admin-sandboxes] could not record the failed teardown:', err);
+      await registry.upsert(row).catch((upsertErr: unknown) => {
+        console.error(`[admin-sandboxes] sandbox ${entry.sandboxRef} is running without a registry row:`, upsertErr);
+      });
+    }
+  }
 
   function requireRegistry(res: Response): SandboxRegistry | null {
     if (deps.registry) return deps.registry;
@@ -175,22 +220,43 @@ export function createAdminSandboxesRouter(deps: AdminSandboxesRouteDeps): Route
         res.status(404).json({ code: 'sandbox_admin.not_found', message: 'no sandbox for that scope' });
         return;
       }
+      // ADR 0482 — the registry row and its audit row commit together, before
+      // the container goes: a step that fails has removed nothing, so no row
+      // is ever left pointing at a container this request removed, and a
+      // repeated teardown can only meet the sandbox it was asked about.
+      const target = `sandbox:${scopeKey}`;
+      const record = (audit: Omit<AuditEntryInput, 'actor'>, tx: Transaction | undefined): Promise<void> =>
+        tx ? recordAdminAuditInStep(deps.adminAudit, req, audit, tx) : recordAdminAudit(deps.adminAudit, req, audit);
+      try {
+        await runStep(deps.transaction, async (tx) => {
+          await registry.delete(scopeKey, tx);
+          await record(
+            {
+              action: 'sandbox.teardown',
+              target,
+              before: { backend: entry.backend, persistent: entry.profile.persistent === true },
+            },
+            tx,
+          );
+        });
+      } catch (err) {
+        // Only a row that is gone proves the step committed; a row still
+        // there, or one that cannot be read, leaves the container alone.
+        if (!(err instanceof CommitOutcomeUnknownError) || (await registry.get(scopeKey))) throw err;
+      }
       try {
         await teardown(entry.sandboxRef);
       } catch (err) {
         console.error('[admin-sandboxes] teardown failed:', err);
+        await reRegister(registry, entry, (tx) =>
+          record({ action: 'sandbox.teardown', target, after: { removed: false } }, tx),
+        );
         res.status(502).json({
           code: 'sandbox_admin.teardown_failed',
           message: 'the container could not be removed; the sandbox stays registered',
         });
         return;
       }
-      await registry.delete(scopeKey);
-      await recordAdminAudit(deps.adminAudit, req, {
-        action: 'sandbox.teardown',
-        target: `sandbox:${scopeKey}`,
-        before: { backend: entry.backend, persistent: entry.profile.persistent === true },
-      });
       res.json({ ok: true });
     } catch (err) {
       console.error('[admin-sandboxes] teardown failed:', err);
