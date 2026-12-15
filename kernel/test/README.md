@@ -126,8 +126,8 @@ Completeness guards (step 4) catch what the sweeps cannot see coming:
   take no viewer a lint error outside an allowlist with a reason per file;
   `viewerlessGraphReads.test.ts` checks the rule fires and no entry is stale.
 - `memoryDefaults.test.ts` pins the defaults that decide who reads what on an
-  unconfigured deployment. Change one only together with the CHANGELOG and the
-  oracle.
+  unconfigured deployment. Change one only together with an upgrade note in
+  `docs/upgrading.md` and the oracle.
 - `aclAfterMigrations.pg.test.ts` writes the world into a schema migrated to
   an older graph migration (`BASE`), applies the rest as a boot does, and runs
   the ACL contract against `migrated()`, the world as the migrations are

@@ -31,6 +31,8 @@ How is a release's number decided, where are its notes, and when is it offered t
 - **H — Publish without the latest flag; the flag follows desktop installers built on request:** in
   force until 2026-12-11; lost because the desktop app was dropped
   ([ADR-0481](0481-idaria-ships-as-a-server-only.md)), so no update feed depends on the flag.
+- **I — Changelog fragments folded into a file (ADR-0380):** until 2026-12-15; lost because no
+  release note used them.
 
 ## Decision
 
@@ -56,7 +58,7 @@ The SDK packages go to npm from the same workflow
   no published notes until someone acts on the red run.
 - 🔴 **Bad (accepted residual):** More than 30 releases between two update checks could hide a
   higher version.
-- 🔴 **Bad (accepted residual):** The changelog file lags until someone folds the fragments in.
+- 🔴 **Bad (accepted residual):** Release notes are only as good as pull request titles.
 
 ## Rules
 
@@ -70,3 +72,4 @@ The rules that implement this decision: [CIP-11](../areas/ci-process.md#cip-11),
 - 2026-12-09, #2749: a code owner starts each release by hand (ADR-0453).
 - 2026-12-11, #2982: the desktop app was dropped (ADR-0481); the latest flag now goes to the highest
   published release, best effort, and the desktop residuals went with the app.
+- 2026-12-15: fragments dropped (option I).

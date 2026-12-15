@@ -93,7 +93,6 @@ const OLD_PATH = /(^|[^A-Za-z0-9_-])middleware\//;
 /** Tracked files outside the word scan that must not name a path under the old folder. */
 const PATH_HISTORY: Readonly<Record<string, string>> = {
   'docs/CHANGELOG.md': 'history',
-  'docs/changelog.d/': 'changelog fragments are written once; the one of this move names the old folder',
   'docs/adr/': 'earlier decision records keep their text and file names; 0479 names the old folder',
   'docs/areas/deployment.md': 'DEP-16 names the old folder and the path that is no longer read',
   'docs/upgrading.md': 'upgrade notes of released versions, and the entry of this move',

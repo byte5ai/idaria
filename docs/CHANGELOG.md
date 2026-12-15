@@ -1,52 +1,138 @@
 # Changelog
 
-All notable changes to idaria are documented in this file.
+**Frozen on 2026-12-15. Do not add entries.**
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+GitHub Releases are idaria's changelog: each release's notes are generated from
+the Conventional Commit subjects since the previous tag
+([CIP-11](areas/ci-process.md#cip-11)). What an operator must do when
+updating is in [`upgrading.md`](upgrading.md).
 
-The canonical, always-current changelog per version is each release's GitHub
-Release notes — generated automatically by `.github/workflows/auto-release.yml`
-from Conventional Commit messages, no release ships without one.
-
-**Do not write entries into this file.** A pull request records its entry as a
-fragment of its own, `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` (see
-[`changelog.d/README.md`](changelog.d/README.md) and ADR-0380). Two pull
-requests that both added a section under `[Unreleased]` always conflicted; two
-new files never do. The `changelog fragment` check in CI fails a pull request
-that edits this file without folding.
-
-This file is refreshed **by hand**, in a pull request labelled `changelog-fold`:
-
-```
-node .github/scripts/generate-changelog.mjs fold
-```
-
-`fold` first runs `backfill` (a generated section for every tag not yet listed
-here), then moves each fragment, verbatim, to the top of the section of the
-release that shipped it and deletes the fragment. Fragments no release contains
-yet go under `[Unreleased]`.
-
-Nothing refreshes it automatically, and that is deliberate rather than an
-oversight — `main` requires a pull request and this org forbids GitHub Actions
-from opening one, so the alternatives were a standing PAT-backed bot identity
-or a PR per release to merge manually. Both were judged worse than a mirror
-that drifts. See the reasoning in `.github/workflows/auto-release.yml`.
-
-**So this file can be behind.** For what happened recently, read the newest
-files in `docs/changelog.d/` first. To check the version sections, compare the
-newest `## [x.y.z]` heading below against `git tag --sort=-v:refname | head -1`;
-if they differ, the GitHub Releases are authoritative.
-
-The hand-written entries from 2026-07-06 to 2026-12-03 (v0.143.0 to v0.257.0)
-sat under `[Unreleased]` because the mirror was not refreshed in that span.
-They are kept verbatim in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`
-as of commit 77df970a6;
+This file keeps the history up to the freeze. The hand-written entries from
+2026-07-06 to 2026-12-03 (v0.143.0 to v0.257.0) are in git history, in
+`docs/changelog-journal-2026-07-06-to-2026-12-03.md` as of commit 77df970a6;
 the version sections for those releases are generated from the commit subjects.
 
 ---
 
-## [Unreleased]
+## [Unreleased] — after v0.316.1, as of the freeze
+
+### Removed — feature specs, spec-kit scaffolding and dead root files (2026-12-15)
+
+The folder `specs/` (ten feature specs), the spec-kit scaffolding `.specify/` with its constitution, and the template
+`script/setup` are gone. The rules had already moved into the area specs (ADR 0451); the feature specs had gone stale,
+mixed normative text with handoff notes, and the constitution had drifted while still binding as written. ADR 0157 now
+records worktrees, squash-merged pull requests and rules in the area specs, with the spec-driven workflow moved to its
+considered options; CIP-7 and DOC-23 change with it, and the glossary is the only source of its definitions. Their last
+version is at commit `368dcb24`; a path `specs/…` in a code comment, an applied migration or a changelog names the file
+there. The one feature-spec file a test reads, the plugin UI vocabulary, moved to `docs/plugin-ui-vocabulary.md`. The
+hook is activated with `git config core.hooksPath .hooks`. Also removed: the empty root `package-lock.json` (a stub
+named `odoo-bot` with no `package.json`), `scripts/upload-skill.sh` (it packed a `skills/` folder that no longer
+exists) and `scripts/landing-metrics.mjs` (measured the merge queue that ADR 0437 switched off).
+
+### Upgrade guide keeps the next release and the last two released versions
+
+`docs/upgrading.md` drops the notes for versions before v0.210.0 (about 9,500 words); git history and the GitHub Releases keep them. The fact check's `shadow`-to-`enforce` calibration query, which those notes held, now has its own section, with the current table `fact_check_verdicts` and log prefix `[fact-check/service]`.
+
+### AGENTS.md and the docs index are short, with a word budget
+
+`AGENTS.md` drops from 3,600 to about 900 words: its sections on moderators, channel-triggered workflows, tool
+callers and execution scopes restated ADRs 0023 to 0032, which `REDIRECTS.md` lists as removed and whose rules live in
+the area specs. `docs/README.md` becomes a short map. New rule DOC-32 caps every file directly under `docs/` at 4,000
+words and `AGENTS.md` at 1,500, enforced by `adrIndexGuard.test.ts`, with `CHANGELOG.md`, `upgrading.md`,
+`terminology.md` and two public guides exempt.
+
+### `docs/security-architecture.md` is now a section index
+
+The security document (101k words) is replaced by a table that maps each old section number, such as `§10m`, to the
+area-spec rules that now hold it, so the citations in code comments, tests and upgrade notes still resolve. Its
+binding statements moved into the area specs in the rule-move PRs of the docs cleanup. `docsClaimsGuard.test.ts` now
+reads the area specs instead of the security document; PRV-7, PRV-60, AUT-8 and TRN-46 name the identifiers it checks.
+DOC-11 and DOC-23 say what the file still is.
+
+### Turn-pipeline rules moved from the handoff and the security doc into the area specs
+
+The binding statements of the turn sections of `docs/kernel-agent-handoff.md` and of `docs/security-architecture.md` §5-2, §7c and §10t that the turn-pipeline spec did not yet hold are now rules TRN-45 to TRN-72: fact-check configuration, trigger, extraction, badges, binding, telemetry, withholding and evidence (new part `docs/areas/turn-pipeline-fact-check.md`, TRN-45 to TRN-55), the fact-check stream contract, silent turns, side-channel data and the fast lane's decision model, direct plans, MCP reads and data-plan check (TRN-56 to TRN-62), the replay ledger, commit-on-delivery, turn-start overlap, boundary precedence and answer verbosity (TRN-63 to TRN-67), and degraded-turn callers, the CLI contract, the routines producer, the execution admin route and the run-trace counters (TRN-68 to TRN-72).
+
+### Privacy rules moved from the handoff into the area specs
+
+The binding privacy statements of `docs/kernel-agent-handoff.md` and `docs/security-architecture.md` (§5-1, §6a–6f, §7b, §10zd, §10zi) that no spec held yet are now rules PRV-38 to PRV-68 in the privacy specs, with the new part `docs/areas/privacy-classification.md` for the field classification routes and auto-approval (PRV-50 to PRV-57).
+
+### Plugin runtime rules moved from the handoff into the area specs
+
+The binding statements of the plugin-runtime sections of `docs/kernel-agent-handoff.md` and `docs/security-architecture.md` (§3b, §5, §5a, §5b, §5b-1, §5b-1a, §5c, §10u, §10zj) that no spec held yet are now rules: PLG-180 to PLG-192, PLG-194 and PLG-195 (reserved tool names, the consent revision, `piiFields`, `agentEnvelope@1`, `agentDirectory@1`, admin jobs and model passthrough, kept object-key prefixes, channel-turn attestation, purge SQL hygiene, and in the new part `plugin-platform-runtime.md` plugin navigation, public-path claims, agent templates, `ctx.http` redirects, per-agent plugin tool grants, the provider key mirror), BLD-31 to BLD-38 (sandbox limit failures, publish ownership, Builder access scopes, public paths, legacy drafts, preview draft agents, one turn per draft and stop, draft deletion) and TLS-13 to TLS-15 (tools offered per turn, calendar tools, no cached formula values). BLD-29 and PLG-97 now state the Builder's `compat.core` floor `>=2.0 <3.0`.
+
+### Plugin install and sandbox rules move from the handoff into the area specs
+
+The binding statements of the handoff's plugin sections and §4/§10s of the security architecture that no spec held yet are now rules: PLG-137 to PLG-146, PLG-148, PLG-149 and PLG-152 to PLG-154 in the new part `plugin-platform-install.md` (readiness and connection checks, versions, the store, grants to agents), PLG-155, PLG-160, PLG-161, PLG-163 and PLG-164 in `plugin-platform-access.md` (egress guard, routines integration, reserved caller ids, `invoke('memory')`, tool results), PLG-166 to PLG-168 in `plugin-platform-io.md` and PLG-170 in `plugin-platform-data.md`. No behaviour change.
+
+### Ops rules from the handoff and the security architecture moved into the area specs
+
+The binding MCP, deployment and CI statements of `docs/kernel-agent-handoff.md` and `docs/security-architecture.md` §4a, §10f and §10p that no area spec held yet are now rules: MCP-51 to MCP-62 (route input, outbound refusals, discovery and re-scan, model tool names, tool-list cache, timeout variables, input-card scrub, knowledge-graph ingestion, OAuth callback page, plugin grant route, public `serverInfo`, stdio argv), DEP-19 to DEP-22 in the new part `docs/areas/deployment-ops.md` (Postgres wait at boot, `checks.database`, the release lookup, the self-update control network) and CIP-15 and CIP-16 (audit leg steps, test switches).
+
+### Models rules moved from the handoff and the security doc into the area specs
+
+The binding statements of the handoff's subscription-CLI, provider-assignment, embedding-reactivation, usage-ledger and model-gateway sections and of security-architecture §3a and §10a now stand as rules MOD-32 to MOD-61 in `docs/areas/models.md`, `docs/areas/models-gateway.md` and the new part `docs/areas/models-subscription.md`.
+
+### Memory rules moved from the handoff and security docs into the area specs
+
+The memory rules still binding in `docs/kernel-agent-handoff.md` and `docs/security-architecture.md` (§6, §8a-1, §8b,
+§10j, §10q) now stand in the memory specs as MEM-43 to MEM-60: dataset routes, import and ids (MEM-43–45), graph tool
+views and `members` ownership (MEM-46, MEM-47), exact entity lookup, memory paging, auto-merge and the graph backfill
+(MEM-48–51), scope grammar, model-facing paths, promotion and the context browser (MEM-52–55), purge selection and answer
+(MEM-56, MEM-57), the filesystem object store (MEM-58), database notifications (MEM-59) and SCRAM-only connections
+(MEM-60).
+
+### Conductor rules moved from the handoff and the security doc into the area specs
+
+The binding Conductor statements of `docs/kernel-agent-handoff.md` and `docs/security-architecture.md` (§7, §7a, §7d,
+§10r, §10zg, §10zh, §10zk) that no spec held yet are now rules CON-42 to CON-73: inbound and outbound webhooks
+(CON-42–48), schedule zones, group administration, template routes, plugin templates, run tokens, response schemas and
+timers (CON-49–57), publish validation, builder templates and people search, default bot, ephemeral run state, boot order,
+conductor-only update confirmation (CON-58–66), run failure causes, reserved context keys, run and delete routes, the
+typed-result purge (CON-67–71) and the label purge and fail-closed reads (CON-72–73); CON-16 now states that a kept
+schedule row without a declared zone keeps its zone.
+
+### Channel and admin UI rules moved from the handoff into the area specs
+
+The binding statements of the handoff's bot, channel and chat sections and of security-architecture §10g, §10h, §10zc and §10zf that no spec held yet are now rules, checked against the code: CHN-30 to CHN-34 (bot keys, the identity provider contract, the bot admin routes, registered channel types, deliveries through an agent's own bot), CHN-35 (WebSocket path ownership and lifetime), CHN-36 (`dispatch_service`), CHN-37 (the API channel's directory rows), CHN-38 to CHN-41 (group chats and targeted sends, directory member caps, canvas surface events, a turn's channel kind), CHN-42 and CHN-43 (Teams identity provisioning and its error detail), CHN-44 (the web chat mirror strips runtime notes), WUI-36 (admin UI response headers) and WUI-37 (the pairing descriptor). No behaviour change.
+
+### Auth spec takes the session, renewal, sign-out and sign-in limiter rules from the handoff
+
+The binding statements of the handoff's session renewal, server-side revocation, first-user setup and password sign-in sections and of security-architecture §10b, §10d, §10e, §10k, §10l and §10m now stand as rules in the auth spec: AUT-59 to AUT-65 in the new part `docs/areas/auth-sessions.md` (sign-out, renewal and minting, live channel sockets and builder event streams, kernel return paths, setup details) and AUT-66, AUT-67 in `docs/areas/auth-gates.md` (sign-in refusals, audit overflow, client address parsing, the device cookie).
+
+### Auth rules moved from the handoff and security docs into the area specs
+
+The still-binding statements of the credential, API-key, audit, ADMIN_TOKEN and vault sections of
+`kernel-agent-handoff.md` and `security-architecture.md` are now rules AUT-100, AUT-103 to AUT-105 and AUT-107 to AUT-113 in `auth-secrets.md`,
+`auth-api.md` and the new part `auth-credentials-agents.md` (broker wire details and the agent tools).
+
+### Agent and moderator rules moved from the handoff into the area specs
+
+The binding statements of the agent-model and moderator sections of `docs/kernel-agent-handoff.md` and of
+`docs/security-architecture.md` §5d, §5e, §10z and §10za that no spec held yet are now rules: AGT-156 to AGT-179 in the
+new part `docs/areas/agent-model-runtime-agent.md` (selection, identity layer, helpers, admin agent routes, availability
+groups, audience floor, triggers, routines and routine actor scoping), AGT-180 to AGT-183 in
+`docs/areas/agent-model-consultation.md` (consult offer and budgets, the consulted run's envelope, discretion context
+keys, readerships) and FAC-29 to FAC-36 in the new part `docs/areas/facilitators-kernel-agent.md` (engine binding,
+omissions, chat messages, own-bot send, engine turns, readiness). AGT-120, AGT-124 and AGT-178 were made more precise.
+
+### Removed — the one-time rebrand instance migration
+
+Every instance has moved to the idaria names, so `scripts/rebrand/migrate-instance.mjs`, its modules in `scripts/rebrand/instance/`, its tests in `kernel/test/rebrand/` and the runbook `docs/rebrand-instance-migration.md` are deleted, as ADR 0362 planned ("runs once and can then be deleted"). The codemod `scripts/rebrand/rebrand-idaria.mjs` and the old-brand gate stay. DOC-4 names the tool only as its last version in git history, DEP-16 no longer names it, and the allow-list entries of the vocabulary guards and of `rebrand-exceptions.json` that existed only for its tests are gone. An instance still on the old names runs the tool and runbook from commit `77df970a` with the kernel stopped, before its first idaria boot; booting first leaves the old-name data unreachable.
+
+### Removed — frozen journal, proposals, plans and analyses leave `docs/`
+
+The changelog journal of 2026-07-06 to 2026-12-03, the cross-channel memory RFC (never built), the idaria UI plans, the dev-platform wave manifests, the competitive analyses and the empty RCA folder are gone from `docs/`. None of them stated what holds (DOC-12); together they were about 200k words an agent could load by mistake. Git history keeps them. CIP-11 and DEP-16 no longer name the journal or `docs/dev-platform/`, and AGENTS.md drops the journal from the reading order.
+
+### The changelog fold keeps fragment links working
+
+A fragment's relative links start in `docs/changelog.d/`, so a folded `](../adr/…)` pointed one directory above
+`docs/`. `generate-changelog.mjs fold` now drops one `../` from each relative link it moves, and the six broken ADR
+links of the 2026-12-14 fold are corrected.
+
+### Removed — `docs/kernel-agent-handoff.md`; `docs/architecture.md` is the one-page map
+
+The 115,000-word handoff document is deleted. Its binding statements moved into the area specs first (AGT, FAC, PLG, BLD, TLS, TRN, MOD, CON, CHN, WUI, MEM, AUT, PRV, MCP, DEP and CIP rules added on 2026-12-14); the rest was build history, backlog and descriptions of code. `docs/architecture.md` now holds the components, code layout, turn flow and commands in under 1,000 words. AGENTS.md sends new routes, tools and defaults to the area specs and env vars to `kernel/.env.example`, DOC-23 and DEP-16 no longer name the handoff, and code comments that cited it point to the rule that holds the statement.
 
 ### Comments around the user create race say only what the code cannot
 
