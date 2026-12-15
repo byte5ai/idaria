@@ -1,7 +1,7 @@
 # The plugin UI vocabulary
 
 **The contract a distributed plugin's user interface is built against.**
-Shipped by C8 (`plan.md` §4.3a). Read this before writing a plugin UI, and
+Shipped by C8 of epic #470. Read this before writing a plugin UI, and
 before widening the vocabulary.
 
 ---
@@ -11,7 +11,7 @@ before widening the vocabulary.
 A plugin ships **no stylesheet**. `.css` is absent from the plugin-ZIP
 extension allowlist, will stay absent, and that absence *is* the enforcement.
 A plugin's HTML links `/bot-api/_harness/plugin-ui.css`, which core generates
-from a frozen copy of the Lume design tokens (`middleware/assets/plugin-ui/src/`, ADR 0066). Everything a plugin can express is
+from a frozen copy of the Lume design tokens (`kernel/assets/plugin-ui/src/`, ADR 0066). Everything a plugin can express is
 therefore a token, which is the point: it follows the operator's active
 palette and light/dark mode automatically, and it cannot hardcode a hex and
 drift. In exchange, a plugin may only use the utility classes listed below,
@@ -24,17 +24,17 @@ installed at runtime from another repository is never seen.
 
 | Thing | Path |
 |---|---|
-| Token bridge | `middleware/assets/plugin-ui/src/tailwind-bridge.css` |
-| Design tokens | `middleware/assets/plugin-ui/src/theme.css` |
-| Vocabulary source | `middleware/assets/plugin-ui/src/plugin-ui.source.css` |
-| Build script | `middleware/scripts/build-plugin-ui-css.mjs` (`npm run plugin-ui:css`) |
-| Committed artifact | `middleware/assets/plugin-ui/plugin-ui.css` |
+| Token bridge | `kernel/assets/plugin-ui/src/tailwind-bridge.css` |
+| Design tokens | `kernel/assets/plugin-ui/src/theme.css` |
+| Vocabulary source | `kernel/assets/plugin-ui/src/plugin-ui.source.css` |
+| Build script | `kernel/scripts/build-plugin-ui-css.mjs` (`npm run plugin-ui:css`) |
+| Committed artifact | `kernel/assets/plugin-ui/plugin-ui.css` |
 | Served at | `GET /api/_harness/plugin-ui.css` (browser: `/bot-api/…`) |
 | Legacy alias | `GET /api/_harness/admin-ui.css` — same bytes |
 | Bundle served at | `GET /p/<pluginId>/ui/…` |
 | Host page | `/plugin-ui/<pluginId>` in the operator UI (`byte5ai/idaria-admin`) |
-| Ingest check | `middleware/src/plugins/tailwindArbitraryValueScan.ts` |
-| Worked example | `middleware/test/fixtures/plugin-ui-proof/` |
+| Ingest check | `kernel/src/plugins/tailwindArbitraryValueScan.ts` |
+| Worked example | `kernel/test/fixtures/plugin-ui-proof/` |
 
 ---
 
@@ -85,11 +85,11 @@ substrings. Two patterns run:
 
 ## The vocabulary
 
-Canonical source is `middleware/assets/plugin-ui/src/plugin-ui.source.css`; this table is the
+Canonical source is `kernel/assets/plugin-ui/src/plugin-ui.source.css`; this table is the
 human-readable form of it. Brace ranges expand — `p-{0..12}` means `p-0`
 through `p-12`.
 
-**This section is machine-checked.** `middleware/test/pluginUiVocabulary.test.ts`
+**This section is machine-checked.** `kernel/test/pluginUiVocabulary.test.ts`
 expands every pattern below and fails if the generated sheet does not contain
 the class, so a promise made here cannot quietly go unkept. That check is why
 notation must stay expandable: write the alternatives out rather than eliding
@@ -197,11 +197,11 @@ helper set is frozen: it will not be extended.
 The sheet a plugin links is served by the **host**, the operator UI the frame sits in. The
 host answers `/bot-api/_harness/plugin-ui.css` with core's generated sheet followed by its own
 theme. The theme sets only the role variables listed in
-`middleware/assets/plugin-ui/host-theme-roles.json` (version 1): colour roles such as `--bg`,
+`kernel/assets/plugin-ui/host-theme-roles.json` (version 1): colour roles such as `--bg`,
 `--fg`, `--fg-muted`, `--accent`, `--border` and the status colours, `--font-sans` and
 `--font-mono`, `--radius-*`, `--shadow-*`, and the layout knobs
 `--harness-admin-max-width` and `--harness-admin-padding`. Every role has a fallback in this
-sheet, so a host that sets none of them, or the middleware reached without a host, still
+sheet, so a host that sets none of them, or the kernel reached without a host, still
 renders the plugin in the Lume look.
 
 What this means for a plugin author:
@@ -328,9 +328,9 @@ resolves and `//evil.example` does not.
 Widen it from what a real ported page needs — never speculatively. Every line
 is a promise to plugin authors and a cost in bytes on every plugin UI load.
 
-1. Edit `middleware/assets/plugin-ui/src/plugin-ui.source.css`.
-2. `cd middleware && npm run plugin-ui:css`.
-3. Commit the regenerated `middleware/assets/plugin-ui/plugin-ui.css`.
+1. Edit `kernel/assets/plugin-ui/src/plugin-ui.source.css`.
+2. `cd kernel && npm run plugin-ui:css`.
+3. Commit the regenerated `kernel/assets/plugin-ui/plugin-ui.css`.
 4. Update this document.
 5. `npm test` — the parity test above proves steps 1-4 actually agree.
 
@@ -343,5 +343,5 @@ ported page its borders, because Tailwind's reset is `border: 0 solid`, so
 the brace form: `border{,-0,-2,-4}`, `divide-{y,x}`, `transition{,-none,-all}`.
 
 CI regenerates and diffs (`npm run plugin-ui:css:check`, inside the
-middleware job), so an edit to the source, the tokens or the bridge that was not
+kernel job), so an edit to the source, the tokens or the bridge that was not
 regenerated fails loudly.

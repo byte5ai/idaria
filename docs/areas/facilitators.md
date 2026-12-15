@@ -307,7 +307,7 @@ never read as the new one: in a manifest and an agent template ([PLG-132](plugin
 body of `POST /api/v1/admin/agents`; the refusals cite ADR 0456. Frozen: the plugin id `@idaria/agent-facilitator`
 with its schema `plg_idaria_agent_facilitator`, its roles, configuration, grants and its key in
 `MINIMUM_STARTABLE_VERSIONS`; the audit action `conductor.facilitation_terminate`; the function names of applied
-migrations in `kernelSqlRelations.ts`; `specs/2043-native-facilitators/`. The names of tables and functions inside
+migrations in `kernelSqlRelations.ts`. The names of tables and functions inside
 the plugin's schema are the plugin's. Not the moderator: the role nouns the Privacy Shield recognises, and the
 matchers of `workingModeIdentity.ts` (an administrator may still write "facilitator"). Accepted: no rollback across
 the migration. Tests: `moderatorVocabularyGuard.test.ts` ("the engine plugin keeps its id, and with it its schema

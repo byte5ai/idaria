@@ -171,9 +171,8 @@ help, API descriptions, issues, pull requests, plugin manifests and marketing us
 meanings. Its German column is the term shown to German-speaking users, its English column the term of
 the English UI and docs. English stays where the word is usual in the industry (Tool, Trigger, Secret,
 Vault, Turn, Tenant, Provider, Kernel, Chat), in the German column too; one word has one meaning (the
-sections "Split words" and "Retired terms"); the person who runs an instance is the administrator. A
-definition changes together with `specs/2042-agents-as-virtual-employees/spec.md` and
-`specs/2043-native-facilitators/spec.md`, in the same pull request. Issues, pull-request text and the
+sections "Split words" and "Retired terms"); the person who runs an instance is the administrator. The
+glossary is the only source of the definitions. Issues, pull-request text and the
 changelog are not rewritten. The English column is a proposal until the English UI texts are counted,
 and the section "Open points" lists what is undecided: a text that needs one of those words keeps the
 word it has.
@@ -209,8 +208,7 @@ MCP setting is "Anmeldung als Nutzer" / "sign-in as the user". The code name `co
 <a id="doc-28"></a>**DOC-28** — Product texts say "moderator" and "moderation", and "session" / "Sitzung"
 only for a part of a moderation. The code follows ([FAC-28](facilitators.md#fac-28)): the blueprint id is
 `moderator`. The plugin id `@idaria/agent-facilitator`, its repository `idaria-agent-facilitator` and its
-schema keep their names. The
-spec directory `specs/2043-native-facilitators/` keeps its name. The acceptance matrix and the user texts
+schema keep their names. The acceptance matrix and the user texts
 of `idaria-agent-facilitator` follow in that repository; the criteria numbers 1 to 64 do not change.
 *Source: ADR 0456; ADR 0467.*
 
@@ -228,7 +226,7 @@ party can still send one it is refused by name ([PLG-131](plugin-platform.md#plg
 [PLG-132](plugin-platform.md#plg-132), [PLG-134](plugin-platform-services.md#plg-134),
 [AUT-56](auth-gates.md#aut-56), [CON-40](conductor-runs.md#con-40)). Stored data is migrated; rows of
 the admin audit log keep the strings of their day, as do applied migration files, package changelogs,
-`docs/CHANGELOG.md`, earlier changelog fragments, upgrade notes of released versions and `specs/`. Four
+`docs/CHANGELOG.md`, earlier changelog fragments and upgrade notes of released versions. Four
 guard tests fail when an old name comes back in `kernel/src`, `kernel/packages` or
 `kernel/test` (the persona guard also in `kernel/assets`, the group guard also in
 `kernel/migrations`) outside an allow-list that states each reason: `systemFunctionVocabularyGuard.test.ts`
@@ -261,13 +259,14 @@ its record. The migration to this form reclassified about 370 records at once; a
 by a later pull request, using the original from git history.
 *Source: ADR 0451.*
 
-<a id="doc-23"></a>**DOC-23** — `specs/<number>-<slug>/` holds the normative detail of a feature (early specs numbered in
-sequence, later ones by issue number; a folder may hold spec, plan, tasks, data model, contracts and acceptance). The
-division of labour: a spec says what a feature must satisfy, an ADR records one decision, the area specs in
+<a id="doc-23"></a>**DOC-23** — There are no feature specs: what a feature must satisfy stands in its issue, and what binds
+after it lands stands in the area specs. The feature specs and the spec-kit scaffolding were removed (ADR 0157); their
+last version is at commit `368dcb24`, and a path `specs/…` in a code comment, an applied migration or a changelog names
+the file there. The division of labour: an issue says what a feature must satisfy, an ADR records one decision, the area specs in
 `docs/areas/` hold the rules, `docs/architecture.md` the one-page map (components, code layout, turn flow,
 commands; no rules of its own), changelog fragments the fixes and incidents, `docs/security-architecture.md` only the map from old security
 section numbers (`§10m`) to rule ids. A change without its documentation update is not finished. How
-specs, worktrees and pull requests are worked is [CIP-7](ci-process.md#cip-7).
+worktrees and pull requests are worked is [CIP-7](ci-process.md#cip-7).
 *Source: ADR 0157; ADR 0451.*
 
 <a id="doc-31"></a>**DOC-31** — Thirteen more code names followed the glossary on 2026-12-11 as a hard cut, each
@@ -281,7 +280,7 @@ source (ADR 0474, [PLG-136](plugin-platform-data.md#plg-136), [MCP-50](mcp-catal
 [CHN-28](channels-turns.md#chn-28)), agent runtime (ADR 0478, [TRN-44](turn-pipeline-loop.md#trn-44)). What
 [DOC-30](#doc-30) says holds for each: no alias, no dual read, an old name a third party can still send is refused
 by name, stored data is migrated, history is not rewritten (audit rows, signed and hash-chained records, applied
-migration files, changelogs, released upgrade notes, `specs/`, the file names and bodies of earlier ADRs). A name
+migration files, changelogs, released upgrade notes, the file names and bodies of earlier ADRs). A name
 that stays is frozen: listed in the term's ADR with its reason and pinned by a test, so it cannot be renamed by
 accident nor used as cover for an old word. No rollback crosses these migrations: an image rollback needs the
 database backup and the snapshot of the data volume taken before the update (accepted by the owner). One guard
