@@ -152,6 +152,13 @@ is history, not a source of rules.
 budgets, the index, that every ADR is linked from an area spec, and that every redirect resolves.
 *Source: ADR 0451.*
 
+<a id="doc-32"></a>**DOC-32** — Agents load the docs as context, so every file directly under `docs/` stays at or under
+4,000 words and `AGENTS.md` at or under 1,500. Exempt are `CHANGELOG.md` (the fold writes it), `upgrading.md`
+(the next release and the last two), `terminology.md`, and the public guides `creating-plugins.md` and
+`teams-multi-agent-identities.md`. A topic past the budget goes into an area spec as rules, not into a longer file.
+`kernel/test/adrIndexGuard.test.ts` enforces it.
+*Source: ADR 0451.*
+
 <a id="doc-19"></a>**DOC-19** — Every merge needs the approval of a code owner other than the author; the rules
 are [CIP-14](ci-process.md#cip-14).
 *Source: ADR 0451; ADR 0454.*
