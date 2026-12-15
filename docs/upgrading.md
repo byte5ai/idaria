@@ -506,6 +506,23 @@ A blank on any other numeric setting of the config schema stopped the boot befor
 ran with it. A setting the kernel reads outside the schema is unchanged: a blank
 `MCP_RESCAN_INTERVAL_MS` is still 0 and turns the periodic MCP re-scan off.
 
+## Next release — a sign-in method without its settings is listed as not configured
+
+- `GET /api/v1/admin/auth/providers` now also returns a method that
+  `AUTH_PROVIDERS` names but that could not start because its settings are
+  unset. With the default `AUTH_PROVIDERS=local,entra` and no
+  `MICROSOFT_APP_ID`, `MICROSOFT_APP_PASSWORD` and `MICROSOFT_APP_TENANT_ID`,
+  the list has an `entra` row with `configured: false`, `active: false` and
+  `missing_settings` (the names of the unset variables). Before, the row was
+  absent. A client that offers "enable" for every inactive row should skip rows
+  with `configured: false`.
+- Enabling such a method answers `409 admin_auth.not_configured` and names the
+  missing variables, instead of `409 admin_auth.not_in_whitelist`. That code
+  remains for an id that is not in `AUTH_PROVIDERS`.
+- Nothing to do: sign-in itself is unchanged, and a method without its settings
+  still cannot be enabled. To use Microsoft sign-in, set the three variables
+  and restart. No schema change and no new environment variable.
+
 ## Next release — a new sign-in account needs an address with a real domain
 
 - A new account is refused when the domain of its address has no dot or is not

@@ -19,7 +19,7 @@ import { CommitOutcomeUnknownError, type RunInTransaction } from '../../src/plat
 import { createAdminAuthRouter } from '../../src/routes/adminAuth.js';
 import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
-import { signIn } from '../_helpers/requestIdentity.js';
+import { signedInAs, signIn, TEST_ADMIN } from '../_helpers/requestIdentity.js';
 
 /**
  * Provider-toggle integration test. Stubs the platform-settings KV +
@@ -321,6 +321,90 @@ describe('/api/v1/admin/auth/providers router', () => {
     assert.equal(res.status, 409);
     const body = (await res.json()) as { code: string };
     assert.equal(body.code, 'admin_auth.last_active_provider');
+  });
+});
+
+describe('/api/v1/admin/auth/providers: a provider allowed but not configured', () => {
+  const missing = ['MICROSOFT_APP_ID', 'MICROSOFT_APP_PASSWORD', 'MICROSOFT_APP_TENANT_ID'];
+  let server: import('node:http').Server;
+  let baseUrl: string;
+  let registry: ProviderRegistry;
+  let settings: InMemorySettings;
+  let audit: InMemoryAuditLog;
+
+  before(async () => {
+    const catalog = new ProviderCatalog();
+    catalog.add(fakeLocal);
+    catalog.addUnconfigured({
+      id: 'entra',
+      displayName: 'Microsoft / Entra ID',
+      kind: 'oidc',
+      missingSettings: missing,
+    });
+    registry = new ProviderRegistry();
+    registry.replaceActive([fakeLocal]);
+    settings = new InMemorySettings();
+    audit = new InMemoryAuditLog();
+    const app = express();
+    app.use(signedInAs({ ...TEST_ADMIN, provider: 'local' }));
+    app.use(
+      '/api/v1/admin/auth',
+      createAdminAuthRouter({
+        registry,
+        catalog,
+        settings: settings as unknown as PlatformSettingsStore,
+        audit: audit as unknown as AdminAuditLog,
+        transaction: inMemoryTransaction(),
+      }),
+    );
+    server = await listenLoopback(app);
+    baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('GET /providers lists it as not configured, with the settings it lacks', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/admin/auth/providers`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), {
+      providers: [
+        { id: 'local', display_name: 'Email & Password', kind: 'password', configured: true, active: true },
+        {
+          id: 'entra',
+          display_name: 'Microsoft / Entra ID',
+          kind: 'oidc',
+          configured: false,
+          missing_settings: missing,
+          active: false,
+        },
+      ],
+    });
+  });
+
+  it('POST /providers/entra/enable refuses with 409 not_configured and names the missing settings', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/admin/auth/providers/entra/enable`, { method: 'POST' });
+    assert.equal(res.status, 409);
+    const body = (await res.json()) as { code: string; message: string; missing_settings: string[] };
+    assert.equal(body.code, 'admin_auth.not_configured');
+    assert.deepEqual(body.missing_settings, missing);
+    for (const name of missing) assert.ok(body.message.includes(name), name);
+    assert.equal(registry.has('entra'), false);
+    assert.equal(settings.store.size, 0);
+    assert.equal(audit.entries.length, 0);
+  });
+
+  it('POST /providers/google/enable still refuses with 409 not_in_whitelist', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/admin/auth/providers/google/enable`, { method: 'POST' });
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as { code: string }).code, 'admin_auth.not_in_whitelist');
+  });
+
+  it('POST /providers/entra/disable answers 404 unknown_provider', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/admin/auth/providers/entra/disable`, { method: 'POST' });
+    assert.equal(res.status, 404);
+    assert.equal(((await res.json()) as { code: string }).code, 'admin_auth.unknown_provider');
   });
 });
 

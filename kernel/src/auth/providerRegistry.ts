@@ -76,6 +76,7 @@ export class ProviderRegistry {
  */
 export class ProviderCatalog {
   private readonly providers = new Map<string, AuthProvider>();
+  private readonly unconfigured = new Map<string, UnconfiguredProvider>();
 
   add(provider: AuthProvider): void {
     if (this.providers.has(provider.id)) {
@@ -105,6 +106,51 @@ export class ProviderCatalog {
   size(): number {
     return this.providers.size;
   }
+
+  /**
+   * Record a provider `AUTH_PROVIDERS` names but whose settings are missing.
+   * It is not part of the catalog: `get`, `has`, `ids`, `list` and `size`
+   * leave it out, so it can be neither enabled nor counted as allowed.
+   */
+  addUnconfigured(provider: UnconfiguredProvider): void {
+    if (this.providers.has(provider.id) || this.unconfigured.has(provider.id)) {
+      throw new Error(
+        `provider-catalog id collision: ${provider.id} already added`,
+      );
+    }
+    this.unconfigured.set(provider.id, provider);
+  }
+
+  getUnconfigured(id: string): UnconfiguredProvider | undefined {
+    return this.unconfigured.get(id);
+  }
+
+  listUnconfigured(): UnconfiguredProvider[] {
+    return Array.from(this.unconfigured.values());
+  }
+}
+
+/**
+ * A provider the administrator allowed in `AUTH_PROVIDERS` that could not be
+ * built, because environment settings it needs are unset.
+ */
+export interface UnconfiguredProvider extends ProviderSummary {
+  /** Names of the unset environment variables, never their values. */
+  readonly missingSettings: readonly string[];
+}
+
+/** The environment variables Microsoft sign-in needs, in the order they are documented. */
+export const ENTRA_REQUIRED_SETTINGS = [
+  'MICROSOFT_APP_ID',
+  'MICROSOFT_APP_PASSWORD',
+  'MICROSOFT_APP_TENANT_ID',
+] as const;
+
+/** Which of the settings Microsoft sign-in needs are unset or empty. */
+export function missingEntraSettings(
+  env: Partial<Record<(typeof ENTRA_REQUIRED_SETTINGS)[number], string | undefined>>,
+): string[] {
+  return ENTRA_REQUIRED_SETTINGS.filter((name) => !env[name]);
 }
 
 /**
