@@ -72,7 +72,7 @@ is `rejected`. Terminal on the first attempt (`failed`): `ConsentMissingError` (
 handle, a retired bot app id, a refused device-code flow, any other deterministic 4xx. A missing, expired or unconsented
 delegated sign-in parks the run (`halted`, state kept); `ArmNotConfiguredError` keeps `app_registered` with the missing
 setup fields. A follow-up 403 on the app registration (created or found, also on resume) and an install 400 or 404 after this run's catalog
-upload whose message has none of `ResourceSpecificPermissionsMismatch`, `Forbidden`, `Unauthorized`, `AccessDenied`,
+upload or adoption whose message has none of `ResourceSpecificPermissionsMismatch`, `Forbidden`, `Unauthorized`, `AccessDenied`,
 `consent`, `permission` (case-insensitive) wait boundedly for replication; throttling and a missing connector retry with backoff and keep the state when exhausted; other errors
 retry boundedly, then `failed`. At boot, rows neither `installed` nor `failed` with a team target resume (never for a deleted
 agent). A half install (the install reports `already-existed` where this process's install failed) is removed once per run
