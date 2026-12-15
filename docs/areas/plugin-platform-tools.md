@@ -266,7 +266,7 @@ itself is `model_passthrough.unknown_job`; no instance key is `model_passthrough
 model calls run as admin jobs through `modelWork.middleware(kind)`: `429 model_work.daily_budget_exhausted` when the
 budget is spent, `503 model_work.unavailable` when the job cannot be opened (the route does not run).
 `GET /api/v1/admin/model-work` lists runs (default 50); `POST /api/v1/admin/model-work/:id/cancel` aborts a running
-admin job's signal and answers `200` without waiting for the job to end, else `404 model_work.not_running`. `maintenanceRun@1` opens maintenance runs. A job's kind is stored as `<pluginId>:<kind>` cut to 100 characters, its budget clamped to 1–10,000 calls and its deadline to 1 s–24 h; passthrough drops the response headers in `STRIPPED_RESPONSE_HEADERS` (`connection`, `transfer-encoding`,
+admin job's signal and answers `200` without waiting for the job to end, else `404 model_work.not_running`. `maintenanceRun@1` opens maintenance runs. An `adminJobs@1` job's kind is stored as `<pluginId>:<kind>` cut to 100 characters, its budget clamped to 1–10,000 calls and its deadline to 1 s–24 h; passthrough drops the response headers in `STRIPPED_RESPONSE_HEADERS` (`connection`, `transfer-encoding`,
 `content-length`, `content-encoding`, `keep-alive`, `authorization`, `proxy-authorization`, `x-api-key`, `set-cookie`,
 `www-authenticate`, `proxy-authenticate`) and any header whose value contains the key, and scrubs the key from the body, across stream chunks too.
 *Source: ADR 0017.*

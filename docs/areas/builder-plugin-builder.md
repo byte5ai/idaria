@@ -235,7 +235,7 @@ single-process; a turn does not survive a restart.
 *Source: ADR 0056.*
 
 <a id="bld-38"></a>**BLD-38** — `DELETE /drafts/:id` (soft) also drops the draft's test credentials (vault namespace
-`core.builder-preview:<user>:<draft>`) and closes its preview (a failed close is only logged); a failed drop answers
+`core.builder-preview:<user>:<draft>`) and closes its preview (a failed close or draft-agent removal is only logged); a failed drop answers
 `500 builder.delete_failed` with the draft already soft-deleted, a repeat answers 404, and the credentials stay until the
 permanent delete or purge. `DELETE /drafts/:id/permanent` removes an already
 deleted draft of the owner for good (else `404 builder.draft_not_found`) with its credentials. A daily purge
