@@ -76,11 +76,12 @@ registry, and refuses whole (`409 package.downgrade_blocked`, `params: { pluginI
 index, folder and running instance untouched, no migration. Consent is `allow_downgrade` (query on `POST
 /api/v1/install/source/:id`, query or multipart field on `POST /api/v1/install/packages/upload`, read by
 `isTruthyFlag`). A swap answers `direction`; an exported `onMigrate` runs on every version change of a plugin in
-the installed registry (without one the config carries over 1:1), not for an uploaded but uninstalled one. The replaced version moves
+the installed registry whose previous package is still stored (without one the config carries over 1:1), not for an uploaded but uninstalled one. The replaced version moves
 to `<packagesDir>/<id>/.retired-<version>/` and is removed after a clean `onPackageReady` (at once when the
 plugin is not active); after a failed activation it stays and the log names it. One copy per plugin, removed at
 the next swap and by `DELETE /packages/:id`; the catalog reads the store index, so a retired folder never
-loads. A dependency-chain parent newer locally is refused by the ingest and treated as present.
+loads. A dependency-chain parent the catalog resolves is not fetched; a newer stored copy the catalog lacks makes
+the ingest's refusal a `DependencyChainError`.
 *Source: #1455 (no ADR); ADR 0048.*
 Tested by: `test/versionDirection.test.ts`
 
@@ -139,7 +140,7 @@ Tested by: `test/profilesRouter.test.ts`; none for `built_in_uninstall`
 
 <a id="plg-152"></a>**PLG-152** — A keyless HTTP provider (`requiresApiKey: false`; not `claude-cli`, which is verified by
 its CLI login, nor an OAuth provider, verified by its stored tokens) is verified by `GET
-{baseURL}/models` (wire format `anthropic`: `{baseURL}/v1/models?limit=1`), without `Authorization` when no key is stored; a 401 or 403 without a key is `unverified`
+{baseURL}/models` (wire format `anthropic`: `{baseURL}/v1/models?limit=1`, `/v1` added only when missing), without `Authorization` when no key is stored; a 401 or 403 without a key is `unverified`
 (`forbidden`), never `invalid`. The read path shows the last result this process got
 (`getKeylessVerification`, no TTL) or `unverified`/`not_checked`; it is never persisted; `invalidate(providerId)`
 drops it.

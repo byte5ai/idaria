@@ -191,7 +191,7 @@ the provider plugin's `llm_provider.id` from `LLM_CREDENTIAL_SCOPES` (`@idaria/o
 `@idaria/orchestrator-extras`), matching exactly one leaf under exactly that id. Kept when the id is a built-in
 provider id (bundled or experimental) or another installed plugin declares the same `llm_provider.id`
 (`providerCredentialPurgeBlocker`). Known gap: of two plugins declaring one non-built-in id, the first uninstall
-drops the catalog entry, so the second finds none and purges nothing; the keys outlive both. A failed list or
+drops the catalog entry, so the second finds none and purges nothing; the keys outlive both (#3112). A failed list or
 delete is logged and keeps that scope's remaining keys; the other scopes are cleaned; the uninstall completes;
 only key names are logged. `PATCH /api/v1/admin/runtime/installed/:scope/secrets` with `delete` removes a
 `provider:<id>/<leaf>` key whenever `:scope` is installed (else `404 runtime.not_installed`) and its vault holds
