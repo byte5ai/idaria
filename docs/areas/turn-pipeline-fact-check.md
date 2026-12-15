@@ -119,10 +119,10 @@ acts on delivery. The correction retry runs only on `blocked`.
 
 ## Evidence
 
-<a id="trn-53"></a>**TRN-53** — `EvidenceJudge` sees a soft claim and evidence snippets, never the answer, and
-answers through the forced `record_verdict` tool, or first in the decision-model batch (TRN-3) under the same
-citation rule. A `verified` or `contradicted` verdict must cite in
-`evidence_node_id` a ref its own request printed, matched exactly after trimming (no case-folding, no prefix): the
+<a id="trn-53"></a>**TRN-53** — `EvidenceJudge` sees a soft claim, its sentence as `CONTEXT` and evidence snippets, never the rest of
+the answer, and answers through the forced `record_verdict` tool, or first in the decision-model batch (TRN-3), which
+picks one option per printed snippet or `none`, resolved server-side to that snippet's node id. A `verified` or `contradicted` verdict must cite (on the tool path in
+`evidence_node_id`) a ref its own request printed, matched exactly after trimming (no case-folding, no prefix): the
 node ids without a Privacy Shield, the per-request handles `ev-N` behind one. Any other ref, or none, demotes the
 verdict to `unverified`; `source` comes from the cited snippet, `truth` from the judge's rationale, else the
 snippet, never from the claim. The

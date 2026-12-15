@@ -143,7 +143,8 @@ included, both best effort: a failed binding removal or reservation release is o
 a failed reap or delete answers `500 execution.failed` after the cancels); if any cancel fails nothing is disposed and
 runs already cancelled stay cancelled (`502 execution.discussion_stop_failed`); unknown or not ephemeral is `404
 execution.unknown_discussion`; a stop is audited `conductor.discussion_stop`. Discussions hold no execution scope: a
-process kill switch does not reach them (an instance or agent switch refuses their next model call), and the disposal
+process kill switch does not reach them (an instance or agent switch refuses their model calls once a process's gate reloads the switches: right after the
+route, else every 10 s; a failed reload keeps the last state and the route still succeeds), and the disposal
 is final. `POST …/kill-switches { level, agent_slug?, process_id?, reason?
 }`: `level` `instance`, `agent` (needs `agent_slug`) or `process` (needs `process_id`; without `agent_slug` the agent
 comes from the process's scopes, counting live agents only: no scope `404 execution.unknown_process`, no live agent `404
@@ -195,8 +196,8 @@ read `cause` via `turnFailureDetail`).
 <a id="trn-68"></a>**TRN-68** — How callers take a degraded turn: a workflow agent step throws
 `AgentStepIncompleteError` (tool ids and reference, no notice text; the step fails and is not repeated); a consultation
 contribution is `failed` with a text naming what the colleague already ran and not to ask again, no second try; a
-trigger firing is recorded as failed (tool ids and reference), its recipients get the notice (or the answer Privacy
-Shield already rendered), a headless firing delivers
+trigger firing is recorded as failed (tool ids and reference), its recipients are sent the notice (or the answer Privacy
+Shield already rendered; a failed send only sets `delivered: false`), a headless firing delivers
 nothing; a routine delivers the notice (or the answer Privacy Shield already rendered) instead of its template and the
 run is `error`; `POST /api/chat` answers 200 with `degraded`, `committedTools`, `correlationId`, and a failed turn 500
 with `correlationId` and `stage`. A degraded turn is a failure for the administrator health signal and the API-key
