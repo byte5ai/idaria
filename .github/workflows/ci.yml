@@ -803,7 +803,7 @@ jobs:
       # knowledge-graph-neon series), so applying it here would turn a file
       # nobody runs in production green. The step below instead fails if that
       # directory holds anything but its four byte-identical copies of neon
-      # 0002/0004/0012/0013 (handoff §13 tracks deleting it).
+      # 0002/0004/0012/0013 (deleting it is open work).
       MIGRATION_DOMAINS: |
         kernel/migrations
         kernel/src/conductor/migrations

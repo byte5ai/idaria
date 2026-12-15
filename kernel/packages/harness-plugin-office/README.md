@@ -52,8 +52,7 @@ A formula cell (`{ "formula": "SUMIFS(…)" }`) and a computed column
 cell's `<f>` element, cross-sheet references included. The server has no
 spreadsheet engine. exceljs serialises formulas and computes nothing, and the
 package ships no evaluator: HyperFormula is GPL/commercial and therefore out,
-and server-side evaluation with an MIT engine is a roadmap item
-(`docs/kernel-agent-handoff.md` §13).
+and server-side evaluation with an MIT engine is not built.
 
 - **No cached values.** A formula cell is stored as `<f>` without `<v>`. The
   input schema has no `result` field (one that is sent anyway is stripped), and

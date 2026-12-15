@@ -54,7 +54,7 @@ import {
  * path: `AgentRuntimeConfig` carries no posture and nothing branches on
  * `'strict'`. A change refreshes registry metadata (`update`) and does NOT
  * rebuild the agent. What `strict` should enforce is an open product decision
- * (see docs/kernel-agent-handoff.md §13).
+ * (PRV-3).
  */
 export type PrivacyProfile = 'strict' | 'default';
 /**

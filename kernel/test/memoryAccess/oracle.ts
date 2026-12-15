@@ -18,7 +18,8 @@
  * quietly encoding the leak.
  *
  * Source abbreviations:
- *   H   docs/kernel-agent-handoff.md
+ *   H   docs/kernel-agent-handoff.md, removed on 2026-12-14 (last text at
+ *       77df970a); its memory rules are MEM-* in docs/areas/memory*.md
  *   S   docs/security-architecture.md
  *   C   the changelog: docs/changelog.d/ fragments and docs/CHANGELOG.md
  *       (ADR 0380); entries of 2026-07-06 to 2026-12-03 are in git history

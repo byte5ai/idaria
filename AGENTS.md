@@ -14,13 +14,13 @@ Ohne Doku-Update ist eine Änderung **nicht fertig**, selbst wenn der Build grü
 
 | Art der Änderung | Ziel-Dokument | Granularität |
 |---|---|---|
-| Neue Feature / Architektur-Entscheidung | `docs/kernel-agent-handoff.md` aktualisieren | Abschnitts-Level |
+| Neue Komponente oder geänderter Turn-Ablauf | `docs/architecture.md` (Komponententabelle, Code-Layout, Ablauf), sonst nichts | Zeile |
 | Architektur-Entscheidung (echte Alternativen, bleibender Trade-off) | neues oder geändertes ADR in `docs/adr/` + Zeile im Index von `docs/adr/README.md` + Link aus der Area-Spec — siehe „ADR-Abgleich“ unten | ein ADR pro Entscheidung |
 | Regel, Vertrag, Default, Limit, Fehlerverhalten, akzeptiertes Restrisiko eines Bereichs | Regel in der Area-Spec `docs/areas/<bereich>.md` (nächste freie Id), im selben PR wie der Code | eine Regel pro Aussage |
 | Bugfix / Ops-Vorfall / Build-Problem | Fragment `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` anlegen (ADR 0380) — **nie** direkt in `docs/CHANGELOG.md` schreiben | `###`-Überschrift + ein Absatz |
 | Security-Entscheidung / Credential-Verschiebung | `docs/security-architecture.md` aktualisieren | Abschnitt |
-| Neue ENV-Variable / Secret | `kernel/.env.example` + `docs/kernel-agent-handoff.md` §10 | Zeile + Erklärung |
-| Neue Route / Tool / Helfer | `docs/kernel-agent-handoff.md` §3 (Execution-Layer; Routen beim jeweiligen Feature-Abschnitt). §8 ist „Skills“, nur für neue Skills | Abschnitt |
+| Neue ENV-Variable / Secret | `kernel/.env.example` (Kommentar = Erklärung); bindender Default/Grenzwert zusätzlich als Regel in der Area-Spec | Zeile |
+| Neue Route / Tool / Helfer | Vertrag (Pfad, Codes, Grenzen) als Regel in der Area-Spec `docs/areas/<bereich>.md` | eine Regel pro Aussage |
 | Neue SQL-Migration | Datei in `kernel/migrations/` (Core-Serie; Subsystem-Serien wie `packages/harness-knowledge-graph-neon/src/migrations/` oder `src/conductor/migrations/` nur für deren eigene Tabellen — **nie** `src/services/graph/migrations/`, das liest kein Runner) — **plus** Changelog-Fragment mit ID und Zweck | Migration-ID |
 | Neue Skill-Version | die `SKILL.md` des Skills + Changelog-Fragment | Skill-Name + Kurzzusammenfassung |
 | Offener Punkt / Backlog / TODO | GitHub-Issue in `byte5ai/idaria` (nicht mehr die Roadmap im Handoff-Doc) | ein Issue pro Punkt |
@@ -83,12 +83,12 @@ UI-Image aus genau diesem Commit. Ändert der PR nur `admin-ui.json` (und sein F
 
 1. `AGENTS.md` (dieses Dokument)
 2. `docs/README.md` — Index aller Docs
-3. `docs/kernel-agent-handoff.md` — Architektur + Tech-Stack + Commands. Die Datei ist rund 1 MB groß: ihre `## `-Überschriften als Inhaltsverzeichnis nutzen und die Abschnitte zum betroffenen Bereich lesen.
+3. `docs/architecture.md` — Komponenten, Code-Layout, Turn-Ablauf, Commands (eine Seite)
 4. Die neuesten Fragmente in `docs/changelog.d/` (`ls -r docs/changelog.d | head -20`), dann `docs/CHANGELOG.md` — zuletzt passierte Änderungen (bremst vor Fehlern, die andere schon hatten).
 5. `docs/areas/README.md` — die Bereiche mit ihren Area-Specs und ADRs; Spec und ADRs zum Thema des Tasks lesen (siehe „ADR-Abgleich“)
 6. Spezifisches Doc für den aktuellen Task (Security, Graph, Frontend, …)
 
-Vor einer Code-Änderung sind Punkt 1, 2 und die für die Aufgabe relevanten Abschnitte aus Punkt 3 gelesen.
+Vor einer Code-Änderung sind Punkt 1 bis 3 und die Area-Spec des Bereichs (Punkt 5) gelesen.
 
 ## ADR-Abgleich (verbindlich, bei jeder Anfrage)
 

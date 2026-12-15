@@ -540,8 +540,7 @@ symlink is left behind.
 - Per worktree, `node_modules` and `dist` are rebuilt under `kernel/` (first build at full cost).
 - Internal names: `MIDDLEWARE_ROOT` → `KERNEL_ROOT`, `middlewareRoot` → `kernelRoot`,
   `MIDDLEWARE_DIR` → `KERNEL_DIR`; `.github/actions/middleware-setup` →
-  `.github/actions/kernel-setup`; `docs/middleware-agent-handoff.md` →
-  `docs/kernel-agent-handoff.md`.
+  `.github/actions/kernel-setup`; `docs/middleware-agent-handoff.md` (now deleted).
 - "middleware" stays where it means a function in a request handler chain (Express).
 
 ### Names that stay (do not rename them in your deployment)
