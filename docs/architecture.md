@@ -71,7 +71,7 @@ channel ─▶ dispatcher ─▶ management layer ─▶ agent runtime ─▶ to
    settings.
 4. Tools run only inside the agent's envelope and grants; helpers and consultations run as their own turns.
 5. The answer streams back (`done` is authoritative). The fact check, when on, judges it before release under
-   `enforce`. The transcript is the guaranteed record; the knowledge-graph trace is best-effort telemetry, and a
+   `enforce`. The transcript is the primary record (a failed write is logged and the turn still answers); the knowledge-graph trace is best-effort telemetry, and a
    missing trace means "not recorded", never "no such turn".
 
 ## Commands
@@ -83,7 +83,7 @@ npm install
 npm run dev                    # kernel with live reload
 npm run lint && npm run typecheck
 npm run test:file -- <files>   # targeted tests; CI runs the full suite
-npm run test:pg                # Postgres suites; GRAPH_PG_TEST_URL, MEMORY_PG_TEST_URL, `WS3_PG_URL` and every suite-specific `*_PG_TEST_URL` must name disposable pgvector databases (a suite takes the first one set in its list, e.g. `WS3_PG_URL` before `MEMORY_PG_TEST_URL`, the shared URLs before `WS5_PG_TEST_URL`): the suites truncate and drop tables
+npm run test:pg                # Postgres suites; GRAPH_PG_TEST_URL, MEMORY_PG_TEST_URL, `WS3_PG_URL`, every suite-specific `*_PG_TEST_URL` and `DATABASE_URL` (many suites fall back to it) must be unset or name disposable pgvector databases (a suite takes the first one set in its list, e.g. `WS3_PG_URL` before `MEMORY_PG_TEST_URL`, the shared URLs before `WS5_PG_TEST_URL`): the suites truncate and drop tables
 npm run build                  # workspace packages, then the kernel
 ```
 
