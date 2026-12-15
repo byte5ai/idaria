@@ -298,6 +298,14 @@ touching anything, then, per app, take a lease, read the machine, change only
 finally gating on the middleware's `/health` reporting the new version, and
 rolling both apps back if it does not.
 
+Because only the image changes, settings that later `fly/*.fly.toml` files added
+never reach an older machine. Set them once if missing:
+`fly secrets set PUBLIC_SCHEME=https AUTH_LOGIN_CLIENT_ADDRESS=header:Fly-Client-IP --app <middleware-app>`
+and `fly secrets set WEB_UI_PUBLIC_SCHEME=https --app <web-ui-app>`. Without the
+schemes the canvas is advertised as `ws://`, which an HTTPS page blocks; without
+the client address the login limiter has no per-client bucket. The client address
+holds only while web-ui's `MIDDLEWARE_URL` is the middleware's `.internal` address.
+
 > **It cannot make the version stick.** The compose updater writes
 > `IDARIA_VERSION` into the project `.env`; on Fly there is no equivalent,
 > because `fly deploy` reads the operator's *local* `fly.toml` and nothing
