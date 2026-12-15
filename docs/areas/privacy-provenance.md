@@ -113,9 +113,9 @@ Tested by: `test/readAttachmentTabular.test.ts` › refuses ${label} and points 
 Tested by: `test/agentRuntimeCsvDatasetIdentity.test.ts` › states the privacy facts of a successful import in the prompt · refuses the file WITHOUT leaking its rows as plain text when the uploading user cannot be resolved
 
 <a id="prv-60"></a>**PRV-60** — Memory jobs mask stored text whatever `mask_user_prompt` says
-(`…/harness-agent-runtime-extras/src/jobPrivacy.ts`). Inside a turn the recall relevance judge and the session briefing
-mask through the turn's `maskReplayedAnswer`, booked as `maskedContextSpans`; the briefing restores its summary before
-storing it. Outside a turn (topic naming per owner set, the inconsistency detector, the topic detector, the significance
+(`…/harness-agent-runtime-extras/src/jobPrivacy.ts`). Inside a turn with a privacy handle the recall relevance judge and
+the session briefing mask through the turn's `maskReplayedAnswer`, booked as `maskedContextSpans`; the briefing restores
+its summary before storing it; without a handle they take the outside-turn route. Outside a turn (topic naming per owner set, the inconsistency detector, the topic detector, the significance
 scorer) a run opens one stored-text scope; with no shield installed it sends the stored text as stored unless
 `IDARIA_PRIVACY_FORCE_SHIELDED` is `true`. Otherwise anything but `masked` skips the job's model call: the judge keeps every
 candidate, the briefing writes no summary, a cluster gets its numbered fallback name, the inconsistency pass leaves the
@@ -132,7 +132,7 @@ Tested by: none for the judge keeping every candidate and the briefing writing n
 <a id="prv-61"></a>**PRV-61** — Stamped `unprotected` besides turns: a session-briefing summary of an unprotected turn; a raw
 MCP result ingested while its bypass is in force; a memory the durable-rule promotion or the scratch reaper derives from
 a note carrying the unprotected marker (the marker line is stripped); every turn `transcribe_recording` writes. A transcript chunk (spoken text at most 1,300 characters, the marker line before it) opens with
-`[recording-transcript speaker="…"]`, and every replay of stored turns (context tail and recall, session resume and
+`[recording-transcript]` or `[recording-transcript speaker="…"]`, and every replay of stored turns (context tail and recall, session resume and
 summary, subscription-CLI history) renders it as quoted recording content, never as the user's message; the session log
 labels it `**Recording:**`.
 *Source: ADR 0097; ADR 0087.*

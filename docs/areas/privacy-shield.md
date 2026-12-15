@@ -204,7 +204,7 @@ Tested by: `test/agentRuntime/replayedAnswerNote2341.test.ts` › buffered: the 
 
 <a id="prv-42"></a>**PRV-42** — A digest has an audience: `chat` keeps the verb-tool header; `public-api` (the public MCP
 endpoint) names no tool the caller lacks, drops the `datasetId`, withholds every `sensitive-masked` value and returns `safe-cleartext` values (row-aligned
-up to 25 rows, above that min/max for numbers and dates, distinct values for enums and labels, and an empty
+up to 25 rows, above that min/max for numbers and dates, distinct values for enums and labels (labels: the first 50, then `… N more`), and an empty
 summary for other types such as boolean and id). `v4_render_answer` returns a
 value-free table provenance (source tool, steps with fields, operators, directions and `n`, row count, columns; never a
 value or a filter literal), and the persisted answer carries it as `<!-- agent-runtime:rendered_table … -->` so later
