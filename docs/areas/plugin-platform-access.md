@@ -233,7 +233,7 @@ Tested by: `test/pluginContextToolsInvokeMemory.test.ts`
 limitSignal?, postcondition?, structured? }`; a `postcondition` reaches the run trace of both tool loops and the
 fact check; callers other than the model loop read `nativeToolResultText`. Any other value is refused on both model-loop
 dispatch paths (`nativeToolDispatchText`: a fixed notice, never passed on); `nativeToolResultText` (e.g.
-`ctx.tools.invoke`) returns its JSON text (`''` for `undefined`; a value JSON cannot encode throws). Known gap: on the CLI path
+`ctx.tools.invoke`) returns its JSON text (`''` where `JSON.stringify` yields `undefined`, e.g. `undefined`, a symbol, a function; a BigInt or cycle throws). Known gap: on the CLI path
 (`ToolDispatchService`) no run trace exists, so a `postcondition` does not reach the fact check there.
 *Source: ADR 0014; ADR 0065.*
 Tested by: `test/nativeToolResult.test.ts`
