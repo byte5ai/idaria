@@ -37,8 +37,6 @@ required check) fails a malformed fragment and a direct edit of
 
 The newest files here are the most recent changes, so a new session reads them
 first (`ls -r docs/changelog.d | head -20`), then `docs/CHANGELOG.md`.
-Entries from 2026-07-06 to 2026-12-03 are in
-[`../changelog-journal-2026-07-06-to-2026-12-03.md`](../changelog-journal-2026-07-06-to-2026-12-03.md).
 
 ## Folding
 

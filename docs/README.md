@@ -19,10 +19,8 @@ Dieser Ordner ist das kollektive Gedächtnis des idaria-Projekts. Mehrere Agents
 | [`architecture.md`](architecture.md) | System-Überblick: Component-Map, Request-Flow, Key-Decisions. Die **Landkarte** vor den Deep-Dive-Docs | Bei strukturellen Architektur-Änderungen | Feature-Agents |
 | [`kernel-agent-handoff.md`](kernel-agent-handoff.md) | Architektur, Layout, Commands, Config, Roadmap — der **primäre** Tech-Einstieg | Bei jeder strukturellen Änderung | Feature-Agents |
 | [`upgrading.md`](upgrading.md) | Upgrade- und Migrations-Pfade pro Minor-Version (Env-Vars, Schema, Plugin-API) | Bei jedem Release mit Breaking Changes | Release-Thread |
-| [`rca/`](rca/) | Root-Cause-Analysen für operative Incidents (Template + Index) | Nach jedem Incident | Administrator / betroffener Thread |
 | [`changelog.d/`](changelog.d/README.md) | Changelog-Fragmente: ein File pro PR (`<YYYY-MM-DD>-<slug>.md`), die laufende Chronik aller signifikanten Änderungen (ADR 0380) | Nach jeder Aufgabe | Der Agent, der die Änderung macht |
 | [`CHANGELOG.md`](CHANGELOG.md) | Spiegel der Releases; Fragmente werden per `generate-changelog.mjs fold` hineingefaltet. **Nie direkt schreiben** | Beim Fold-PR (Label `changelog-fold`) | Wer foldet |
-| [`changelog-journal-2026-07-06-to-2026-12-03.md`](changelog-journal-2026-07-06-to-2026-12-03.md) | Eingefrorenes Journal: der frühere `[Unreleased]`-Block (721 Einträge, alle ausgeliefert) | Nie | — |
 | [`security-architecture.md`](security-architecture.md) | Security-Design-Patterns (Vault-Credentials, Proxy-Routes, Scope-Locked Helfer, signed URLs) | Bei Security-Architektur-Änderungen | Security-Thread |
 | [`model-gateway-call-sites.md`](model-gateway-call-sites.md) | Jede Modell-Aufrufstelle mit ihrem Ausführungskontext (Spec 2042 §5.10, #2053) und die Lücken bis zum `enforce`-Schritt | Bei jeder neuen Modell-Aufrufstelle | Wer die Aufrufstelle einführt |
 | [`creating-plugins.md`](creating-plugins.md) | HowTo: Plugin bauen (Scaffold → Manifest → ZIP) + Publish auf den Hub | Bei Änderungen am Package-Contract / Publish-Flow | Plugin-/Registry-Thread |
@@ -38,7 +36,6 @@ Dieser Ordner ist das kollektive Gedächtnis des idaria-Projekts. Mehrere Agents
 | [`adr/`](adr/README.md) | Architecture Decision Records: nur die geltenden Entscheidungen, je höchstens 700 Wörter; [`REDIRECTS.md`](adr/REDIRECTS.md) führt jede entfernte Nummer; `adrIndexGuard.test.ts` hält Index, Specs und Redirects zusammen | Bei jeder Architektur-Entscheidung, im selben PR | Wer die Entscheidung trifft |
 | [`design.md`](design.md) | Das Design der Admin-UI („Licht“, Regeln in WUI-4; die UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) und der eingefrorene Lume-Token-Stand für das Plugin-UI-Stylesheet | Bei Theme-Änderungen | Frontend-Thread |
 | [`testing/memory-acl-mutation-record.md`](testing/memory-acl-mutation-record.md) | Memory-ACL-Testplan Schritt 6: jedes Zugriffsprädikat einmal entfernt, welche Suite rot wird, Überlebende und ihre Issues, nächtlicher Stryker-Lauf (Englisch) | Bei neuen Zugriffsregeln oder einem neuen Lauf von `scripts/mutation/handMutate.mjs` | Wer die Memory-ACL-Tests ändert |
-| [`competitive/`](competitive/) | Eingefrorene Außenwelt-Analysen (Datum-Suffix): Wettbewerber ([`qm-2026-08.md`](competitive/qm-2026-08.md)) und Protokolle ([`personal-agent-protocol-2026-10.md`](competitive/personal-agent-protocol-2026-10.md): PAP/Poppy ↔ Conductor, Company-Rolle, Operations-Extension) | Nie (eingefroren); neue Analyse = neues File | Der Agent, der die Analyse macht |
 
 ## Lebende Docs (öffentliche Untermenge)
 
