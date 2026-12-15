@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { decideGuard, isFragmentPath, validateFragment } from './changelog-fragments.mjs';
-import { insertUnderHeading } from './generate-changelog.mjs';
+import { insertUnderHeading, rebaseFragmentLinks } from './generate-changelog.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const GOOD = '### Fixed — the thing (2026-12-03)\n\nWhy it broke and what changed.\n';
@@ -90,6 +90,18 @@ test('fragments go on top of the section body, the heading stays put', () => {
   const unreleased = insertUnderHeading(content, '## [Unreleased]', ['### New\n\nnot tagged yet\n']);
   assert.match(unreleased, /## \[Unreleased\]\n\n### New\n\nnot tagged yet\n\n---\n\n## \[0\.2\.0\]/);
   assert.throws(() => insertUnderHeading(content, '## [9.9.9]', ['### x\n\ny\n']));
+});
+
+test('a folded fragment links from docs/, one directory above its own', () => {
+  assert.equal(
+    rebaseFragmentLinks('See [ADR 0481](../adr/0481-x.md) and [code](../../kernel/src/a.ts), not [web](https://x.example/../y).'),
+    'See [ADR 0481](adr/0481-x.md) and [code](../kernel/src/a.ts), not [web](https://x.example/../y).',
+  );
+  assert.equal(
+    rebaseFragmentLinks('A link `](../adr/x.md)` in code, [real](../adr/y.md).\n```\n[x](../z.md)\n```\n'),
+    'A link `](../adr/x.md)` in code, [real](adr/y.md).\n```\n[x](../z.md)\n```\n',
+  );
+  assert.equal(rebaseFragmentLinks('[docs](../) and [index](../#adrs)'), '[docs](./) and [index](./#adrs)');
 });
 
 test('fold files each fragment under the release that shipped it and deletes it', () => {
