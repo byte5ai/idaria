@@ -131,7 +131,7 @@ or shell characters stays one argument and cannot add, remove or split arguments
 left empty is dropped, and the transport spawns `argv` without splitting again. A value in its own argument is still
 read by the server as what it says (a leading `-` is an option). Only values sent as `secrets` go to the Vault and
 are passed only as environment variables; `argv` substitutes whatever the stored `config` holds, unfiltered, so a
-secret-declared field sent in `config`, or one turned secret without a new `config`, reaches `argv`. When the config
+secret-declared field sent in `config`, or one turned secret without a new `config`, reaches `argv` (#3118). When the config
 environment cannot be resolved (a Vault or database error) no process is started (`config_env_unavailable`); a child
 already running keeps its environment.
 *Source: ADR 0211; ADR 0402.*

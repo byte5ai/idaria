@@ -61,8 +61,8 @@ promoted and is left out of bulk candidates. Bulk promotion uses the live inputs
 privacy scope, `origin_agent` from the turn's scope, the turn's member owners); a skipped turn counts `skipped`, never
 `failed`. Auto-merge (`kg_auto_merge_enabled`, default on; `KG_AUTO_MERGE_ENABLED` only when the config lacks the field;
 off = flag only, from cosine 0.95) flags pairs from cosine `min(0.90, kg_auto_merge_threshold)` and resolves only at
-≥ `kg_auto_merge_threshold` (default 0.98) with the same kind, summary and rationale after dropping case, whitespace and
-punctuation; it retires only a machine-made, uncorrected entry (a hand-saved, corrected or `manuallyAuthored` entry
+≥ `kg_auto_merge_threshold` (default 0.98) with the same kind, summary and rationale joined into one text, after dropping
+case, whitespace and punctuation (a word moved between fields still matches); it retires only a machine-made, uncorrected entry (a hand-saved, corrected or `manuallyAuthored` entry
 always wins, a pair of two such stays open; of two machine-made copies the older wins); its `systemActor` changes only the audit. Deleting an entry dismisses its open contradiction and
 merge pairs (`closed_reason: 'memory_deleted'`); a resolution keeping a missing side is `409 …keeper_missing` before any
 delete. The contradiction judge gets 500 output tokens; a lost verdict leaves the entry unchecked and counted, never-tried
@@ -153,7 +153,7 @@ pages with `limit` 1–500 (default 50) and an opaque `cursor` (`^\d{1,9}$`); th
 when nothing follows (a full page is probed with one more row). An entry the caller does not own answers `404
 memory.not_found`, as an unknown id, on every route (read, owners, audit, delete; formerly `403 memory.not_an_owner`;
 an invalid body is `400 memory.invalid_request`, an invalid query `400 memory.invalid_query`, both before the ownership
-check),
+check; on `PATCH /:id/excerpts/:position` a position other than an integer 0–4 is `400 memory.invalid_position`, checked before the body),
 except that the audit trail of a deleted entry stays readable for its owners at deletion (latest row's `afterOwners`,
 else `beforeOwners`); removing the last owner is `409 memory.cannot_remove_last_owner`.
 *Source: ADR 0019; ADR 0181.*
@@ -172,7 +172,7 @@ the heading for a tail-only turn, user message, answer, `*Telemetrie: …*`, cap
 -->`. The graph backfill (`backfillGraph`) runs at boot only with `BACKFILL_AT_STARTUP=1`, as a model-gateway maintenance
 run; it never rewrites a turn the graph holds (matched by chat and time in the bare or any `<agent>::` scope; its Neon
 `getSession` read of every listed session marks all its turns accessed, matched or not; a decay run, if `graph_decay_enabled`, then flushes
-`access_count`/`accessed_at` and lifts a COLD turn to WARM) and
+`access_count`/`accessed_at` and lifts a COLD turn to WARM; a failed flush drops the marks, logged) and
 restores a missing turn tail-only, without entity anchors and `unprotected`, under the bare directory scope; it logs
 `scopes files turns existing skipped`. Accepted: with `IDARIA_INJECTIVE_SCOPE_KEYS=1` a lossy scope's stored turns are
 not recognised and get a restored copy.

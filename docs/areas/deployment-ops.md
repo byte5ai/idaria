@@ -13,7 +13,8 @@ self-update
 
 <a id="dep-19"></a>**DEP-19** — Boot waits for Postgres before it gives up. `runCoreMigrations` is the first database
 contact; a transient connection error (`isTransientDbError`, the list `waitForPostgres` uses: `ENOTFOUND`,
-`ECONNREFUSED`, `ETIMEDOUT`, `57P03`, …) is retried for up to 60 s, pausing 0.5 s and doubling to at most 5 s, each
+`ECONNREFUSED`, `ETIMEDOUT`, `57P03`, …) is retried until 60 s have passed (checked after each failure, so the
+last attempt can end later), pausing 0.5 s and doubling to at most 5 s, each
 connect capped at 5 s (10 s with `IDARIA_DB_REQUIRE_SCRAM=1`), with one `[kernel] waiting for Postgres (…)` line per
 attempt; then the error propagates and the process exits. Rejected credentials or a missing database fail on the
 first attempt. Contention for the core-migration advisory lock has its own 60 s budget, which starts at the first
@@ -55,7 +56,8 @@ proxy has no authentication and is host root to whoever reaches it, so a comprom
 isolation was verified on stock dockerd and OrbStack, not on rootless Docker, Podman or Docker Desktop, and a host
 firewall that rewrites Docker's chains can change it (`docs/upgrading.md` has the host check: an answer is `REACHABLE`;
 `ENOTFOUND` by name and a timeout, `ECONNREFUSED`, `EHOSTUNREACH` or `ENETUNREACH` by address are `blocked`; anything
-else is `INCONCLUSIVE`). The Fly engine has no proxy and no socket.
+else is `INCONCLUSIVE`; `blocked` counts only after the updater reached the proxy by both). The Fly engine has no
+proxy and no socket.
 Tested by: `kernel/test/composeUpdateOverlay.test.ts` › the socket proxy is attached to the internal control network only · idaria-control, like every control network, is internal with no host-side address · across every docker-compose*.yaml only updater joins idaria-control besides the proxy · the Docker socket is mounted by the proxy only, read-only · the proxy publishes no host port · the proxy image is pinned and every flag that version knows is set explicitly
 Tested by: `kernel/sidecars/updater/test/health.test.mjs` › keeps the gate closed and says why, once, in the step trail
 *Source: ADR 0156.*

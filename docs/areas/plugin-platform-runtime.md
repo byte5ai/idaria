@@ -64,8 +64,9 @@ throws `TypeError` before the hop. Accepted: a credential in a custom header rea
 
 <a id="plg-194"></a>**PLG-194** — A native plugin tool (`ctx.tools.register`) whose plugin the agent does not hold is
 neither offered, nor described in the prompt, nor run (`AgentRuntime.isToolGranted`, also in the subscription-CLI
-dispatcher `ToolDispatchService` and in `ctx.tools.invoke`, where a plugin's own tool passes without it,
-[PLG-54](plugin-platform-tools.md#plg-54)); the grant is checked before readiness, and the agent-runtime refusal
+dispatcher `ToolDispatchService` and in `ctx.tools.invoke`, where a plugin's own tool passes without it and a caller
+the agent does not hold acts on its own account, so a tool of a plugin it lists in `depends_on` runs without agent
+identity, [PLG-54](plugin-platform-tools.md#plg-54)); the grant is checked before readiness, and the agent-runtime refusal
 `Error: tool \`<name>\` is not available to this agent.` never names the plugin; `ctx.tools.invoke` instead throws
 `ToolInvokePermissionError` naming the calling plugin and the tool (`agent_not_granted`). A deferred helper tool registers with
 `agentScope` (the agent id): only that agent sees or runs it; the registry is keyed by name, so for two agents with a

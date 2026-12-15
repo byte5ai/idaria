@@ -274,8 +274,9 @@ always; the fact check when its provider matches, default `anthropic`; extras wh
 matches); a provider plugin left `errored` gets nothing rebuilt onto it (`runtime.dependent_rebuild_failed` with
 `dependentId` = the provider plugin, `primaryApplied: false`). A rebuild failed when `reactivate` throws or leaves the
 plugin `errored`; a failing dependent does not stop the primary, the first failure is thrown, the rest logged.
-`autoAssignSubscriptionCli` handles plugins with dependents last and assigns with `deferCapturerRebuild`: a capturer
-its own step did not rebuild is rebuilt once at the end, and that failure is only logged.
+`autoAssignSubscriptionCli` handles plugins with dependents last and assigns with `deferCapturerRebuild`: the capturer of
+a plugin whose step reached the rebuild (`ok` or `primaryApplied` set) is rebuilt once at the end unless its own step
+rebuilt it, and that failure is only logged.
 *Source: #1076; #1891 (no ADR).*
 
 <a id="mod-34"></a>**MOD-34** — The kernel reads no request locale: error `message`s are English and the UI renders by
@@ -310,9 +311,9 @@ now. A turn whose primary the pool cannot serve starts on the policy's fallback 
 <a id="mod-37"></a>**MOD-37** — When a request replays `ReasoningPart`s the Anthropic adapter sends
 `thinking.block_binding.prefix_mismatch_behavior: 'drop_block'` with the beta `thinking-binding-controls-2026-08-01`, so an
 edited prefix drops the block instead of failing; a drop is logged as `prefix_binding_mismatch` (the kernel edited
-the turn) or `model_binding_mismatch` (provider fallback) only when the adapter got a `log`; the kernel builds it
-without one for the host `llm` (`createAnthropicLlmProvider`), the Builder and helper hydration, so their drops go
-unlogged. Earlier turns are replayed as text
+the turn) or `model_binding_mismatch` (provider fallback) only when the adapter got a `log`; the host `llm` wrapper
+(`createAnthropicLlmProvider`) does not pass its own `log` on, and the Builder and helper hydration build the adapter
+without one, so their drops go unlogged. Earlier turns are replayed as text
 (`maskPriorTurnsForWire`), so no reasoning block crosses a turn.
 *Source: ADR 0085.*
 
