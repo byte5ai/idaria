@@ -46,7 +46,7 @@ and `DELETE` lock the account's row (`UserStore.lockById`) inside the step and t
 parallel changes to one account through these routes run one after the other and each row's `before` is the state
 that request replaced. It equals the previous row's `after` unless a write outside these routes came in between (a
 sign-in's `last_login_at`, an OIDC refresh of e-mail or display name). A row written by a step gets the time of its write
-(`clock_timestamp()`), not of its transaction's start (the single-statement password-verdict row keeps the column default), so these rows are listed in the order their changes applied;
+(`clock_timestamp()`), not of its transaction's start (the single-statement password-verdict row keeps the column default), so the rows of changes that waited on the same account's lock are listed in the order they applied;
 across unrelated steps the trail is in timestamp order, not commit order. The PATCH acts only on a field whose value differs from the locked row: when none does it answers
 200 with that account and writes nothing, no `user.update` row, and runs no follow-up; a `status` the account already
 has ends no session, forgets no device and clears no sign-in backoff. Any other patch writes only the fields that
