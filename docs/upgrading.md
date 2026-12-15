@@ -305,7 +305,8 @@ never reach an older machine. Set each one that is missing, on its own:
 on purpose, e.g. behind another proxy) and `fly secrets set WEB_UI_PUBLIC_SCHEME=https --app <web-ui-app>`. Without the
 schemes the canvas is advertised as `ws://`, which an HTTPS page blocks; without
 the client address the login limiter has no per-client bucket. The client address
-holds only while web-ui's `MIDDLEWARE_URL` is the middleware's `.internal` address.
+holds only while web-ui's `MIDDLEWARE_URL` is the middleware's `.internal` address. A secret outranks the same key in
+`[env]`, so after a later `fly.toml` change to one of these, update or unset the secret too.
 
 > **It cannot make the version stick.** The compose updater writes
 > `IDARIA_VERSION` into the project `.env`; on Fly there is no equivalent,
