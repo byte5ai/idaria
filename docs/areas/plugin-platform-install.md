@@ -59,7 +59,7 @@ entries without `last_activated_at`), not a check.
 Tested by: `test/pluginReadiness.test.ts`, `test/pluginLlmReadiness.test.ts`
 
 <a id="plg-141"></a>**PLG-141** — An installed-registry entry with no package in the uploaded or built-in store
-(a `PLUGIN_DEV_DIR` package counts; a manifest without code does not) runs nowhere. Each boot logs one warning
+(a `PLUGIN_DEV_DIR` package counts; a `PLUGIN_MANIFEST_DIR` manifest does not) runs nowhere. Each boot logs one warning
 naming them; `GET /api/v1/admin/runtime/installed[/:id]` answers `status: "package_missing"`,
 `package_missing: true` and the stored status as `registry_status` (both fields on every row); the admin agent
 plugin lists carry `package_missing` per grant. Derived on every read: the registry is not rewritten and nothing
@@ -115,7 +115,7 @@ Tested by: `test/storeCatalogProjection.test.ts`
 failure, local and installed plugins always present. `GET /api/v1/admin/plugin-sources` adds `status` per row.
 `POST /api/v1/install/source/:id` answers `502 source_install.source_unavailable` with `params.sources` when the
 plugin is not found and a source could not be read. Writes to plugin sources are audited
-`plugin_source.create|update|delete` (`url`, `has_token` before and after, never the token), best effort.
+`plugin_source.create|update|delete` (`url`, `has_token`: `after` on create, `before` on delete, both on update; never the token), best effort.
 *Source: #1458, #1482, #1483 (no ADR); ADR 0051.*
 Tested by: `test/pluginSourceResilience.test.ts`, `test/pluginSourceConfig.test.ts`
 
