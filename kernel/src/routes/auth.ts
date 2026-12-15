@@ -238,10 +238,14 @@ export function createAuthRouter(deps: AuthDeps): Router {
     // (local provider active, users table empty now, boot-time flag), so
     // the UI never offers a wizard the handler refuses — or the reverse.
     // `setup_token_required` mirrors the handler's first gate.
+    // `setup_state` carries the reason a closed wizard is closed, so the UI
+    // says "already set up" only while accounts exist and otherwise names
+    // what reopens it (a restart, or `local` in AUTH_PROVIDERS).
     const state = await resolveSetupState(deps);
     res.json({
       providers: deps.registry.summaries(),
       setup_required: state === 'available',
+      setup_state: state,
       setup_token_required: deps.setupToken !== undefined,
       // ADR 0396 — the lengths the wizard's password field must meet, and
       // only while the wizard is open: this route is public, and a claimed
