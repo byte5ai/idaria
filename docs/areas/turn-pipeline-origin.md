@@ -133,19 +133,21 @@ wrong statement grants nothing.
 *Source: ADR 0376.*
 
 <a id="trn-71"></a>**TRN-71** — `GET /api/v1/admin/execution` (session; `503 execution.unavailable` without a database)
-answers `kill_switches`, open `scopes`, `discussions` (every unreaped ephemeral workflow: `workflow_id`, `slug`,
+answers `kill_switches`, open `scopes` (at most 500, no truncation flag), `discussions` (every unreaped ephemeral workflow: `workflow_id`, `slug`,
 `opened_by`, `participants`, `topic`, `chat`, `status`, `started_at`, `stop_requested_at`, `expires_at`, `incomplete`),
-`discussions_failed` and `reservations`. A failed discussion listing sets `discussions_failed: true` and leaves the
+`discussions_failed` and `reservations` (at most 500, likewise). A failed discussion listing sets `discussions_failed: true` and leaves the
 rest; a failed per-row lookup sets `incomplete: true`, never an invented value. `POST …/discussions/:workflowId/stop`
 flags the active runs for cancel (a waiting run ends at once, a running step finishes and the run stops at the next step
 boundary) and disposes the workflow by the reaper's path (`disposeEphemeralWorkflow`, binding and chat reservation
-included, both best effort: a failed binding removal or reservation release is only logged and the stop still succeeds);
-if any cancel fails nothing is disposed (`502 execution.discussion_stop_failed`); unknown or not ephemeral is `404
-execution.unknown_discussion`; a stop is audited `conductor.discussion_stop`. Discussions hold no execution scope: kill
-switches do not reach them, and the disposal is final. `POST …/kill-switches { level, agent_slug?, process_id?, reason?
+included, both best effort: a failed binding removal or reservation release is only logged and the stop still succeeds;
+a failed reap or delete answers `500 execution.failed` after the cancels); if any cancel fails nothing is disposed and
+runs already cancelled stay cancelled (`502 execution.discussion_stop_failed`); unknown or not ephemeral is `404
+execution.unknown_discussion`; a stop is audited `conductor.discussion_stop`. Discussions hold no execution scope: a
+process kill switch does not reach them (an instance or agent switch refuses their next model call), and the disposal
+is final. `POST …/kill-switches { level, agent_slug?, process_id?, reason?
 }`: `level` `instance`, `agent` (needs `agent_slug`) or `process` (needs `process_id`; without `agent_slug` the agent
-comes from the process's scopes: none `404 execution.unknown_process`, a deleted agent `404 execution.unknown_agent`,
-several `400 execution.ambiguous_process`); invalid input `400 execution.invalid`; reason cut at 500 characters; audited
+comes from the process's scopes, counting live agents only: no scope `404 execution.unknown_process`, no live agent `404
+execution.unknown_agent`, several `400 execution.ambiguous_process`); invalid input `400 execution.invalid`; reason cut at 500 characters; audited
 `execution.kill_switch_set`. `DELETE …/kill-switches/:id` (`404 execution.unknown_kill_switch`) is audited
 `execution.kill_switch_clear`. The three audit writes are best effort: a rejected write is swallowed after the action
 and the route still answers success.
@@ -193,23 +195,25 @@ read `cause` via `turnFailureDetail`).
 <a id="trn-68"></a>**TRN-68** — How callers take a degraded turn: a workflow agent step throws
 `AgentStepIncompleteError` (tool ids and reference, no notice text; the step fails and is not repeated); a consultation
 contribution is `failed` with a text naming what the colleague already ran and not to ask again, no second try; a
-trigger firing is recorded as failed (tool ids and reference), its recipients get the notice, a headless firing delivers
+trigger firing is recorded as failed (tool ids and reference), its recipients get the notice (or the answer Privacy
+Shield already rendered), a headless firing delivers
 nothing; a routine delivers the notice (or the answer Privacy Shield already rendered) instead of its template and the
 run is `error`; `POST /api/chat` answers 200 with `degraded`, `committedTools`, `correlationId`, and a failed turn 500
 with `correlationId` and `stage`. A degraded turn is a failure for the administrator health signal and the API-key
 audit. A route that catches an error outside the turn (`/api/chat`, `/api/chat/stream`, the public API stream) answers
 with a `ChatTurnError`'s fixed sentence rebuilt from stage and reference (a branded error keeps its own, else a new one
-is minted and logged); the original reaches only the server log and `classifyTurnError`, which reads the class on
-`cause`.
+is minted and logged); the original reaches only the server log, `classifyTurnError` (reads the class on `cause`)
+and, on `/api/chat[/stream]`, with its first line `GET /api/v1/admin/last-turn`.
 *Source: ADR 0404.*
 
 <a id="trn-69"></a>**TRN-69** — The subscription-CLI runtime keeps the same contract: a bridge tool counts as committed
 once its loopback dispatch returned without error (`committingDispatch`), not when the CLI prints the result; a bridge
-call still running at abort is awaited up to `FORCE_KILL_DELAY_MS` (2 s) and then counts as committed. A failure after a
+call still running at abort is awaited up to `FORCE_KILL_DELAY_MS` (2 s); one still pending then counts as committed. A failure after a
 commit ends in a degraded `done` (the notice; the marker row via `recordCliDegradedTurn`, best effort: a failed write is
 logged and the notice still goes out; session log `cli emergency done`, no facts, excerpt or hooks; `runTrace.error` the
 first line, at most 300 characters, which for a nonzero exit without an `is_error` result is `CLI exited with code N`,
-plus `: ` and stderr's first line when stderr is not empty); otherwise `chat()` throws `ChatTurnError` with the CLI turn
+plus `: ` and stderr's first line when stderr is not empty, or the `CliIncompatibleError` text when stderr names an
+`unknown option '…'`); otherwise `chat()` throws `ChatTurnError` with the CLI turn
 id as reference. Stages: idle or total timeout and `error_max_turns` are `limit`, another `is_error` result `model`,
 else `internal`; apart from that line (also shown by `GET /api/v1/admin/last-turn`), stderr and CLI text only reach the
 log. A `v4_render_answer` already rendered stays the answer with the degraded fields. A degraded turn of a CLI helper

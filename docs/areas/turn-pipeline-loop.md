@@ -47,7 +47,8 @@ pass. A domain tool whose helper interned datasets or ran a bypassed tool behind
 replayed at `helper:<name>`. Abandoned, with a named reason (`REENTRY_ABANDONED`, `describeAbandonment`): a miss on a
 write, an MCP input-card answer or recorded MCP input sentinel/connect prompt, a prompt that cannot be masked, a pass
 with no first-run upload ingestion to reuse (ingestion is single-flight). An abandoned resample keeps the first answer;
-an abandoned retry withholds it with the first verdict's badge (`failed` only for an `evidence` contradiction). An
+an abandoned retry withholds it with the effective verdict's badge (the resample's when it blocked; `failed` only for an
+`evidence` contradiction). An
 abandonment (`ToolReplayAbortError`) logs `<kind> abandoned run=…` with its reason; any other buffered re-entry that
 throws logs run id, error class and `reentry_turn_failed` (`reentryFailureLine`), a streamed retry that fails `retry
 FAIL run=…: the retry ended without an answer`; never the message. A long-running task's runner starts under
@@ -59,8 +60,9 @@ into the knowledge graph and books no bypass again; its trace flags replayed cal
 written inside its pass's turn scope, then fact extraction and auto-promotion, then the request's `onAfterTurn` in the
 first run's hook context; `onFactCheckBlocked` waits for the commit; `done.turnId` names the committed row; without a
 delivery the first run is committed. The request has one `turn_receipts` row, written once with the merged receipt under
-the turn id of the earliest pass (by pass number) that had a receipt; a pass that threw, was abandoned or was left by
-the client before `done` is closed by the agent runtime (`closeUndeliveredPass`) and its receipt merged. Best effort: a
+the turn id of the earliest pass (by pass number) that had a receipt; a pass that threw or was left by the client before
+`done` is closed by the agent runtime (`closeUndeliveredPass`, an abandoned one by `closeAbandonedReentry`) and its
+receipt merged. Best effort: a
 finalize that throws drops that pass's receipt, and without a receipt store or on a failed write the answer completes
 without a row (throw and failed write are logged). The correction hint (`buildCorrectionPrompt`) names only the
 contradicted claims in the answer's words (a postcondition violation as a fixed sentence naming the tool), call ids of
@@ -203,12 +205,13 @@ text stays in the administrator locale. Accepted: a prompt rule can slip, with n
 `@idaria/orchestrator` (`tldr`, `brief`, `standard`, `detailed`, `max`; default `standard`) reaches every agent built by
 `buildAgentRuntime`; `standard` adds no block, so the system prompt is unchanged; an unknown or blank value parses to
 `standard`. `agent_identities.verbosity` (same values, `NULL` = the installation's) replaces the installation value as
-one slot, so exactly one block is in the prompt; a change is a rebuild reason (`identity_verbosity`).
+one slot, so at most one block is in the prompt; a change is a rebuild reason (`identity_verbosity`).
 `ChatTurnInput.answerVerbosity` (the kernel ignores an unknown value; the `POST /api/chat[/stream]` body accepts the
 five values only) replaces it for one turn through a block in the uncached per-turn hint, never empty, also for
 `standard`. The user's own wording in a message wins for that turn. Every agent-runtime answer except a
 `model_unavailable` system notice carries `answerVerbosity { effective, source: 'turn' | 'configured' }` on
-`ChatTurnResult`, `SemanticAnswer` and `done`, also on a withheld `done`; a fast-lane answer carries none (a turn with
+`ChatTurnResult` (not a direct `runTurn` that inbound screening quarantined; `chat()` adds it), `SemanticAnswer` and
+`done`, also on a withheld `done`; a fast-lane answer carries none (a turn with
 `answerVerbosity` never takes the fast lane). The personality axis `conciseness` is tone, not size.
 *Source: #1369, #1370 (no ADR).*
 
