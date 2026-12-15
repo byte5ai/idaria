@@ -41,8 +41,20 @@ const GENERATED_TOKEN_BYTES = 24;
 export interface SetupTokenPolicyInput {
   /** `ADMIN_SETUP_TOKEN` — already validated (16–512 chars) or undefined. */
   configured: string | undefined;
-  /** `runAuthBootstrap(...).setupRequired`: the wizard is open on this boot. */
+  /** `runAuthBootstrap(...).setupRequired`: the users table was empty at boot
+   *  and no env seed ran. */
   setupRequired: boolean;
+  /** The `local` provider is active on this boot. Without it `resolveSetupState`
+   *  answers `no_local_provider` and the wizard refuses every request. */
+  localProviderActive: boolean;
+}
+
+/** The wizard can open on this boot: the same two boot-time facts
+ *  `resolveSetupState` reads (it adds the live user count). */
+export function setupWizardOpenAtBoot(
+  input: Pick<SetupTokenPolicyInput, 'setupRequired' | 'localProviderActive'>,
+): boolean {
+  return input.setupRequired && input.localProviderActive;
 }
 
 export type SetupTokenPolicy =
@@ -55,12 +67,12 @@ export type SetupTokenPolicy =
  * (`initSetupToken`) does the persistence and logging.
  *
  *   - an administrator-configured token always wins;
- *   - no wizard on this boot → no token needed;
+ *   - no wizard on this boot (setup done, or `local` not active) → no token needed;
  *   - everything else → a generated, persisted token.
  */
 export function resolveSetupTokenPolicy(input: SetupTokenPolicyInput): SetupTokenPolicy {
   if (input.configured !== undefined) return { kind: 'env', token: input.configured };
-  if (!input.setupRequired) return { kind: 'not_needed' };
+  if (!setupWizardOpenAtBoot(input)) return { kind: 'not_needed' };
   return { kind: 'generate' };
 }
 
@@ -161,6 +173,11 @@ export interface InitSetupTokenDeps extends SetupTokenPolicyInput {
   log?: (msg: string) => void;
 }
 
+const NO_LOCAL_PROVIDER_NOTICE =
+  '[auth] bootstrap: no user exists, but the /setup wizard stays closed until a restart with the "local" sign-in ' +
+  'method active — add "local" to AUTH_PROVIDERS; if it is listed there but switched off, sign in with another ' +
+  'method and switch it on under the sign-in methods in the admin UI';
+
 /**
  * Boot wiring: resolve the policy, persist or clear the generated token, and
  * print what the administrator needs — exactly once per boot, and never an
@@ -172,12 +189,21 @@ export async function initSetupToken(deps: InitSetupTokenDeps): Promise<SetupTok
 
   switch (policy.kind) {
     case 'env':
-      if (deps.setupRequired) {
+      if (setupWizardOpenAtBoot(deps)) {
         log('[auth] bootstrap: /setup wizard requires the setup token from ADMIN_SETUP_TOKEN');
+      } else if (deps.setupRequired) {
+        log(NO_LOCAL_PROVIDER_NOTICE);
       }
       return { token: policy.token, source: 'env' };
 
     case 'not_needed':
+      if (deps.setupRequired) {
+        // No users yet, but `local` is not active: the wizard is closed, so no
+        // token is printed. A token an earlier boot stored stays, for the boot
+        // that activates `local` again (and for replicas that have it now).
+        log(NO_LOCAL_PROVIDER_NOTICE);
+        return { token: undefined, source: 'not_needed' };
+      }
       // Setup finished (wizard, env seed or a first OIDC sign-in): a token row a
       // previous boot generated has nothing left to guard.
       try {

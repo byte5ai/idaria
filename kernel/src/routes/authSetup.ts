@@ -50,9 +50,10 @@ import type { SecretVault } from '../secrets/vault.js';
 export type SetupState = 'available' | 'disabled_at_boot' | 'no_local_provider' | 'locked';
 
 export interface SetupStateDeps {
-  /** Boot-time verdict of `runAuthBootstrap`: the users table was empty and
-   *  no env seed ran. The wizard never opens on a boot where this is false —
-   *  a table emptied later needs a restart to reopen it. */
+  /** Boot-time verdict: the users table was empty, no env seed ran and the
+   *  `local` provider was active. The wizard never opens on a boot where this
+   *  is false — a table emptied or a `local` provider switched on later needs
+   *  a restart to reopen it, because that boot loaded no setup token. */
   setupAllowed: boolean;
   registry: Pick<ProviderRegistry, 'get'>;
   userStore: Pick<UserStore, 'count'>;
@@ -67,9 +68,9 @@ export interface SetupStateDeps {
  * install that is already set up keeps answering the way it always did: to a
  * provisioning script, to a replica that started after setup finished, and to
  * the wizard, which sends the browser to /login on that code.
- * `disabled_at_boot` is left for the one case a restart changes: the table is
- * empty now but was not when this process started (only direct SQL gets
- * there, since an admin cannot delete themselves).
+ * `disabled_at_boot` is left for the cases a restart changes: the table is
+ * empty now, but when this process started it was not, or `local` was not
+ * active.
  */
 export async function resolveSetupState(deps: SetupStateDeps): Promise<SetupState> {
   if (!deps.registry.get(LOCAL_PROVIDER_ID)) return 'no_local_provider';
@@ -134,7 +135,7 @@ const STATE_REFUSALS: Record<Exclude<SetupState, 'available'>, { code: string; m
   disabled_at_boot: {
     code: 'auth.setup_disabled',
     message:
-      'setup is not available on this server start — the users table was emptied after the kernel started; restart the kernel to reopen the wizard',
+      'setup is not available on this server start — the wizard was closed when the kernel started; restart the kernel to reopen it',
   },
   no_local_provider: {
     code: 'auth.setup_no_local_provider',

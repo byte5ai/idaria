@@ -488,7 +488,7 @@ import {
   shouldWarnEmptyAdminAllowlist,
 } from './auth/providerRegistry.js';
 import { createBootPasswordPolicy } from './auth/passwordPolicyBoot.js';
-import { LocalPasswordProvider } from './auth/providers/LocalPasswordProvider.js';
+import { LOCAL_PROVIDER_ID, LocalPasswordProvider } from './auth/providers/LocalPasswordProvider.js';
 import {
   ENTRA_PROVIDER_DISPLAY_NAME,
   ENTRA_PROVIDER_ID,
@@ -500,7 +500,7 @@ import {
   PlatformSettingsStore,
   SETTING_AUTH_ACTIVE_PROVIDERS,
 } from './auth/platformSettings.js';
-import { initSetupToken, PgSetupTokenStore } from './auth/setupToken.js';
+import { initSetupToken, PgSetupTokenStore, setupWizardOpenAtBoot } from './auth/setupToken.js';
 import {
   describeTrustedProxies,
   parseTrustedProxies,
@@ -7968,16 +7968,6 @@ async function main(): Promise<void> {
       passwordPolicy,
       log: (m) => console.log(m),
     });
-    // Administrator authorisation for the /setup wizard (auth/setupToken.ts):
-    // ADMIN_SETUP_TOKEN, else a generated token shared via platform_settings
-    // and printed once per boot. No boot is exempt.
-    const setupToken = await initSetupToken({
-      configured: config.ADMIN_SETUP_TOKEN,
-      setupRequired: bootstrapResult.setupRequired,
-      store: new PgSetupTokenStore(graphPool),
-      log: (m) => console.log(m),
-    });
-
     const requestedProviders = parseAuthProvidersEnv(config.AUTH_PROVIDERS);
     // OB-50: env-var becomes the **whitelist** (catalog of allowed
     // providers). The currently-active subset comes from a Postgres-stored
@@ -8042,6 +8032,21 @@ async function main(): Promise<void> {
     // A session stands only while its sign-in method is active: the guard
     // every session consumer shares reads the live registry.
     sessionRevocation.attachSignInMethods(providerRegistry);
+    // Administrator authorisation for the /setup wizard (auth/setupToken.ts):
+    // ADMIN_SETUP_TOKEN, else a generated token shared via platform_settings
+    // and printed once per boot. No boot with an open wizard is exempt. Decided
+    // after the registry exists: without an active `local` provider the wizard
+    // refuses every request, so no token is printed for it.
+    const setupWizardFacts = {
+      setupRequired: bootstrapResult.setupRequired,
+      localProviderActive: providerRegistry.get(LOCAL_PROVIDER_ID) !== undefined,
+    };
+    const setupToken = await initSetupToken({
+      configured: config.ADMIN_SETUP_TOKEN,
+      ...setupWizardFacts,
+      store: new PgSetupTokenStore(graphPool),
+      log: (m) => console.log(m),
+    });
     console.log(
       `[auth] provider registry ready (${providerRegistry.size()} active: ${providerRegistry
         .summaries()
@@ -8054,7 +8059,7 @@ async function main(): Promise<void> {
               .join(', ')}`
           : ''
       })${
-        bootstrapResult.setupRequired ? ' — /setup wizard unlocked' : ''
+        setupWizardOpenAtBoot(setupWizardFacts) ? ' — /setup wizard unlocked' : ''
       }`,
     );
     // Surface the active providers to the public pairing descriptor (#293).
@@ -8089,7 +8094,10 @@ async function main(): Promise<void> {
           ),
         publicBaseUrl: config.PUBLIC_BASE_URL,
         defaultReturnPath: config.AUTH_DEFAULT_RETURN_PATH,
-        setupAllowed: bootstrapResult.setupRequired,
+        // Closed at boot stays closed until a restart: a `local` provider
+        // switched on later must not open a wizard this process holds no
+        // token for.
+        setupAllowed: setupWizardOpenAtBoot(setupWizardFacts),
         sessions: sessionRevocation,
         ...(setupToken.token !== undefined ? { setupToken: setupToken.token } : {}),
         loginLimiter: loginGuard,
