@@ -55,7 +55,7 @@ Tested by: `test/cliBridge/cliSpawnGate.test.ts` › draws the line at 2.1.248, 
 `TMPDIR`, `LANG`/`LC_*`, `TZ`, proxy and CA variables, `USER`, `LOGNAME`; plus Windows essentials on `win32`), then
 `CLI_ENV_SCRUB_KEYS` deleted as a second layer; the two lists never overlap. Detection, login and logout spawn with
 `scrubbedEnv` instead: the host environment minus `CLI_ENV_SCRUB_KEYS`, no allowlist, gate variables not set (host values pass through); for Claude, `HOME` and `CLAUDE_CONFIG_DIR` point at
-the CLI profile ([MOD-18](models-gateway.md#mod-18)). `CLI_BUILTIN_TOOL_DENYLIST` is a superset of
+the CLI profile ([MOD-18](models-gateway.md#mod-18)); if the boot could not prepare it, detection keeps the host values. `CLI_BUILTIN_TOOL_DENYLIST` is a superset of
 the installed binary's built-ins, aliases and SDK names; the drift guard mines the binary and fails on any name not
 denied, on an unresolved name, on missing anchors (`Bash`, `Read`, `Write`, `Edit`, `Glob`, `Grep`, `WebFetch`,
 `WebSearch`) and on an installed but unreadable binary; it skips only when no CLI is installed.
@@ -91,7 +91,7 @@ Tested by: `test/cliBridge/turnOwnerGuardComposition.test.ts` › refuses a disp
 exit code; the parser emits no `done` until the exit checks pass, so `chatStream()` ends with exactly one `error`,
 unless a bridge tool committed (returned without error, or still running after the bounded wait): then it ends with a
 `done` carrying `degraded: true` and `committedTools`, and the turn is recorded as degraded (run trace `error`) when
-`recordDegradedTurn` is wired; a failing record is logged and the notice still goes out.
+`recordDegradedTurn` is wired and the turn has a session and session logger; a failing record is logged and the notice still goes out.
 `describeCliTerminalError` names a login problem ("not logged in, or its login expired", sign in on the Subscriptions
 tab), a usage limit, else `Claude subscription CLI failed: …`; `error_max_turns` is `TurnLimitError`. The spawn timeout
 message `CLI timed out after <n>ms` is a contract read by the last-turn status.
@@ -104,7 +104,7 @@ errorCode?, errorMessage?, cliVersion?, minCliVersion? } | null }`, written by b
 capped at 300 characters.
 *Source: ADR 0086.*
 
-<a id="mod-49"></a>**MOD-49** — The agent runtime's setup field `cli_turn_seconds` sets the CLI child's timeout, spawn to exit (recall and record lie outside), for the
+<a id="mod-49"></a>**MOD-49** — The agent runtime's setup field `cli_turn_seconds` sets the CLI child's timeout, spawn to its streams' `close` (recall and record lie outside), for the
 default agent and every registry-built agent; empty or 0 means unset. `IDARIA_CLI_SPAWN_TIMEOUT_MS` is read with
 `parseInt` (leading digits: `1e6` is 1 ms) and counts only when positive; precedence explicit dependency, then env, then
 600 s.
