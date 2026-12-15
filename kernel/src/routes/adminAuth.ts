@@ -36,8 +36,13 @@ interface ProviderRow {
   id: string;
   display_name: string;
   kind: 'password' | 'oidc';
-  /** True when the env-var allowed it (= present in the catalog). */
+  /**
+   * False when `AUTH_PROVIDERS` names the provider but settings it needs are
+   * unset; such a provider cannot be enabled until they are set.
+   */
   configured: boolean;
+  /** Only when `configured` is false: the unset environment variables. */
+  missing_settings?: string[];
   /** True when currently active in the registry (= login-router will
    *  dispatch to it). */
   active: boolean;
@@ -50,7 +55,9 @@ interface ProviderRow {
  *   - the env-var `AUTH_PROVIDERS` is the **whitelist** (catalog) — the
  *     administrator's static decision about which providers are allowed at
  *     all. Anything outside that list cannot be enabled, even by an
- *     admin with a valid session.
+ *     admin with a valid session. A provider the list names but whose
+ *     settings are unset is not in the catalog either; it is listed as
+ *     not configured and refused with the settings it lacks.
  *   - `platform_settings.auth.active_providers` is the **runtime
  *     override** — a subset of the catalog the admin has marked active.
  *     Empty / null, or none of it whitelisted any more (#2619) = "all
@@ -203,6 +210,16 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       configured: true,
       active: deps.registry.has(p.id),
     }));
+    for (const p of deps.catalog.listUnconfigured()) {
+      rows.push({
+        id: p.id,
+        display_name: p.displayName,
+        kind: p.kind,
+        configured: false,
+        missing_settings: [...p.missingSettings],
+        active: false,
+      });
+    }
     res.json({ providers: rows });
   });
 
@@ -214,6 +231,17 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       return;
     }
     const provider = deps.catalog.get(id);
+    const unconfigured = provider ? undefined : deps.catalog.getUnconfigured(id);
+    if (unconfigured) {
+      // Allowed in AUTH_PROVIDERS, but never built: name what is missing
+      // instead of sending the administrator back to AUTH_PROVIDERS.
+      res.status(409).json({
+        code: 'admin_auth.not_configured',
+        message: `provider is listed in AUTH_PROVIDERS but not configured; an administrator must set ${unconfigured.missingSettings.join(', ')} and restart before it can be enabled`,
+        missing_settings: [...unconfigured.missingSettings],
+      });
+      return;
+    }
     if (!provider) {
       res.status(409).json({
         code: 'admin_auth.not_in_whitelist',

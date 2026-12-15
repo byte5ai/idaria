@@ -15,8 +15,9 @@
 login router dispatches by `provider.id`; a new provider is one class plus one registration (the legacy alias `GET
 /api/v1/auth/callback` is pinned to `entra`). `LocalPasswordProvider` hashes with argon2id (19,456 KiB, time cost 2,
 parallelism 1); `EntraProvider` uses the code flow with PKCE `S256` and a `state` check (mismatch: `400
-state_mismatch`). `AUTH_PROVIDERS` (default `local,entra`) is the instance's whitelist; a whitelisted provider
-without its secrets and an unknown id are skipped with a log line. `platform_settings.auth.active_providers` is the
+state_mismatch`). `AUTH_PROVIDERS` (default `local,entra`) is the instance's whitelist; an unknown id is skipped
+with a log line, and so is a whitelisted provider without its settings: `GET /api/v1/admin/auth/providers` lists it with
+`configured: false` and `missing_settings` (the unset variable names), enabling it is `409 admin_auth.not_configured`. `platform_settings.auth.active_providers` is the
 runtime subset an administrator toggles; empty, or a subset none of which is whitelisted any more, means all whitelisted.
 Enabling a non-whitelisted id is `409 admin_auth.not_in_whitelist`; disabling an unknown id `404
 admin_auth.unknown_provider`, the own session's provider `409 admin_auth.self_lockout`, the last active one `409
@@ -27,9 +28,9 @@ commit of unknown outcome (`503 admin_auth.outcome_unknown`) the registry is bro
 that set cannot be read the next toggle answers `503 admin_auth.provider_set_unverified` and writes nothing.
 *Source: ADR 0113.*
 Tested by: `test/auth/allowListEveryProvider.test.ts` › signs in an address on the allow-list
-Tested by: `test/auth/providerRegistry.test.ts` › registers + retrieves providers · lowercases + dedupes + trims · falls back to "all whitelisted" when stored is null/empty · falls back to "all whitelisted" when nothing stored is whitelisted any more · drops stored ids that are no longer in the whitelist
+Tested by: `test/auth/providerRegistry.test.ts` › registers + retrieves providers · lowercases + dedupes + trims · falls back to "all whitelisted" when stored is null/empty · falls back to "all whitelisted" when nothing stored is whitelisted any more · drops stored ids that are no longer in the whitelist · keeps an unconfigured provider out of the whitelist · names exactly the Microsoft settings that are unset or empty
 Tested by: `test/auth/passwordHasher.test.ts` › produces an argon2id-encoded hash with stable parameters
-Tested by: `test/auth/adminAuthProvidersRoute.test.ts` › POST /providers/google/enable refuses with 409 not_in_whitelist · POST /providers/local/disable refuses with 409 self_lockout · POST /providers/last/disable refuses with 409 last_active_provider · POST /providers/entra/disable removes entra + persists + audits · POST /providers/entra/enable re-adds entra + persists · two administrators disabling each other's provider leave one active, and the stored set matches · brings the registry to the stored set when the disable did commit · a later enable of another provider does not put the disabled one back · refuses the next toggle while the stored set cannot be read, then recovers
+Tested by: `test/auth/adminAuthProvidersRoute.test.ts` › POST /providers/google/enable refuses with 409 not_in_whitelist · POST /providers/local/disable refuses with 409 self_lockout · POST /providers/last/disable refuses with 409 last_active_provider · POST /providers/entra/disable removes entra + persists + audits · POST /providers/entra/enable re-adds entra + persists · two administrators disabling each other's provider leave one active, and the stored set matches · brings the registry to the stored set when the disable did commit · a later enable of another provider does not put the disabled one back · refuses the next toggle while the stored set cannot be read, then recovers · GET /providers lists it as not configured, with the settings it lacks · POST /providers/entra/enable refuses with 409 not_configured and names the missing settings
 Tested by: none for PKCE and `state`
 
 <a id="aut-25"></a>**AUT-25** — A `users` row is identified by `(provider, provider_user_id)`: the lower-cased e-mail
