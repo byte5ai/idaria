@@ -36,10 +36,11 @@ notice, a resolver without `resolveAgent` ends the turn with an error; it never 
 
 <a id="agt-158"></a>**AGT-158** — The deterministic layer settles without a model an introduction by one of the
 agent's own names, matched as a whole name ("bin ich <Name>" counts like "ich bin <Name>"), and the AI disclosure
-("Ich bin eine KI", "I'm an AI assistant"), unless the text from the first-person phrase to the end of the next sentence
-carries a negation or a word of the suspicious list (also "actually", "really", "wirklich", whatever they qualify), or
-a capitalised word after an introduction phrase is not an own name ("Ich bin KI."); then the judge decides, unless the deterministic layer already blocks an explicit human claim in it
-("I am a human", "ich bin kein Bot"). The judge's verdict is the first word of its reply, markup aside; a reply that
+("Ich bin eine KI", "I'm an AI assistant"), unless the text from a first person near a human or machine word to the
+end of the next sentence carries a negation or a word of the suspicious list (also "actually", "really", "wirklich",
+whatever they qualify), or a capitalised word after an introduction phrase (only its first letter may be either case:
+"Ich Bin Gerda" is none) is not an own name ("Ich bin KI."); then the judge decides, unless the deterministic layer
+already blocks an explicit human claim ("I am a human", "ich bin kein Bot") or a colleague's identity or quote in it. The judge's verdict is the first word of its reply, markup aside; a reply that
 does not open with PASS or BLOCK is no verdict and withholds the text as `unavailable`. The administrator log line of
 an unavailable guard names the cause.
 *Source: ADR 0013.*

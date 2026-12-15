@@ -68,7 +68,7 @@ Events go `CHAT_MESSAGES_GRACE_MS` (6 h) after their subscription ended, whateve
 than `CHAT_MESSAGES_MAX_AGE_DAYS` (30) unless their subscription is still active with a process, so an event older than that can go before the 6 h
 once its subscription ended; the purge runs every `CHAT_MESSAGES_PURGE_INTERVAL_MS` (10 min), deletes at most 1,000,000
 events per run (ended subscriptions first; the age pass runs only on budget left, the rest waits for later runs) and
-reloads the subscription cache.
+does not reload the subscription cache itself (deleted subscription rows notify LISTEN; events alone do not).
 *Source: ADR 0022; ADR 0026.*
 Tested by: `test/chatMessagesHub.test.ts` › refuses a channel that never declared delivery of all messages
 Tested by: `test/chatMessagesLifecycle.test.ts`
@@ -83,7 +83,8 @@ this agent, else `not_permitted`; group principals are invalid there. Mentions (
 the kernel to the roster's `ChannelUserRef` (Teams: Entra object id), unknown people stay plain text, and without
 `supports.mentions` the text goes without mentions. A poll needs 2–6 options with unique ids (else refused, nothing
 posted; without `supports.poll` it goes as numbered text when the chat-messages store is wired, else `channel_error`); `delivered` carries `messageId` and `cardMessageId` only when the channel reports them, except
-that a poll or card sent as text always carries `cardMessageId` (`card:<cardId>` when the channel reports no id). `app_not_installed`
+that a poll or card sent as text carries `cardMessageId` (`card:<cardId>` when the channel reports no id; a blank or
+over-512-character id is dropped). `app_not_installed`
 and `blocked` come back unchanged and are not retried.
 *Source: ADR 0022; ADR 0134.*
 Tested by: `test/ownBotSend.test.ts` › refuses with no_identity and never falls back to the default bot · resolves mentions to the channel user reference (Entra object id) · refuses an invalid poll and posts nothing
