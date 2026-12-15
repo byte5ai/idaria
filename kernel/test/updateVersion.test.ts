@@ -1,4 +1,7 @@
 import { strict as assert } from 'node:assert';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import {
@@ -7,7 +10,7 @@ import {
   parseVersion,
   toTag,
 } from '../src/update/semver.js';
-import { resolveAppVersion } from '../src/update/version.js';
+import { readBuildStamp, resolveAppVersion } from '../src/update/version.js';
 
 /**
  * #432 slice 1 — the version surface.
@@ -137,5 +140,35 @@ describe('resolveAppVersion', () => {
 
   it('trims a stamp that picked up whitespace from a build arg', () => {
     assert.equal(resolveAppVersion({ IDARIA_VERSION: ' v0.74.0 ' }).version, 'v0.74.0');
+  });
+
+  it('reports the image stamp whatever the environment says', () => {
+    for (const IDARIA_VERSION of ['v0.73.0', 'sha-deadbeef', '', undefined]) {
+      assert.deepEqual(resolveAppVersion({ IDARIA_VERSION }, 'v0.74.0\n'), {
+        version: 'v0.74.0',
+        source: 'release',
+      });
+    }
+  });
+
+  it('reports unknown for an image without a stamp, even with the variable set', () => {
+    assert.deepEqual(resolveAppVersion({ IDARIA_VERSION: 'v0.74.0' }, '\n'), {
+      version: 'unknown',
+      source: 'unknown',
+    });
+  });
+});
+
+describe('readBuildStamp', () => {
+  it('reads the file, and is undefined without one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'build-version-'));
+    try {
+      const file = join(dir, 'build-version');
+      assert.equal(readBuildStamp(file), undefined);
+      writeFileSync(file, 'v0.74.0\n');
+      assert.equal(readBuildStamp(file), 'v0.74.0\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -29,7 +29,10 @@
 # NOTE (#432): `IDARIA_VERSION` is deliberately NOT listed under the services'
 # `environment:` below. It is baked into each image at build time and reported
 # by `/health` and Admin → Update; passing it through compose would override
-# that baked stamp with an empty string whenever the variable is unset.
+# that baked stamp with an empty string whenever the variable is unset. A line
+# in kernel/.env does reach the middleware container, but pins nothing and does
+# not change the reported version: the kernel reads the stamp from a file in
+# its image.
 #
 # Usage:
 #   cp kernel/.env.example kernel/.env   # set ANTHROPIC_API_KEY

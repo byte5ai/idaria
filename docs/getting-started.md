@@ -49,7 +49,8 @@ to choose the token yourself? Set `ADMIN_SETUP_TOKEN` (16+ characters) in
 `kernel/.env` before the first start.
 
 Pin a specific release instead of the latest with the `IDARIA_VERSION` shell
-variable (or a project-root `.env` file, not `kernel/.env`), or build the
+variable (or a project-root `.env` file, not `kernel/.env`: a line there neither
+pins the image nor changes the version the instance reports), or build the
 images from source instead of pulling:
 
 ```bash

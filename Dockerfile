@@ -271,11 +271,15 @@ RUN mkdir -p /data /app/skills && chown node:node /data /app/skills && chmod 070
 # confirm the new image is actually serving before it stops rolling back.
 # Left empty for a local build, which then honestly reports `unknown` rather
 # than repeating package.json's long-stale 0.2.0.
+# The kernel reads /app/build-version, not the variable: Compose loads
+# kernel/.env into the container, and a line there would replace the ENV.
 # LAST on purpose (ADR 0374): a build arg is part of the cache key of every
 # RUN after its ARG line, and the stamp differs on every build. Anywhere
 # earlier it rebuilds all layers below it.
 ARG IDARIA_VERSION=
 ENV IDARIA_VERSION=${IDARIA_VERSION}
+RUN printf '%s\n' "$IDARIA_VERSION" > /app/build-version \
+ && chown node:node /app/build-version
 # Loud but non-fatal: a local `docker compose build` legitimately has no stamp,
 # but a hand-typed deploy without it ships `/health` version "unknown"
 # (happened 2026-10, see ADR-0148).
