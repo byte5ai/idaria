@@ -3,7 +3,7 @@
 <!-- Paths are relative to the repository root. -->
 
 **Code:** `kernel/src/update/`, `kernel/sidecars/updater/`, `docker-compose*.yaml`, `Dockerfile`,
-`docker-entrypoint.sh`, `kernel/compose.defaults.env`, `render.yaml`, `fly/`,
+`docker-entrypoint.sh`, `kernel/compose.defaults.env`, `kernel/compose.host.env`, `render.yaml`, `fly/`,
 `.github/workflows/{auto-release,release,publish-images}.yml`, `.github/scripts/sdk-packages.mjs`
 **Decisions:** [ADR-0150](../adr/0150-compose-minimal-core-with-opt-in-overlays-and-prebuilt-images.md) the three-service core and overlays, [ADR-0156](../adr/0156-operator-triggered-self-update-through-an-isolated-updater.md) notify-only
 self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) the folder `kernel/` and the frozen deployment names, [ADR-0480](../adr/0480-the-images-and-toolchain-track-the-newest-release-of-one-node-major.md) one Node major, newest release, [ADR-0481](../adr/0481-idaria-ships-as-a-server-only.md) server only, no desktop app
@@ -45,9 +45,10 @@ tagged `${IDARIA_VERSION:-latest}` (multi-arch, amd64 and arm64); building from 
 `middleware` that activates the plugin: `storage` (SeaweedFS), `diagrams` (Kroki, needs storage), `embeddings`
 (Ollama), `pii-detector`, `skillspector`, `update`; without its overlay a feature reports itself unconfigured and does
 not fail the boot. All host ports bind to `127.0.0.1`, and the compose file says not to expose the stack without an
-external reverse proxy and auth layer. The published image bakes `NODE_ENV=production`; the compose file overrides it
+external reverse proxy and auth layer. The published image bakes `NODE_ENV=production`; the compose stack defaults it
 to `development`, so the dev fallback (master keys on the data volume) keeps a local `up` configuration-free, and a
-non-local deploy drops that override and sets both `VAULT_KEY` and `CREDENTIAL_KEYCHAIN_KEY`. `DEV_ENDPOINTS_ENABLED` is
+non-local deploy sets `NODE_ENV=production` and both `VAULT_KEY` and `CREDENTIAL_KEYCHAIN_KEY`
+([DEP-12](#dep-12)). `DEV_ENDPOINTS_ENABLED` is
 never set in the compose files or the cloud blueprints. Accepted by the maintainers: the local default runs in
 `development` with the keys on the data volume, safe only because the ports are loopback-only; overlay dependencies are
 documented, not enforced, and a plain `docker compose up -d` recreates `middleware` without an overlay's env
@@ -192,11 +193,13 @@ maintainers: two builds of the same commit can run different Node patch releases
 <a id="dep-12"></a>**DEP-12** — The Compose stack ships stdio MCP servers off: `MCP_STDIO_ENABLED=false` in
 `kernel/compose.defaults.env`, loaded before `kernel/.env` (which overrides it) and not under the service's
 `environment:` key; turning stdio on by default in Compose is a separate decision, and every other target keeps the
-built-in `true` ([MCP-17](mcp-servers.md#mcp-17)); `composePublicUrls.test.ts` pins it. The local stack overrides
-`NODE_ENV` with `${NODE_ENV:-development}` so the dev key-file fallback works; its comments tell any instance beyond
-local development to drop that override and set both `VAULT_KEY` and `CREDENTIAL_KEYCHAIN_KEY` in `.env`, each from
-`openssl rand -base64 32`, two different values (never reuse `VAULT_KEY` for the keychain), kept stable because losing
-them loses the data ([AUT-23](auth-secrets.md#aut-23)). Object storage in Compose is the overlay
+built-in `true` ([MCP-17](mcp-servers.md#mcp-17)); `composePublicUrls.test.ts` pins it. The same file sets
+`NODE_ENV=development` so the dev key-file fallback works. `NODE_ENV`, `VAULT_KEY`, `CREDENTIAL_KEYCHAIN_KEY` and
+`AUTH_PASSWORD_POLICY` are never under `environment:` either: `kernel/compose.host.env`, loaded last, lists them as
+bare names, so a value from the shell or the project-root `.env` wins (an empty one too), and without one
+`kernel/.env` and then the defaults apply. An instance beyond local development sets `NODE_ENV=production` and both
+keys before the first boot, each from `openssl rand -base64 32`, two different values (never reuse `VAULT_KEY` for
+the keychain), kept stable because losing them loses the data ([AUT-23](auth-secrets.md#aut-23)). Object storage in Compose is the overlay
 `docker-compose.storage.yaml`: SeaweedFS (`weed mini`, S3 on port 9000 published only on `127.0.0.1`) plus a one-shot
 `amazon/aws-cli` container that creates the bucket and its 90-day expiration rule before the kernel starts, both
 images pinned to a version tag and the overlay's credentials local-only defaults ([MEM-9](memory.md#mem-9)). The default

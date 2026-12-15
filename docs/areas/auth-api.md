@@ -42,7 +42,12 @@ A change stored in Postgres commits with its row in one transaction ([AUT-114](#
 Postgres (plugin registry file, vault) keeps the best-effort write: logged as an error, the action stands. Where the
 main effect is external and irreversible (update, memory purge, admin-token memory write, the ownerless delete and
 unretire behind the knowledge-graph contract) the row stays first and a failed write refuses. `PATCH /api/v1/admin/users/<id>`
-acts only on a field whose value differs from the account read at the start of the request: when none does it answers
+and `DELETE` lock the account's row (`UserStore.lockById`) inside the step and take `before` from the locked row, so
+parallel changes to one account through these routes run one after the other and each row's `before` is the state
+that request replaced. It equals the previous row's `after` unless a write outside these routes came in between (a
+sign-in's `last_login_at`, an OIDC refresh of e-mail or display name). A row written by a step gets the time of its write
+(`clock_timestamp()`), not of its transaction's start (the single-statement password-verdict row keeps the column default), so the rows of changes that waited on the same account's lock are listed in the order they applied;
+across unrelated steps the trail is in timestamp order, not commit order. The PATCH acts only on a field whose value differs from the locked row: when none does it answers
 200 with that account and writes nothing, no `user.update` row, and runs no follow-up; a `status` the account already
 has ends no session, forgets no device and clears no sign-in backoff. Any other patch writes only the fields that
 differ and one `user.update` row.
@@ -54,7 +59,8 @@ Accepted by the maintainers: the trail is not tamper-proof against database acce
 minted before `uid` yields no `actor_id`; no retention or export policy.
 *Source: ADR 0100.*
 Tested by: `test/auth/loginFailureAudit.test.ts` › never records the submitted text — a password in the email field included · an address with no account of its own names none, even if its fold matches one · never under the account its folded form happens to match
-Tested by: `test/auth/adminUsersRoute.test.ts` › an unchanged save of an active account writes nothing, audits nothing and unlocks nothing · a rename next to an unchanged status is one row and no status follow-up · a real disable is one row, ends the sessions and forgets the devices · an unchanged save of a disabled account moves no session version and audits nothing · a real re-enable is one row, clears the sign-in backoff and forgets the devices
+Tested by: `test/auth/adminUsersRoute.test.ts` › an unchanged save of an active account writes nothing, audits nothing and unlocks nothing · a rename next to an unchanged status is one row and no status follow-up · a real disable is one row, ends the sessions and forgets the devices · an unchanged save of a disabled account moves no session version and audits nothing · a real re-enable is one row, clears the sign-in backoff and forgets the devices · records the state it replaced, not the one it read before a concurrent rename · a save that repeats a value a concurrent request replaced is a change and gets its row · a disable that a concurrent request already made ends no session twice and writes no row · DELETE records the account as deleted, a concurrent rename included
+Tested by: `test/auth/adminUsersConcurrentPatch.pg.test.ts` › two parallel renames leave rows in which each before is the previous after · two parallel disables are one change: one row, one session version
 Tested by: `test/auth/renewRoute.test.ts` › answers 500 without a cookie when the audit write fails · renews a valid local session: same auth_time, later exp, one audit row
 Tested by: `test/auth/userStoreFirstAdmin.test.ts` › a failing audit write rolls the user back with it
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › writes the audit row and consumes a persisted setup token in the same transaction
@@ -63,7 +69,7 @@ Tested by: `test/runtimeSecretsRoute.test.ts` › a failing audit write leaves t
 <a id="aut-114"></a>**AUT-114** — A request that changes several rows in Postgres, its `admin_audit` row included, runs them
 in one `withTransaction` (`kernel/src/platform/transaction.ts`): one pooled client, `BEGIN` … `COMMIT`, `ROLLBACK` and
 the original error on any failure, a client whose `ROLLBACK` failed is destroyed. A store joins only when handed the
-`Transaction` (`tx` argument; `AdminAuditLog.record`, `UserStore.create`/`update`/`deleteById`,
+`Transaction` (`tx` argument; `AdminAuditLog.record`, `UserStore.create`/`update`/`deleteById`/`lockById`,
 `PlatformSettingsStore.set`); nothing patches the shared pool. A store a step calls must use that `tx`: one that writes through its own
 connection to a row the step has locked waits for the step while the step waits for it, and the request stalls. In-memory effects run after the commit
 (`tx.afterCommit`, or after `withTransaction` returns); a failing one is logged and the commit stands. No external

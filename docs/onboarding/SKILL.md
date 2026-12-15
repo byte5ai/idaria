@@ -82,7 +82,11 @@ curl -fsS http://localhost:8080/api/v1/auth/providers
 
 No matching line is an expected answer, not a failed step. The second command
 shows the live state: `"setup_required":true` means the wizard is open, `false`
-means an admin exists. The log keeps lines from earlier starts, so use the
+means it is closed, and `setup_state` says why (`locked`: an admin exists;
+`disabled_at_boot`: no account; a restart reopens the wizard, or seeds the
+admin if `ADMIN_BOOTSTRAP_*` is set; `no_local_provider`: the
+`local` provider is not active, because `AUTH_PROVIDERS` lacks it or the stored
+selection `auth.active_providers` leaves it out). The log keeps lines from earlier starts, so use the
 last setup-token line, and only while `setup_required` is `true`.
 
 A fresh install prints a one-time setup token. The first-admin wizard accepts

@@ -18,7 +18,7 @@ parallelism 1); `EntraProvider` uses the code flow with PKCE `S256` and a `state
 state_mismatch`). `AUTH_PROVIDERS` (default `local,entra`) is the instance's whitelist; an unknown id is skipped
 with a log line, and so is a whitelisted provider without its settings: `GET /api/v1/admin/auth/providers` lists it with
 `configured: false` and `missing_settings` (the unset variable names), enabling it is `409 admin_auth.not_configured`. `platform_settings.auth.active_providers` is the
-runtime subset an administrator toggles; empty, or a subset none of which is whitelisted any more, means all whitelisted.
+runtime subset an administrator toggles (disabling a provider ends its sessions, [AUT-115](auth-sessions.md#aut-115)); empty, or a subset none of which is whitelisted any more, means all whitelisted.
 Enabling a non-whitelisted id is `409 admin_auth.not_in_whitelist`; disabling an unknown id `404
 admin_auth.unknown_provider`, the own session's provider `409 admin_auth.self_lockout`, the last active one `409
 admin_auth.last_active_provider`; a missing id `400 admin_auth.missing_id`. Toggles are audited

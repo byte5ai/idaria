@@ -710,7 +710,9 @@ jobs:
           # 1232 → 1230: the count a fresh run printed (ran=1230 skipped=0) after
           # main removed the rebrand instance-migration suites and this branch
           # added the roster, discovery, grant-pair and rotation step tests.
-          PG_TEST_FLOOR: '1230'
+          # 1230 → 1232: +2 adminUsersConcurrentPatch.pg.test.ts (parallel
+          # changes to one account).
+          PG_TEST_FLOOR: '1232'
         run: |
           set -euo pipefail
           shopt -s nullglob

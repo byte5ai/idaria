@@ -22,6 +22,11 @@ import type { UserRecord } from './userStore.js';
  *
  * No cache: every check is one indexed point read, so "revoked" is effective
  * on the very next request, on every replica.
+ *
+ * A session also ends with its sign-in method: once the method that minted it
+ * is no longer active, the guard refuses it like a revoked one. That part
+ * reads the process's own set of active methods, so it holds on the replica
+ * that took the toggle at once and on the others from their next start.
  */
 
 /** Refusal code for a session whose account no longer vouches for it. */
@@ -70,6 +75,11 @@ export interface RevokedPrincipal {
 }
 
 export type RevocationListener = (who: RevokedPrincipal) => void;
+
+/** The sign-in methods that are active right now. `ProviderRegistry` satisfies it. */
+export interface ActiveSignInMethods {
+  has(provider: string): boolean;
+}
 
 /** Where the guard reads accounts from. `UserStore` satisfies it. */
 export interface SessionAccountSource {
@@ -148,6 +158,7 @@ function isRowMintedFor(account: SessionAccount, session: SessionIdentity): bool
  */
 export class SessionRevocationGuard implements SessionRevocation {
   private source: SessionAccountSource | undefined;
+  private methods: ActiveSignInMethods | undefined;
   private readonly listeners = new Set<RevocationListener>();
 
   constructor(
@@ -161,12 +172,23 @@ export class SessionRevocationGuard implements SessionRevocation {
     this.source = source;
   }
 
+  /**
+   * Wire the active sign-in methods. Called once at boot, when the provider
+   * registry is ready. From then on a session whose method is not active is
+   * refused, so disabling a method ends the sessions signed in with it.
+   */
+  attachSignInMethods(methods: ActiveSignInMethods): void {
+    this.methods = methods;
+  }
+
   /** True once an account source is attached (i.e. revocation is enforced). */
   get isAttached(): boolean {
     return this.source !== undefined;
   }
 
   async check(session: SessionIdentity): Promise<SessionVerdict> {
+    // Before the account read: an inactive method needs no lookup to refuse.
+    if (this.methods && !this.methods.has(session.provider)) return 'revoked';
     const source = this.source;
     if (!source) return 'ok';
     let account: SessionAccount | null;

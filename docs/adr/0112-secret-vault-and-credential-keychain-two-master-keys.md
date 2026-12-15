@@ -56,7 +56,7 @@ drop. The optional nightly backup uploads ciphertext, never a master key.
 - 🟢 **Good:** A copied data volume or backup bucket is useless without the env key.
 - 🔴 **Bad (accepted residual):** The Compose stack sets `NODE_ENV` to `development` so it boots
   without keys; such an install runs on a key file stored beside the vault it encrypts until the
-  administrator sets both keys and drops the override.
+  administrator sets both keys and `NODE_ENV=production`.
 - 🔴 **Bad (accepted residual):** The vault is one file on one volume, loaded once into process
   memory and rewritten whole on every change. Nothing coordinates two kernel processes writing it,
   and the design is sized for on the order of 100 namespaces.

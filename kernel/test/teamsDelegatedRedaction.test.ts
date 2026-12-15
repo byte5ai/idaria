@@ -423,10 +423,49 @@ describe('#924 sign-in surface degrades honestly', () => {
       log: () => undefined,
     });
     assert.equal(service.supported(), false);
+    const status = await service.status();
+    assert.equal(status.supported, false);
+    assert.equal(status.unsupportedReason, 'delegated_sign_in_unsupported');
     await assert.rejects(
       () => service.start(),
       (err: Error & { code?: string }) =>
         err.code === 'delegated_sign_in_unsupported',
     );
+  });
+
+  it('reports a missing connector as not installed, not as too old', async () => {
+    const service = new TeamsDelegatedSignInService({
+      tokens: new TeamsDelegatedTokenStore(new FakeVault()),
+      getProvisioner: () => undefined,
+      log: () => undefined,
+    });
+    const status = await service.status();
+    assert.equal(status.supported, false);
+    assert.equal(status.unsupportedReason, 'teams_provisioner_unavailable');
+    await assert.rejects(
+      () => service.start(),
+      (err: Error & { code?: string }) =>
+        err.code === 'teams_provisioner_unavailable',
+    );
+  });
+
+  it('reports no reason when the connector publishes the delegated sign-in', async () => {
+    const noop = (): never => {
+      throw new Error('not called');
+    };
+    const service = new TeamsDelegatedSignInService({
+      tokens: new TeamsDelegatedTokenStore(new FakeVault()),
+      getProvisioner: () => ({
+        uploadToCatalogDelegated: noop,
+        startDelegatedSignIn: noop,
+        pollDelegatedSignIn: noop,
+        getDelegatedSignInStatus: noop,
+        refreshDelegatedToken: noop,
+      }),
+      log: () => undefined,
+    });
+    const status = await service.status();
+    assert.equal(status.supported, true);
+    assert.equal(status.unsupportedReason, null);
   });
 });

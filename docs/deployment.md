@@ -19,10 +19,13 @@ on a self-managed host set them yourself before first boot.
 Upgrading an existing instance from a version older than v0.115? Add
 `CREDENTIAL_KEYCHAIN_KEY` **before** pulling the new image, or the boot health
 gate fails and the rolling updater rolls back. The bundled `docker-compose.yaml`
-pins `NODE_ENV=development` so the dev fallback stays available for local
-`docker compose up` without configuration; drop that override (and set
-`VAULT_KEY` in `.env`) when you re-use the compose file as a starting point for
-a non-local deploy.
+defaults to `NODE_ENV=development` so the dev fallback stays available for local
+`docker compose up` without configuration. When you re-use the compose file as
+a starting point for a non-local deploy, set `NODE_ENV=production`, `VAULT_KEY`
+and `CREDENTIAL_KEYCHAIN_KEY` in `kernel/.env` before the first boot. The
+project-root `.env` and the shell work as well, and a value set there wins over
+`kernel/.env`. `docker compose logs middleware | grep 'master key'` then shows
+`loaded from VAULT_KEY env`.
 
 ## Password policy for local accounts
 
@@ -34,7 +37,7 @@ setup wizard, every password an admin sets, and `ADMIN_BOOTSTRAP_PASSWORD` must
 meet it. Under `NODE_ENV=development` (the bundled compose file) the policy is
 relaxed to 8 characters; the kernel warns about that on every boot and the
 admin UI shows it. `AUTH_PASSWORD_POLICY=strict` or `relaxed` overrides either
-default. Existing accounts keep signing in after an update; an account whose
+default; with the compose file, set it in `kernel/.env`. Existing accounts keep signing in after an update; an account whose
 password is below the policy is marked in the user list at its next sign-in,
 and an admin password reset clears the mark
 ([ADR-0396](adr/REDIRECTS.md#0396)).

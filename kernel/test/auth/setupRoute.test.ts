@@ -590,10 +590,14 @@ async function postSetup(
 
 async function getProviders(
   h: Harness,
-): Promise<{ setup_required?: unknown; setup_token_required?: unknown }> {
+): Promise<{ setup_required?: unknown; setup_state?: unknown; setup_token_required?: unknown }> {
   const res = await fetch(`${h.baseUrl}/api/v1/auth/providers`);
   assert.equal(res.status, 200);
-  return (await res.json()) as { setup_required?: unknown; setup_token_required?: unknown };
+  return (await res.json()) as {
+    setup_required?: unknown;
+    setup_state?: unknown;
+    setup_token_required?: unknown;
+  };
 }
 
 async function stopHarness(h: Harness): Promise<void> {
@@ -655,6 +659,40 @@ describe('POST /api/v1/auth/setup — /providers and /setup answer from one pred
       assert.equal(h.store.rows.length, 1);
     } finally {
       await stopHarness(h);
+    }
+  });
+
+  it('discovery names why the wizard is closed, and reports locked only while a user exists', async () => {
+    // The setup screen tells the administrator what reopens the wizard. "Already
+    // set up" is only true while an account exists; the other two closed
+    // states have an empty users table and need a restart or a config change.
+    const open = await startHarness({});
+    try {
+      assert.equal((await getProviders(open)).setup_state, 'available');
+      assert.equal((await postSetup(open, VALID_SETUP)).status, 200);
+      const after = await getProviders(open);
+      assert.equal(after.setup_state, 'locked');
+      assert.equal(after.setup_required, false);
+    } finally {
+      await stopHarness(open);
+    }
+
+    const emptied = await startHarness({ setupAllowed: false });
+    try {
+      assert.equal((await getProviders(emptied)).setup_state, 'disabled_at_boot');
+      emptied.store.seedExistingAdmin('existing-admin@example.com');
+      assert.equal((await getProviders(emptied)).setup_state, 'locked');
+    } finally {
+      await stopHarness(emptied);
+    }
+
+    const noLocal = await startHarness({ withLocalProvider: false });
+    try {
+      const providers = await getProviders(noLocal);
+      assert.equal(providers.setup_state, 'no_local_provider');
+      assert.equal(providers.setup_required, false);
+    } finally {
+      await stopHarness(noLocal);
     }
   });
 

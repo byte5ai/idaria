@@ -6,6 +6,7 @@
 `kernel/src/auth/providers/EntraProvider.ts`, `kernel/src/routes/{auth,authLogout,authRenew,authSetup,builderEvents,builderEventsSession}.ts`,
 `kernel/src/channels/{webSocketRegistry,webSocketUpgradeAuth,channelSessionAuth,channelSessionLifetime,channelSessionCheck}.ts`
 **Decisions:** [ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) administrator sessions,
+[ADR-0483](../adr/0483-a-session-ends-when-its-sign-in-method-is-disabled.md) sessions of a disabled sign-in method,
 [ADR-0136](../adr/REDIRECTS.md#0136) channel WebSockets, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup
 
 ## Sign-out
@@ -66,6 +67,20 @@ Tested by: `test/auth/setupSessionRevocation.test.ts` › stamps the new row int
 Tested by: `test/auth/sessionRevocation.test.ts` › binds a token with uid by id alone, whenever its row was created · binds a token without uid to the row that existed when it signed in · resolves false — never throws — when the lookup fails · delivers announce() to every listener until it unsubscribes · keeps notifying the rest when one listener throws, and logs it
 Tested by: `test/auth/allowListEveryProvider.test.ts` › answers a provider refusal with its code only, never its message
 Tested by: none for "the password path stamps from the read that verified"
+
+<a id="aut-115"></a>**AUT-115** — A session stands only while the sign-in provider that minted it is active. The
+revocation guard reads the kernel process's provider registry before the account read and answers `revoked` for a
+provider that is not in it, so every caller of `evaluateSessionToken` refuses the session with `401 auth.revoked`
+(an address off the allow-list gets `403 auth.not_whitelisted` first, [AUT-6](auth.md#aut-6)). The registry is attached
+where the `users` table is; without Postgres neither exists and every signature-valid session passes ([AUT-7](auth.md#aut-7)). This covers a provider disabled under Access → Sign-in methods, one the stored subset
+leaves inactive after a restart, and one that is no longer whitelisted or configured. Nothing is written: enabling the
+provider again admits its unexpired sessions again; disabling the accounts, or rotating the signing key and restarting every kernel
+process, ends them for good. `POST /renew` keeps its own provider check (`auth.renew_denied`) behind the evaluation. Accepted: the registry
+is per process, so another replica honours the sessions, like new sign-ins, until its next start; nothing announces
+the change, so an open channel socket ends at its next frame or idle re-check and a builder event stream at its
+next heartbeat ([AUT-7](auth.md#aut-7)), not at once.
+*Source: ADR 0483.*
+Tested by: `test/auth/sessionRevocation.test.ts` › refuses a session whose sign-in method was disabled, and admits it again once enabled · refuses a session of an inactive sign-in method without a users table too
 
 ## Live connections
 
@@ -129,16 +144,18 @@ every boot. Until then a set-up instance answers without the valid token `403`, 
 `/providers` reports `setup_token_required: true` beside `setup_required: false`. Nothing opens the
 wizard without a token: no bind address, no header, no `PUBLIC_BASE_URL` (the desktop app's exemption went with it,
 ADR 0481). `resolveSetupState` (`available`,
-`disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` on `GET /api/v1/auth/providers`
+`disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` and `setup_state` (the state
+itself, so the setup screen says "already set up" only for `locked`) on `GET /api/v1/auth/providers`
 and for the handler's `410 auth.setup_disabled` / `auth.setup_no_local_provider` / `auth.setup_locked`.
 `createFirstAdmin` runs in one transaction: `lock_timeout` 2 s, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`, count,
 insert (role `admin`), audit `auth.first_admin_create`, token delete, commit; the password is hashed before; a lock wait
 past 2 s is `409 auth.setup_in_progress`; a writer that won first, `410 auth.setup_locked`. The env seed
 (`ADMIN_BOOTSTRAP_*`) uses the same path, so replicas seed one administrator and the loser logs a skip. The wizard's argon2 takes
 a slot of the sign-in limiter's capacity (`503 auth.busy` with `Retry-After`). Accepted: a generated token stays in the
-log; log or database readers can finish setup first.
+log; log or database readers can finish setup first; `setup_state` tells an anonymous caller that a closed wizard's
+instance has no account.
 *Source: ADR 0103; ADR 0481.*
-Tested by: `test/auth/setupRoute.test.ts` › a missing token is refused with 403 before the store is touched or the body is read · a wrong, truncated or non-string token is refused with 403 · the token travels in the body only — a header copy is not a second credential · setupAllowed=false, table emptied since boot: discovery says no setup AND the handler refuses · setupAllowed=false with a user present: 410 auth.setup_locked, not auth.setup_disabled · a user already exists: both report locked, and the fast path answers before the lock · no local provider: discovery says no setup and the handler answers 410 auth.setup_no_local_provider · a writer that won between the fast path and the lock → 410 auth.setup_locked, no session · lock_timeout (55P03) → 409 auth.setup_in_progress, no session · after setup, the right token still cannot create a second admin · after setup, the token gate stays: no token is 403, not 410, and discovery still asks for it
+Tested by: `test/auth/setupRoute.test.ts` › a missing token is refused with 403 before the store is touched or the body is read · a wrong, truncated or non-string token is refused with 403 · the token travels in the body only — a header copy is not a second credential · setupAllowed=false, table emptied since boot: discovery says no setup AND the handler refuses · setupAllowed=false with a user present: 410 auth.setup_locked, not auth.setup_disabled · a user already exists: both report locked, and the fast path answers before the lock · discovery names why the wizard is closed, and reports locked only while a user exists · no local provider: discovery says no setup and the handler answers 410 auth.setup_no_local_provider · a writer that won between the fast path and the lock → 410 auth.setup_locked, no session · lock_timeout (55P03) → 409 auth.setup_in_progress, no session · after setup, the right token still cannot create a second admin · after setup, the token gate stays: no token is 403, not 410, and discovery still asks for it
 Tested by: `test/auth/setupToken.test.ts` › accepts exactly the expected value · refuses everything else · is base64url, 32 characters, and fresh every call · generated: persists the token, logs it exactly once, and gates the wizard with it · generated: a token another replica already stored wins over this boot’s candidate · generated: a store failure still gates the wizard, with a replica-local token · env: gates with the configured token and never prints it · not needed: clears a token left over from a finished setup · an empty ADMIN_SETUP_TOKEN= line means unset instead of failing boot · a token shorter than 16 characters fails boot and names the variable · a token longer than the matcher accepts fails boot instead of never matching · every open wizard generates a token · a valid token parses through; the dropped desktop flag is ignored, not an error
 Tested by: `test/auth/userStoreFirstAdmin.test.ts` › created: BEGIN → bounded wait → lock → COUNT → INSERT user → audit → token delete → COMMIT · the lock is requested after the wait is bounded and before the emptiness check · not_empty: the COUNT sees a user → ROLLBACK, nothing written · lock timeout: rolls back, releases, and rethrows the 55P03 error
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › writes the audit row and consumes a persisted setup token in the same transaction · replicas claiming concurrently all end up with the same token · a restart keeps the stored token instead of rotating it · ${N} concurrent calls with distinct emails create exactly one admin · ${N} concurrent calls with the same email: one admin, no unique violation · waits for an uncommitted OIDC first sign-in, then reports not_empty · a lock held past ${FIRST_ADMIN_LOCK_WAIT_MS}ms fails fast with 55P03

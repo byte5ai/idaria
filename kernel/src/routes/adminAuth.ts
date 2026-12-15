@@ -70,9 +70,12 @@ interface ProviderRow {
  * write leaves the provider as it was everywhere. A commit whose outcome
  * cannot be read re-reads the stored set and brings the registry to it.
  *
+ * Disabling a provider ends the sessions signed in with it: the session
+ * evaluation refuses a session whose provider is not in the registry.
+ *
  * Self-lock-out: an admin can never disable the provider their own
  * session was minted by (`sessionOf(req).provider`) — without that gate
- * the admin would log out instantly and have no way back in unless
+ * the admin would be signed out at once and have no way back in unless
  * another active provider could authenticate them.
  */
 export function createAdminAuthRouter(deps: AdminAuthDeps): Router {

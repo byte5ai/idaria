@@ -276,6 +276,17 @@ export class UserStore {
     return row ? rowToRecord(row) : null;
   }
 
+  /**
+   * Read the account and hold its row until the step ends. A second step
+   * asking for the same account waits here and then reads what the first one
+   * committed, so each decides from the state it is about to replace.
+   */
+  async lockById(id: string, tx: Transaction): Promise<UserRecord | null> {
+    const res = await tx.db.query<UserRow>('SELECT * FROM users WHERE id = $1 FOR UPDATE', [id]);
+    const row = res.rows[0];
+    return row ? rowToRecord(row) : null;
+  }
+
   async hasOtherActiveAdmin(id: string | undefined, identity: string): Promise<boolean> {
     const { rows } = await this.pool.query<{ found: boolean }>(
       `SELECT EXISTS (
