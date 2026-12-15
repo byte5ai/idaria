@@ -49,9 +49,12 @@ Builder native grant resolves to nothing. Each call is the discretion system `cr
 names (`kernelSystem` as a function of the input), so integration egress checks and read labels apply per credential;
 without a declared readership the check is as strict as for an undeclared integration. The model sees only
 `content-type`, `location`, `retry-after` of the upstream headers (`set-cookie` dropped) and the result takes the
-ordinary tool-result path, interned by the Privacy Shield. Denials reach the model as `denied:<reason>` with a hint.
-Accepted: the subscription-CLI dispatch has no discretion egress check; the tools are safe there only because that path
-sets no account (both refuse `account_not_linked`); threading the account into it must add the check in the same change.
+ordinary tool-result path, interned by the Privacy Shield. Denials reach the model as `denied:<reason>` with a hint;
+`upstream-timeout`/`upstream-unreachable` reach it as `{ status: 'outcome_unknown', note }` instead.
+Accepted: the subscription-CLI loopback dispatcher runs only the scope-label check (`guardScopeLabelsAtTool`), not the
+per-credential egress check. A CLI turn takes its account from the scope it was called in (`turnIdentityOf`): the web
+chat and channel routes set none (both tools refuse `account_not_linked`); a CLI turn opened inside an in-process turn
+(a consulted agent) carries that turn's account.
 *Source: ADR 0290; ADR 0355.*
 Tested by: `test/pluginContextToolsInvokeGrants.test.ts` › gets no tool that runs only as the agent's own tool call
 Tested by: `test/discretion/registeredToolEffect2338.test.ts` › is checked as that system with its declared effect; a plain kernel tool belongs to none
@@ -64,8 +67,8 @@ Tested by: none for the CLI-path residual
 revoked, grantedBy, grantedAt }] }`; `PUT …/:credentialId` → 201 new, 200 existing, `409 credential_revoked`; `DELETE`
 → 204; `404 not_found` / `credential_not_found`, `400 invalid_credential_id` (an id outside `[A-Za-z0-9_-]{1,100}`; one that passes but is no uuid counts as unknown → 404),
 `409 preview_draft_agent` for writes to a Builder preview agent, `503 management_layer_unavailable`. A change is audited
-`agent.credential_grant_change` and refreshes the offer snapshot, which also reloads every 60 s; the call itself re-reads
-the grant. `credential.broker_use` rows have actor `system:credential-broker`, target `credential:<id>`, and at most 20
+`agent.credential_grant_change` and refreshes the offer snapshot, which also reloads every 60 s; a failed audit write or
+refresh is only logged, the change still succeeds; the call itself re-reads the grant. `credential.broker_use` rows have actor `system:credential-broker`, target `credential:<id>`, and at most 20
 dropped header names of at most 64 characters.
 *Source: ADR 0290.*
 Tested by: `test/credentialBrokerSurfaces.test.ts` › grant, list and revoke a named credential, audited · 404 for an unknown agent or credential, 400 for a malformed id, 409 for a revoked credential

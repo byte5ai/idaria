@@ -117,8 +117,8 @@ the text from its catalog; `message` stays as fallback (in German for `current_s
 `install.validation_failed` `details[]` are `{ key, code, message, params? }` (`invalid_host` → `host`); upload
 refusals carry `IngestFailure.params`; `json_file` params name key, path, target, expected value and the actual scalar at a
 mismatched `expect` key; that scalar (also in `message`) is an extracted value when the manifest asserts on a key it
-also extracts, which the loader does not forbid. Exception: `POST /installed/:id/secrets/from-json` answers a `json_file` failure with `code`, `message` and
-`field` only, without params. A new text on these paths gets a code and params.
+also extracts, which the loader does not forbid (#3099). Exception: `POST /installed/:id/secrets/from-json` answers a `json_file` failure with `code`, `message` and
+`field` only, without params (#3096). A new text on these paths gets a code and params.
 *Source: #1401 (no ADR).*
 Tested by: `test/setupJsonFile.test.ts` › #1401 — failures carry params for the UI, and never a secret
 Tested by: `test/installJobActivationState.test.ts` › names the step with a stable code the UI can localize (#1401)
