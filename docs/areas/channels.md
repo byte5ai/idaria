@@ -99,7 +99,7 @@ are missed) and bounded ([CHN-19](channels-providers.md#chn-19)). A `PUT` the se
 audited `agent.bot.set` with the code only (the route's own refusals, `preview_draft_agent`, an invalid channel type, an
 unknown agent, are not); an audit write that fails is logged and the response is sent anyway; `agent.bot.set` otherwise records the routing key,
 `agent.bot.delete` the channel type, key and `released`, never a credential; a release error is logged by its class only. A bot provisioned but not stored is released unless an
-agent owns it now. `DELETE …/bots/:channelType` stops the bot first (`502 unreachable`, nothing removed, when the plugin
+agent owns it now or that lookup fails; a failed release is only logged and the bot may keep running. `DELETE …/bots/:channelType` stops the bot first (`502 unreachable`, nothing removed, when the plugin
 cannot), then removes the row; `released: false` when the plugin was inactive (it may still hold the token; the administrator
 revokes it on the platform); no bot `404 bot_not_found`. The purge of a
 deleted agent (`POST …/deleted/:id/purge`) releases all its bots first; if an active plugin cannot stop one it answers
