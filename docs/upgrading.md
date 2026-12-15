@@ -376,15 +376,17 @@ now reach the kernel. A value in the shell or the project-root `.env` still wins
 that sets them there behaves as before. The new file `kernel/compose.host.env` belongs to the
 compose file; keep both in step when you copy the compose file somewhere else.
 
-**Check `kernel/.env` before you update** if you use the compose file and do not set these
-variables in the shell or the project-root `.env`:
+**Check `kernel/.env` before you update** if you use the compose file. Look at each of the four
+variables on its own: a line in `kernel/.env` matters for every variable that the shell or the
+project-root `.env` does not set, also when another of the four is set there.
 
 ```bash
 grep -E '^(NODE_ENV|VAULT_KEY|CREDENTIAL_KEYCHAIN_KEY|AUTH_PASSWORD_POLICY)=.' kernel/.env
-docker compose logs middleware | grep 'master key'      # "dev file" = the keys below were ignored
+docker compose logs middleware | grep 'master key'      # "dev file" or "GENERATED" = a dev key is in use
 ```
 
-- **`VAULT_KEY` or `CREDENTIAL_KEYCHAIN_KEY` has a value, and the log says `dev file`.** Your
+- **`VAULT_KEY` or `CREDENTIAL_KEYCHAIN_KEY` has a value, and the log says `dev file` or `GENERATED` for
+  that key.** Your
   vault and keychain are encrypted with the dev keys on the data volume, not with the keys in
   `kernel/.env`. After the update the kernel would use the keys from the file: it cannot read the
   existing vault and stops at boot, and stored credentials become unreadable. There is no re-keying
@@ -397,13 +399,17 @@ docker compose logs middleware | grep 'master key'      # "dev file" = the keys 
 
   The key files stay on the data volume beside the vault. On an install with nothing to keep you
   can instead start over with your own keys (`docker compose down -v` deletes all data).
-- **`NODE_ENV=production` is set.** The kernel now runs in production mode: it refuses to boot
-  without both keys (see above for an existing install), local passwords follow the strict policy,
-  and `/api/dev` is loopback-only.
+- **`NODE_ENV=production` is set.** The kernel now runs in production mode. It refuses to boot
+  without both keys and no longer reads the dev key files, also when the two key lines are empty:
+  on an existing install, copy the dev keys into `VAULT_KEY` and `CREDENTIAL_KEYCHAIN_KEY` as
+  shown above before you update. Local passwords follow the strict policy unless
+  `AUTH_PASSWORD_POLICY=relaxed` is set, and `/api/dev` is loopback-only.
 - **`AUTH_PASSWORD_POLICY=strict` is set.** It now applies. Existing accounts keep signing in; an
   account whose password is below the policy is marked in the user list at its next sign-in.
 
-Empty lines such as `VAULT_KEY=` from `.env.example` change nothing. An update through
+Empty key lines such as `VAULT_KEY=` from `.env.example` change nothing. An empty `NODE_ENV=` line
+is different: it replaces the stack's `development` default, and the password policy becomes
+strict unless `AUTH_PASSWORD_POLICY` says otherwise. Remove such a line. An update through
 Admin → Update keeps the container's current environment; the new values apply at the next
 `docker compose up -d` with the updated compose file.
 
