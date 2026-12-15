@@ -112,9 +112,12 @@ Tested by: `test/memoryPurgeRoute.test.ts` › a selector without a channel type
 still yields `via: 'unresolved'`, or `via: 'idaria_user_id'` when the graph lacks `countUserIdentity`), `pluginData`
 (user axis, when it planned a plugin layer, independent of `resolvedUser`), `reseedEntries`, `warnings`,
 `previewToken`, `previewExpiresAt`; the delete
-answers the matching `…Deleted`/`…Cleared` counts (`kgDeowned` keeps its name), `sessionsRevoked`, `pluginData` on the
+answers `scratchDeleted`, `kgDeleted`, `kgDeowned`, `kgExcerptsDeleted`, `chatHistoryDeleted`, `datasetsDeleted`,
+`processesDeleted`, `identityDeleted`, `generatedFilesDeleted`, `sessionsRevoked`, `workflowPositionsCleared`,
+`workflowMessagesCleared`, `pluginData` on the
 same condition with the delete fields of [PLG-113](plugin-platform-purge.md#plg-113), `reseededFiles` (only after a re-seed), `auditId` (only with an audit store), `warnings`. `directSendCount`/`directSendsDeleted` (rows of `admin_direct_sends` reached
-through the person's Teams identities and directory entry), `turnUploadCount` and `workflowLabelRowCount` appear only
+through the person's Teams identities and directory entry), `turnUploadCount`/`turnUploadsDeleted` and
+`workflowLabelRowCount`/`workflowLabelRowsCleared` appear only
 when counted; absent is not zero. Warnings are `{ code, params }` for the UI to translate, among them
 `user_layers_unsupported` (naming `processes`, `identity`, `direct_sends`, `turn_uploads`), `workflow_results_skipped`,
 `reseed_failed`, `audit_update_failed`. A failing layer records `failed` with the counts of the layers done (only with an audit store whose start record

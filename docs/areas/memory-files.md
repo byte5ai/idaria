@@ -126,9 +126,9 @@ unresolvable uploader gets the file refused without its rows as text.
 Tested by: `test/agentRuntimeCsvDatasetIdentity.test.ts` › resolves a channel turn (channelIdentity present) to the canonical idariaUserId, NOT the raw channel-native id · refuses the file WITHOUT leaking its rows as plain text when the uploading user cannot be resolved
 
 <a id="mem-45"></a>**MEM-45** — Dataset ids: `normalizeDatasetUuid` (plugin-api) accepts every spelling Postgres takes for a
-uuid (case, braces, missing hyphens) and returns the canonical form; tool and Neon backend share it. `query_dataset`
-answers a `ds_…` id with `Error: privacy_shield_dataset_id — …` (pointing to the `v4_*` verbs and `create_xlsx`) and any
-other non-uuid of 1–200 characters (longer or empty fails input validation first) with the bare JSON `{"error":"not_found_or_not_owned"}`, as for a foreign or missing dataset; no branch
+uuid (case, braces, missing hyphens) and returns the canonical form; tool and Neon backend share it. `query_dataset`'s
+`get_schema`/`query_rows`, after the input (1–200 characters) and identity checks, answer a `ds_…` id with
+`Error: privacy_shield_dataset_id — …` (pointing to the `v4_*` verbs and `create_xlsx`) and any other non-uuid with the bare JSON `{"error":"not_found_or_not_owned"}`, as for a foreign or missing dataset; no branch
 throws, and every other refusal is `Error:` text. The Neon `getDataset`, `queryDatasetRows` and `deleteDataset` return `null`/`false` for a non-uuid
 before querying. Queries: `groupBy` without `aggregate` is refused (`group_by_requires_aggregate`); `limit` (default 50; the
 tool refuses values outside 1–200 as `Error: invalid query_dataset input`, the graph API clamps them to 1–200) and `offset` page rows, or groups ordered by value (desc, nulls last) then key, with `totalGroups`; a
