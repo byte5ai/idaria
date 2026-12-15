@@ -394,6 +394,9 @@ Nothing has to be done. Know two things:
   at start). With several kernel replicas, the ones that did not take the toggle follow
   at their next start, as they already do for new sign-ins.
 
+A kernel started without Postgres has no sign-in methods and no accounts, so it checks neither: a session whose
+signature is still valid passes there, as before.
+
 ## Next release — an empty numeric setting means its default, not 0 (#2970)
 
 A numeric setting of the kernel's config schema left empty (`FOO=` in `kernel/.env`, or a Compose
