@@ -254,7 +254,7 @@ derived from it, `MIDDLEWARE_URL` of idaria Admin, the Teams app template placeh
 of [CIP-8](ci-process.md#cip-8) and [CIP-5](ci-process.md#cip-5), the build cache scope `publish-middleware-amd64` and
 the Dependabot label `middleware`. "Middleware" as a function in a request handler chain is not the product word and
 stays. Not rewritten: applied migrations, package changelogs, `docs/CHANGELOG.md`, earlier
-changelog fragments, upgrade notes of released versions, `specs/`, and the file names of earlier
+changelog fragments, upgrade notes of released versions, and the file names of earlier
 ADRs; a path `middleware/…` there reads as `kernel/…`. `kernel/test/kernelFolderVocabularyGuard.test.ts` fails when a
 tracked path starts with `middleware/` or the word returns outside its allow-list, which states each reason, and pins
 the frozen names where they are set. Accepted by the owner: the word stays in the deployment names; a pull request

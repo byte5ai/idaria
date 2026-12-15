@@ -5,8 +5,7 @@
  * WHY. Plugins ship no stylesheet — `.css` is absent from the ZIP extension
  * allowlist and stays absent, because that absence is what forces every
  * plugin onto the one stylesheet core serves. That sheet is generated from a
- * finite, documented vocabulary (`plugin-ui-vocabulary.md`, in the epic
- * #470 spec directory). An *exact* arbitrary value can be
+ * finite, documented vocabulary (`docs/plugin-ui-vocabulary.md`). An *exact* arbitrary value can be
  * pre-generated — `@source inline("w-[137px]")` emits it — but the universe
  * of them cannot, so a class core never saw silently renders unstyled. Silent
  * is the worst failure mode available: the package installs, the page loads,

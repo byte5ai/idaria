@@ -887,8 +887,6 @@ jobs:
   # `audit (high+critical block) (<dir>)` context among main's required
   # status checks, added by an admin only after the PR that adds the leg is
   # on main: a required context that never reports blocks every open PR.
-  # The root package-lock.json is an empty stub with no package.json beside
-  # it, so it is not a leg.
   # ------------------------------------------------------------------
   audit:
     # The kernel leg keeps the check name it had while the folder was called

@@ -212,8 +212,7 @@ COPY --chown=node:node kernel/src/profileSnapshots/migrations ./dist/profileSnap
 # compiled migrator (runConductorMigrations scans dist/conductor/migrations).
 COPY --chown=node:node kernel/src/conductor/migrations ./dist/conductor/migrations
 # Multi-agent runtime migrations — applyCoreMigrations
-# (in @idaria/orchestrator) scans this dir. Top-level location matches the
-# spec convention (specs/001-multi-orchestrator-runtime/data-model.md); the
+# (in @idaria/orchestrator) scans this dir. The
 # runner's defaultMigrationsDir resolves ../../../../migrations relative to
 # the compiled migrator.js, which lands here in the Docker layout.
 COPY --chown=node:node kernel/migrations ./migrations

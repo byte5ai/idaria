@@ -7,9 +7,8 @@ meanings. Where an older text uses a term differently, the older text is wrong a
 corrected. The German column is the term shown to German-speaking users, the English
 column the term of the English UI and the English docs.
 
-Source: `specs/2042-agents-as-virtual-employees/spec.md` and
-`specs/2043-native-facilitators/spec.md`. A change to a definition here changes those specs
-in the same pull request, and the other way round.
+This glossary is the only source of these definitions; the feature specs it was drawn from
+(2042, 2043) were removed ([DOC-23](areas/product-docs.md#doc-23)).
 
 ## Naming rules
 
@@ -284,8 +283,8 @@ of these words keeps the word it has until the point is closed.
 
 - **English words.** Only the German words are agreed. The English column follows the same
   rule (one word per thing) and is a proposal; the English UI texts have not been counted.
-  Area specs (`docs/areas/`) and ADRs say "administrator" now; only the feature specs under
-  `specs/` (2042, 2043) and the UI texts still say "operator" and are to follow.
+  Area specs (`docs/areas/`) and ADRs say "administrator" now; only the UI texts still say
+  "operator" and are to follow.
 - **Code names marked "open"**: `receipt` (the privacy evidence; the name stays in code and
   is not renamed for now), `evidence` in the fact check (the excerpt). Deferred until the
   code is due. Every other code name followed on 2026-12-11 (ADR 0459 to 0463 and 0466 to

@@ -1,11 +1,11 @@
-# CI and process — rules (test layers, ratchets, evals, the dependency audit, specs and worktrees, the CI pipeline, the idaria Admin pin, changelog fragments, landing pull requests, SDK checks)
+# CI and process — rules (test layers, ratchets, evals, the dependency audit, worktrees, the CI pipeline, the idaria Admin pin, changelog fragments, landing pull requests, SDK checks)
 
 <!-- Paths are relative to the repository root; `ci` is `.github/workflows/ci.yml`. Repository settings were read
 over the GitHub REST API. -->
 
 **Code:** `.github/workflows/`, `.github/scripts/`, `.github/audit-exceptions.json`, `.github/dependabot.yml`, `.hooks/`,
-`script/setup`, `scripts/admin-ui-checkout.mjs`, `kernel/scripts/check-*.mjs`, `kernel/test/golden/`, `kernel/test/adversarial/`
-**Decisions:** [ADR-0157](../adr/0157-spec-driven-workflow-and-worktree-discipline.md) specs, worktrees and squash-merged PRs, [ADR-0437](../adr/0437-main-lands-without-up-to-date-via-rest-squash-merge.md) landing
+`scripts/admin-ui-checkout.mjs`, `kernel/scripts/check-*.mjs`, `kernel/test/golden/`, `kernel/test/adversarial/`
+**Decisions:** [ADR-0157](../adr/0157-spec-driven-workflow-and-worktree-discipline.md) worktrees, squash-merged PRs, rules in the area specs, [ADR-0437](../adr/0437-main-lands-without-up-to-date-via-rest-squash-merge.md) landing
 without "up to date", no merge queue, [ADR-0454](../adr/0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md) one long-lived branch, a code owner's approval, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) check names outlive the folder name
 
 ## Test layers
@@ -111,21 +111,19 @@ status context becomes a required check only after the pull request that adds th
 that never reports blocks every open pull request.
 *Source: ADR 0151.*
 
-## Specs, worktrees and merging
+## Worktrees and merging
 
-<a id="cip-7"></a>**CIP-7** — Non-trivial features follow spec → plan → tasks → implement in independently testable slices,
-with spec-kit scaffolding in `.specify/`; the constitution (`.specify/memory/constitution.md`) is the checklist for plans
-and PRs (plugin isolation and lifecycle, contract-first extensibility through `plugin-api`, server-side business logic,
-the test-green gate, privacy by capability, observability) and binds as written until its version is bumped. The main
+<a id="cip-7"></a>**CIP-7** — A non-trivial feature starts from an issue that says what it must satisfy and lands in
+independently testable slices; its rules go into the area specs and its decisions into ADRs in the same PR
+([DOC-23](product-docs.md#doc-23)). There are no feature specs and no spec-kit scaffolding. The main
 clone never receives commits: `.hooks/pre-commit` refuses a commit from the main tree whatever the branch, and
-`script/setup` activates it (`git config core.hooksPath .hooks`). The bypasses are explicit: `ALLOW_MAIN_TREE_BRANCH=1`
+`git config core.hooksPath .hooks` activates it. The bypasses are explicit: `ALLOW_MAIN_TREE_BRANCH=1`
 for one command, and `git config engineering-standards.main-tree-discipline false` per repository. There is no local push
 guard: the ruleset on `main` refuses direct pushes ([CIP-14](#cip-14)). `main` is reached only
 through PRs with Conventional Commit subjects, squash-merged, the PR title becoming the commit subject, without
 `Co-Authored-By` trailers for AI agents. `scripts/*.workflow.mjs` never push or merge on their own; opening or merging a
 PR is an explicit step of a top-level session. Accepted by the maintainers: the hook is
-local and opt-in, so a clone that never ran `script/setup` is held only by the ruleset on `main`; the constitution has
-drifted and still binds as written until bumped.
+local and opt-in, so a clone that never activated it is held only by the ruleset on `main`.
 *Source: ADR 0157; ADR 0451; ADR 0454.*
 
 ## The kernel jobs

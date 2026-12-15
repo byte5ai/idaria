@@ -58,7 +58,7 @@ const SOURCE_CSS = path.join(
 const ARTIFACT_CSS = path.join(KERNEL_ROOT, 'assets/plugin-ui/plugin-ui.css');
 const VOCABULARY_DOC = path.join(
   REPO_ROOT,
-  'specs/470-dev-platform-plugin/plugin-ui-vocabulary.md',
+  'docs/plugin-ui-vocabulary.md',
 );
 
 /**

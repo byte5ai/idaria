@@ -49,7 +49,6 @@ kernel/                  the kernel (npm workspace idaria-kernel)
   sidecars/              updater, pii-detector, skillspector
 docs/areas/              binding rules per area
 docs/adr/                decisions in force; REDIRECTS.md for removed numbers
-specs/                   feature specs (normative detail, history)
 admin-ui.json            pinned idaria-admin commit
 ```
 

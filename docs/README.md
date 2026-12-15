@@ -19,7 +19,8 @@ Die Arbeitsregeln stehen in [`/AGENTS.md`](../AGENTS.md); dort steht auch die Ei
 `docsClaimsGuard.test.ts`), [`teams-multi-agent-identities.md`](teams-multi-agent-identities.md),
 [`provenance-verification.md`](provenance-verification.md), [`ai-act-transparency.md`](ai-act-transparency.md),
 [`readme-guidelines.md`](readme-guidelines.md) (gelesen von `readmeShape.test.ts`), [`local-dev.md`](local-dev.md),
-[`design.md`](design.md), [`testing/`](testing/memory-acl-mutation-record.md), `onboarding/`, `media/`.
+[`design.md`](design.md), [`plugin-ui-vocabulary.md`](plugin-ui-vocabulary.md) (gelesen von
+`pluginUiVocabulary.test.ts`), [`testing/`](testing/memory-acl-mutation-record.md), `onboarding/`, `media/`.
 
 Jede Datei direkt unter `docs/` bleibt bei höchstens 4.000 Wörtern, außer den in
 [DOC-32](areas/product-docs.md#doc-32) genannten.
