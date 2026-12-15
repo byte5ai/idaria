@@ -14,13 +14,14 @@ Dokumentation im selben Schritt ist nach Stunden unklar, was gilt.
 | Regel, Vertrag, Default, Limit, Fehlerverhalten, Route, Tool, akzeptiertes Restrisiko | Regel in `docs/areas/<bereich>.md` (nächste freie Id), im selben PR wie der Code |
 | Architektur-Entscheidung (echte Alternativen, bleibender Trade-off) | ADR in `docs/adr/` + Index-Zeile in `docs/adr/README.md` + Link aus der Area-Spec |
 | Neue Komponente oder geänderter Turn-Ablauf | `docs/architecture.md` (eine Zeile) |
-| Bugfix, Ops-Vorfall, Build-Problem, Migration, Skill-Version | Fragment `docs/changelog.d/<YYYY-MM-DD>-<slug>.md`: `###`-Überschrift + ein Absatz (ADR 0380) |
+| Was ein Betreiber beim Update tun oder wissen muss (ENV, Schema, Config-Key, Plugin-API, Rotation) | Abschnitt `## Next release — …` in `docs/upgrading.md` ([CIP-11](docs/areas/ci-process.md#cip-11)) |
 | Neue ENV-Variable / Secret | `kernel/.env.example` (Kommentar erklärt); bindender Default zusätzlich als Regel |
-| Neue SQL-Migration | `kernel/migrations/` (Subsystem-Serien nur für eigene Tabellen, **nie** `src/services/graph/migrations/`) + Fragment |
+| Neue SQL-Migration | `kernel/migrations/` (Subsystem-Serien nur für eigene Tabellen, **nie** `src/services/graph/migrations/`) |
 | Offener Punkt / TODO | GitHub-Issue in `byte5ai/idaria` |
 
-`docs/CHANGELOG.md` schreibt nur ein Fold-PR (`node .github/scripts/generate-changelog.mjs fold`, Label
-`changelog-fold`); CI lässt direkte Einträge scheitern und warnt bei Code ohne Fragment (Label `no-changelog`).
+Das Changelog sind die GitHub Releases, erzeugt aus den Commit-Subjects: der PR-Titel ist die Changelog-Zeile, die
+Commit-Bodies sagen warum (der Squash-Body sammelt sie, nicht den PR-Body). Das Root-`CHANGELOG.md` verweist nur
+darauf; keine Einträge.
 `docs/security-architecture.md` ist nur noch ein Index alter §-Nummern; neue Regeln gehören nie dorthin.
 
 ## Einstiegsreihenfolge
@@ -29,7 +30,7 @@ Dokumentation im selben Schritt ist nach Stunden unklar, was gilt.
 2. `docs/architecture.md`: Komponenten, Code-Layout, Turn-Ablauf, Commands
 3. `docs/areas/README.md`, dann Spec (alle Teile) und ADRs des Bereichs; bei Agenten, Plugins, Kanälen, Modellen,
    Routing, Memory, Triggern oder Antwortdarstellung zusätzlich `docs/terminology.md` und ADRs 0012–0022
-4. Die neuesten Fragmente: `ls -r docs/changelog.d | head -10`
+4. Die jüngsten Änderungen: `git log --oneline -15 origin/main`
 
 ## ADR-Abgleich (verbindlich, bei jeder Anfrage)
 
@@ -93,12 +94,11 @@ docker compose logs middleware | grep "setup token"   # ersten Admin legt der Me
 Azure, zieht nur veröffentlichte Release-Images (ADR 0363): ein Fix ist live nach Merge, Release und Update über
 Admin → Update (ADR 0156); danach `curl -s https://api.idaria.byte5.net/health`. Updates, Plugin-Installationen,
 Konfigurations- und Secret-Änderungen dort nie parallel zu einem anderen Agenten und nur angekündigt
-(Changelog-Fragment). Infra liegt gitignored unter `infra/azure/`.
+(Issue oder PR-Body). Infra liegt gitignored unter `infra/azure/`.
 
 ## Schon bezahlte Fehler
 
-- Schema- oder Config-Änderung ohne Fragment und `.env.example`-Update → Crashloop im Deploy.
+- Schema- oder Config-Änderung ohne Upgrade-Notiz und `.env.example`-Update → Crashloop im Deploy.
 - Credentials in Prompt oder Agent-Config: nie, nur im Vault ([AUT-100](docs/areas/auth-secrets.md#aut-100)).
 - `tsc` kopiert keine `.sql`- oder anderen Nicht-TS-Assets: `kernel/scripts/copy-build-assets.mjs`.
 
-Regeländerungen an diesem Dokument bekommen ein Changelog-Fragment.

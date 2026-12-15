@@ -10,8 +10,8 @@
  *
  * The values sit inline in plugin activation code and migrations, so the
  * pin reads the source. A failure means a default changed or moved. If the
- * change is intended: update the expected value here, add a CHANGELOG entry
- * that names the privacy effect, and check the oracle (`oracle.ts`) still
+ * change is intended: update the expected value here, add a note to
+ * docs/upgrading.md that names the privacy effect, and check the oracle (`oracle.ts`) still
  * describes the new default. Never update it to get green.
  *
  * "pinned, not decided": auto-promotion, the team-visibility default, the
@@ -149,12 +149,12 @@ describe('memory defaults (memory-ACL plan step 4c)', () => {
       const match = pin.pattern.exec(collapsed(pin.file));
       assert.ok(
         match,
-        `the default of ${pin.name} is no longer where this pin reads it (${pin.file}). Find it, re-pin it by hand, and say in the CHANGELOG whether it changed.`,
+        `the default of ${pin.name} is no longer where this pin reads it (${pin.file}). Find it, re-pin it by hand, and say in docs/upgrading.md whether it changed.`,
       );
       assert.equal(
         match[1],
         pin.expected,
-        `the default of ${pin.name} changed (${pin.meaning}). Intended? Update this pin, the CHANGELOG and the oracle together.`,
+        `the default of ${pin.name} changed (${pin.meaning}). Intended? Update this pin, docs/upgrading.md and the oracle together.`,
       );
     });
   }

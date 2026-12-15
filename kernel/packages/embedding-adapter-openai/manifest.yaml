@@ -106,7 +106,7 @@ playbook:
     Beim Wechsel greift zusätzlich das Dimensions-Gate im Knowledge-Graph:
     gleiche Dimension → bestehende Vektoren werden auf NULL gesetzt und vom
     Embedding-Backfill neu berechnet; andere Dimension → Vektor-Writes werden
-    blockiert, bis die Spalte migriert ist (siehe docs/CHANGELOG.md, #440).
+    blockiert, bis die Spalte migriert ist (siehe #440).
 
 permissions:
   memory:

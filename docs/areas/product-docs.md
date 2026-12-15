@@ -153,7 +153,7 @@ budgets, the index, that every ADR is linked from an area spec, and that every r
 *Source: ADR 0451.*
 
 <a id="doc-32"></a>**DOC-32** — Agents load the docs as context, so every file directly under `docs/` stays at or under
-4,000 words and `AGENTS.md` at or under 1,500. Exempt are `CHANGELOG.md` (the fold writes it), `upgrading.md`
+4,000 words and `AGENTS.md` at or under 1,500. Exempt are `upgrading.md`
 (the next release and the last two), `terminology.md`, and the public guides `creating-plugins.md` and
 `teams-multi-agent-identities.md`. A topic past the budget goes into an area spec as rules, not into a longer file.
 `kernel/test/adrIndexGuard.test.ts` enforces it.
@@ -225,8 +225,8 @@ decision: `system-function` (ADR 0459), `working_mode` (ADR 0460), `personality`
 party can still send one it is refused by name ([PLG-131](plugin-platform.md#plg-131),
 [PLG-132](plugin-platform.md#plg-132), [PLG-134](plugin-platform-services.md#plg-134),
 [AUT-56](auth-gates.md#aut-56), [CON-40](conductor-runs.md#con-40)). Stored data is migrated; rows of
-the admin audit log keep the strings of their day, as do applied migration files, package changelogs,
-`docs/CHANGELOG.md`, earlier changelog fragments and upgrade notes of released versions. Four
+the admin audit log keep the strings of their day, as do applied migration files, package changelogs
+and upgrade notes of released versions. Four
 guard tests fail when an old name comes back in `kernel/src`, `kernel/packages` or
 `kernel/test` (the persona guard also in `kernel/assets`, the group guard also in
 `kernel/migrations`) outside an allow-list that states each reason: `systemFunctionVocabularyGuard.test.ts`
@@ -264,7 +264,7 @@ after it lands stands in the area specs. The feature specs and the spec-kit scaf
 last version is at commit `368dcb24`, and a path `specs/…` in a code comment, an applied migration or a changelog names
 the file there. The division of labour: an issue says what a feature must satisfy, an ADR records one decision, the area specs in
 `docs/areas/` hold the rules, `docs/architecture.md` the one-page map (components, code layout, turn flow,
-commands; no rules of its own), changelog fragments the fixes and incidents, `docs/security-architecture.md` only the map from old security
+commands; no rules of its own), pull request descriptions and the GitHub Releases the fixes and incidents, `docs/security-architecture.md` only the map from old security
 section numbers (`§10m`) to rule ids. A change without its documentation update is not finished. How
 worktrees and pull requests are worked is [CIP-7](ci-process.md#cip-7).
 *Source: ADR 0157; ADR 0451.*

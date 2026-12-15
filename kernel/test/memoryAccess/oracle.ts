@@ -5,7 +5,7 @@
  *
  * Hand-written from documented intent, NOT from production code:
  *
- *  - `documented`: the rule is stated in the docs, specs, ADRs, CHANGELOG or
+ *  - `documented`: the rule is stated in the docs, specs, ADRs, changelog or
  *    the plugin-api contract comments. `source` names where.
  *  - `pinned`: nothing documents the rule. The verdict is what the code does
  *    today (read once, by hand, 2026-11-23) and is tagged
@@ -21,8 +21,8 @@
  *   H   docs/kernel-agent-handoff.md, removed on 2026-12-14 (last text at
  *       77df970a); its memory rules are MEM-* in docs/areas/memory*.md
  *   S   docs/security-architecture.md
- *   C   the changelog: docs/changelog.d/ fragments and docs/CHANGELOG.md
- *       (ADR 0380); entries of 2026-07-06 to 2026-12-03 are in git history
+ *   C   the changelog: the GitHub Releases, and docs/CHANGELOG.md with
+ *       docs/changelog.d/ as of commit d69d53eb0 (removed afterwards)
  *   PA  packages/plugin-api/src/knowledgeGraph.ts (contract comments)
  *   SP  specs/2042-agents-as-virtual-employees/spec.md
  */

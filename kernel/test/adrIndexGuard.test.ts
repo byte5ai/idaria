@@ -23,7 +23,6 @@ const SPEC_WORD_BUDGET = 4000;
 const DOC_WORD_BUDGET = 4000;
 const AGENTS_WORD_BUDGET = 1500;
 const DOC_BUDGET_EXEMPT = new Set([
-  'CHANGELOG.md',
   'upgrading.md',
   'terminology.md',
   'creating-plugins.md',

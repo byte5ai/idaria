@@ -104,7 +104,7 @@ const GROUND_RULES = [
   '- Stay inside the scope of your unit. Unrelated refactors and drive-by cleanups are scope creep;',
   '  the reviewer will reject the branch for them.',
   '- Read AGENTS.md and CONTRIBUTING.md at the repo root. They are mandatory and often require a',
-  '  changelog or doc update alongside the code change.',
+  '  doc or upgrade-note update alongside the code change.',
 ].join('\n')
 
 // The Lume contract for every agent that touches web-ui. Lume invariants are cheap
@@ -275,7 +275,7 @@ function reviewPrompt(impl) {
     '   Name a concrete failing input if you find one.',
     '7. CLAIMS. The agents claim verified=' + impl.verified + '; verifyLog is quoted below. Does the log',
     '   actually show a passing gate, or a skipped/partial run described as a pass?',
-    '8. REPO POLICY. AGENTS.md, CONTRIBUTING.md, CLAUDE.md -- changelog entries, doc updates, migration notes.',
+    '8. REPO POLICY. AGENTS.md, CONTRIBUTING.md, CLAUDE.md -- doc updates, upgrade notes, .env.example entries.',
     '',
     'Set prReady=true only if you would be comfortable with this landing after a human skim. When you are',
     'uncertain about correctness, say so in blockingFindings and set prReady=false.',

@@ -1,3 +1,0 @@
-### Ops rules from the handoff and the security architecture moved into the area specs
-
-The binding MCP, deployment and CI statements of `docs/kernel-agent-handoff.md` and `docs/security-architecture.md` §4a, §10f and §10p that no area spec held yet are now rules: MCP-51 to MCP-62 (route input, outbound refusals, discovery and re-scan, model tool names, tool-list cache, timeout variables, input-card scrub, knowledge-graph ingestion, OAuth callback page, plugin grant route, public `serverInfo`, stdio argv), DEP-19 to DEP-22 in the new part `docs/areas/deployment-ops.md` (Postgres wait at boot, `checks.database`, the release lookup, the self-update control network) and CIP-15 and CIP-16 (audit leg steps, test switches).

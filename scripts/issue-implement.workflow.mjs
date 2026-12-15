@@ -122,7 +122,7 @@ const GROUND_RULES = [
   '- Stay inside the scope of the issue(s) you were given. Unrelated refactors, drive-by formatting, and',
   '  opportunistic cleanups are scope creep; the reviewer will reject the branch for them.',
   '- Read AGENTS.md and CONTRIBUTING.md at the repo root. They are mandatory and often require a',
-  '  changelog or doc update alongside the code change.',
+  '  doc or upgrade-note update alongside the code change.',
 ].join('\n')
 
 function issueBrief(issue) {
@@ -297,7 +297,7 @@ function reviewPrompt(impl, group) {
     '   obvious call site: a value that is cleaned on one path is often still passed raw on another.',
     '7. REPO POLICY. Read AGENTS.md, CONTRIBUTING.md and any CLAUDE.md at the repo root before you judge.',
     '   They are mandatory instructions and they routinely demand things a diff review would never think',
-    '   to check -- a changelog entry, a doc update, a migration note. If a policy file contradicts another',
+    '   to check -- a doc update, an upgrade note, an .env.example entry. If a policy file contradicts another',
     '   or looks stale, say so in notes rather than guessing which one wins; that is a maintainer call.',
     '',
     'Set prReady=true only if you would be comfortable with this landing after a human skim. A branch that',
