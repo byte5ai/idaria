@@ -47,6 +47,13 @@ export type TransactionPool = Pick<Pool, 'connect'>;
  * so the client is destroyed instead of returned to the pool. External calls
  * (HTTP, vault, docker, a model) do not belong inside `work`: they would hold
  * the connection, and the rollback cannot undo them.
+ *
+ * A COMMIT that gets no answer (the connection dropped) says nothing about
+ * what Postgres did. The step's transaction id is read before the COMMIT and
+ * asked for on a second connection: a committed step counts as a success and
+ * runs its effects, an aborted one rethrows the original error, and one that
+ * cannot be settled throws `CommitOutcomeUnknownError`, so a caller never
+ * mistakes it for a rollback.
  */
 export async function withTransaction<T>(
   pool: TransactionPool,
@@ -58,6 +65,9 @@ export async function withTransaction<T>(
   let result: T;
   try {
     await client.query('BEGIN');
+    // `undefined`: not read; `null`: the step wrote nothing.
+    let xid: string | null | undefined;
+    let commitUnanswered = false;
     try {
       result = await work({
         db: client,
@@ -65,11 +75,14 @@ export async function withTransaction<T>(
           effects.push(effect);
         },
       });
+      xid = await assignedTransactionId(client);
       // Postgres answers COMMIT on an aborted transaction with a ROLLBACK
       // instead of an error: a statement that failed inside `work` and was
       // caught there would otherwise turn into a silent rollback reported as
       // success.
+      commitUnanswered = true;
       const committed = await client.query('COMMIT');
+      commitUnanswered = false;
       if (committed.command === 'ROLLBACK') {
         throw new TransactionAbortedError();
       }
@@ -77,7 +90,11 @@ export async function withTransaction<T>(
       await client.query('ROLLBACK').catch((rollbackErr: unknown) => {
         broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
       });
-      throw err;
+      // A step without a transaction id wrote nothing, whatever COMMIT did.
+      if (!commitUnanswered || xid === null) throw err;
+      const outcome = xid === undefined ? 'unknown' : await settleCommit(pool, xid);
+      if (outcome === 'aborted') throw err;
+      if (outcome === 'unknown') throw new CommitOutcomeUnknownError(err);
     }
   } finally {
     client.release(broken);
@@ -91,7 +108,65 @@ export async function withTransaction<T>(
       );
     }
   }
-  return result;
+  return result!;
+}
+
+/** How often and how long apart a transaction still in progress is asked for again. */
+const SETTLE_ATTEMPTS = 20;
+const SETTLE_INTERVAL_MS = 100;
+
+/**
+ * The transaction id of the open transaction, `null` when it has none (it
+ * wrote nothing), `undefined` when it cannot be read: an aborted transaction
+ * refuses the statement, and the COMMIT that follows reports that itself.
+ */
+async function assignedTransactionId(client: Queryable): Promise<string | null | undefined> {
+  try {
+    const res = await client.query<{ xid: string | null }>('SELECT txid_current_if_assigned()::text AS xid');
+    const row = res?.rows?.[0];
+    return row === undefined ? undefined : row.xid;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ask Postgres, on another connection, how the transaction `xid` ended. */
+async function settleCommit(pool: TransactionPool, xid: string): Promise<'committed' | 'aborted' | 'unknown'> {
+  for (let attempt = 0; attempt < SETTLE_ATTEMPTS; attempt++) {
+    let status: string | null | undefined;
+    try {
+      const client = await pool.connect();
+      try {
+        const res = await client.query<{ status: string | null }>('SELECT txid_status($1::bigint) AS status', [xid]);
+        status = res?.rows?.[0]?.status;
+      } finally {
+        client.release();
+      }
+    } catch {
+      return 'unknown';
+    }
+    if (status === 'committed' || status === 'aborted') return status;
+    if (status !== 'in progress') return 'unknown';
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_INTERVAL_MS));
+  }
+  return 'unknown';
+}
+
+/**
+ * The step's COMMIT got no answer and Postgres could not be asked how the
+ * transaction ended: its rows may or may not be there. A caller that staged
+ * something outside Postgres for the step (a secret, a file) keeps it, and one
+ * that mirrors the rows in memory reloads them, instead of treating this as a
+ * rollback.
+ */
+export class CommitOutcomeUnknownError extends Error {
+  constructor(cause: unknown) {
+    super(
+      `the commit was not confirmed and its outcome could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
+    this.name = 'CommitOutcomeUnknownError';
+  }
 }
 
 /**

@@ -1,7 +1,8 @@
 /**
  * `withTransaction` (ADR 0482, AUT-114): one client, BEGIN … COMMIT, rollback on
  * any error, effects only after the commit, and a client whose ROLLBACK failed
- * is destroyed instead of going back to the pool.
+ * is destroyed instead of going back to the pool. A COMMIT without an answer is
+ * settled by the transaction's id: committed, rolled back, or unknown.
  */
 
 import { strict as assert } from 'node:assert';
@@ -9,7 +10,12 @@ import { describe, it } from 'node:test';
 
 import type { PoolClient } from 'pg';
 
-import { TransactionAbortedError, withTransaction, type TransactionPool } from '../../src/platform/transaction.js';
+import {
+  CommitOutcomeUnknownError,
+  TransactionAbortedError,
+  withTransaction,
+  type TransactionPool,
+} from '../../src/platform/transaction.js';
 
 interface FakeClient {
   statements: string[];
@@ -17,7 +23,14 @@ interface FakeClient {
   failOn?: string;
   /** What Postgres reports for COMMIT; `ROLLBACK` after a failed statement. */
   commitCommand?: string;
+  /** The id Postgres assigned to the transaction; absent: it wrote nothing. */
+  xid?: string;
+  /** What `txid_status` answers, one entry per question; `throw` fails the question. */
+  statuses?: Array<string | null | 'throw'>;
 }
+
+const XID = 'SELECT txid_current_if_assigned()::text AS xid';
+const STATUS = 'SELECT txid_status($1::bigint) AS status';
 
 function fakePool(client: FakeClient): TransactionPool & { connects: number } {
   const pool = {
@@ -28,6 +41,12 @@ function fakePool(client: FakeClient): TransactionPool & { connects: number } {
         query: (text: string) => {
           client.statements.push(text);
           if (client.failOn === text) return Promise.reject(new Error(`${text} failed`));
+          if (text === XID) return Promise.resolve({ rows: [{ xid: client.xid ?? null }], rowCount: 1, command: 'SELECT' });
+          if (text === STATUS) {
+            const status = client.statuses?.shift();
+            if (status === 'throw') return Promise.reject(new Error('no connection'));
+            return Promise.resolve({ rows: [{ status: status ?? null }], rowCount: 1, command: 'SELECT' });
+          }
           const command = text === 'COMMIT' ? (client.commitCommand ?? 'COMMIT') : text.split(' ')[0];
           return Promise.resolve({ rows: [], rowCount: 0, command });
         },
@@ -54,7 +73,7 @@ describe('withTransaction', () => {
     });
     assert.equal(result, 42);
     assert.equal(pool.connects, 1);
-    assert.deepEqual(client.statements, ['BEGIN', 'INSERT a', 'INSERT b', 'COMMIT']);
+    assert.deepEqual(client.statements, ['BEGIN', 'INSERT a', 'INSERT b', XID, 'COMMIT']);
     assert.deepEqual(order, ['first effect', 'second effect after COMMIT']);
     assert.deepEqual(client.released, [undefined], 'returned to the pool');
   });
@@ -75,18 +94,61 @@ describe('withTransaction', () => {
     assert.deepEqual(client.released, [undefined]);
   });
 
-  it('rolls back when the COMMIT itself fails', async () => {
+  it('a COMMIT that fails on a step without a transaction id is a rollback: nothing was written', async () => {
     const client: FakeClient = { statements: [], released: [], failOn: 'COMMIT' };
+    let ran = false;
+    await assert.rejects(
+      withTransaction(fakePool(client), async (tx) => {
+        tx.afterCommit(() => { ran = true; });
+        await tx.db.query('SELECT a');
+      }),
+      /COMMIT failed/,
+    );
+    assert.deepEqual(client.statements, ['BEGIN', 'SELECT a', XID, 'COMMIT', 'ROLLBACK']);
+    assert.equal(ran, false);
+  });
+
+  it('an unanswered COMMIT that Postgres rolled back rethrows the original error', async () => {
+    const client: FakeClient = { statements: [], released: [], failOn: 'COMMIT', xid: '77', statuses: ['aborted'] };
     let ran = false;
     await assert.rejects(
       withTransaction(fakePool(client), async (tx) => {
         tx.afterCommit(() => { ran = true; });
         await tx.db.query('INSERT a');
       }),
-      /COMMIT failed/,
+      (err: unknown) => err instanceof Error && !(err instanceof CommitOutcomeUnknownError) && /COMMIT failed/.test(err.message),
     );
-    assert.deepEqual(client.statements, ['BEGIN', 'INSERT a', 'COMMIT', 'ROLLBACK']);
     assert.equal(ran, false);
+  });
+
+  it('an unanswered COMMIT that Postgres did commit is a success and runs the effects', async () => {
+    const client: FakeClient = {
+      statements: [], released: [], failOn: 'COMMIT', xid: '77', statuses: ['in progress', 'committed'],
+    };
+    let ran = false;
+    const result = await withTransaction(fakePool(client), async (tx) => {
+      tx.afterCommit(() => { ran = true; });
+      await tx.db.query('INSERT a');
+      return 'stored';
+    });
+    assert.equal(result, 'stored');
+    assert.equal(ran, true);
+    assert.equal(client.statements.filter((s) => s === STATUS).length, 2, 'asked again while in progress');
+  });
+
+  it('an unanswered COMMIT whose outcome cannot be read is reported as unknown, never as a rollback', async () => {
+    for (const statuses of [['throw'], [null]] as Array<Array<string | null | 'throw'>>) {
+      const client: FakeClient = { statements: [], released: [], failOn: 'COMMIT', xid: '77', statuses };
+      let ran = false;
+      await assert.rejects(
+        withTransaction(fakePool(client), async (tx) => {
+          tx.afterCommit(() => { ran = true; });
+          await tx.db.query('INSERT a');
+        }),
+        (err: unknown) => err instanceof CommitOutcomeUnknownError && /COMMIT failed/.test(err.message),
+      );
+      assert.equal(ran, false);
+    }
   });
 
   it('reports a COMMIT that Postgres turned into a ROLLBACK as a failure, and runs no effect', async () => {
