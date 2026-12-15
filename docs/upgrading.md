@@ -367,6 +367,18 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — no setup token is printed while `local` is not an active sign-in method (#2973)
+
+A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a
+setup token and log `/setup wizard unlocked`, although the wizard refused every request with
+`410 auth.setup_no_local_provider`. The kernel now prints no token on such a boot, logs one line
+saying the wizard stays closed and why, and `GET /api/v1/auth/providers` reports
+`setup_token_required: false` (still `true` when `ADMIN_SETUP_TOKEN` is set).
+
+Nothing has to be done. If `docker compose logs middleware | grep "setup token"` finds nothing on a
+fresh install, add `local` to `AUTH_PROVIDERS` and restart, or seed the first admin with
+`ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD`.
+
 ## Next release — `IDARIA_VERSION` in `kernel/.env` no longer changes the reported version
 
 `/health` and Admin → Update now report the version stamped into the running kernel image,

@@ -25,6 +25,7 @@ import {
 const OPEN: SetupTokenPolicyInput = {
   configured: undefined,
   setupRequired: true,
+  localProviderActive: true,
 };
 
 describe('resolveSetupTokenPolicy', () => {
@@ -39,6 +40,12 @@ describe('resolveSetupTokenPolicy', () => {
 
   it('no wizard on this boot → no token needed', () => {
     assert.deepEqual(resolveSetupTokenPolicy({ ...OPEN, setupRequired: false }), {
+      kind: 'not_needed',
+    });
+  });
+
+  it('no users but no local provider: the wizard is closed, so no token (#2973)', () => {
+    assert.deepEqual(resolveSetupTokenPolicy({ ...OPEN, localProviderActive: false }), {
       kind: 'not_needed',
     });
   });
@@ -184,6 +191,44 @@ describe('initSetupToken (boot wiring)', () => {
  * `config` is parsed once at import, so each case loads `src/config.ts` in a
  * fresh child process with a controlled environment.
  */
+describe('initSetupToken without the local provider (#2973)', () => {
+  const failingStore = (): SetupTokenStore => ({
+    claim: () => Promise.reject(new Error('claim must not run')),
+    clear: () => Promise.reject(new Error('clear must not run')),
+  });
+
+  it('no local provider: prints no token, says why the wizard is closed, keeps a stored token', async () => {
+    const lines: string[] = [];
+    const boot = await initSetupToken({
+      ...OPEN,
+      localProviderActive: false,
+      store: failingStore(),
+      generate: () => 'must-not-be-generated-000000000000',
+      log: (m) => lines.push(m),
+    });
+    assert.deepEqual(boot, { token: undefined, source: 'not_needed' });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? '', /wizard stays closed/);
+    assert.match(lines[0] ?? '', /AUTH_PROVIDERS/);
+    assert.doesNotMatch(lines.join('\n'), /setup token:|wizard unlocked|must-not-be-generated/);
+  });
+
+  it('env, no local provider: the gate stays, the log does not point at a wizard', async () => {
+    const lines: string[] = [];
+    const boot = await initSetupToken({
+      ...OPEN,
+      configured: 'admin-chosen-token-123',
+      localProviderActive: false,
+      store: failingStore(),
+      log: (m) => lines.push(m),
+    });
+    assert.deepEqual(boot, { token: 'admin-chosen-token-123', source: 'env' });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? '', /wizard stays closed/);
+    assert.doesNotMatch(lines.join('\n'), /admin-chosen-token-123|requires the setup token/);
+  });
+});
+
 describe('config: ADMIN_SETUP_TOKEN', () => {
   const CONFIG_URL = pathToFileURL(
     resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'config.ts'),
