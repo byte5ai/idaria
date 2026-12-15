@@ -186,7 +186,8 @@ the admin repository's CI; a pull request's repeated pushes read `main`'s cache 
 
 <a id="cip-11"></a>**CIP-11** — GitHub Releases are the changelog: the release workflow writes each release's notes from
 the Conventional Commit subjects since the last tag (`node .github/scripts/generate-changelog.mjs notes`), so a pull
-request's title is its changelog line and its description, the squash commit body, says why. What an operator must do
+request's title is its changelog line and the bodies of its commits say why: the squash commit collects them
+(`squash_merge_commit_message: COMMIT_MESSAGES`), not the pull request description. What an operator must do
 or know when updating (a new or renamed ENV variable, a schema change an instance notices, a removed config key, a
 plugin-API shift, a secret rotation) goes into `docs/upgrading.md` as a `## Next release — …` section in the same pull
 request. There are no changelog fragments and no CI check for them. The root `CHANGELOG.md` only points to the

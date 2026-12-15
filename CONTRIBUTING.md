@@ -172,7 +172,8 @@ Three rules keep that from turning into a surprise at the end:
   generated from commit subjects by `.github/scripts/generate-changelog.mjs`)
   as part of the same step that creates the tag. This is the changelog
   ([CIP-11](docs/areas/ci-process.md#cip-11)): a pull request's title is its
-  line, and its description (the squash commit body) says why.
+  line. The bodies of its commits say why: the squash commit collects them
+  (`squash_merge_commit_message: COMMIT_MESSAGES`), not the PR description.
 - There are no changelog files to write. What an operator has to do or know
   when updating (a new or renamed ENV variable, a schema change, a removed
   config key, a plugin-API shift, a secret rotation) goes into
