@@ -347,6 +347,23 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       res.status(409).json({ code: 'admin_users.self_lockout' });
       return;
     }
+    // #1765 — the user's routines go with the account: they would keep
+    // running, spending and delivering into a chat nobody owns.
+    // #2999 — routines first: when that fails the account stays, the
+    // administrator sees the error and can repeat the delete. The other order
+    // left routines nobody could reach (a second DELETE answers 404).
+    const routines = deps.routines?.();
+    let routinesDeleted: number;
+    try {
+      routinesDeleted = (await routines?.deleteForUser(target.id)) ?? 0;
+    } catch (err) {
+      console.error(`[admin-users] deleting the routines of user ${target.id} failed, the account stays: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({
+        code: 'admin_users.routines_delete_failed',
+        message: 'The routines of this account could not be deleted. The account was not deleted; try again.',
+      });
+      return;
+    }
     const removed = await deps.userStore.deleteById(id);
     if (!removed) {
       res.status(404).json({ code: 'admin_users.not_found' });
@@ -358,15 +375,15 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       sub: target.providerUserId,
     });
     forgetDevices(deps, target);
-    // #1765 — the user's routines go with the account: they would keep
-    // running, spending and delivering into a chat nobody owns.
-    let routinesDeleted = 0;
+    // A routine the account created between the first pass and the end of its
+    // sessions. Best-effort: the account is gone, so a failure here can only
+    // be logged and audited.
     let routinesDeleteFailed = false;
     try {
-      routinesDeleted = (await deps.routines?.()?.deleteForUser(target.id)) ?? 0;
+      routinesDeleted += (await routines?.deleteForUser(target.id)) ?? 0;
     } catch (err) {
       routinesDeleteFailed = true;
-      console.error(`[admin-users] deleting the routines of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`[admin-users] the second routine pass for deleted user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     await deps.audit.record({
       actor: auditActorFromRequest(req),

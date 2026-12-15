@@ -58,6 +58,14 @@ Tested by: `test/auth/entraProviderRevalidate.test.ts` › denies an email that 
 Tested by: `test/auth/adminUsersRoute.test.ts` › PATCH /:id refuses an unsupported role with 400 · POST / refuses fields it does not support with 400 and creates nothing · PATCH /:id refuses an unknown status, a non-string name and unknown fields · PATCH /:id still accepts role "admin" and a valid status · PATCH /:id refuses to disable yourself with 409 self_lockout · DELETE /:id refuses self-delete with 409 · POST / rejects duplicate email with 409 · POST / answers 409 email_in_use when the insert loses a race on ${constraint} · POST / does not turn another unique violation into 409 email_in_use
 Tested by: `test/auth/loginEmail.test.ts` › refuses a dotless domain, which the rule for stored addresses keeps · refuses a bare IP address, an IP literal and characters outside letters, digits and hyphens
 Tested by: `test/auth/adminUsersRoute.test.ts` › POST / refuses an address without a valid domain with 400 admin_users.invalid_email
+
+<a id="aut-114"></a>**AUT-114** — `DELETE /api/v1/admin/users/:id` deletes the account's routines first, then the
+account. When the routines cannot be deleted it answers `500 admin_users.routines_delete_failed`: the account, its
+sessions and its remaining routines stay, nothing is audited, and the delete can be repeated. After the account row is
+gone a second pass deletes a routine created in between; its failure is only logged and audited (`user.delete`,
+`after`: `routines_deleted`, `routines_delete_failed: true`) and the answer stays `204`.
+*Source: ADR 0113.*
+Tested by: `test/auth/adminUsersRoute.test.ts` › DELETE /:id keeps the account when its routines cannot be deleted, and a retry succeeds · DELETE /:id also deletes a routine created while the account was being deleted
 Tested by: `test/auth/setupRoute.test.ts` › refuses an address without a valid domain with 400 auth.setup_invalid_email and creates no admin
 Tested by: `test/auth/bootstrap.test.ts` › refuses an address without a valid domain and leaves the wizard open
 Tested by: `test/graphIdentityEmail.test.ts` › keeps the identity of a stored address that a new account could not get

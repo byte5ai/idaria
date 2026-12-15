@@ -162,6 +162,8 @@ describe('/api/v1/admin/users router', () => {
   /** #1765 — routines owned per user id; deleted with the account. */
   const routinesByUser = new Map<string, number>();
   const routinesFailFor = new Set<string>();
+  /** #2999 — the account creates one more routine right after the first delete pass. */
+  const routineCreatedAfterFirstPass = new Set<string>();
 
   before(async () => {
     store = new InMemoryUserStore();
@@ -230,6 +232,7 @@ describe('/api/v1/admin/users router', () => {
             if (routinesFailFor.has(id)) return Promise.reject(new Error('graph down'));
             const n = routinesByUser.get(id) ?? 0;
             routinesByUser.delete(id);
+            if (routineCreatedAfterFirstPass.delete(id)) routinesByUser.set(id, 1);
             return Promise.resolve(n);
           },
         }),
@@ -665,7 +668,7 @@ describe('/api/v1/admin/users router', () => {
     ]);
     assert.equal(forgottenAccounts.at(-1), 'local:new@example.com', 'its device cookies with it');
   });
-  it('DELETE /:id reports a failed routine cleanup instead of zero (#1765)', async () => {
+  it('DELETE /:id keeps the account when its routines cannot be deleted, and a retry succeeds (#2999)', async () => {
     setSession(adminSession());
     const doomed = await store.create({
       email: 'doomed@example.com',
@@ -675,15 +678,45 @@ describe('/api/v1/admin/users router', () => {
       displayName: 'Doomed',
       role: 'admin',
     });
+    routinesByUser.set(doomed.id, 2);
     routinesFailFor.add(doomed.id);
     const preview = (await (await fetch(`${baseUrl}/api/v1/admin/users/${doomed.id}`)).json()) as {
       routine_count: number | null;
     };
     assert.equal(preview.routine_count, null, 'an unknown count is not reported as zero');
+    const auditBefore = audit.entries.length;
+    const announcedBefore = announced.length;
     const res = await fetch(`${baseUrl}/api/v1/admin/users/${doomed.id}`, { method: 'DELETE' });
-    assert.equal(res.status, 204);
-    assert.deepEqual(audit.entries.at(-1)?.after, { routines_deleted: 0, routines_delete_failed: true });
+    assert.equal(res.status, 500);
+    assert.equal(((await res.json()) as { code: string }).code, 'admin_users.routines_delete_failed');
+    assert.ok(store.rows.find((r) => r.id === doomed.id), 'the account stays');
+    assert.equal(routinesByUser.get(doomed.id), 2, 'and so do its routines');
+    assert.equal(audit.entries.length, auditBefore, 'nothing was deleted, nothing is audited');
+    assert.equal(announced.length, announcedBefore, 'its sessions were not ended');
+
     routinesFailFor.delete(doomed.id);
+    const retry = await fetch(`${baseUrl}/api/v1/admin/users/${doomed.id}`, { method: 'DELETE' });
+    assert.equal(retry.status, 204);
+    assert.equal(store.rows.find((r) => r.id === doomed.id), undefined);
+    assert.equal(routinesByUser.has(doomed.id), false);
+    assert.deepEqual(audit.entries.at(-1)?.after, { routines_deleted: 2 });
+  });
+  it('DELETE /:id also deletes a routine created while the account was being deleted (#2999)', async () => {
+    setSession(adminSession());
+    const racer = await store.create({
+      email: 'racer@example.com',
+      provider: LOCAL_PROVIDER_ID,
+      providerUserId: 'racer@example.com',
+      passwordHash: await hashPassword('seed-pass-5'),
+      displayName: 'Racer',
+      role: 'admin',
+    });
+    routinesByUser.set(racer.id, 1);
+    routineCreatedAfterFirstPass.add(racer.id);
+    const res = await fetch(`${baseUrl}/api/v1/admin/users/${racer.id}`, { method: 'DELETE' });
+    assert.equal(res.status, 204);
+    assert.equal(routinesByUser.has(racer.id), false, 'no routine is left without an owner');
+    assert.deepEqual(audit.entries.at(-1)?.after, { routines_deleted: 2 });
   });
 
   // ── #1314 — PATCH refuses what it cannot apply ────────────────────────────

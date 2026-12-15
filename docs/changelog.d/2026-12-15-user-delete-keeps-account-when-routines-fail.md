@@ -1,0 +1,3 @@
+### Deleting a user no longer leaves its routines behind when their delete fails
+
+`DELETE /api/v1/admin/users/:id` deleted the account row first and answered `204` even when deleting the account's routines then failed: the routines stayed in the table under the id of an account that no longer existed, and a second delete answered `404` (#2999). The route now deletes the routines first. When that fails it answers `500 admin_users.routines_delete_failed`, the account and its sessions stay, and the administrator can repeat the delete. After the account row is gone a second pass removes a routine created in between ([AUT-114](../areas/auth-identity.md#aut-114)).
