@@ -367,6 +367,46 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — `NODE_ENV`, the master keys and the password policy in `kernel/.env` now take effect (#2971)
+
+With the bundled `docker-compose.yaml`, `NODE_ENV`, `VAULT_KEY`, `CREDENTIAL_KEYCHAIN_KEY` and
+`AUTH_PASSWORD_POLICY` in `kernel/.env` were ignored until now: the compose file replaced them with
+values from the shell or the project-root `.env`, or with an empty string and `development`. They
+now reach the kernel. A value in the shell or the project-root `.env` still wins, so an install
+that sets them there behaves as before. The new file `kernel/compose.host.env` belongs to the
+compose file; keep both in step when you copy the compose file somewhere else.
+
+**Check `kernel/.env` before you update** if you use the compose file and do not set these
+variables in the shell or the project-root `.env`:
+
+```bash
+grep -E '^(NODE_ENV|VAULT_KEY|CREDENTIAL_KEYCHAIN_KEY|AUTH_PASSWORD_POLICY)=.' kernel/.env
+docker compose logs middleware | grep 'master key'      # "dev file" = the keys below were ignored
+```
+
+- **`VAULT_KEY` or `CREDENTIAL_KEYCHAIN_KEY` has a value, and the log says `dev file`.** Your
+  vault and keychain are encrypted with the dev keys on the data volume, not with the keys in
+  `kernel/.env`. After the update the kernel would use the keys from the file: it cannot read the
+  existing vault and stops at boot, and stored credentials become unreadable. There is no re-keying
+  tool. Replace the two values with the keys actually in use, then update:
+
+  ```bash
+  docker compose exec middleware cat /data/.dev-vault.key                  # → VAULT_KEY
+  docker compose exec middleware cat /data/.dev-credential-keychain.key    # → CREDENTIAL_KEYCHAIN_KEY
+  ```
+
+  The key files stay on the data volume beside the vault. On an install with nothing to keep you
+  can instead start over with your own keys (`docker compose down -v` deletes all data).
+- **`NODE_ENV=production` is set.** The kernel now runs in production mode: it refuses to boot
+  without both keys (see above for an existing install), local passwords follow the strict policy,
+  and `/api/dev` is loopback-only.
+- **`AUTH_PASSWORD_POLICY=strict` is set.** It now applies. Existing accounts keep signing in; an
+  account whose password is below the policy is marked in the user list at its next sign-in.
+
+Empty lines such as `VAULT_KEY=` from `.env.example` change nothing. An update through
+Admin → Update keeps the container's current environment; the new values apply at the next
+`docker compose up -d` with the updated compose file.
+
 ## Next release — `IDARIA_VERSION` in `kernel/.env` no longer changes the reported version
 
 `/health` and Admin → Update now report the version stamped into the running kernel image,

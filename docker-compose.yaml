@@ -68,6 +68,12 @@ services:
       # (via the wizard or this file).
       - path: kernel/.env
         required: false
+      # Listed LAST: the four variables that the shell or the project-root
+      # `.env` next to this file may also set (NODE_ENV, VAULT_KEY,
+      # CREDENTIAL_KEYCHAIN_KEY, AUTH_PASSWORD_POLICY). A value set there wins;
+      # one that is not set there leaves kernel/.env and the defaults alone.
+      - path: kernel/compose.host.env
+        required: true
     environment:
       # Postgres + pgvector for the knowledge graph, routines store, and
       # fact check store. Without DATABASE_URL the kernel falls back to
@@ -95,32 +101,31 @@ services:
       # name that address. Do not name the network's block instead: it
       # contains the bridge gateway, so every client on this host would count
       # as the proxy. See kernel/.env.example.
-      # Vault master key. The shipped image bakes `NODE_ENV=production`
-      # (see Dockerfile), which would normally make the kernel refuse
-      # to boot without VAULT_KEY set — by design, because the dev
-      # fallback writes the master key into the data volume (encrypted
-      # vault → plaintext-at-rest equivalence). For the local compose
-      # stack we override to `development` so the dev fallback stays
-      # available: on first boot the kernel writes a random key into
-      # /data/.dev-vault.key on the persistent volume, and it's re-read
-      # across `docker compose restart` and rebuilds.
+      # NODE_ENV, VAULT_KEY, CREDENTIAL_KEYCHAIN_KEY and AUTH_PASSWORD_POLICY
+      # are deliberately NOT set here: this key beats every env_file, so a
+      # `${VAR:-}` line would replace the value from kernel/.env with an empty
+      # string. They come from the env files above.
       #
-      # For any deployment beyond local dev: drop the NODE_ENV override
-      # below AND supply your own keys via `.env` — BOTH `VAULT_KEY` and
-      # `CREDENTIAL_KEYCHAIN_KEY` (each `openssl rand -base64 32`, two
-      # different values). Keep them stable — losing them makes vault /
-      # keychain entries unrecoverable.
-      VAULT_KEY: ${VAULT_KEY:-}
-      # Credential-keychain master key (#578/#778). Same rules as VAULT_KEY,
-      # same dev fallback (/data/.dev-credential-keychain.key), but a
-      # separate trust domain — never reuse the VAULT_KEY value.
-      CREDENTIAL_KEYCHAIN_KEY: ${CREDENTIAL_KEYCHAIN_KEY:-}
-      # `development` also relaxes the password policy for local accounts to
-      # 8 characters (ADR 0396); the kernel warns about that on every
-      # boot and in the admin UI. A deployment drops this override, or sets
-      # AUTH_PASSWORD_POLICY=strict in `.env`.
-      NODE_ENV: ${NODE_ENV:-development}
-      AUTH_PASSWORD_POLICY: ${AUTH_PASSWORD_POLICY:-}
+      # The shipped image bakes `NODE_ENV=production` (see Dockerfile), which
+      # makes the kernel refuse to boot without both master keys — by design,
+      # because the dev fallback writes the keys into the data volume
+      # (encrypted vault → plaintext-at-rest equivalence). For the local
+      # stack kernel/compose.defaults.env sets `NODE_ENV=development`, so the
+      # dev fallback stays available: on first boot the kernel writes random
+      # keys to /data/.dev-vault.key and /data/.dev-credential-keychain.key
+      # on the persistent volume and re-reads them across restarts and
+      # rebuilds. `development` also relaxes the password policy for local
+      # accounts to 8 characters (ADR 0396); the kernel warns about that on
+      # every boot and in the admin UI.
+      #
+      # For any deployment beyond local dev, set in kernel/.env (or in the
+      # project-root `.env`, or the shell): `NODE_ENV=production` and BOTH
+      # `VAULT_KEY` and `CREDENTIAL_KEYCHAIN_KEY` (each
+      # `openssl rand -base64 32`, two different values — separate trust
+      # domains). Keep them stable — losing them makes vault / keychain
+      # entries unrecoverable. Set the keys BEFORE the first boot: a vault
+      # already written with the dev key cannot be read with a new one (see
+      # docs/upgrading.md for moving an existing install to its dev key).
       # NB: `DEV_ENDPOINTS_ENABLED` (the session-gated /api/dev/graph +
       # /api/dev/memory dev mounts) is intentionally NOT hard-coded here. The
       # admin UI's Graph viewer depends on it. The routes need an administrator
