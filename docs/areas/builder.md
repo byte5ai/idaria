@@ -110,7 +110,7 @@ holds with or without one and is not reserved: the check and the version insert 
 publishing a fresh `appId` at once both deploy; the one holding version 1 is the owner, the other is refused later
 unless it holds `publish:write:<appId>` and no denial. `publish_rollback` on a fresh `appId` passes the same way and
 `rollbackTo` sets the pointer without a second check, so a version 1 another scope creates in between can be made
-live by a non-owner.
+live by a non-owner (#3108).
 *Source: ADR 0067.*
 
 ## Self-extension

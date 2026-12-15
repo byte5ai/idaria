@@ -215,7 +215,7 @@ and rejects the manifest.
 it, a route on such a slug allows only `GET`, `HEAD` and `DELETE`, and such agents appear in no directory, first-run
 flow, team list or grant offer; the registry never builds a draft. The row is removed when the preview closes for good
 (`PreviewCache.onClosed`: eviction, discarded draft, logout, shutdown), not on rebuild; a failed rebuild leaves no
-cache entry, so a later discard misses the row; the boot sweep (lazy when the agent store arrives later) removes
+cache entry, so a later discard misses the row (#3106); the boot sweep (lazy when the agent store arrives later) removes
 leftovers; only rows with status `draft` are removed. The turn runs the model loop
 in memory with only the tools the draft plugin registered and a neutral prompt marked as preview; output goes only to
 the Builder stream behind the session.
