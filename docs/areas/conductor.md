@@ -102,7 +102,7 @@ Tested by: `test/conductorWebhookEndpointStore.test.ts`, `test/conductorWebhookR
 contextOmitted, errorCode, errorMessage }`, signed in `x-idaria-signature`. The first attempt runs inline after claiming
 the row; `ConductorWebhookRetryWorker` retries due rows across restarts: 6 attempts by default, backoff 30 s doubling,
 capped at 30 min. `last_error` is one line of at most 500 characters including the error's cause chain; each failed
-attempt logs a line; a delivery whose subscription is disabled or whose secret is missing or unreadable when the attempt is due is abandoned (row `exhausted`,
+attempt logs a line; an attempt whose secret is missing or unreadable, or a retry whose subscription is disabled when due (the inline attempt uses the subscription as listed), is abandoned (row `exhausted`,
 `attempts` + 1, log line `abandoned`; re-enabled before that, it is sent); deleting a subscription cascades to its delivery rows. A partial unique index on (`subscription_id`, `run_id`) allows one delivery per run; payload redaction
 keeps `runId` for it.
 *Source: ADR 0041.*
