@@ -69,7 +69,8 @@ team_install_conflict` (with the store, a second team gets its own row), a taken
 team_id, target_kind, bot_slug, state, running }` (`running` true only when the runner holds a run). `GET …` answers `404
 teams_identity_not_found` without a row. One run per agent: an enqueue for the same target joins it, for another target
 is `rejected`. Terminal on the first attempt (`failed`): `ConsentMissingError` (missing scopes recorded), a taken bot
-handle, a retired bot app id, a refused device-code flow, any other deterministic 4xx. A missing, expired or unconsented
+handle, a retired bot app id, a refused device-code flow, an install refused by the target's RSC consent check (also from the Graph body;
+`rsc_consent_refused`), any other deterministic 4xx. A missing, expired or unconsented
 delegated sign-in parks the run (`halted`, state kept); `ArmNotConfiguredError` keeps `app_registered` with the missing
 setup fields. A follow-up 403 on the app registration (created or found, also on resume) and an install 400 or 404 after this run's catalog
 upload or adoption whose message has none of `ResourceSpecificPermissionsMismatch`, `Forbidden`, `Unauthorized`, `AccessDenied`,
