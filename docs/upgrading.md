@@ -516,8 +516,6 @@ symlink is left behind.
 - **Your own scripts, CI and Compose overrides** that name `middleware/…` (build contexts such as
   `middleware/sidecars/pii-detector`, `env_file` entries, `COPY` lines of a derived Dockerfile):
   replace the path prefix with `kernel/`.
-- **The instance migration tool** (`scripts/rebrand/migrate-instance.mjs`) takes `--kernel-dir`
-  and `REBRAND_KERNEL_DIR`; `--middleware-dir` and `REBRAND_MIDDLEWARE_DIR` are gone.
 - **Log filters:** kernel log lines start with `[kernel]`, no longer with `[middleware]`.
   Saved searches and alerts on the old prefix stop matching. The Compose service is still
   `middleware`, so `docker compose logs middleware` is unchanged.

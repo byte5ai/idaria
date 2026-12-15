@@ -163,7 +163,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'PKCE code value and the token check of a sign-in flow, in prose',
   },
   {
-    pattern: /^src\/receipts\/|^test\/(provenance\w+|receiptChain\w+\.pg|receiptHashChain|turnReceipts)\.test\.ts$|^test\/_helpers\/receiptChainFixtures\.ts$|^test\/rebrand\/migrateInstance\.pg\.test\.ts$/,
+    pattern: /^src\/receipts\/|^test\/(provenance\w+|receiptChain\w+\.pg|receiptHashChain|turnReceipts)\.test\.ts$|^test\/_helpers\/receiptChainFixtures\.ts$/,
     reason: 'the checker of the receipt chain (server side and offline script)',
   },
   {

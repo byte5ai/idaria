@@ -45,10 +45,11 @@ and pull-request text, applied SQL migration files, and the side repositories `o
 `omadia-strategist`, `omadia-monty-python`.
 *Source: ADR 0362.*
 
-<a id="doc-4"></a>**DOC-4** — Existing instances move over through a one-time migration run once per
-instance (`scripts/rebrand/migrate-instance.mjs`, runbook `docs/rebrand-instance-migration.md`):
-plugin ids in stored data, `plg_omadia_*` schemas, `omadia_plg_*` roles, renamed columns, the
-installed-plugin registry and vault namespaces. It is not permanent kernel compatibility code.
+<a id="doc-4"></a>**DOC-4** — Every existing instance was moved over by a one-time migration, run once per
+instance: plugin ids in stored data, `plg_omadia_*` schemas, `omadia_plg_*` roles, renamed columns, the
+installed-plugin registry and vault namespaces. All instances have run it, so the tool and its runbook are deleted
+(last text in git history at `77df970a`, `scripts/rebrand/migrate-instance.mjs`); the kernel carries no code for it.
+Accepted by the owner on 2026-12-14: an instance still on the old names cannot upgrade without that tool from history.
 Database objects of earlier migrations are renamed by one new migration per series that owns
 them (core `0126`, knowledge graph `0041`), because the core series runs before the
 knowledge-graph series at boot. Rows of the evidence chain (`turn_receipts`, checkpoints, stream

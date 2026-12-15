@@ -27,7 +27,7 @@ How far does the rename go, and what happens to installations that already exist
   higher cost.
 - **D — Rename code and configuration, leave history (ADRs, changelog, specs) untouched:** lost
   because hundreds of documents would name a product that no longer exists, and the CI gate would
-  need a large allowlist that hides real misses. History was renamed mechanically, brand token only.
+  need a large allowlist that hides real misses. History was renamed by brand token only.
 
 ## Decision
 
@@ -51,8 +51,7 @@ pull-request text, and the side repositories not yet renamed keep the old name.
 ## Consequences
 
 - 🟢 **Good:** One name in code, configuration, UI, docs and infrastructure; no alias code to carry.
-- 🟢 **Good:** The migration runs once and can then be deleted; the gate stops the old name from
-  creeping back through copy-paste or old branches.
+- 🟢 **Good:** The migration ran once and is deleted; the gate stops the old name from returning.
 - 🔴 **Bad (accepted residual):** Existing desktop installs must be reinstalled: the new app id has
   no auto-update bridge from the old one.
 - 🔴 **Bad (accepted residual):** Administrators rename env vars on upgrade; an old name is silently
@@ -71,3 +70,4 @@ The rules that implement this decision: [DOC-2](../areas/product-docs.md#doc-2),
 [DOC-7](../areas/product-docs.md#doc-7), [DOC-21](../areas/product-docs.md#doc-21).
 
 ## Changes
+- 2026-12-14, #3079: every instance ran the migration; it is deleted.
