@@ -111,3 +111,35 @@ describe('#1914 — the compose stack ships with stdio MCP servers off', () => {
     assert.equal(pinned.includes('MCP_STDIO_ENABLED'), false, 'environment: would beat kernel/.env');
   });
 });
+
+describe('the compose stack takes NODE_ENV, the master keys and the password policy from kernel/.env', () => {
+  const HOST_FILE = 'kernel/compose.host.env';
+  const KEYS = ['NODE_ENV', 'VAULT_KEY', 'CREDENTIAL_KEYCHAIN_KEY', 'AUTH_PASSWORD_POLICY'];
+  const kernelService = loadServices()['middleware'];
+  assert.ok(kernelService);
+
+  it('sets none of them under environment:, which would beat kernel/.env', () => {
+    const pinned = Object.keys(kernelService.environment ?? {}).filter((k) => KEYS.includes(k));
+    assert.deepEqual(pinned, []);
+  });
+
+  it('defaults NODE_ENV to development in the defaults file', () => {
+    assert.equal(loadDefaults().get('NODE_ENV'), 'development');
+  });
+
+  it('loads the host pass-through file last, after kernel/.env', () => {
+    const paths = (kernelService.env_file ?? []).map((e) => (typeof e === 'string' ? e : e.path));
+    assert.equal(paths.at(-1), HOST_FILE);
+    assert.ok(paths.indexOf(ADMIN_FILE) >= 0 && paths.indexOf(ADMIN_FILE) < paths.length - 1);
+  });
+
+  it('lists exactly these names in the host file, none with a value', () => {
+    // A line with `=` would be a value of its own and beat kernel/.env even
+    // when the host sets nothing; a bare name only copies a value the host has.
+    const lines = readFileSync(path.join(REPO_ROOT, HOST_FILE), 'utf8')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('#'));
+    assert.deepEqual([...lines].sort(), [...KEYS].sort());
+  });
+});

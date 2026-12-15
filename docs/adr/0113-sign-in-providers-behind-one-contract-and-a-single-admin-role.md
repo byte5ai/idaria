@@ -1,16 +1,15 @@
 # 0113 — Sign-in providers share one contract, every account is an administrator, passwords are strict outside development
 
 - **Date:** 2026-11-25
-- **Deciders:** idaria maintainers; the password policy by the owner, 2026-12-07 (issue #2463)
+- **Deciders:** idaria maintainers; the password policy by the owner, 2026-12-07 (#2463)
 - **Replaces:** one hard-coded Entra sign-in with an e-mail whitelist; one 8–1024 character password rule
 
 ## Context
 
-Administrators first signed in through one hard-coded Entra path. An open-source install has no tenant
+Administrators first signed in through hard-coded Entra. An open-source install has no tenant
 and needs a local password; an enterprise wants Entra only, switchable without a restart. A local
-password is the only factor of a full administrator, yet any 8 characters passed, even on the
-internet. Which sign-in mechanisms exist, who turns them on, what is an account, and which
-password rule applies where?
+password is the only factor of a full administrator, yet any 8 characters passed, even online. Which
+mechanisms exist, who turns them on, what is an account, and which password rule applies?
 
 ## Considered Options
 
@@ -36,7 +35,7 @@ a deployed instance must refuse weak passwords without configuration.
 
 Every mechanism (local password, Entra) implements one contract. The environment names the
 allowed providers; an administrator toggles a subset, never more. An account is one provider
-identity. Entra sign-ins also pass an e-mail allow-list kept in the environment, not the vault,
+identity. Entra sign-ins pass an e-mail allow-list kept in the environment, not the vault,
 so an undecryptable vault is no lock-out. Every account is a full administrator; guard rails are
 structural (nobody disables their own account). An API key is never a session.
 
@@ -53,7 +52,7 @@ changes.
   password check leaves the instance.
 - 🔴 **Bad (accepted residual):** No least privilege among administrators; the audit trail is the only
   control between them.
-- 🔴 **Bad (accepted residual):** One person with a local and an Entra account has two identities,
+- 🔴 **Bad (accepted residual):** One person with a local and Entra account has two identities,
   audit actors and session versions.
 - 🔴 **Bad (accepted residual):** Code assuming "session means administrator" must be found again for roles.
 - 🔴 **Bad (accepted residual):** The relaxed warning is advice; production can run relaxed.
@@ -76,3 +75,6 @@ The rules that implement this decision: [AUT-24](../areas/auth-identity.md#aut-2
 [WUI-33](../areas/web-ui-admin.md#wui-33).
 
 ## Changes
+
+- 2026-12-15, #2975: disabling a provider ends its sessions
+  ([ADR-0483](0483-a-session-ends-when-its-sign-in-method-is-disabled.md)).

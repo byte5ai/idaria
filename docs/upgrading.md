@@ -381,6 +381,52 @@ switched off under the sign-in methods in the admin UI, sign in with another con
 switch it on. A wizard that was closed at boot stays closed until the next restart
 (`410 auth.setup_disabled`), also when `local` is switched on in between.
 
+## Next release — `NODE_ENV`, the master keys and the password policy in `kernel/.env` now take effect (#2971)
+
+With the bundled `docker-compose.yaml`, `NODE_ENV`, `VAULT_KEY`, `CREDENTIAL_KEYCHAIN_KEY` and
+`AUTH_PASSWORD_POLICY` in `kernel/.env` were ignored until now: the compose file replaced them with
+values from the shell or the project-root `.env`, or with an empty string and `development`. They
+now reach the kernel. A value in the shell or the project-root `.env` still wins, so an install
+that sets them there behaves as before. The new file `kernel/compose.host.env` belongs to the
+compose file; keep both in step when you copy the compose file somewhere else.
+
+**Check `kernel/.env` before you update** if you use the compose file. Look at each of the four
+variables on its own: a line in `kernel/.env` matters for every variable that the shell or the
+project-root `.env` does not set, also when another of the four is set there.
+
+```bash
+grep -E '^(NODE_ENV|VAULT_KEY|CREDENTIAL_KEYCHAIN_KEY|AUTH_PASSWORD_POLICY)=.' kernel/.env
+docker compose logs middleware | grep 'master key'      # "dev file" or "GENERATED" = a dev key is in use
+```
+
+- **`VAULT_KEY` or `CREDENTIAL_KEYCHAIN_KEY` has a value, and the log says `dev file` or `GENERATED` for
+  that key.** Your
+  vault and keychain are encrypted with the dev keys on the data volume, not with the keys in
+  `kernel/.env`. After the update the kernel would use the keys from the file: it cannot read the
+  existing vault and stops at boot, and stored credentials become unreadable. There is no re-keying
+  tool. Replace the two values with the keys actually in use, then update:
+
+  ```bash
+  docker compose exec middleware cat /data/.dev-vault.key                  # → VAULT_KEY
+  docker compose exec middleware cat /data/.dev-credential-keychain.key    # → CREDENTIAL_KEYCHAIN_KEY
+  ```
+
+  The key files stay on the data volume beside the vault. On an install with nothing to keep you
+  can instead start over with your own keys (`docker compose down -v` deletes all data).
+- **`NODE_ENV=production` is set.** The kernel now runs in production mode. It refuses to boot
+  without both keys and no longer reads the dev key files, also when the two key lines are empty:
+  on an existing install, copy the dev keys into `VAULT_KEY` and `CREDENTIAL_KEYCHAIN_KEY` as
+  shown above before you update. Local passwords follow the strict policy unless
+  `AUTH_PASSWORD_POLICY=relaxed` is set, and `/api/dev` is loopback-only.
+- **`AUTH_PASSWORD_POLICY=strict` is set.** It now applies. Existing accounts keep signing in; an
+  account whose password is below the policy is marked in the user list at its next sign-in.
+
+Empty key lines such as `VAULT_KEY=` from `.env.example` change nothing. An empty `NODE_ENV=` line
+is different: it replaces the stack's `development` default, and the password policy becomes
+strict unless `AUTH_PASSWORD_POLICY` says otherwise. Remove such a line. An update through
+Admin → Update keeps the container's current environment; the new values apply at the next
+`docker compose up -d` with the updated compose file.
+
 ## Next release — `IDARIA_VERSION` in `kernel/.env` no longer changes the reported version
 
 `/health` and Admin → Update now report the version stamped into the running kernel image,
@@ -391,6 +437,25 @@ Nothing has to be done. A leftover `IDARIA_VERSION` line in `kernel/.env` has no
 go; pin a release in the project-root `.env` or the shell. If you build your own kernel image,
 pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
 container starts no longer works, and the image reports `unknown`.
+
+## Next release — disabling a sign-in method signs out the sessions signed in with it (#2975)
+
+A session now stands only while the sign-in method it was signed in with is active. Before, switching a method
+off under Access → Sign-in methods stopped new sign-ins and renewals, but a session that already existed kept
+working until it expired, up to 4 hours later, and could switch the method back on.
+
+Nothing has to be done. Know two things:
+
+- **After the update, sessions of a method that is not active end.** If `local` or `entra` is switched off, or
+  is no longer in `AUTH_PROVIDERS` or lost its configuration, anyone still signed in with it is sent to the
+  login page on the next request and signs in with an active method.
+- **Switching a method back on brings its unexpired sessions back.** To end them for good, disable the accounts,
+  or rotate the session signing key and restart every kernel process (a running kernel keeps the key it loaded
+  at start). With several kernel replicas, the ones that did not take the toggle follow
+  at their next start, as they already do for new sign-ins.
+
+A kernel started without Postgres has no sign-in methods and no accounts, so it checks neither: a session whose
+signature is still valid passes there, as before.
 
 ## Next release — an empty numeric setting means its default, not 0 (#2970)
 

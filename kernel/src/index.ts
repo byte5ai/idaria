@@ -8020,6 +8020,9 @@ async function main(): Promise<void> {
         .map((id) => providerCatalog.get(id))
         .filter((p): p is NonNullable<typeof p> => !!p),
     );
+    // A session stands only while its sign-in method is active: the guard
+    // every session consumer shares reads the live registry.
+    sessionRevocation.attachSignInMethods(providerRegistry);
     // Administrator authorisation for the /setup wizard (auth/setupToken.ts):
     // ADMIN_SETUP_TOKEN, else a generated token shared via platform_settings
     // and printed once per boot. No boot with an open wizard is exempt. Decided

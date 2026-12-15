@@ -137,6 +137,9 @@ export class InMemoryUserStore {
     return [...this.rows.entries()].find(([, row]) => row.id === id);
   }
 
+  async lockById(id: string): Promise<UserRecord | null> {
+    return this.findById(id);
+  }
   async findById(id: string): Promise<UserRecord | null> {
     const entry = this.entryById(id);
     return entry ? withoutHash(entry[1]) : null;

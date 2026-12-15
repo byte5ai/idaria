@@ -149,3 +149,4 @@ from an area spec, and that every redirect resolves.
 | 0480 | [The images and the toolchain track the newest release of one Node major](0480-the-images-and-toolchain-track-the-newest-release-of-one-node-major.md) | 2026-12-14 | [deployment](../areas/deployment.md) |
 | 0481 | [idaria ships as a server only; the desktop app is discontinued](0481-idaria-ships-as-a-server-only.md) | 2026-12-11 | [deployment](../areas/deployment.md) |
 | 0482 | [A business step commits its rows and its audit row together, or none of them](0482-a-business-step-commits-its-rows-and-its-audit-row-together.md) | 2026-12-14 | [auth](../areas/auth.md), [conductor](../areas/conductor.md), [mcp](../areas/mcp.md), [plugin-platform](../areas/plugin-platform.md), [memory](../areas/memory.md) |
+| 0483 | [A session ends when its sign-in method is disabled](0483-a-session-ends-when-its-sign-in-method-is-disabled.md) | 2026-12-15 | [auth](../areas/auth.md) |
