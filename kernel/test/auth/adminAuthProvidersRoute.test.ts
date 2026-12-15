@@ -15,7 +15,7 @@ import {
 } from '../../src/auth/providerRegistry.js';
 import { createPasswordPolicy } from '../../src/auth/passwordPolicy.js';
 import type { AuthProvider } from '../../src/auth/providers/AuthProvider.js';
-import type { RunInTransaction } from '../../src/platform/transaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction } from '../../src/platform/transaction.js';
 import { createAdminAuthRouter } from '../../src/routes/adminAuth.js';
 import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
@@ -54,6 +54,13 @@ const fakeEntra: AuthProvider = {
 class InMemorySettings {
   store = new Map<string, unknown>();
   async get<T>(k: string): Promise<T | null> {
+    if (this.unreadable) throw new Error('platform_settings unreachable');
+    return (this.store.get(k) as T | undefined) ?? null;
+  }
+  /** Make reads fail, as a database that cannot be reached would. */
+  unreadable = false;
+  async getForUpdate<T>(k: string): Promise<T | null> {
+    if (this.unreadable) throw new Error('platform_settings unreachable');
     return (this.store.get(k) as T | undefined) ?? null;
   }
   async set(k: string, v: unknown): Promise<void> {
@@ -304,6 +311,7 @@ describe('/api/v1/admin/auth/providers router', () => {
     // local + disabling entra first.
     session = { ...session, provider: 'entra' };
     registry.unregister('entra');
+    settings.store.set(SETTING_AUTH_ACTIVE_PROVIDERS, ['local']);
     // Now only 'local' is active. The session is on 'entra' (not the
     // active one), so self_lockout doesn't trigger; last_active does.
     const res = await fetch(
@@ -396,6 +404,144 @@ describe('/api/v1/admin/auth/providers: overlapping toggles', () => {
       assert.equal(live.length, 1, 'one provider stays active');
       assert.deepEqual(instance.settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS), live);
       assert.equal(instance.audit.entries.length, 1);
+    } finally {
+      await instance.close();
+    }
+  });
+});
+
+describe('/api/v1/admin/auth/providers: a commit whose outcome is unknown', () => {
+  const fakeSaml: AuthProvider = { ...fakeEntra, id: 'saml', displayName: 'SAML' };
+
+  /** Three whitelisted providers, two active; the next commit can be made to lose its answer. */
+  async function startInstance(): Promise<{
+    baseUrl: string;
+    registry: ProviderRegistry;
+    settings: InMemorySettings;
+    audit: InMemoryAuditLog;
+    loseNextCommitAnswer: () => void;
+    close: () => Promise<void>;
+  }> {
+    const catalog = new ProviderCatalog();
+    for (const provider of [fakeLocal, fakeEntra, fakeSaml]) catalog.add(provider);
+    const registry = new ProviderRegistry();
+    registry.replaceActive([fakeLocal, fakeEntra]);
+    const settings = new InMemorySettings();
+    settings.store.set(SETTING_AUTH_ACTIVE_PROVIDERS, ['local', 'entra']);
+    const audit = new InMemoryAuditLog();
+    const committing = inMemoryTransaction();
+    let loseAnswer = false;
+    // The rows are written, the answer to COMMIT never arrives.
+    const transaction: RunInTransaction = async (work) => {
+      const result = await committing(work);
+      if (loseAnswer) {
+        loseAnswer = false;
+        throw new CommitOutcomeUnknownError(new Error('connection lost'));
+      }
+      return result;
+    };
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      signIn(req, {
+        sub: 'admin@example.com',
+        email: 'admin@example.com',
+        display_name: 'Admin',
+        role: 'admin',
+        provider: 'local',
+      });
+      next();
+    });
+    app.use(
+      '/api/v1/admin/auth',
+      createAdminAuthRouter({
+        registry,
+        catalog,
+        settings: settings as unknown as PlatformSettingsStore,
+        audit: audit as unknown as AdminAuditLog,
+        transaction,
+      }),
+    );
+    const server = await listenLoopback(app);
+    const port = (server.address() as AddressInfo).port;
+    return {
+      baseUrl: `http://127.0.0.1:${String(port)}`,
+      registry,
+      settings,
+      audit,
+      loseNextCommitAnswer: () => {
+        loseAnswer = true;
+      },
+      close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    };
+  }
+
+  const post = (baseUrl: string, path: string): Promise<Response> =>
+    fetch(`${baseUrl}/api/v1/admin/auth/providers/${path}`, { method: 'POST' });
+
+  it('brings the registry to the stored set when the disable did commit', async () => {
+    const instance = await startInstance();
+    try {
+      instance.loseNextCommitAnswer();
+      const res = await post(instance.baseUrl, 'entra/disable');
+      assert.equal(res.status, 503);
+      assert.equal(((await res.json()) as { code: string }).code, 'admin_auth.outcome_unknown');
+      assert.deepEqual(instance.settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS), ['local']);
+      assert.equal(instance.registry.has('entra'), false, 'the registry follows the stored set');
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('a later enable of another provider does not put the disabled one back', async () => {
+    const instance = await startInstance();
+    try {
+      // The stored set cannot be re-read either: the registry keeps the stale entra.
+      instance.loseNextCommitAnswer();
+      instance.settings.get = async () => {
+        throw new Error('platform_settings unreachable');
+      };
+      assert.equal((await post(instance.baseUrl, 'entra/disable')).status, 503);
+      assert.equal(instance.registry.has('entra'), true);
+
+      const res = await post(instance.baseUrl, 'saml/enable');
+      assert.equal(res.status, 200);
+      assert.deepEqual(instance.settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS), ['local', 'saml']);
+      assert.deepEqual(instance.registry.list().map((p) => p.id), ['local', 'saml']);
+      assert.deepEqual(
+        instance.audit.entries.map((entry) => `${entry.action} ${entry.target}`),
+        ['auth.provider_disable provider:entra', 'auth.provider_enable provider:saml'],
+      );
+    } finally {
+      await instance.close();
+    }
+  });
+
+  it('refuses the next toggle while the stored set cannot be read, then recovers', async () => {
+    const instance = await startInstance();
+    try {
+      instance.loseNextCommitAnswer();
+      const disabling = post(instance.baseUrl, 'entra/disable');
+      // The step reads the set, then the database goes away before the re-read.
+      const record = instance.audit.record.bind(instance.audit);
+      instance.audit.record = async (input) => {
+        await record(input);
+        instance.settings.unreadable = true;
+      };
+      assert.equal((await disabling).status, 503);
+      instance.audit.record = record;
+      const rows = instance.audit.entries.length;
+
+      const refused = await post(instance.baseUrl, 'saml/enable');
+      assert.equal(refused.status, 503);
+      assert.equal(((await refused.json()) as { code: string }).code, 'admin_auth.provider_set_unverified');
+      assert.deepEqual(instance.settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS), ['local']);
+      assert.equal(instance.audit.entries.length, rows);
+
+      instance.settings.unreadable = false;
+      const listed = await fetch(`${instance.baseUrl}/api/v1/admin/auth/providers`);
+      const body = (await listed.json()) as { providers: Array<{ id: string; active: boolean }> };
+      assert.deepEqual(body.providers.filter((p) => p.active).map((p) => p.id), ['local']);
     } finally {
       await instance.close();
     }

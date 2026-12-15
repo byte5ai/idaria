@@ -323,6 +323,8 @@ describe('MCP administrator routes on discovery failures', () => {
         markTokenRejected: (id, u, t) => service.markTokenRejected(id, u, t),
         disconnect: (s, u, o) => service.disconnect(s, u, o),
         disconnectAll: (s, o) => service.disconnectAll(s, o),
+        authorizationsOf: (id, tx) => service.authorizationsOf(id, tx),
+        purgeTokens: (id) => service.purgeTokens(id),
         forgetClient: (i) => service.forgetClient(i),
         issuerUse: (sv) => service.issuerUse(sv),
       },

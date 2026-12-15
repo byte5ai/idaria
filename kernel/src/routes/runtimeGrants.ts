@@ -46,6 +46,7 @@ import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog
 import { publicPaths } from '../auth/publicPaths.js';
 import { signedInEmail } from '../auth/signedInUser.js';
 import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
+import { holdTlsTrust } from '../platform/pluginTlsTrust.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import {
@@ -75,7 +76,7 @@ import {
   type TlsTrustView,
 } from './runtimeGrantsTlsTrust.js';
 import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
-import { TransactionAbortedError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
+import { CommitOutcomeUnknownError, TransactionAbortedError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
 import { runStep } from '../platform/optionalTransaction.js';
 
 /**
@@ -1070,16 +1071,21 @@ async function commitGrantsExclusively(
   // ADR-0395 — TLS trust lives in the installed-registry file, which no
   // transaction covers. It is written before the step, so the audit row's
   // re-read sees it, and put back when the step fails: a failed change leaves
-  // no trust the audit trail does not record.
+  // no trust the audit trail does not record. Until the step has committed,
+  // activations keep the trust from before the write: a plugin never runs
+  // with trust whose consent may still roll back.
   const priorEntry = deps.installedRegistry.get(id);
+  let releaseTlsTrust = (): void => undefined;
   if (request.tlsTrust !== undefined) {
+    releaseTlsTrust = holdTlsTrust(deps.installedRegistry, id);
     try {
       await writeTlsTrust(deps, id, request.tlsTrust, admin);
     } catch (err) {
       // The registry holds the entry in memory before the file write that
       // failed: without this the trust would stand, unrecorded, and an
       // identical retry would see no change to audit.
-      await undoTlsTrust(deps, id, priorEntry);
+      await restoreTlsTrust(deps, id, priorEntry);
+      releaseTlsTrust();
       answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime-grants ${JSON.stringify(id)}`);
       return null;
     }
@@ -1097,7 +1103,8 @@ async function commitGrantsExclusively(
       stepWritesDone = true;
     });
   } catch (err) {
-    if (request.tlsTrust !== undefined) await undoTlsTrust(deps, id, priorEntry);
+    if (request.tlsTrust !== undefined) await restoreTlsTrust(deps, id, priorEntry);
+    releaseTlsTrust();
     // A transaction that failed before its COMMIT, or whose COMMIT answered
     // with a rollback, wrote nothing, and the routing registry was not touched
     // before the commit: it stays as it is. Re-reading the table here could
@@ -1107,6 +1114,14 @@ async function commitGrantsExclusively(
     const rolledBack =
       deps.transaction !== undefined && (!stepWritesDone || err instanceof TransactionAbortedError);
     if (!rolledBack) await resyncPublicPathGrants(deps, id);
+    // A tool-list change whose commit outcome is unknown ran no refresh of
+    // the reach policy, and the call guard would go on answering from the
+    // list before a revocation that may stand. The refresh re-reads the
+    // table, so it is right either way; when it fails, the store closes the
+    // plugin's tool lists and retries.
+    if (err instanceof CommitOutcomeUnknownError && request.mcpTools !== undefined) {
+      await deps.mcpToolGrantStore?.reconcilePolicy?.(id);
+    }
     if (err instanceof LedgerAlreadyOwnedError) {
       res.status(409).json({
         code: 'runtime.ledger_already_owned',
@@ -1118,6 +1133,8 @@ async function commitGrantsExclusively(
     return null;
   }
 
+  // Committed: the re-activation below builds the HTTP client with the new trust.
+  releaseTlsTrust();
   // The routing registry decides whether a URL skips authentication; it
   // follows the committed consent, never a consent that may still roll back.
   if (request.publicPaths !== undefined) {
@@ -1181,31 +1198,6 @@ async function commitGrantsExclusively(
   }
 
   return buildGrantsView(deps, id);
-}
-
-/**
- * Take back TLS trust a failed consent change had written, in the registry
- * and in the running plugin. The trust sits in the registry from its write
- * until this restore, and an activation in between (a config or mode change
- * of the same plugin) builds its HTTP client with it. Re-activating after the
- * restore makes the running plugin trust what the registry records again; it
- * runs after any activation still under way.
- */
-async function undoTlsTrust(
-  deps: GrantRouteDeps,
-  id: string,
-  priorEntry: InstalledAgent | undefined,
-): Promise<void> {
-  await restoreTlsTrust(deps, id, priorEntry);
-  if (!deps.reactivate) return;
-  try {
-    await deps.reactivate(id);
-  } catch (err) {
-    console.error(
-      `[grants] re-activation after taking back the TLS trust of a failed consent change failed for '${id}':`,
-      err instanceof Error ? err.message : err,
-    );
-  }
 }
 
 /**

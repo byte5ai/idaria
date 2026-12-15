@@ -22,6 +22,8 @@ import {
 import type { LiveProfileStorageService } from '../src/profileStorage/liveProfileStorageService.js';
 import { createProfilesRouter } from '../src/routes/profiles.js';
 import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
+import type { AdminAuditLog, AuditEntryInput } from '../src/auth/adminAuditLog.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { ProfileStorageValidationError } from '../src/profileStorage/liveProfileStorageService.js';
 import { signIn } from './_helpers/requestIdentity.js';
@@ -216,6 +218,8 @@ describe('POST /api/v1/profiles/import-bundle', () => {
   let draftStore: DraftStore;
   let storageStub: ReturnType<typeof makeStorageStub>;
   let uploadServiceCalls: IngestRecord[];
+  let auditRows: AuditEntryInput[];
+  let auditUnwritable: boolean;
 
   before(async () => {
     tmpRoot = await fs.mkdtemp(join(tmpdir(), 'profile-import-route-test-'));
@@ -236,6 +240,8 @@ describe('POST /api/v1/profiles/import-bundle', () => {
 
     storageStub = makeStorageStub();
     uploadServiceCalls = [];
+    auditRows = [];
+    auditUnwritable = false;
 
     const app = express();
     app.use(express.json({ limit: '1mb' }));
@@ -253,6 +259,25 @@ describe('POST /api/v1/profiles/import-bundle', () => {
         registry: new InMemoryInstalledRegistry(),
         liveStorage: storageStub.storage,
         draftStore,
+        auditLog: {
+          record: async (entry: AuditEntryInput): Promise<void> => {
+            if (auditUnwritable) throw new Error('admin_audit is unwritable');
+            auditRows.push(entry);
+          },
+        } as unknown as AdminAuditLog,
+        // The storage stub has no transaction: a failed step puts its files back.
+        transaction: inMemoryTransaction(() => {
+          const agentMd = new Map(storageStub.capture.agentMdRecords);
+          const knowledge = new Map(
+            [...storageStub.capture.knowledgeRecords].map(([id, files]) => [id, new Map(files)] as const),
+          );
+          return () => {
+            storageStub.capture.agentMdRecords.clear();
+            for (const [id, content] of agentMd) storageStub.capture.agentMdRecords.set(id, content);
+            storageStub.capture.knowledgeRecords.clear();
+            for (const [id, files] of knowledge) storageStub.capture.knowledgeRecords.set(id, files);
+          };
+        }),
         uploadedPackageStore: store,
         packageUploadService: makeUploadServiceStub({
           onIngest: (rec) => {
@@ -626,6 +651,76 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     assert.equal(okRes.body['profile_id'], 'production');
     // The first overwrite-write replaced the existing agent.md, so the
     // post-write live state matches the bundle and no further drift.
+  });
+
+  async function productionBundle(): Promise<Buffer> {
+    const bundle = await zipProfileBundle(
+      { store },
+      {
+        profileId: 'production',
+        profileName: 'Production',
+        profileVersion: '1.0.0',
+        createdBy: 'op@example.com',
+        agentMd: FIXTURE_AGENT_MD,
+        pluginPins: [{ id: TEST_PLUGIN_ID, version: TEST_PLUGIN_VERSION }],
+        createdAt: '2026-05-08T10:00:00.000Z',
+      },
+    );
+    return bundle.buffer;
+  }
+
+  it('a profile import writes one profile.bundle_import row with its step; a refused one writes none', async () => {
+    const live = Buffer.from('# existing live content', 'utf8');
+    await storageStub.storage.setAgentMd('production', live, 'op@example.com');
+    const bundle = await productionBundle();
+
+    const refused = await uploadBundle(baseUrl, bundle, { target: 'profile' });
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal(auditRows.length, 0);
+    assert.deepEqual(storageStub.capture.agentMdRecords.get('production'), live);
+
+    const ok = await uploadBundle(baseUrl, bundle, { target: 'profile', overwrite: 'true' });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(auditRows.length, 1);
+    const row = auditRows[0];
+    assert.deepEqual(
+      [row?.action, row?.target, row?.actor.email, row?.after],
+      [
+        'profile.bundle_import',
+        'profile:production',
+        'op@example.com',
+        {
+          imported_as: 'profile',
+          agent_sha256: shaHex(Buffer.from(FIXTURE_AGENT_MD, 'utf8')),
+          knowledge: [],
+          diverged_assets: ['agent.md'],
+        },
+      ],
+    );
+  });
+
+  it('a profile import whose audit row cannot be written replaces nothing', async () => {
+    const live = Buffer.from('# existing live content', 'utf8');
+    await storageStub.storage.setAgentMd('production', live, 'op@example.com');
+    auditUnwritable = true;
+    const res = await uploadBundle(baseUrl, await productionBundle(), { target: 'profile', overwrite: 'true' });
+    assert.equal(res.status, 500, JSON.stringify(res.body));
+    assert.deepEqual(storageStub.capture.agentMdRecords.get('production'), live);
+  });
+
+  it('a draft import writes one profile.bundle_import row; without it no draft stays', async () => {
+    auditUnwritable = true;
+    const failed = await uploadBundle(baseUrl, await draftBundle());
+    assert.equal(failed.status, 500, JSON.stringify(failed.body));
+    assert.deepEqual(await draftStore.list('op@example.com'), []);
+
+    auditUnwritable = false;
+    const ok = await uploadBundle(baseUrl, await draftBundle());
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual(
+      auditRows.map((row) => [row.action, row.target, (row.after as { imported_as: string }).imported_as]),
+      [['profile.bundle_import', `profile:${String(ok.body['draft_id'])}`, 'draft']],
+    );
   });
 
   it('a store failure while importing answers its code without the cause (#2735)', async () => {

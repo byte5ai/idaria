@@ -958,6 +958,26 @@ export class RoutineRunner {
   }
 
   /**
+   * Finishes the delete of a routine whose row is gone: disarms it, stops its
+   * run in flight and purges its history (MEM-31). A delete whose commit
+   * answer was lost, or whose process ended before the purge, leaves history
+   * without a routine; a repeated delete of the id ends here and removes it.
+   *
+   * Reads the row first and returns false while it exists, so a rolled-back
+   * delete purges nothing. Only the administrator surface calls this: with
+   * the row gone no owner is left to check a channel user against.
+   */
+  async settleDeletedRoutine(id: string): Promise<boolean> {
+    if (await this.store.get(id)) return false;
+    this.unregisterFromScheduler(id);
+    this.inFlight.cancel(id, 'deleted');
+    const running = this.historyRemovals.get(id);
+    if (running) await running;
+    else await this.removeTranscripts(id);
+    return true;
+  }
+
+  /**
    * Persist a materialised chat reference onto a routine after a
    * channel sender resolved a cold-start delivery target into a live
    * chat. Best-effort: the JobScheduler is not touched (the

@@ -35,7 +35,7 @@ import { signedInEmail, signedInSub } from '../auth/signedInUser.js';
 import type { ConductorRouterDeps } from './routes.js';
 import { runConductorStep } from './governanceAudit.js';
 import type { Transaction } from '../platform/transaction.js';
-import type { ConductorWebhookEndpoint } from './webhookEndpointStore.js';
+import { WebhookSecretRestoreFailedError, type ConductorWebhookEndpoint } from './webhookEndpointStore.js';
 import { CONDUCTOR_WEBHOOK_EVENTS, isConductorWebhookEvent } from './webhookEvents.js';
 
 /**
@@ -252,7 +252,12 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       const updated = await deps.webhookEndpoints.get(endpointId).catch(() => null);
       res.json({ secret, previousSecretValidUntil: updated?.secretPreviousUntil ?? null });
     } catch (err) {
-      res.status(500).json({ code: 'conductor.webhook_rotate_failed', message: errMsg(err) });
+      // Not a plain failed rotation: the old secret may be gone although nothing was
+      // rotated, and only another rotation gives the sender a secret that verifies.
+      const code = err instanceof WebhookSecretRestoreFailedError
+        ? 'conductor.webhook_rotate_restore_failed'
+        : 'conductor.webhook_rotate_failed';
+      res.status(500).json({ code, message: errMsg(err) });
     }
   });
 

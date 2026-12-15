@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 
 import express from 'express';
+import type { McpServerRow, PluginMcpGrantRow } from '@idaria/orchestrator';
 import type { Express, Request, Response, NextFunction } from 'express';
 
 /**
@@ -33,7 +34,7 @@ import type { SecretVault } from '../src/secrets/vault.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { signIn } from './_helpers/requestIdentity.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
-import type { RunInTransaction } from '../src/platform/transaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction } from '../src/platform/transaction.js';
 import type { PluginMcpToolGrantStore } from '../src/plugins/pluginMcpToolGrants.js';
 
 /**
@@ -189,6 +190,7 @@ function makeCatalog(opts: {
   declareSql: boolean;
   declarePaths: readonly string[];
   declareCaps?: readonly string[];
+  declareMcp?: boolean;
 }): PluginCatalog {
   const entry = {
     plugin: {
@@ -200,6 +202,7 @@ function makeCatalog(opts: {
         ...(opts.declareSql ? { sql: { ledger: LEDGER } } : {}),
         public_paths: [...opts.declarePaths],
         kernel_capabilities: [...(opts.declareCaps ?? [])],
+        ...(opts.declareMcp ? { mcp: true } : {}),
       },
     },
     manifest: {},
@@ -247,6 +250,8 @@ async function makeHarness(
     uninstalling?: (agentId: string) => boolean;
     /** ADR-0418 — the MCP tool-grant store the routes read. */
     mcpToolGrantStore?: PluginMcpToolGrantStore;
+    /** The plugin declares `permissions.mcp`. */
+    declareMcp?: boolean;
     /** Makes the step itself fail after its work ran, as a COMMIT whose
      *  outcome is unknown does. */
     failCommit?: boolean;
@@ -291,7 +296,7 @@ async function makeHarness(
   const sqlStore =
     opts.sqlStore === null ? undefined : (opts.sqlStore ?? makeSqlStore(sqlState));
   const publicPathGrantStore = makePathStore(pathState);
-  const catalog = makeCatalog({ declareSql, declarePaths, declareCaps: opts.declareCaps ?? [] });
+  const catalog = makeCatalog({ declareSql, declarePaths, declareCaps: opts.declareCaps ?? [], declareMcp: opts.declareMcp === true });
 
   const harness: Partial<Harness> = { activations: 0 };
   const tearDownPluginSandbox = opts.sandboxTeardowns
@@ -377,7 +382,7 @@ async function makeHarness(
         opts.failCommit
           ? async (work) => {
               await run(work);
-              throw new Error('connection lost during COMMIT');
+              throw new CommitOutcomeUnknownError(new Error('connection lost during COMMIT'));
             }
           : run)(
         inMemoryTransaction(() => {
@@ -1131,6 +1136,69 @@ void describe('ADR 0482 — a consent change commits with its audit row or not a
       assert.deepEqual(registryCalls, [[P_TWO]], 'the registry follows what the table holds now');
     } finally {
       await h.close();
+    }
+  });
+
+  void it('an MCP change with an unknown commit outcome reconciles the reach policy', async () => {
+    const SERVER = '00000000-0000-4000-8000-00000000000a';
+    const calls: string[] = [];
+    const store = (reconciled: string[] | undefined): PluginMcpToolGrantStore => {
+      let granted = [{ pluginId: PLUGIN, mcpServerId: SERVER, tools: ['read_a'] } as unknown as PluginMcpGrantRow];
+      return {
+        listServers: () => Promise.resolve([{ id: SERVER, name: 'reserved', catalogId: null, discoveredTools: [] } as unknown as McpServerRow]),
+        listForPlugin: () => Promise.resolve(granted),
+        setTools: () => Promise.resolve(),
+        revoke: () => {
+          calls.push('revoke');
+          granted = [];
+          return Promise.resolve();
+        },
+        policyRefreshed: () => Promise.resolve(),
+        policyPending: () => false,
+        ...(reconciled
+          ? {
+              reconcilePolicy: (pluginId: string) => {
+                calls.push('reconcile');
+                reconciled.push(pluginId);
+                return Promise.resolve();
+              },
+            }
+          : {}),
+      };
+    };
+    const body = { mcp_tools: [{ server_id: SERVER, tools: [] }] };
+
+    const reconciled: string[] = [];
+    const unknown = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      declareMcp: true,
+      failCommit: true,
+      mcpToolGrantStore: store(reconciled),
+    });
+    try {
+      assert.equal((await putGrants(unknown, body)).status, 500);
+      assert.deepEqual(reconciled, [PLUGIN]);
+      assert.deepEqual(calls, ['revoke', 'reconcile'], 'after the step, not inside it');
+    } finally {
+      await unknown.close();
+    }
+
+    // A confirmed rollback leaves the policy as it is.
+    const untouched: string[] = [];
+    const rolledBack = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      declareMcp: true,
+      failAudit: true,
+      auditRows: [],
+      mcpToolGrantStore: store(untouched),
+    });
+    try {
+      assert.equal((await putGrants(rolledBack, body)).status, 500);
+      assert.deepEqual(untouched, []);
+    } finally {
+      await rolledBack.close();
     }
   });
 

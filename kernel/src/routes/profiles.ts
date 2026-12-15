@@ -611,6 +611,8 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
             const knowledgeWithoutSpecJson = payload.knowledge.filter(
               (k) => !isDraftSourceFile(k.filename),
             );
+            // File names only: the audit row never carries content.
+            const importedKnowledge = knowledgeWithoutSpecJson.map((k) => bundleKnowledgeBaseName(k.filename));
 
             if (target === 'draft') {
               if (!deps.draftStore) {
@@ -681,6 +683,12 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                       : k.filename;
                     await storing(liveStorage!.setKnowledgeFile(draft.id, filename, k.content, userEmail, tx));
                   }
+                  await writeAudit('profile.bundle_import', req, `profile:${draft.id}`, {
+                    imported_as: 'draft',
+                    bundle_profile_id: manifestProfileId,
+                    agent_sha256: payload.manifest.agent.sha256,
+                    knowledge: importedKnowledge,
+                  }, tx);
                 });
               } catch (err) {
                 await deps.draftStore.hardDeleteIfUnchanged(userEmail, draft.id, importedAt).catch((cleanupErr: unknown) => {
@@ -736,6 +744,12 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                   : k.filename;
                 await storing(liveStorage!.setKnowledgeFile(manifestProfileId, filename, k.content, userEmail, tx));
               }
+              await writeAudit('profile.bundle_import', req, `profile:${manifestProfileId}`, {
+                imported_as: 'profile',
+                agent_sha256: payload.manifest.agent.sha256,
+                knowledge: importedKnowledge,
+                diverged_assets: diverged,
+              }, tx);
 
               sideChannel.outcome = {
                 importedAs: 'profile',
@@ -1099,7 +1113,8 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     action:
       | 'profile_snapshot.create'
       | 'profile_snapshot.mark_deploy_ready'
-      | 'profile_snapshot.rollback',
+      | 'profile_snapshot.rollback'
+      | 'profile.bundle_import',
     req: Request,
     target: string,
     after: unknown,

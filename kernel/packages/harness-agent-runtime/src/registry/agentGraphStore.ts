@@ -1604,6 +1604,7 @@ export class AgentGraphStore {
   async getMcpOAuthToken(
     serverId: string,
     userKey: string,
+    tx?: StepTransaction,
   ): Promise<
     | {
         serverId: string;
@@ -1621,7 +1622,7 @@ export class AgentGraphStore {
       }
     | undefined
   > {
-    const { rows } = await this.pool.query<{
+    const { rows } = await (tx?.db ?? this.pool).query<{
       server_id: string;
       user_key: string;
       access_token_ref: string;
@@ -1748,8 +1749,8 @@ export class AgentGraphStore {
   }
 
   /** True if the given user has any token for the server (for status display). */
-  async listMcpOAuthTokenUserKeys(serverId: string): Promise<readonly string[]> {
-    const { rows } = await this.pool.query<{ user_key: string }>(
+  async listMcpOAuthTokenUserKeys(serverId: string, tx?: StepTransaction): Promise<readonly string[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<{ user_key: string }>(
       'SELECT user_key FROM mcp_oauth_tokens WHERE server_id = $1',
       [serverId],
     );

@@ -125,7 +125,7 @@ import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
 import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
-import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller, discussionReservationsOn } from './conductor/index.js';
+import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitRunNotParkedError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller, discussionReservationsOn } from './conductor/index.js';
 import { readAgentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/shieldConfig.js';
@@ -7730,7 +7730,19 @@ async function main(): Promise<void> {
           ),
         resolve: async (awaitId, responderIds, approved) => {
           try {
-            const run = await conductorWiring.executor.resolveAwait(awaitId, responderIds, { approved });
+            // A card can be clicked in the moment between the await's creation and the
+            // driver parking the run; the park follows at once, so the answer is repeated
+            // a few times instead of failing the click.
+            let run;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                run = await conductorWiring.executor.resolveAwait(awaitId, responderIds, { approved });
+                break;
+              } catch (err) {
+                if (!(err instanceof AwaitRunNotParkedError) || attempt >= 4) throw err;
+                await new Promise((resolve) => setTimeout(resolve, 200));
+              }
+            }
             // 'waiting' ⇒ vote recorded but a quorum='all' await still needs other holders.
             return run.status === 'waiting' ? 'recorded' : 'resumed';
           } catch (err) {

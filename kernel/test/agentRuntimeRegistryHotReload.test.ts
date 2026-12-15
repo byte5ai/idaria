@@ -877,6 +877,119 @@ test('an agent built after a failed refresh is rebuilt once a refresh succeeds',
   assert.equal(refreshes, before, 'an unchanged snapshot refreshes nothing again');
 });
 
+/**
+ * A registry whose builds can be made to throw, with a refresh that can be
+ * made to fail, and the list of builds with the policy each one read.
+ */
+async function registryWithFlakyBuilds(): Promise<{
+  store: MutableFakeStore;
+  registry: AgentRuntimeRegistry;
+  builds: string[];
+  state: { stored: string; refreshFails: boolean; buildThrows: number; refreshes: number };
+}> {
+  const state = { stored: 'old policy', refreshFails: true, buildThrows: 0, refreshes: 0 };
+  const names = new Set<string>();
+  const nativeToolRegistry = {
+    has: () => false,
+    register: (name: string) => {
+      if (state.buildThrows > 0 && name === 'suggest_follow_ups') {
+        state.buildThrows -= 1;
+        throw new Error('synthetic build failure');
+      }
+      names.add(name);
+      return () => names.delete(name);
+    },
+  } as unknown as NativeToolRegistry;
+  const store = new MutableFakeStore(baseSnapshot);
+  const registry = new AgentRuntimeRegistry(
+    store as unknown as ConfigStore,
+    { ...deps(), nativeToolRegistry },
+    { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 }, log: () => undefined },
+  );
+  await registry.start();
+  let published = state.stored;
+  registry.setBeforeRebuild(async () => {
+    state.refreshes += 1;
+    await Promise.resolve();
+    if (state.refreshFails) throw new Error('database away');
+    published = state.stored;
+  });
+  const builds: string[] = [];
+  registry.setOnAgentBuilt((slug) => {
+    builds.push(`${slug}: ${published}`);
+  });
+  return { store, registry, builds, state };
+}
+
+test('a repair build that throws is repeated by the next reload', async () => {
+  const { store, registry, builds, state } = await registryWithFlakyBuilds();
+  state.stored = 'new policy';
+  store.set({
+    ...baseSnapshot,
+    agentPlugins: [pluginRow('00000000-0000-0000-0000-000000000001', SEO_PLUGIN)],
+  });
+  await registry.reload();
+  assert.deepEqual(builds, ['public: old policy']);
+
+  // The refresh works again, but the repair build of this reload throws.
+  state.refreshFails = false;
+  state.buildThrows = 1;
+  await registry.reload();
+  assert.deepEqual(builds, ['public: old policy'], 'the runtime built on the old policy still serves');
+
+  // The rows are unchanged; the repair is still pending.
+  const repaired = await registry.reload();
+  assert.deepEqual(builds, ['public: old policy', 'public: new policy']);
+  assert.deepEqual(
+    repaired.actions.map((a) => (a.kind === 'rebuild' ? a.reason : a.kind)),
+    ['pre_rebuild_refresh'],
+  );
+
+  const before = state.refreshes;
+  assert.equal((await registry.reload()).actions.length, 0, 'nothing is left to repeat');
+  assert.equal(state.refreshes, before);
+});
+
+test('an agent whose first build threw while the refresh failed is built once a refresh succeeds', async () => {
+  const { store, registry, builds, state } = await registryWithFlakyBuilds();
+  const added: ConfigSnapshot = {
+    ...baseSnapshot,
+    agents: [...baseSnapshot.agents, agent('late', '00000000-0000-0000-0000-000000000003')],
+  };
+  store.set(added);
+  state.buildThrows = 1;
+  await registry.reload();
+  assert.deepEqual(builds, []);
+  assert.equal(registry.size(), 2, 'the agent has no runtime');
+
+  state.stored = 'new policy';
+  state.refreshFails = false;
+  await registry.reload();
+  assert.deepEqual(builds, ['late: new policy']);
+  assert.equal(registry.size(), 3);
+
+  const before = state.refreshes;
+  assert.equal((await registry.reload()).actions.length, 0);
+  assert.equal(state.refreshes, before);
+});
+
+test('a pending repair ends when its agent is no longer served', async () => {
+  const { store, registry, builds, state } = await registryWithFlakyBuilds();
+  const late = agent('late', '00000000-0000-0000-0000-000000000003');
+  store.set({ ...baseSnapshot, agents: [...baseSnapshot.agents, late] });
+  state.buildThrows = 1;
+  await registry.reload();
+
+  // The refresh keeps failing while the agent is disabled.
+  store.set({ ...baseSnapshot, agents: [...baseSnapshot.agents, { ...late, status: 'disabled' }] });
+  await registry.reload();
+
+  const before = state.refreshes;
+  assert.equal((await registry.reload()).actions.length, 0);
+  assert.equal(state.refreshes, before, 'no repair is pending, so nothing is refreshed');
+  assert.deepEqual(builds, []);
+});
+
 test('a refresh that does not settle counts as failed and does not hold later reloads', async () => {
   const store = new MutableFakeStore(baseSnapshot);
   const registry = new AgentRuntimeRegistry(store as unknown as ConfigStore, deps(), {

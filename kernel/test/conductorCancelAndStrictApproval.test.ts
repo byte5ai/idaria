@@ -15,6 +15,8 @@ import express from 'express';
 import { validate } from '@idaria/conductor-core';
 import type { WorkflowGraph } from '@idaria/conductor-core';
 import {
+  AwaitNotPendingError,
+  AwaitRunNotParkedError,
   ConductorRunExecutor,
   RunAlreadyEndedError,
   WorkflowNotFoundError,
@@ -93,6 +95,7 @@ function makeHarness(opts: {
   const runStore = {
     async get() { return opts.run; },
     async lockForStep() { locks.push('run'); },
+    async tryLockForStep() { locks.push('run'); return true; },
     async acquireLease() {},
     async stepsForRun() { return []; },
     async isCancelRequested() { return opts.cancelRequested ?? false; },
@@ -299,7 +302,7 @@ describe('a cancel flag left on a parked run is completed by the recovery', () =
   it('writes nothing for a run the driver finalized between the listing and the lock', async () => {
     const run = flagged();
     const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
-    h.executor['runStore'].lockForStep = async () => { run.status = 'cancelled'; };
+    h.executor['runStore'].tryLockForStep = async () => { run.status = 'cancelled'; return true; };
     await h.executor.recoverPendingCancels();
     assert.deepEqual(h.recorded, []);
     assert.deepEqual(h.cancelledAwaitRuns, []);
@@ -315,6 +318,45 @@ describe('a cancel flag left on a parked run is completed by the recovery', () =
     assert.deepEqual(h.ended, []);
   });
 
+  it('skips a run whose row another step holds and finalizes it on a later pass', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    let held = true;
+    h.executor['runStore'].tryLockForStep = async () => !held;
+    h.executor['runStore'].lockForStep = async () => { throw new Error('the recovery must not wait for the run row'); };
+    await h.executor.recoverPendingCancels();
+    assert.equal(run.status, 'waiting');
+    assert.deepEqual(h.recorded, []);
+    assert.deepEqual(h.cancelledAwaitRuns, []);
+    held = false;
+    await h.executor.recoverPendingCancels();
+    assert.equal(run.status, 'cancelled');
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('an answer to a flagged parked run ends it as cancelled instead of recording the answer', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, members: ['alice'], transaction: true });
+    await assert.rejects(
+      h.executor.resolveAwait('aw1', 'alice', { approved: true }),
+      (err: unknown) => err instanceof AwaitNotPendingError && /cancelled/.test(err.message),
+    );
+    assert.deepEqual(h.recordedResponses, []);
+    assert.deepEqual(h.cancelledAwaitRuns, ['run1']);
+    assert.deepEqual(h.recorded.map((s) => [s.status, s.actor]), [['cancelled', { kind: 'admin_cancel', requestedBy: 'marcel' }]]);
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('a deadline on a flagged parked run ends it as cancelled instead of timing the await out', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    await h.executor.expireAwait('aw1');
+    assert.equal(h.awaitRow.status, 'waiting', 'the await is closed by the cancel, not as timed out');
+    assert.deepEqual(h.cancelledAwaitRuns, ['run1']);
+    assert.deepEqual(h.recorded.map((s) => [s.status, s.actor]), [['cancelled', { kind: 'admin_cancel', requestedBy: 'marcel' }]]);
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
   it('the await worker runs the recovery on every tick', async () => {
     let recoveries = 0;
     const worker = new ConductorAwaitWorker({
@@ -324,6 +366,41 @@ describe('a cancel flag left on a parked run is completed by the recovery', () =
     await worker.tick();
     await worker.tick();
     assert.equal(recoveries, 2);
+  });
+});
+
+describe('an answer reads the run under its lock', () => {
+  it('is refused as not ready while the driver has not parked the run: nothing recorded, await open', async () => {
+    const run = { ...WAITING_RUN, status: 'running' };
+    const h = makeHarness({ graph: humanGraph(false), run, members: ['alice'], transaction: true });
+    let leases = 0;
+    h.executor['runStore'].acquireLease = async () => { leases += 1; };
+    await assert.rejects(h.executor.resolveAwait('aw1', 'alice', { approved: true }), AwaitRunNotParkedError);
+    assert.deepEqual(h.recordedResponses, []);
+    assert.equal(h.awaitRow.status, 'waiting');
+    assert.deepEqual(h.recorded, []);
+    assert.equal(leases, 0, "the driver's lease is left alone, so its park still goes through");
+  });
+
+  it('is refused as not ready while the run is parked on another step', async () => {
+    const h = makeHarness({ graph: humanGraph(false), run: { ...WAITING_RUN, currentStepId: 'h0' }, members: ['alice'], transaction: true });
+    await assert.rejects(h.executor.resolveAwait('aw1', 'alice', { approved: true }), AwaitRunNotParkedError);
+    assert.deepEqual(h.recorded, []);
+  });
+
+  it('checkpoints the context the run was parked with, not the one read before the lock', async () => {
+    const run: typeof WAITING_RUN & { context: Record<string, unknown> } = { ...WAITING_RUN, status: 'running', context: {} };
+    const h = makeHarness({ graph: humanGraph(false), run, members: ['alice'], transaction: true });
+    // Each read is its own copy of the row, as from the database.
+    h.executor['runStore'].get = (async () => ({ ...run })) as never;
+    // The driver parks while the answer waits for the run lock.
+    h.executor['runStore'].lockForStep = async () => {
+      run.status = 'waiting';
+      run.context = { stepAttempts: { h1: 1 } };
+    };
+    await h.executor.resolveAwait('aw1', 'alice', { approved: true });
+    assert.equal(h.recorded.length, 1);
+    assert.deepEqual(h.recorded[0]!.context, { stepAttempts: { h1: 1 }, steps: { h1: { approved: true } } });
   });
 });
 
@@ -646,6 +723,7 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
 
   async function serve(overrides: {
     cancelRun?: (runId: string, requestedBy: string) => Promise<unknown>;
+    resolveAwait?: () => Promise<unknown>;
     auditGroupChange?: (entry: unknown) => Promise<void>;
     auditGovernanceChange?: (entry: unknown) => Promise<void>;
   }): Promise<{ baseUrl: string; memberCalls: string[] }> {
@@ -693,6 +771,7 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
       scheduleStore: {} as never,
       executor: {
         cancelRun: overrides.cancelRun ?? (async () => ({ id: 'run1', status: 'cancelled' })),
+        ...(overrides.resolveAwait ? { resolveAwait: overrides.resolveAwait } : {}),
       } as never,
       eventRouter: {} as never,
       ...(overrides.auditGroupChange ? { auditGroupChange: overrides.auditGroupChange } : {}),
@@ -738,6 +817,19 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
     assert.equal(((await ended.json()) as { code: string }).code, 'conductor.run_already_ended');
     const missing = await fetch(`${baseUrl}/wf/runs/${MISSING_RUN_UUID}/cancel`, { method: 'POST' });
     assert.equal(missing.status, 404);
+  });
+
+  it('an answer to an await whose run is not parked yet is a 409 the client can repeat', async () => {
+    const { baseUrl } = await serve({
+      resolveAwait: async () => { throw new AwaitRunNotParkedError(RUN_UUID); },
+    });
+    const res = await fetch(`${baseUrl}/awaits/${RUN_UUID}/respond`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ response: { approved: true } }),
+    });
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as { code: string }).code, 'conductor.await_not_ready');
   });
 
   it('a group-member change lands in the audit sink with actor + resulting members', async () => {

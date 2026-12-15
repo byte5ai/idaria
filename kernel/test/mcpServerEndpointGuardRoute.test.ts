@@ -119,6 +119,8 @@ async function makeHarness(
       markTokenRejected: refuseOauth('markTokenRejected'),
       disconnect: refuseOauth('disconnect'),
       disconnectAll: refuseOauth('disconnectAll'),
+      authorizationsOf: refuseOauth('authorizationsOf'),
+      purgeTokens: refuseOauth('purgeTokens'),
       forgetClient: refuseOauth('forgetClient'),
       issuerUse: refuseOauth('issuerUse'),
     },

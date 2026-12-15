@@ -2570,6 +2570,34 @@ export function createAdminAgentsRouter(
   };
 
   /**
+   * Whether a step that enables grants must stop: the agent's stored mode is
+   * `off`, its blueprint keeps memory, and a grant of `enabling` is not
+   * enabled yet. The first statement of a grant step, so the step holds the
+   * agent's row the way the context-memory write does: of the two, the second
+   * reads what the first committed. A grant that is enabled already passes,
+   * so an agent that holds one under `off` can still be edited.
+   */
+  const enablesGrantUnderOff = async (
+    store: ConfigStore,
+    agent: AgentRow,
+    enabling: readonly string[],
+    tx: Transaction | undefined,
+  ): Promise<boolean> => {
+    const locked = await agentInStep(store, agent, tx);
+    if (enabling.length === 0 || locked.contextMemory !== 'off' || blueprintOmits(locked, 'memory')) return false;
+    const held = new Set((await store.listAgentPlugins(agent.id, tx)).filter((p) => p.enabled).map((p) => p.pluginId));
+    return enabling.some((id) => !held.has(id));
+  };
+
+  const refuseGrantUnderOff = (res: Response): void => {
+    res.status(409).json({
+      error: 'context_memory_required',
+      message:
+        'a capability grant cannot be enabled while context memory is off; choose members, enforce or enforce-strict first',
+    });
+  };
+
+  /**
    * ADR-0384 — drop the team edges of a deleted agent and audit each on the
    * agent that stays. ADR 0482 — part of the delete's step: a failure rolls
    * the delete back. Returns whether an edge went (`onTeamChanged` is due
@@ -3477,20 +3505,19 @@ export function createAdminAgentsRouter(
           });
           return;
         }
-        const grants = (await live.store.listAgentPlugins(agent.id)).filter((p) => p.enabled);
-        if (grants.length > 0) {
-          res.status(409).json({
-            error: 'context_memory_required',
-            message:
-              'context memory cannot be off for an agent that holds capability grants; choose members, enforce or enforce-strict',
-          });
-          return;
-        }
       }
-      // ADR 0482 — revision, column and audit row: one step.
-      const { revision, previous } = await step(async (tx) => {
+      // ADR 0482 — revision, column and audit row: one step. The grants are
+      // read inside it, after the agent's row is taken: a grant write takes
+      // the same row first, so it has committed by then and is in the read,
+      // or it waits and meets the stored `off`.
+      const outcome = await step(async (tx) => {
+        const locked = await agentInStep(live.store, agent, tx);
+        if (body.mode === 'off' && !blueprintOmits(locked, 'memory')) {
+          const grants = await live.store.listAgentPlugins(agent.id, tx);
+          if (grants.some((p) => p.enabled)) return { refused: true as const };
+        }
         const claimed = await claimRevision(live.store, agent.id, 'context_memory', expected, tx);
-        const previous = normalizeContextMemoryMode((await agentInStep(live.store, agent, tx)).contextMemory);
+        const previous = normalizeContextMemoryMode(locked.contextMemory);
         await live.store.updateAgent(agent.id, { contextMemory: body.mode }, tx);
         if (previous !== body.mode) {
           await auditInStep({
@@ -3503,6 +3530,15 @@ export function createAdminAgentsRouter(
         }
         return { revision: claimed, previous };
       });
+      if ('refused' in outcome) {
+        res.status(409).json({
+          error: 'context_memory_required',
+          message:
+            'context memory cannot be off for an agent that holds capability grants; choose members, enforce or enforce-strict',
+        });
+        return;
+      }
+      const { revision, previous } = outcome;
       // Same reload contract as every other write on this router: the running
       // registry rebuilds the agent's `MemoryBinder` with the new mode, so the
       // next turn is already scoped. Without it the switch would only take
@@ -4584,7 +4620,8 @@ export function createAdminAgentsRouter(
       // #2315 — a single-plugin flip changes the set a replace-style editor
       // holds: it moves the revision (unchecked — the flip is not stale-prone).
       // ADR 0482 — revision, grant row and the audit rows: one step.
-      await step(async (tx) => {
+      const refused = await step(async (tx) => {
+        if (await enablesGrantUnderOff(live.store, existing, body.enabled ? [body.id] : [], tx)) return true;
         await claimRevision(live.store, existing.id, 'plugins', undefined, tx);
         await live.store.upsertAgentPlugin(existing.id, {
           pluginId: body.id,
@@ -4597,7 +4634,9 @@ export function createAdminAgentsRouter(
             { pluginId: body.id, enabled: body.enabled }, tx);
         }
         if (gate.ok && gate.audit) await auditInStep(gate.audit, tx);
+        return false;
       });
+      if (refused) return refuseGrantUnderOff(res);
       await live.registry.reload();
       res.json({
         ok: true,
@@ -5818,7 +5857,9 @@ export function createAdminAgentsRouter(
       // ADR 0482 — the revision, every removed and written grant and their
       // audit rows: one step. A failure leaves the old set as it was.
       const desired = new Set(plugins.map((p) => p.id));
+      const enabling = plugins.filter((p) => p.enabled ?? true).map((p) => p.id);
       const revision = await step(async (tx) => {
+        if (await enablesGrantUnderOff(live.store, existing, enabling, tx)) return undefined;
         const claimed = await claimRevision(live.store, existing.id, 'plugins', expected, tx);
         for (const p of current) {
           if (!desired.has(p.pluginId)) {
@@ -5854,6 +5895,7 @@ export function createAdminAgentsRouter(
         if (gate.ok && gate.audit) await auditInStep(gate.audit, tx);
         return claimed;
       });
+      if (revision === undefined) return refuseGrantUnderOff(res);
       for (const p of current) {
         if (!desired.has(p.pluginId) && invalidHeld.has(p.pluginId)) {
           console.warn(
@@ -5906,10 +5948,14 @@ export function createAdminAgentsRouter(
       //
       // The step takes the agent's row before it reads the agent's bindings,
       // so a concurrent replace of the same set has committed by then or
-      // waits: what is validated, removed and counted as kept is one snapshot.
+      // waits: what is validated and removed is one snapshot. Which bindings
+      // are new is what the step inserts: a key of that snapshot may be gone
+      // by the insert (a clear of the channel holds the key, not the agent).
       const reloads: Array<() => Promise<void>> = [];
+      const created: Array<{ channel_type: string; channel_key: string }> = [];
       const outcome = await step(async (tx) => {
         reloads.length = 0;
+        created.length = 0;
         if (tx) await live.store.lockAgentRows([existing.id], tx);
         const current = await live.store.listChannelBindingsForAgent(existing.id, tx);
         // #1879 — a NEW binding must name a channel type an installed channel
@@ -5957,6 +6003,7 @@ export function createAdminAgentsRouter(
             }
             throw err;
           }
+          created.push({ channel_type: b.channel_type, channel_key: b.channel_key });
           await auditInStep({
             actor: auditActorFromRequest(req),
             action: 'channel.binding_change',
@@ -5965,23 +6012,22 @@ export function createAdminAgentsRouter(
             after: { agentId: existing.id, slug: existing.slug },
           }, tx);
         }
-        return { revision: claimed, kept: new Set(current.map((b) => `${b.channelType}|${b.channelKey}`)) };
+        return { revision: claimed };
       });
       if ('unknownType' in outcome) {
         res.status(400).json(outcome.unknownType);
         return;
       }
-      const { revision, kept } = outcome;
+      const { revision } = outcome;
       for (const reload of reloads) await reload();
       await live.registry.reload();
-      // ADR-0389 item 12 — a binding that is NEW for this agent in this PUT
-      // gives its people the agent. One the set merely keeps is not touched:
+      // ADR-0389 item 12 — a binding this PUT inserted gives its people the
+      // agent. One the step found owned by this agent already is not touched:
       // saving the set is no decision about latecomers in those rooms (item
       // 5); re-drawing one binding (`PUT /admin/channels/binding`) or the
       // administrator's refresh is. Additive in the answer.
       const roomAccess: Array<{ channel_type: string; channel_key: string } & BindingRoomAccessResult> = [];
-      for (const b of body.bindings) {
-        if (kept.has(`${b.channel_type}|${b.channel_key}`)) continue;
+      for (const b of created) {
         const result = await giveBoundRoom(options.roomAccess?.(), req, b.channel_type, b.channel_key, existing);
         if (result) roomAccess.push({ channel_type: b.channel_type, channel_key: b.channel_key, ...result });
       }

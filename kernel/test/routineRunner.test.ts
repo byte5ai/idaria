@@ -859,6 +859,26 @@ describe('RoutineRunner — pause / delete inside a step (ADR 0482)', () => {
     assert.deepEqual(purged, [`routine:${r.id}`]);
   });
 
+  it('settles a delete whose effects never ran: purges once the row is gone, never while it exists', async () => {
+    const purged: string[] = [];
+    const h = makeHarness({
+      purgeTranscripts: async (scope) => {
+        purged.push(scope);
+      },
+    });
+    const r = await h.runner.createRoutine(baseInput);
+    assert.equal(await h.runner.settleDeletedRoutine(r.id), false);
+    assert.deepEqual(purged, [], 'a routine with a row keeps its history');
+    assert.equal(h.scheduler.list().length, 1, 'and stays armed');
+
+    // The commit happened and its effects did not: the row is gone, nothing else followed.
+    await h.runner.deleteRoutine(r.id, OWNER_SCOPE, { db: undefined as never, afterCommit: () => undefined });
+    assert.equal(h.scheduler.list().length, 1);
+    assert.equal(await h.runner.settleDeletedRoutine(r.id), true);
+    assert.deepEqual(purged, [`routine:${r.id}`]);
+    assert.equal(h.scheduler.list().length, 0);
+  });
+
   it('a failing purge is logged and leaves the committed delete in place', async () => {
     const h = makeHarness({
       purgeTranscripts: () => Promise.reject(new Error('storage is down')),

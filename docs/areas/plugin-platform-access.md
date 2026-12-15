@@ -38,9 +38,8 @@ SQL, kernel capabilities, MCP tool lists, direct messages, access-scope bindings
 write, re-read or audit row answers `500 runtime.update_failed` (a taken ledger `409
 runtime.ledger_already_owned`) and nothing changed. TLS trust lives in the registry file: written before the
 transaction and put back when it or the registry write itself fails (a failed restore is logged; an entry installed
-again meanwhile, read from `installed_at`, is left alone); the plugin is then re-activated, so an activation that
-ran in between does not keep the trust that was taken back. Accepted: such an activation runs with that trust until
-then. After the commit, in order: the public-path
+again meanwhile, read from `installed_at`, is left alone). Until the commit an activation applies the
+trust from before the write: no plugin runs with uncommitted trust. After the commit, in order: the public-path
 routing registry takes the committed set, the MCP reach policy is refreshed ([PLG-198](#plg-198)), a revoked
 `kernel:sandbox` tears the plugin's sandbox down, then the grant views refresh and the plugin re-activates; none of
 them runs for a rolled-back change. A transaction that rolled back leaves the routing registry untouched; it is
@@ -48,7 +47,7 @@ re-read from the table (a failed read closes every prefix of the plugin) only af
 transaction or a commit whose outcome is unknown.
 *Source: ADR 0050; ADR 0052; ADR 0482.*
 Tested by: `test/runtimeGrantsRoute.test.ts` › a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were · a commit whose outcome is unknown re-reads the routing registry from the table · a ledger owned by another plugin rolls back the paths written in the same request · the routing registry learns the committed set only after the commit
-Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry · a plugin re-activated while a failing consent change held its trust does not keep that trust · after a failed consent change the HTTP client of the running plugin trusts only the CA on record · takes the trust back out when the registry file cannot be written · a failed change does not put its earlier trust onto a plugin that was installed again meanwhile
+Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry · an activation during an open consent change does not get the uncommitted trust · an HTTP client built during an open consent change trusts only the CA on record · takes the trust back out when the registry file cannot be written · a failed change does not put its earlier trust onto a plugin that was installed again meanwhile
 
 <a id="plg-198"></a>**PLG-198** — An MCP tool-list change that committed while the reach-policy refresh after it
 failed stays committed and is not answered as an error. The kernel drops every tool list of that plugin from the
@@ -56,10 +55,12 @@ policy in memory, so a server reserved for plugins refuses the plugin (a revoked
 publishes its lists again, and retries the refresh (after 1, 2, 5, 15, then every 30 s). Until then the grants view
 carries `mcp_policy_pending: true`. A refresh that a newer one took over counts as published only once a refresh
 started after the write has published. A write outside a transaction still throws the refresh error, with the same
+closing and retry. A change whose commit outcome is unknown refreshes the policy from the table, with the same
 closing and retry.
 *Source: ADR 0418; ADR 0482.*
 Tested by: `test/mcpPluginOnlyReach.test.ts` › a refresh that fails after the commit closes the plugin's tool lists, reports it and retries · a failed refresh after a grant keeps the tool closed until the retry publishes it
-Tested by: `test/runtimeGrantsRoute.test.ts` › the view reports an MCP grant change the reach policy has not taken up
+Tested by: `test/runtimeGrantsRoute.test.ts` › the view reports an MCP grant change the reach policy has not taken up · an MCP change with an unknown commit outcome reconciles the reach policy
+Tested by: `test/mcpPluginOnlyReach.test.ts` › a revocation with an unknown commit outcome is reconciled from the table or closed
 
 <a id="plg-196"></a>**PLG-196** — Consent does not outlive the installation. `DELETE /api/v1/admin/install/installed/:id`
 first removes, in one transaction ([AUT-114](auth-api.md#aut-114)), the plugin's `agent_plugins` rows, its public-path,
@@ -88,16 +89,15 @@ Tested by: `test/runtimeGrantsRoute.test.ts` › answers 409 runtime.uninstallin
 
 <a id="plg-197"></a>**PLG-197** — A `POST`, `PATCH` or `DELETE` on `/api/v1/admin/plugin-sources`
 ([PLG-2](plugin-platform.md#plg-2)) writes the source list and its `plugin_source.*` audit row in one transaction
-([AUT-114](auth-api.md#aut-114)); a failed audit row answers 500 and the list is as it was. A first token goes to
-the vault before the step and is taken back when the step or the vault write itself fails. A replacement token goes
-to the vault before the step under a key of its own, which the step publishes in the list; the token in use is never
-overwritten, so a failed step leaves it in use even when the unused replacement cannot be deleted or the process
-restarts. A replaced or dropped token leaves the vault after the commit. Changes,
+([AUT-114](auth-api.md#aut-114)); a failed audit row answers 500 and the list is as it was. A first or replacement
+token goes to the vault before the step under a key of its own, which the step publishes in the list; the token in
+use is never overwritten. After a failed step the new token is deleted only when the list read back does not name
+it; it stays when the list cannot be read or the commit outcome is unknown. A replaced or dropped token leaves the vault after the commit. Changes,
 with their vault clean-up, and the token read for the live client run one at a time (per kernel process), so a
 failed change never puts an old token back over a later one and the client never holds a refused token. The live
 client is reloaded after the commit. Without a database the list write and the audit row run one after the other.
 *Source: ADR 0051; ADR 0482.*
-Tested by: `test/pluginSourceConfig.test.ts` › ADR 0482: a failing audit write answers 500 and leaves the list, the token and the client as they were · a failed token change does not put the old token back over a later, successful one · the clean-up of a removal does not delete the token of a source added again under its name · the list for the live client waits for an open token change and never carries a refused token · a vault write that holds the new token and then fails leaves the old token for the live client · a failed token change whose vault clean-up also fails leaves the old token stored for the next start · a token change whose step fails after its commit went through keeps the token the list names
+Tested by: `test/pluginSourceConfig.test.ts` › ADR 0482: a failing audit write answers 500 and leaves the list, the token and the client as they were · a failed token change does not put the old token back over a later, successful one · the clean-up of a removal does not delete the token of a source added again under its name · the list for the live client waits for an open token change and never carries a refused token · a vault write that holds the new token and then fails leaves the old token for the live client · a failed token change whose vault clean-up also fails leaves the old token stored for the next start · a token change whose step fails after its commit went through keeps the token the list names · a creation that committed unanswered keeps its token · a creation with an unknown commit outcome keeps its token · a rolled-back creation drops its token, unless the list is unreadable
 
 <a id="plg-43"></a>**PLG-43** — The kernel runs a plugin's migrations before `activate()`: the whole batch
 in one transaction under a namespace lock and then `pg_advisory_xact_lock` in namespace 4420 (kernel

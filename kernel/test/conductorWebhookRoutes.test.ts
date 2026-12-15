@@ -19,6 +19,7 @@ import type {
   ConductorWebhookSubscriptionStore,
 } from '../src/conductor/webhookSubscriptionStore.js';
 import { WebhookUrlNotAllowedError } from '../src/conductor/webhookOutbound.js';
+import { WebhookSecretRestoreFailedError } from '../src/conductor/webhookEndpointStore.js';
 import { signIn, TEST_ADMIN } from './_helpers/requestIdentity.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import type { Transaction } from '../src/platform/transaction.js';
@@ -750,6 +751,21 @@ describe('webhook admin hardening (#1707)', () => {
     const res = await post(`${failing}/webhooks/endpoints/${ep.endpoint.endpointId}/rotate-secret`, {});
     assert.equal(res.status, 500);
     assert.equal(h.endpoints.secrets.get(ep.endpoint.endpointId), ep.secret);
+  });
+
+  it('a rolled-back rotation whose keys could not be put back answers with its own code', async () => {
+    const h = await makeHarness();
+    const ep = (await (await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' })).json()) as {
+      endpoint: ConductorWebhookEndpoint;
+    };
+    h.endpoints.store.rotateSecret = async (endpointId) => {
+      throw new WebhookSecretRestoreFailedError(endpointId, new Error('audit sink exploded'));
+    };
+    const res = await post(`${h.baseUrl}/webhooks/endpoints/${ep.endpoint.endpointId}/rotate-secret`, {});
+    assert.equal(res.status, 500);
+    const body = (await res.json()) as { code: string; message: string };
+    assert.equal(body.code, 'conductor.webhook_rotate_restore_failed');
+    assert.match(body.message, /rotate again/);
   });
 
   it('a successful delete removes the secrets after the commit', async () => {

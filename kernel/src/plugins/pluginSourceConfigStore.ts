@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { PluginSourceConfigEntry } from '../api/plugin-source-v1.js';
 import type { SecretVault } from '../secrets/vault.js';
-import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
 import { createKeyedMutex } from '../platform/keyedMutex.js';
 import { runStep } from '../platform/optionalTransaction.js';
 
@@ -45,9 +45,10 @@ const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 /** A stored list row: the public view plus where its token sits in the vault. */
 interface StoredPluginSourceRow extends StoredPluginSource {
   /**
-   * Vault key of the token; absent: the token sits under the source's name.
-   * A replaced token gets a key of its own, so the list names either the old
-   * token or the new one and a refused change never overwrites the old one.
+   * Vault key of the token; absent: the token sits under the source's name
+   * (rows written before tokens had keys of their own). Every stored token
+   * gets a key of its own, so the list names either the old token or the new
+   * one and a refused change never overwrites or deletes a token in use.
    * Not a secret, but internal: it stays out of listings and audit rows.
    */
   token_ref?: string;
@@ -139,12 +140,11 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
 
   /**
    * One change at a time, from its first read to the end of its vault
-   * clean-up. A first token sits under the source's name in the vault, and
-   * the row lock of the step ends at the commit: without this, the clean-up
-   * of a failed add could delete the token a later add stored, and the
-   * clean-up after a removal could delete the token of a source added again
-   * under the same name. `list()` takes it too, so the live client is never
-   * built while a change is still open.
+   * clean-up. A token of an older row sits under the source's name in the
+   * vault, and the row lock of the step ends at the commit: without this,
+   * the clean-up after a removal could delete the token of a source changed
+   * again under the same name. `list()` takes it too, so the live client is
+   * never built while a change is still open.
    */
   private readonly withChangeLock = createKeyedMutex();
   private exclusively<T>(work: () => Promise<T>): Promise<T> {
@@ -199,8 +199,9 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
 
   /**
    * ADR 0482 — the token goes to the vault BEFORE the step (the list must not
-   * claim a token the vault does not hold), and is deleted again when the
-   * step fails. The list write and its record are one step.
+   * claim a token the vault does not hold) under a key of its own, which the
+   * step publishes with the row and its record. After a failed step the
+   * token is deleted only when the list read back does not name it.
    */
   async add(
     input: {
@@ -221,12 +222,18 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
   ): Promise<void> {
     if ((await this.readList()).some((r) => r.name === input.name)) throw duplicate(input.name);
     const hasToken = typeof input.token === 'string' && input.token.length > 0;
-    const row: StoredPluginSource = { name: input.name, url: input.url, has_token: hasToken };
+    const stagedKey = hasToken ? newTokenKey(input.name) : undefined;
+    const row: StoredPluginSourceRow = {
+      name: input.name,
+      url: input.url,
+      has_token: hasToken,
+      ...(stagedKey ? { token_ref: stagedKey } : {}),
+    };
     try {
-      // Inside the compensation: a vault may hold the value in memory before
-      // the write that then fails.
-      if (hasToken) {
-        await this.deps.vault.set(PLUGIN_SOURCE_VAULT_OWNER, input.name, input.token!);
+      // Inside the clean-up: a vault may hold the value in memory before the
+      // write that then fails.
+      if (stagedKey) {
+        await this.deps.vault.set(PLUGIN_SOURCE_VAULT_OWNER, stagedKey, input.token!);
       }
       await runStep(this.deps.transaction, async (tx) => {
         const list = await this.readListInStep(tx);
@@ -236,9 +243,7 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
         await record?.({ after: publicView(row) }, tx);
       });
     } catch (err) {
-      // A name another request added meanwhile keeps the token it now has.
-      const taken = err instanceof PluginSourceConfigError && err.code === 'source_config.duplicate';
-      if (hasToken && !taken) await this.forgetToken(input.name);
+      if (stagedKey) await this.dropStagedToken(input.name, stagedKey, err);
       throw err;
     }
   }
@@ -297,7 +302,7 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
         retiredKey = (clearToken || setToken) && before.has_token ? tokenKey(before) : undefined;
       });
     } catch (err) {
-      if (stagedKey) await this.dropStagedToken(name, stagedKey);
+      if (stagedKey) await this.dropStagedToken(name, stagedKey, err);
       throw err;
     }
     if (retiredKey) await this.forgetToken(retiredKey);
@@ -343,9 +348,16 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
    * The token staged for a change whose step failed. A step can fail after
    * its commit went through (the connection broke on the answer), so the
    * token is deleted only when the list read back does not name it; when the
-   * list cannot be read it stays, unnamed and never sent.
+   * list cannot be read it stays, unnamed and never sent. It also stays when
+   * the commit outcome is unknown: the step may still commit after this read.
    */
-  private async dropStagedToken(name: string, stagedKey: string): Promise<void> {
+  private async dropStagedToken(name: string, stagedKey: string, cause: unknown): Promise<void> {
+    if (cause instanceof CommitOutcomeUnknownError) {
+      console.error(
+        `[plugin-source] the outcome of a token change of '${name}' is unknown; the staged token stays in the vault`,
+      );
+      return;
+    }
     try {
       const row = (await this.readList()).find((r) => r.name === name);
       if (row?.token_ref === stagedKey) return;

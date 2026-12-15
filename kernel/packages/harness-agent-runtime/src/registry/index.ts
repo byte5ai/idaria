@@ -207,8 +207,10 @@ export class AgentRuntimeRegistry {
   /**
    * The agents built while the pre-rebuild refresh had failed, by slug. Their
    * build may have read state older than their rows, and the snapshot they
-   * were built from is adopted, so no later diff names them: they are rebuilt
-   * by the first reload whose refresh succeeds.
+   * were built from is adopted, so no later diff names them: a reload whose
+   * refresh succeeds builds them again. A slug stays until that build
+   * succeeded or the agent is gone, so a repair build that throws is repeated
+   * by the next reload.
    */
   private readonly builtWithoutRefresh = new Set<string>();
   /** The reload that is running, and the one waiting for it (see `reload`). */
@@ -311,6 +313,7 @@ export class AgentRuntimeRegistry {
     const safe = this.quarantineUnsatisfiablePlugins(snap);
     validateSnapshot(safe, this.options.pluginLookup);
     let plan = this.withEngineGrantDrift(diffSnapshots(this.snapshot, safe), safe);
+    let refreshed = false;
     if ((plan.actions.length > 0 || this.builtWithoutRefresh.size > 0) && this.beforeRebuild) {
       // Whatever a build reads besides the snapshot is brought up to date
       // AFTER the snapshot was loaded, so it is never older than the rows
@@ -318,8 +321,8 @@ export class AgentRuntimeRegistry {
       // registry must keep following the database); the agents it builds are
       // remembered and rebuilt once a refresh succeeds.
       if (await this.refreshBeforeRebuild(this.beforeRebuild)) {
+        refreshed = true;
         plan = this.withRebuildsAfterRefresh(plan, safe);
-        this.builtWithoutRefresh.clear();
       } else {
         for (const action of plan.actions) {
           if (action.kind === 'add' || action.kind === 'rebuild') {
@@ -338,9 +341,11 @@ export class AgentRuntimeRegistry {
       this.bots = safe.bots ?? [];
       this.deletedBindings = bindingsOfTombstones(safe);
       this.adoptSnapshot(safe);
+      this.forgetRepairsOfGoneAgents(safe);
       return plan;
     }
-    this.applyDiffActions(plan, safe);
+    this.applyDiffActions(plan, safe, refreshed);
+    this.forgetRepairsOfGoneAgents(safe);
     return plan;
   }
 
@@ -380,10 +385,24 @@ export class AgentRuntimeRegistry {
     const repeated: DiffAction[] = [];
     for (const agent of snap.agents) {
       if (!this.builtWithoutRefresh.has(agent.slug) || settled.has(agent.slug)) continue;
-      if (!this.active.has(agent.slug)) continue;
+      // An enabled agent without a runtime is one whose build threw: the
+      // repair is its only way to get one while its rows stay the same.
+      if (agent.status !== 'enabled') continue;
       repeated.push({ kind: 'rebuild', agent, reason: PENDING_REFRESH_REBUILD_REASON });
     }
     return repeated.length === 0 ? plan : { ...plan, actions: [...plan.actions, ...repeated] };
+  }
+
+  /**
+   * Drops the pending repair of every agent the snapshot no longer serves
+   * and that has no runtime left: there is nothing to rebuild.
+   */
+  private forgetRepairsOfGoneAgents(snap: ConfigSnapshot): void {
+    if (this.builtWithoutRefresh.size === 0) return;
+    const served = new Set(snap.agents.filter((a) => a.status === 'enabled').map((a) => a.slug));
+    for (const slug of this.builtWithoutRefresh) {
+      if (!served.has(slug) && !this.active.has(slug)) this.builtWithoutRefresh.delete(slug);
+    }
   }
 
   /**
@@ -458,7 +477,7 @@ export class AgentRuntimeRegistry {
    * `applySnapshot` and `reload` route through it so the build/close seams
    * + structured logging live in one place.
    */
-  private applyDiffActions(plan: DiffPlan, snap: ConfigSnapshot): void {
+  private applyDiffActions(plan: DiffPlan, snap: ConfigSnapshot, refreshed = false): void {
     const pluginsByAgent = groupBy(snap.agentPlugins, (p) => p.agentId);
     const bindingsByAgent = groupBy(snap.channelBindings, (b) => b.agentId);
     const graph = indexGraph(snap);
@@ -468,6 +487,11 @@ export class AgentRuntimeRegistry {
       for (const action of plan.actions) {
         try {
           this.runAction(action, pluginsByAgent, bindingsByAgent, graph);
+          // Only a build that went through after a successful refresh settles
+          // a pending repair; one that throws keeps it for the next reload.
+          if (refreshed && (action.kind === 'add' || action.kind === 'rebuild')) {
+            this.builtWithoutRefresh.delete(action.agent.slug);
+          }
         } catch (err) {
           // T022 — isolate per-action failures so a throw on one Agent never
           // aborts the rest of the diff.

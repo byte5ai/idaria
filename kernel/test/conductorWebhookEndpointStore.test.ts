@@ -7,8 +7,11 @@ import {
   ConductorWebhookEndpointStore,
   CONDUCTOR_VAULT_AGENT_ID,
   REDELIVERABLE_OUTCOMES,
+  WebhookSecretRestoreFailedError,
   type WebhookInboundOutcome,
 } from '../src/conductor/webhookEndpointStore.js';
+import { ConductorWebhookSubscriptionStore } from '../src/conductor/webhookSubscriptionStore.js';
+import { CommitOutcomeUnknownError } from '../src/platform/transaction.js';
 import type { SecretVault } from '../src/secrets/vault.js';
 
 // Issue #437 — the metadata-in-Postgres / secret-in-Vault split (modeled on
@@ -213,6 +216,7 @@ describe('ConductorWebhookEndpointStore', () => {
       second: string;
       keys: () => { current: string | undefined; previous: string | undefined };
       written: Map<string, string>;
+      vault: SecretVault;
     }> {
       const { pool } = fakePool();
       const { vault, written } = fakeVault();
@@ -223,8 +227,8 @@ describe('ConductorWebhookEndpointStore', () => {
         current: written.get(`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/${endpoint.endpointId}/secret`),
         previous: written.get(`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/${endpoint.endpointId}/secret.previous`),
       });
-      const store = new ConductorWebhookEndpointStore(scriptedCommits(pool, script), vault);
-      return { store, endpointId: endpoint.endpointId, first, second, keys, written };
+      const store = new ConductorWebhookEndpointStore(scriptedCommits(pool, script), vault, { restoreRetryMs: 0 });
+      return { store, endpointId: endpoint.endpointId, first, second, keys, written, vault };
     }
 
     it('a COMMIT answered with ROLLBACK puts both signing keys back', async () => {
@@ -271,11 +275,139 @@ describe('ConductorWebhookEndpointStore', () => {
       assert.equal(h.keys().current, later);
     });
 
+    it('a rolled-back rotation whose lock cannot be taken again is reported as not restored, not as a rollback', async () => {
+      let locks = 0;
+      const h = await rotatedOnce({
+        commits: ['rollback_tag'],
+        // The first lock is the rotation's; every later one is the settlement's.
+        onLock: async (n) => {
+          locks = n;
+          if (n > 1) throw new Error('lock not available');
+        },
+      });
+      await assert.rejects(h.store.rotateSecret(h.endpointId, 0), WebhookSecretRestoreFailedError);
+      assert.equal(locks, 4, 'the lock is tried a bounded number of times');
+      assert.notEqual(h.keys().current, h.second, 'never restored without the lock');
+    });
+
+    it('a rolled-back rotation puts the keys back once the lock is taken on a later attempt', async () => {
+      const h = await rotatedOnce({
+        commits: ['rollback_tag'],
+        onLock: async (n) => {
+          if (n === 2) throw new Error('lock not available');
+        },
+      });
+      await assert.rejects(h.store.rotateSecret(h.endpointId, 0), /nothing was committed/);
+      assert.deepEqual(h.keys(), { current: h.second, previous: h.first });
+    });
+
+    it('a rolled-back rotation whose keys the vault refuses to take back is reported as not restored', async () => {
+      for (const commits of [['rollback_tag'], ['throws']] as const) {
+        let settling = false;
+        const h = await rotatedOnce({
+          commits: [...commits],
+          txidStatus: 'aborted',
+          onLock: async (n) => {
+            settling = n > 1;
+          },
+        });
+        const set = h.vault.set.bind(h.vault);
+        h.vault.set = async (...args) => {
+          if (settling) throw new Error('vault not writable');
+          await set(...args);
+        };
+        await assert.rejects(h.store.rotateSecret(h.endpointId, 60_000), WebhookSecretRestoreFailedError, commits[0]);
+        assert.notEqual(h.keys().current, h.second);
+      }
+    });
+
+    it('a rolled-back rotation puts the keys back when the vault takes them on a later attempt', async () => {
+      let failures = 0;
+      const h = await rotatedOnce({
+        commits: ['rollback_tag'],
+        onLock: async (n) => {
+          if (n === 2) failures = 1;
+        },
+      });
+      const set = h.vault.set.bind(h.vault);
+      h.vault.set = async (...args) => {
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error('vault not writable');
+        }
+        await set(...args);
+      };
+      await assert.rejects(h.store.rotateSecret(h.endpointId, 60_000), /nothing was committed/);
+      assert.deepEqual(h.keys(), { current: h.second, previous: h.first });
+    });
+
     it('reports the rotation as failed and leaves the keys when the outcome cannot be read', async () => {
       const h = await rotatedOnce({ commits: ['throws'], txidStatus: new Error('database unreachable') });
       await assert.rejects(h.store.rotateSecret(h.endpointId, 60_000), /could not be confirmed.*rotate again/);
       assert.equal(h.keys().previous, h.second, 'the superseded secret still verifies within its grace');
       assert.notEqual(h.keys().current, h.second);
+    });
+  });
+
+  it('a refused rotation whose keys the vault refuses to take back is reported as not restored', async () => {
+    const { pool } = fakePool();
+    const { vault, written } = fakeVault();
+    const setup = new ConductorWebhookEndpointStore(pool, vault);
+    const { endpoint, secret: first } = await setup.create({ eventId: 'orders.created', createdBy: 'admin' });
+    let refused = false;
+    const failing: SecretVault = {
+      ...vault,
+      // The grace secret is parked before the audit write that refuses the rotation.
+      deleteKey: async (agentId, key) => {
+        if (refused) throw new Error('vault not writable');
+        await vault.deleteKey(agentId, key);
+      },
+    };
+    const store = new ConductorWebhookEndpointStore(pool, failing, { restoreRetryMs: 0 });
+    await assert.rejects(
+      store.rotateSecret(endpoint.endpointId, 60_000, async () => {
+        refused = true;
+        throw new Error('admin_audit insert blocked');
+      }),
+      (err: unknown) => err instanceof WebhookSecretRestoreFailedError && /admin_audit insert blocked/.test(String(err.cause)),
+    );
+    assert.equal(written.get(`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/${endpoint.endpointId}/secret`), first);
+  });
+
+  describe('a create whose step did not confirm its commit', () => {
+    const unknown = async <T>(insertRow: (tx: undefined) => Promise<T>): Promise<T> => {
+      await insertRow(undefined);
+      throw new CommitOutcomeUnknownError(new Error('connection terminated unexpectedly'));
+    };
+    const rolledBack = async <T>(insertRow: (tx: undefined) => Promise<T>): Promise<T> => {
+      await insertRow(undefined);
+      throw new Error('audit write failed');
+    };
+    const subscriptionPool = {
+      query: async (_sql: string, params: unknown[] = []) => ({
+        rows: [{ id: params[0], url: params[1], event: params[2], description: null, enabled: true, include_context: false, created_by: params[4], created_at: new Date() }],
+        rowCount: 1,
+      }),
+    } as unknown as Pool;
+
+    it('keeps the endpoint secret: the row may be there', async () => {
+      const { pool } = fakePool();
+      const { vault, written } = fakeVault();
+      const store = new ConductorWebhookEndpointStore(pool, vault);
+      await assert.rejects(store.create({ eventId: 'orders.created', createdBy: 'admin' }, unknown), CommitOutcomeUnknownError);
+      assert.deepEqual([...written.keys()].map((k) => k.replace(/[0-9a-f]{32}/, '<id>')), [`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/<id>/secret`]);
+      await assert.rejects(store.create({ eventId: 'orders.created', createdBy: 'admin' }, rolledBack), /audit write failed/);
+      assert.equal(written.size, 1, 'a confirmed rollback still removes its secret');
+    });
+
+    it('keeps the subscription secret: the row may be there', async () => {
+      const { vault, written } = fakeVault();
+      const store = new ConductorWebhookSubscriptionStore(subscriptionPool, vault);
+      const input = { url: 'https://example.com/hook', event: 'run.completed', createdBy: 'admin' };
+      await assert.rejects(store.create(input, unknown), CommitOutcomeUnknownError);
+      assert.equal(written.size, 1);
+      await assert.rejects(store.create(input, rolledBack), /audit write failed/);
+      assert.equal(written.size, 1, 'a confirmed rollback still removes its secret');
     });
   });
 

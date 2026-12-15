@@ -55,6 +55,9 @@ interface Vault {
 const VAULT_NS = '@idaria/mcp-oauth';
 /** Refresh a token this many seconds before it actually expires. */
 const REFRESH_MARGIN_SEC = 120;
+/** How often a client row is read while the secret it names is missing: each
+ *  further read covers one more save that retired the secret in between. */
+const CLIENT_READ_ATTEMPTS = 4;
 
 export interface McpOAuthServiceDeps {
   readonly graph: AgentGraphStore;
@@ -126,6 +129,9 @@ export interface McpTokenState {
  *   - `not_connected`  there was no stored token to revoke */
 export type McpRevocationOutcome = 'revoked' | 'unsupported' | 'failed' | 'not_connected';
 
+/** A stored authorization of one user for one server: the token row. */
+export type McpStoredAuthorization = NonNullable<Awaited<ReturnType<AgentGraphStore['getMcpOAuthToken']>>>;
+
 export interface BeginAuthResult {
   readonly authorizeUrl: string;
 }
@@ -136,6 +142,22 @@ export class McpOAuthNeedsClientError extends Error {
       `issuer "${issuer}" does not support dynamic client registration; an administrator must register an OAuth client for it once`,
     );
     this.name = 'McpOAuthNeedsClientError';
+  }
+}
+
+/**
+ * The stored client of an issuer names a secret the Vault does not hold, on
+ * every read: saves kept replacing it, or the Vault lost it. Nothing was sent
+ * to the provider. Not a refusal, so a stored token keeps its state and the
+ * next call tries again.
+ */
+export class McpOAuthClientSecretUnavailableError extends McpOAuthError {
+  constructor(readonly issuer: string) {
+    super(
+      'client_secret_unavailable',
+      `the client secret stored for issuer "${issuer}" could not be read; try again, or save the OAuth client again`,
+    );
+    this.name = 'McpOAuthClientSecretUnavailableError';
   }
 }
 
@@ -484,31 +506,56 @@ export class McpOAuthService {
     return outcome;
   }
 
-  /** Disconnect every user of a server, for its deletion (#1925). Also removes
-   *  token values in the vault that no row points at any more. */
+  /**
+   * The authorizations of a server, read in the step that deletes it and
+   * behind the lock on its row: the cascade removes the token rows, and the
+   * revocation after the commit still needs what they named.
+   */
+  async authorizationsOf(serverId: string, tx?: Transaction): Promise<readonly McpStoredAuthorization[]> {
+    const rows: McpStoredAuthorization[] = [];
+    for (const userKey of await this.deps.graph.listMcpOAuthTokenUserKeys(serverId, tx)) {
+      const row = await this.deps.graph.getMcpOAuthToken(serverId, userKey, tx);
+      if (row) rows.push(row);
+    }
+    return rows;
+  }
+
+  /**
+   * End every authorization of a deleted server: revoke each grant
+   * at its provider and remove the token values from the vault, also those
+   * no row pointed at. `authorizations` are the rows as they were when the
+   * delete committed. It runs after that commit, so a server whose deletion
+   * failed keeps its users connected. The values under a deleted server's id
+   * are read by nothing; `purgeTokens` removes what a failure here left.
+   */
   async disconnectAll(
     server: McpServerRow,
-    opts: { readonly revoke: boolean },
+    opts: { readonly revoke: boolean; readonly authorizations: readonly McpStoredAuthorization[] },
   ): Promise<readonly { userKey: string; revocation: McpRevocationOutcome }[]> {
-    const userKeys = await this.deps.graph.listMcpOAuthTokenUserKeys(server.id);
     const results = await Promise.all(
-      userKeys.map(async (userKey) => ({
-        userKey,
-        revocation: await this.disconnect(server, userKey, opts),
-      })),
+      opts.authorizations.map(async (row) => {
+        const revocation = opts.revoke ? await this.revokeAtProvider(server, row) : ('failed' as const);
+        await this.forgetToken(server.id, row.userKey);
+        return { userKey: row.userKey, revocation };
+      }),
     );
-    const prefix = this.tokenRefPrefix(server.id);
+    await this.purgeTokens(server.id);
+    return results;
+  }
+
+  /** Remove every token value the vault holds under a server's id. */
+  async purgeTokens(serverId: string): Promise<void> {
+    const prefix = this.tokenRefPrefix(serverId);
     for (const key of await this.deps.vault.listKeys(VAULT_NS)) {
       if (key.startsWith(prefix)) await this.deps.vault.deleteKey(VAULT_NS, key);
     }
-    return results;
   }
 
   /** RFC 7009 revocation of a stored token. Never throws: a provider that is
    *  down or refuses must not keep the token in idaria. */
   private async revokeAtProvider(
     server: McpServerRow,
-    row: NonNullable<Awaited<ReturnType<AgentGraphStore['getMcpOAuthToken']>>>,
+    row: McpStoredAuthorization,
   ): Promise<Exclude<McpRevocationOutcome, 'not_connected'>> {
     const refreshToken = row.refreshTokenRef
       ? await this.deps.vault.get(VAULT_NS, row.refreshTokenRef)
@@ -739,24 +786,27 @@ export class McpOAuthService {
     return [...new Set([issuer, canonical, `${canonical}/`])];
   }
 
+  /**
+   * The stored client of an issuer with its secret. Readers take no writer
+   * lock, so a save can commit between the read of the row and the read of
+   * the secret it names, and retire that secret; the row is then read again,
+   * as often as `CLIENT_READ_ATTEMPTS` allows. A row that still names a
+   * secret the Vault does not hold fails closed: a request sent without the
+   * secret of a confidential client would be refused by the provider, and
+   * the caller would take that refusal for a dead grant.
+   */
   private async loadClient(issuer: string): Promise<OAuthClientCredentials | null> {
     for (const candidate of this.issuerKeyCandidates(issuer)) {
-      const row = await this.deps.graph.getMcpOAuthClient(candidate);
+      let row = await this.deps.graph.getMcpOAuthClient(candidate);
       if (!row) continue;
-      if (!row.clientSecretRef) return { clientId: row.clientId, clientSecret: null };
-      const secret = await this.deps.vault.get(VAULT_NS, row.clientSecretRef);
-      if (secret !== undefined) return { clientId: row.clientId, clientSecret: secret };
-      // A save that committed between the two reads has retired the secret
-      // this row named; the stored row names the one of its own client id.
-      const current = await this.deps.graph.getMcpOAuthClient(candidate);
-      if (!current) return null;
-      if (!current.clientSecretRef || current.clientSecretRef === row.clientSecretRef) {
-        return { clientId: current.clientId, clientSecret: null };
+      for (let attempt = 1; ; attempt += 1) {
+        if (!row.clientSecretRef) return { clientId: row.clientId, clientSecret: null };
+        const secret = await this.deps.vault.get(VAULT_NS, row.clientSecretRef);
+        if (secret !== undefined) return { clientId: row.clientId, clientSecret: secret };
+        if (attempt >= CLIENT_READ_ATTEMPTS) throw new McpOAuthClientSecretUnavailableError(issuer);
+        row = await this.deps.graph.getMcpOAuthClient(candidate);
+        if (!row) return null;
       }
-      return {
-        clientId: current.clientId,
-        clientSecret: (await this.deps.vault.get(VAULT_NS, current.clientSecretRef)) ?? null,
-      };
     }
     return null;
   }
@@ -928,8 +978,9 @@ export class McpOAuthService {
    * secret that belongs to its client id: a refresh or callback that reads
    * the client while the step is open, and a Vault whose refused write stays
    * in its memory, both still see the committed pair. `restore` removes the
-   * staged secret when the step fails; `retire` removes the secret the row
-   * named before, once the step has committed. The caller holds
+   * staged secret after a step that rolled back, unless the stored row names
+   * it; `retire` removes the secret the row named before, once the step has
+   * committed. A step whose outcome is unknown calls neither. The caller holds
    * `withClientLock` from here until one of the two has run.
    */
   async stageManualClientSecret(
@@ -942,15 +993,21 @@ export class McpOAuthService {
     };
     if (!clientSecret) return { secretRef: null, restore: async () => undefined, retire };
     const ref = `${this.clientSecretRef(issuer)}/${randomUUID()}`;
+    const remove = (): Promise<void> => this.deps.vault.deleteKey(VAULT_NS, ref);
+    // An error from the step does not always mean a rollback, and a deleted
+    // secret cannot be brought back: the staged secret goes only once the
+    // stored row is read and does not name it. A read that fails throws, and
+    // the secret stays.
     const restore = async (): Promise<void> => {
-      await this.deps.vault.deleteKey(VAULT_NS, ref);
+      if ((await this.deps.graph.getMcpOAuthClient(issuer))?.clientSecretRef === ref) return;
+      await remove();
     };
     try {
       await this.deps.vault.set(VAULT_NS, ref, clientSecret);
     } catch (err) {
       // No row names the reference; the value a refusing Vault may still
       // hold in memory goes too.
-      await restore().catch(() => undefined);
+      await remove().catch(() => undefined);
       throw err;
     }
     return { secretRef: ref, restore, retire };

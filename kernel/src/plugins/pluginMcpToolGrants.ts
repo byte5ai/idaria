@@ -36,6 +36,12 @@ export interface PluginMcpToolGrantStore {
    *  policy could not be refreshed since: the plugin's tool lists are closed
    *  and the refresh is retried. */
   policyPending?(pluginId: string): boolean;
+  /** For a step that wrote the plugin's grants and ended without a known
+   *  outcome (`CommitOutcomeUnknownError`): refreshes the reach policy from
+   *  the table, which is right whether or not the rows committed. A refresh
+   *  that fails closes the plugin's tool lists and is retried, as after a
+   *  commit. Never rejects. */
+  reconcilePolicy?(pluginId: string): Promise<void>;
 }
 
 /** How the store reacts when the refresh after a write fails. */
@@ -315,7 +321,9 @@ export interface PluginMcpGrantGraph {
  * guard never answers from a tool list older than the one on record. A write
  * inside a step (ADR 0482) refreshes after the commit instead: the refresh
  * reads the table, and before the commit it would read the old rows. The
- * step's caller awaits `policyRefreshed` before it reports the grant.
+ * step's caller awaits `policyRefreshed` before it reports the grant. A step
+ * whose commit outcome is unknown runs no effect; its caller asks for
+ * `reconcilePolicy` instead.
  *
  * A refresh that fails leaves the row on record and the policy without it.
  * The store then reports the plugin through `onRefreshFailed` and
@@ -393,6 +401,13 @@ export function createPluginMcpToolGrantStore(
   return {
     policyRefreshed: () => refreshes,
     policyPending: (pluginId) => pending.has(pluginId),
+    reconcilePolicy: (pluginId) =>
+      refreshAfterWrite(pluginId).catch((err: unknown) => {
+        console.error(
+          `[mcp-grants] refreshing the reach policy after a grant change of '${pluginId}' with an unknown commit outcome failed; its tool lists are closed until a retry succeeds:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }),
     listServers: (tx) => graph.listMcpServers(tx),
     listForPlugin: (pluginId, tx) => graph.listPluginMcpGrantsForPlugins([pluginId], tx),
     setTools: async (pluginId, serverId, tools, actor, tx) => {

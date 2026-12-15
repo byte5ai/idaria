@@ -29,10 +29,10 @@ export class PostgresSandboxRegistry implements SandboxRegistry {
     return row ? rowToEntry(row) : undefined;
   }
 
-  async upsert(input: SandboxRegistryUpsertInput): Promise<SandboxRegistryEntry> {
-    const result = await this.pool.query<RegistryRow>(
+  async upsert(input: SandboxRegistryUpsertInput, tx?: StepTransaction): Promise<SandboxRegistryEntry> {
+    const result = await (tx?.db ?? this.pool).query<RegistryRow>(
       `INSERT INTO sandbox_registry (scope_key, backend, sandbox_ref, profile, ro_layer_hash, created_at, last_used_at)
-       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $6)
+       VALUES ($1, $2, $3, $4::jsonb, $5, COALESCE($7::timestamptz, $6), $6)
        ON CONFLICT (scope_key) DO UPDATE SET
          backend = EXCLUDED.backend,
          sandbox_ref = EXCLUDED.sandbox_ref,
@@ -47,6 +47,7 @@ export class PostgresSandboxRegistry implements SandboxRegistry {
         JSON.stringify(input.profile),
         input.roLayerHash ?? null,
         input.now.toISOString(),
+        input.createdAt?.toISOString() ?? null,
       ],
     );
     return rowToEntry(result.rows[0] as RegistryRow);

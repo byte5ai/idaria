@@ -198,7 +198,7 @@ export async function writeTlsTrust(
  * ADR 0482 — put back the TLS trust a failed consent step had already written.
  * The trust lives in the installed-registry file, outside the step's
  * transaction, so it is written before the step and undone here when the step
- * rolls back. Only `http_tls_trust` is restored; the rest of the entry stays
+ * rolls back; no activation applied it in between (`holdTlsTrust`). Only `http_tls_trust` is restored; the rest of the entry stays
  * as it is now. `prior` is the entry the write was made on: when the plugin
  * was uninstalled and installed again meanwhile, the entry under this id is a
  * different installation and gets none of the earlier one's trust. Never

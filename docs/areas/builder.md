@@ -52,14 +52,15 @@ new container. No sweep runs on a schedule: `POST /api/v1/admin/sandboxes/reap` 
 days, optional dry run) removes idle non-persistent sandboxes; `POST /api/v1/admin/sandboxes/teardown {
 scopeKey }` removes one, persistent or not (`docker rm -f` only for a valid container name; an unknown
 container counts as removed; another failure keeps the row, `502 sandbox_admin.teardown_failed`). Both
-write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. A teardown removes the container first
-(not undoable), then deletes the registry row and writes `sandbox.teardown` in one transaction
-([AUT-114](auth-api.md#aut-114)); a failure there answers 500 and keeps the row; the container is gone by then, so
-the administrator retries the teardown (a sweep removes the row only when it is non-persistent and past the idle
-threshold); a provision before that retry starts a new container under the kept row. The sweep's `sandbox.reap` row records a Docker action and stays best
+write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. A teardown first deletes the registry row
+and writes `sandbox.teardown` in one transaction ([AUT-114](auth-api.md#aut-114)), then removes the container: a
+failed step answers 500 and has removed nothing, so a retry never meets a replacement container; after a commit of
+unknown outcome the container goes only when the row is gone. A failed removal puts the row back with a second
+`sandbox.teardown` row (`after.removed: false`). Accepted: when that also fails the container runs without a row
+until its scope's next provision registers it again. The sweep's `sandbox.reap` row records a Docker action and stays best
 effort. Without a pool the router answers 503.
 *Source: ADR 0361; ADR 0055; ADR 0482.*
-Tested by: `test/adminSandboxesRoute.test.ts` › ADR 0482 — a failing audit row answers 500 and keeps the registry row
+Tested by: `test/adminSandboxesRoute.test.ts` › ADR 0482 — a failing audit row answers 500 and keeps the registry row · a failing audit row removes no container, so a repeated teardown cannot meet a replacement · a failed docker rm puts the row back as it was and records that nothing was removed · a commit whose outcome is unknown removes the container only when the row is gone
 Tested by: `test/adminStepTransactions.pg.test.ts` › a sandbox registry delete rolls back with its audit row
 Tested by: `test/sandbox/dockerSandboxRegistry.test.ts` › re-provisions a cached scope whose container is gone while its row stayed
 

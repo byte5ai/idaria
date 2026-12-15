@@ -24,6 +24,7 @@ import {
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createAdminSandboxesRouter, type AdminSandboxesRouteDeps } from '../src/routes/adminSandboxes.js';
+import { CommitOutcomeUnknownError, type RunInTransaction } from '../src/platform/transaction.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -161,7 +162,11 @@ describe('#2320 admin sandboxes route', () => {
     });
     assert.equal(await registry.get('personal:kept'), undefined);
     assert.ok(await registry.get('personal:fresh'));
-    assert.deepEqual(audit.map((e) => [e.action, e.target]), [['sandbox.teardown', 'sandbox:personal:kept']]);
+    assert.deepEqual(audit.map((e) => [e.action, e.target, e.after]), [
+      ['sandbox.teardown', 'sandbox:personal:kept', undefined],
+      ['sandbox.teardown', 'sandbox:personal:fresh', undefined],
+      ['sandbox.teardown', 'sandbox:personal:fresh', { removed: false }],
+    ]);
   });
 
   it('ADR 0482 — a failing audit row answers 500 and keeps the registry row', async () => {
@@ -202,5 +207,104 @@ describe('#2320 admin sandboxes route', () => {
     }
     await new Promise((resolve) => setImmediate(resolve));
     assert.ok(await registry.get('personal:kept'), 'the row stays for the next sweep');
+  });
+
+  it('a failing audit row removes no container, so a repeated teardown cannot meet a replacement', async () => {
+    const registry = new InMemorySandboxRegistry();
+    await seed(registry);
+    const docker = dockerStub();
+    const audit: AuditEntryInput[] = [];
+    let auditWritable = false;
+    const adminAudit = {
+      record: async (e: AuditEntryInput): Promise<void> => {
+        if (!auditWritable) throw new Error('admin_audit is unwritable');
+        audit.push(e);
+      },
+    };
+    const kept = await registry.get('personal:kept');
+    assert.ok(kept);
+    // The in-memory registry has no transaction: a failed step puts the row back.
+    const transaction: RunInTransaction = async (work) => {
+      try {
+        return await inMemoryTransaction()(work);
+      } catch (err) {
+        await registry.upsert({ ...kept, now: kept.lastUsedAt });
+        throw err;
+      }
+    };
+    const errors = console.error;
+    console.error = () => {};
+    try {
+      await withServer(buildApp({ registry, execDocker: docker.exec, adminAudit, transaction }), async (base) => {
+        const failed = await post(`${base}/teardown`, { scopeKey: 'personal:kept' });
+        assert.equal(failed.status, 500);
+        assert.deepEqual(docker.calls, [], 'the container is untouched');
+        assert.ok(await registry.get('personal:kept'));
+
+        auditWritable = true;
+        const retried = await post(`${base}/teardown`, { scopeKey: 'personal:kept' });
+        assert.equal(retried.status, 200);
+      });
+    } finally {
+      console.error = errors;
+    }
+    assert.deepEqual(docker.calls.map((c) => c.args), [['rm', '-f', 'idaria-sbx-kept']]);
+    assert.equal(await registry.get('personal:kept'), undefined);
+    assert.deepEqual(audit.map((e) => [e.action, e.target]), [['sandbox.teardown', 'sandbox:personal:kept']]);
+  });
+
+  it('a failed docker rm puts the row back as it was and records that nothing was removed', async () => {
+    const registry = new InMemorySandboxRegistry();
+    await seed(registry);
+    const docker = dockerStub(new Set(['idaria-sbx-fresh']));
+    const audit: AuditEntryInput[] = [];
+    const adminAudit = { record: async (e: AuditEntryInput) => void audit.push(e) };
+    const before = await registry.get('personal:fresh');
+    const errors = console.error;
+    console.error = () => {};
+    try {
+      await withServer(
+        buildApp({ registry, execDocker: docker.exec, adminAudit, transaction: inMemoryTransaction() }),
+        async (base) => {
+          const res = await post(`${base}/teardown`, { scopeKey: 'personal:fresh' });
+          assert.equal(res.status, 502);
+          assert.equal(res.body['code'], 'sandbox_admin.teardown_failed');
+        },
+      );
+    } finally {
+      console.error = errors;
+    }
+    assert.deepEqual(await registry.get('personal:fresh'), before);
+    assert.deepEqual(audit.map((e) => [e.action, e.after]), [
+      ['sandbox.teardown', undefined],
+      ['sandbox.teardown', { removed: false }],
+    ]);
+  });
+
+  it('a commit whose outcome is unknown removes the container only when the row is gone', async () => {
+    for (const committed of [true, false]) {
+      const registry = new InMemorySandboxRegistry();
+      await seed(registry);
+      const docker = dockerStub();
+      const kept = await registry.get('personal:kept');
+      assert.ok(kept);
+      const transaction: RunInTransaction = async (work) => {
+        await inMemoryTransaction()(work);
+        if (!committed) await registry.upsert({ ...kept, now: kept.lastUsedAt });
+        throw new CommitOutcomeUnknownError(new Error('connection lost'));
+      };
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        await withServer(buildApp({ registry, execDocker: docker.exec, transaction }), async (base) => {
+          const res = await post(`${base}/teardown`, { scopeKey: 'personal:kept' });
+          assert.equal(res.status, committed ? 200 : 500);
+        });
+      } finally {
+        console.error = errors;
+      }
+      assert.equal(docker.calls.length, committed ? 1 : 0);
+      assert.equal((await registry.get('personal:kept')) !== undefined, !committed);
+    }
   });
 });

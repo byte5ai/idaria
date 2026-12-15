@@ -437,6 +437,16 @@ export class ConductorRunStore {
     await tx.db.query('SELECT 1 FROM conductor_runs WHERE id = $1 FOR UPDATE', [runId]);
   }
 
+  /**
+   * The same lock without the wait: `false` when another step holds the run row
+   * (or the run is gone). For a poll that comes round again and must not stand
+   * behind one run while it has others to serve.
+   */
+  async tryLockForStep(runId: string, tx: Transaction): Promise<boolean> {
+    const r = await tx.db.query('SELECT 1 FROM conductor_runs WHERE id = $1 FOR UPDATE SKIP LOCKED', [runId]);
+    return (r.rowCount ?? 0) > 0;
+  }
+
   async get(runId: string, tx?: Transaction): Promise<ConductorRun | null> {
     const r = await (tx?.db ?? this.pool).query<RunRow>(`SELECT ${RUN_COLS} FROM conductor_runs WHERE id = $1`, [runId]);
     return r.rows[0] ? toRun(r.rows[0]) : null;

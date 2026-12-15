@@ -51,6 +51,8 @@ interface State {
    * the agent as it was before a concurrent request's change committed.
    */
   staleRead?: Partial<Agent>;
+  /** The same for the grants a read outside a step lists. */
+  stalePlugins?: State['plugins'];
   /** The same for the bindings a read outside a step lists. */
   staleBindings?: { channelType: string; channelKey: string; agentId: string }[];
   /**
@@ -108,7 +110,8 @@ function fakeStore(get: () => State, txSeen: string[]) {
       Object.assign(agent, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)));
       return agent;
     },
-    listAgentPlugins: async (agentId: string) => get().plugins.filter((p) => p.agentId === agentId),
+    listAgentPlugins: async (agentId: string, tx?: Transaction) =>
+      ((tx === undefined ? get().stalePlugins : undefined) ?? get().plugins).filter((p) => p.agentId === agentId),
     removeAgentPlugin: async (agentId: string, pluginId: string, tx?: Transaction) => {
       note('removeAgentPlugin', tx);
       get().plugins = get().plugins.filter((p) => !(p.agentId === agentId && p.pluginId === pluginId));
@@ -464,6 +467,61 @@ describe('admin agents: one step per change (ADR 0482)', () => {
       assert.equal(res.status, 200);
       assert.deepEqual(service, []);
       assert.equal(state.activeRoutines, 2);
+    });
+  });
+
+  describe('context memory `off` and an enabled grant never commit together', () => {
+    const mode = () => (state.agents[0] as { contextMemory?: string }).contextMemory;
+
+    it('PUT context-memory off: a grant enabled after the route could have read the grants refuses the switch', async () => {
+      Object.assign(state.agents[0]!, { contextMemory: 'members' });
+      state.stalePlugins = [];
+      const res = await send('PUT', '/alice/context-memory', { mode: 'off', shared: true });
+      assert.equal(res.status, 409);
+      assert.equal(((await res.json()) as { error: string }).error, 'context_memory_required');
+      assert.deepEqual(txSeen, ['lock(a1):tx']);
+      assert.equal(mode(), 'members');
+      assert.deepEqual(state.revisions, {});
+      assert.equal(reloads, 0);
+    });
+
+    it('PUT context-memory off: without an enabled grant the switch commits', async () => {
+      Object.assign(state.agents[0]!, { contextMemory: 'members' });
+      state.plugins = [{ agentId: 'a1', pluginId: 'old-tool', config: {}, enabled: false }];
+      const res = await send('PUT', '/alice/context-memory', { mode: 'off', shared: true });
+      assert.equal(res.status, 200);
+      assert.deepEqual(txSeen, ['lock(a1):tx', 'claim:tx', 'updateAgent:tx']);
+      assert.equal(mode(), 'off');
+    });
+
+    it('PATCH plugins: enabling a grant on an agent a concurrent request switched to off is refused', async () => {
+      Object.assign(state.agents[0]!, { contextMemory: 'off' });
+      state.staleRead = { contextMemory: 'members' } as Partial<Agent>;
+      const res = await send('PATCH', '/alice/plugins', { id: 'new-tool', enabled: true });
+      assert.equal(res.status, 409);
+      assert.equal(((await res.json()) as { error: string }).error, 'context_memory_required');
+      assert.deepEqual(txSeen, ['lock(a1):tx']);
+      assert.deepEqual(state.plugins.map((p) => p.pluginId), ['old-tool']);
+      assert.deepEqual(auditEntries, []);
+      assert.equal(reloads, 0);
+    });
+
+    it('PUT plugins: a set that enables a further grant under off is refused, the old set stays', async () => {
+      Object.assign(state.agents[0]!, { contextMemory: 'off' });
+      state.staleRead = { contextMemory: 'members' } as Partial<Agent>;
+      const res = await send('PUT', '/alice/plugins', { plugins: [{ id: 'old-tool' }, { id: 'new-tool' }] });
+      assert.equal(res.status, 409);
+      assert.equal(((await res.json()) as { error: string }).error, 'context_memory_required');
+      assert.deepEqual(state.plugins.map((p) => p.pluginId), ['old-tool']);
+      assert.deepEqual(state.revisions, {});
+    });
+
+    it('under off a grant that is enabled already can be written again, disabled and removed', async () => {
+      Object.assign(state.agents[0]!, { contextMemory: 'off' });
+      assert.equal((await send('PUT', '/alice/plugins', { plugins: [{ id: 'old-tool', config: { a: 1 } }] })).status, 200);
+      assert.equal((await send('PATCH', '/alice/plugins', { id: 'old-tool', enabled: false })).status, 200);
+      assert.equal((await send('PUT', '/alice/plugins', { plugins: [] })).status, 200);
+      assert.deepEqual(state.plugins, []);
     });
   });
 

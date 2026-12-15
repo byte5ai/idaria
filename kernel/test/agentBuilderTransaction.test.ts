@@ -7,6 +7,7 @@ import express from 'express';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createKeyedMutex } from '../src/platform/keyedMutex.js';
+import { CommitOutcomeUnknownError } from '../src/platform/transaction.js';
 import { createAgentBuilderRouter, type AgentBuilderRouterOptions } from '../src/routes/agentBuilder.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
@@ -108,8 +109,10 @@ async function start(over: Partial<AgentBuilderRouterOptions> = {}): Promise<Har
       state.bindings.push({ ...input, agentId });
       return { ...input, agentId };
     },
-    removeChannelBinding: async (channelType: string, channelKey: string) => {
-      const removed = state.bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+    removeChannelBinding: async (channelType: string, channelKey: string, _tx?: unknown, only?: { ofAgent: string }) => {
+      const removed = state.bindings.find(
+        (b) => b.channelType === channelType && b.channelKey === channelKey && (!only || b.agentId === only.ofAgent),
+      );
       state.bindings = state.bindings.filter((b) => b !== removed);
       return removed;
     },
@@ -122,6 +125,10 @@ async function start(over: Partial<AgentBuilderRouterOptions> = {}): Promise<Har
       return row;
     },
     listMcpServers: async () => state.servers,
+    lockMcpServer: async (id: string) => state.servers.some((s) => s['id'] === id),
+    deleteMcpServer: async (id: string) => {
+      state.servers = state.servers.filter((s) => s['id'] !== id);
+    },
     listMcpToolVerdicts: async () => [],
     listMcpToolVerdictAcknowledgements: async () => [],
     listAllToolGrants: async () => state.grants,
@@ -276,13 +283,27 @@ describe('ADR 0482 · removing a channel line ends its room access in the same s
     const calls: string[] = [];
     const h = await start({ roomAccess: unbindingRoomAccess(calls) });
     h.failAudit.value = false;
-    // The line is drawn on this agent's canvas; the key names another agent by now.
-    h.state.bindings.push({ channelType: 'teams', channelKey: 'chat-1', agentId: 'other-agent' });
+    h.state.bindings.push({ channelType: 'teams', channelKey: 'chat-1', agentId: AGENT_ID });
     const res = await send(`${h.url}/agents/sales/graph/edges/${encodeURIComponent(EDGE)}?kind=channel_bind`, 'DELETE');
     assert.equal(res.status, 204);
-    assert.deepEqual(calls, ['unbound chat-1 other-agent in the step', 'room index reload']);
-    assert.deepEqual(h.audits.map((a) => a.before), [{ agentId: 'other-agent' }]);
+    assert.deepEqual(h.state.bindings, []);
+    assert.deepEqual(calls, [`unbound chat-1 ${AGENT_ID} in the step`, 'room index reload']);
+    assert.deepEqual(h.audits.map((a) => a.before), [{ agentId: AGENT_ID }]);
     assert.equal(h.reloads, 1);
+  });
+
+  it('a line whose room is bound to another agent by now removes nothing there', async () => {
+    const calls: string[] = [];
+    const h = await start({ roomAccess: unbindingRoomAccess(calls) });
+    h.failAudit.value = false;
+    // The line is still drawn on this agent's canvas; the key names another agent.
+    const moved = { channelType: 'teams', channelKey: 'chat-1', agentId: 'other-agent' };
+    h.state.bindings.push(moved);
+    const res = await send(`${h.url}/agents/sales/graph/edges/${encodeURIComponent(EDGE)}?kind=channel_bind`, 'DELETE');
+    assert.equal(res.status, 204);
+    assert.deepEqual(h.state.bindings, [moved], 'the other agent keeps its binding');
+    assert.deepEqual(calls, [], 'and its room access');
+    assert.deepEqual(h.audits, []);
   });
 
   it('a room access that cannot be ended keeps the binding and reloads nothing', async () => {
@@ -637,6 +658,203 @@ describe('ADR 0482 · MCP Control Center steps', () => {
       assert.equal(res.status, 500);
       assert.equal(tokens.size, 0);
     });
+  });
+
+  describe('a save of a server that is deleted before its step', () => {
+    /** The Vault write sits between the read of the server and the step: the server goes there. */
+    async function deletedMeanwhile(): Promise<Harness> {
+      const h: Harness = await start({
+        mcpConfig: {
+          getSecret: async (id, key) => h.vault.get(`${id}:${key}`),
+          setSecret: async (id, key, value) => {
+            h.vault.set(`${id}:${key}`, value);
+            h.state.servers.splice(0);
+          },
+          deleteSecret: async (id, key) => {
+            h.vault.delete(`${id}:${key}`);
+          },
+          secretsSet: async () => ({}),
+          secretValuesFor: async () => [],
+          getConfigHeaders: async () => ({}),
+          getConfigEnv: async () => ({}),
+        },
+      });
+      h.failAudit.value = false;
+      return h;
+    }
+
+    it('PUT config answers 404, writes no audit row and takes its secrets back', async () => {
+      const h = await deletedMeanwhile();
+      const res = await send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', {
+        config: { region: 'us' },
+        secrets: { api_key: 'new-secret', other_key: 'fresh' },
+      });
+      assert.equal(res.status, 404);
+      assert.deepEqual(h.audits, []);
+      assert.deepEqual(h.state.epochs, []);
+      assert.deepEqual([...h.vault], [[`${SERVER_ID}:api_key`, 'old-secret']]);
+      assert.equal(h.reloads, 0);
+    });
+
+    it('PUT headers answers 404, writes no audit row and takes its secret back', async () => {
+      const h = await deletedMeanwhile();
+      const res = await send(`${h.url}/mcp-servers/${SERVER_ID}/headers`, 'PUT', {
+        headers: [{ name: 'X-Api-Key', value: 's3cret', secret: true }],
+      });
+      assert.equal(res.status, 404);
+      assert.deepEqual(h.audits, []);
+      assert.deepEqual(h.state.epochs, []);
+      assert.equal(h.vault.has(`${SERVER_ID}:header_x_api_key`), false);
+      assert.equal(h.reloads, 0);
+    });
+  });
+
+  it('PUT config: a commit whose outcome is unknown keeps the secrets the stored schema may name', async () => {
+    const h = await start({
+      transaction: async () => {
+        throw new CommitOutcomeUnknownError(new Error('connection lost'));
+      },
+    });
+    const res = await send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', {
+      secrets: { api_key: 'new-secret' },
+    });
+    assert.equal(res.status, 500);
+    assert.equal(h.vault.get(`${SERVER_ID}:api_key`), 'new-secret');
+  });
+
+  it('DELETE /mcp-servers/:id waits for a config save and removes the secret that save stored', async () => {
+    let writeReached: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => {
+      writeReached = resolve;
+    });
+    let finishWrite: () => void = () => undefined;
+    const writeMayFinish = new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    });
+    const vault = new Map<string, string>();
+    const h = await start({
+      mcpConfig: {
+        getSecret: async (id, key) => vault.get(`${id}:${key}`),
+        setSecret: async (id, key, value) => {
+          writeReached();
+          await writeMayFinish;
+          vault.set(`${id}:${key}`, value);
+        },
+        deleteSecret: async (id, key) => {
+          vault.delete(`${id}:${key}`);
+        },
+        secretsSet: async () => ({}),
+        secretValuesFor: async () => [],
+        getConfigHeaders: async () => ({}),
+        getConfigEnv: async () => ({}),
+      },
+    });
+    h.failAudit.value = false;
+    Object.assign(h.state.servers[0]!, { transport: 'stdio', endpoint: 'npx -y some-mcp', configSchema: [] });
+    const addsTheField = send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', {
+      schema: [{ key: 'API_KEY', label: 'API key', secret: true, required: false }],
+      secrets: { API_KEY: 's3cret' },
+    });
+    await reached;
+    // Arrives while the stored schema names no secret field.
+    const deletes = send(`${h.url}/mcp-servers/${SERVER_ID}`, 'DELETE');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    finishWrite();
+    assert.equal((await addsTheField).status, 200);
+    assert.equal((await deletes).status, 204);
+    assert.deepEqual(h.state.servers, []);
+    assert.equal(vault.size, 0, 'no secret is left of the deleted server');
+    assert.deepEqual(h.audits.map((a) => a.action), ['mcp_server.config_change', 'mcp_server.delete']);
+  });
+
+  describe('DELETE /mcp-servers/:id and the users\' authorizations', () => {
+    function authorized(h: { current?: Harness }, calls: string[]): Partial<AgentBuilderRouterOptions> {
+      return {
+        mcpOAuth: {
+          authorizationsOf: async () => [{ userKey: 'alice' }],
+          disconnectAll: async (_server: unknown, opts: { authorizations: Array<{ userKey: string }> }) => {
+            calls.push(`disconnect ${opts.authorizations.map((a) => a.userKey).join(',')} with ${String(h.current?.state.servers.length)} server rows`);
+            return opts.authorizations.map((a) => ({ userKey: a.userKey, revocation: 'revoked' }));
+          },
+          issuerFor: async () => null,
+          purgeTokens: async () => {
+            calls.push('purge');
+          },
+        } as never,
+        auditMcpOAuthDisconnect: async (entry) => {
+          calls.push(`audit ${entry.identity} ${entry.cause}`);
+        },
+      };
+    }
+
+    it('a delete whose audit row fails keeps the server and every authorization', async () => {
+      const calls: string[] = [];
+      const ref: { current?: Harness } = {};
+      const h = (ref.current = await start(authorized(ref, calls)));
+      const res = await send(`${h.url}/mcp-servers/${SERVER_ID}`, 'DELETE');
+      assert.equal(res.status, 500);
+      assert.equal(h.state.servers.length, 1);
+      assert.deepEqual(calls, [], 'no user was disconnected from the retained server');
+    });
+
+    it('a committed delete ends the authorizations read in its step, after the commit', async () => {
+      const calls: string[] = [];
+      const ref: { current?: Harness } = {};
+      const h = (ref.current = await start(authorized(ref, calls)));
+      h.failAudit.value = false;
+      const res = await send(`${h.url}/mcp-servers/${SERVER_ID}`, 'DELETE');
+      assert.equal(res.status, 204);
+      assert.deepEqual(calls, ['disconnect alice with 0 server rows', 'audit alice server_delete']);
+    });
+
+    it('authorizations that cannot be ended after the commit do not fail the delete', async () => {
+      const calls: string[] = [];
+      const ref: { current?: Harness } = {};
+      const options = authorized(ref, calls);
+      Object.assign(options.mcpOAuth as object, {
+        disconnectAll: async () => {
+          throw new Error('vault down');
+        },
+      });
+      const h = (ref.current = await start(options));
+      h.failAudit.value = false;
+      assert.equal((await send(`${h.url}/mcp-servers/${SERVER_ID}`, 'DELETE')).status, 204);
+      assert.deepEqual(h.state.servers, []);
+      // The same delete again finds no server and removes what the vault still holds.
+      assert.equal((await send(`${h.url}/mcp-servers/${SERVER_ID}`, 'DELETE')).status, 204);
+      assert.deepEqual(calls, ['purge']);
+    });
+  });
+
+  it('PUT /mcp-oauth-clients: a commit whose outcome is unknown keeps the staged secret', async () => {
+    let restored = 0;
+    let retired = 0;
+    const h = await start({
+      transaction: async () => {
+        throw new CommitOutcomeUnknownError(new Error('connection lost'));
+      },
+      mcpOAuth: {
+        withClientLock: createKeyedMutex(),
+        stageManualClientSecret: async () => ({
+          secretRef: 'ref',
+          restore: async () => {
+            restored += 1;
+          },
+          retire: async () => {
+            retired += 1;
+          },
+        }),
+        setManualClient: async () => undefined,
+      } as never,
+    });
+    const res = await send(`${h.url}/mcp-oauth-clients`, 'PUT', {
+      issuer: 'https://login.example.com',
+      clientId: 'client-1',
+      clientSecret: 's3cret',
+    });
+    assert.equal(res.status, 500);
+    assert.equal(restored, 0, 'the stored client may name the staged secret');
+    assert.equal(retired, 0, 'and may still name the one before it');
   });
 
   it('PUT /mcp-oauth-clients: a client row that cannot be written runs the Vault compensation', async () => {

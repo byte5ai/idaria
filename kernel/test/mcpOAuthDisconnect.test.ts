@@ -233,7 +233,8 @@ describe('McpOAuthService.disconnectAll', () => {
     h.vault.set('token/other-server/alice/access', 'AT-other');
     h.vault.set(`client/${encodeURIComponent(HARNESS_ISSUER)}/secret`, 'client-secret');
 
-    const results = await h.svc.disconnectAll(h.server, { revoke: true });
+    const authorizations = await h.svc.authorizationsOf(HARNESS_SERVER_ID);
+    const results = await h.svc.disconnectAll(h.server, { revoke: true, authorizations });
 
     assert.deepEqual(
       [...results].sort((a, b) => a.userKey.localeCompare(b.userKey)),
@@ -250,6 +251,18 @@ describe('McpOAuthService.disconnectAll', () => {
       `client/${encodeURIComponent(HARNESS_ISSUER)}/secret`,
       'token/other-server/alice/access',
     ]);
+  });
+
+  it('ends the authorizations it is handed after the cascade removed their rows', async () => {
+    const h = mcpOAuthHarness({ rows: [tokenRow('alice')], respond: ok });
+    const authorizations = await h.svc.authorizationsOf(HARNESS_SERVER_ID);
+    // The delete committed: the token row went with the server.
+    await (h.graph as unknown as { deleteMcpOAuthToken: (id: string, userKey: string) => Promise<void> })
+      .deleteMcpOAuthToken(HARNESS_SERVER_ID, 'alice');
+    const results = await h.svc.disconnectAll(h.server, { revoke: true, authorizations });
+    assert.deepEqual(results, [{ userKey: 'alice', revocation: 'revoked' }]);
+    assert.deepEqual(h.requests.map((r) => r.form.get('token')).sort(), ['AT-alice', 'RT-alice']);
+    assert.deepEqual(tokenKeys(h.vault), []);
   });
 });
 
@@ -355,11 +368,19 @@ describe('disconnect and delete routes', () => {
     assert.deepEqual(a.audits, []);
   });
 
-  it('DELETE /mcp-servers/:id revokes and clears every token before the row goes', async () => {
-    const h = mcpOAuthHarness({ rows: [tokenRow('operator'), tokenRow('bob')], respond: ok });
+  it('DELETE /mcp-servers/:id revokes and clears every token once the row is gone', async () => {
+    const revokedAfterDelete: boolean[] = [];
+    const h = mcpOAuthHarness({
+      rows: [tokenRow('operator'), tokenRow('bob')],
+      respond: () => {
+        revokedAfterDelete.push(a.deletedServers.length === 1);
+        return ok();
+      },
+    });
     const a = await api(h);
     const res = await fetch(a.base, { method: 'DELETE' });
     assert.equal(res.status, 204);
+    assert.deepEqual(revokedAfterDelete, [true, true, true, true]);
     assert.deepEqual(a.deletedServers, [HARNESS_SERVER_ID]);
     assert.equal(h.requests.length, 4);
     assert.deepEqual(tokenKeys(h.vault), []);
@@ -367,5 +388,16 @@ describe('disconnect and delete routes', () => {
       a.audits.map((e) => `${e.identity}:${e.cause}:${e.revocation}`).sort(),
       ['bob:server_delete:revoked', 'operator:server_delete:revoked'],
     );
+  });
+
+  it('DELETE /mcp-servers/:id of a server that is gone removes the token values it left in the vault', async () => {
+    const h = mcpOAuthHarness({});
+    h.vault.set(`token/${HARNESS_SERVER_ID}/alice/refresh`, 'RT-left');
+    Object.assign(h.graph, { listMcpServers: async () => [] });
+    const a = await api(h);
+    const res = await fetch(a.base, { method: 'DELETE' });
+    assert.equal(res.status, 204);
+    assert.deepEqual(a.deletedServers, []);
+    assert.deepEqual(tokenKeys(h.vault), []);
   });
 });

@@ -28,6 +28,9 @@ export type AuditAction =
   | 'profile_snapshot.create'
   | 'profile_snapshot.mark_deploy_ready'
   | 'profile_snapshot.rollback'
+  // A profile bundle replaced a profile's agent.md and knowledge files, or
+  // created a Builder draft from them. `after` holds hashes and file names.
+  | 'profile.bundle_import'
   // #759 — Conductor group-member (baton) changes: who may approve is a
   // security decision and belongs in the trail (any administrator can assign
   // themselves — the single-role system has no finer permission today).

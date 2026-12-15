@@ -32,13 +32,15 @@ copies or moves notes between tiers of one agent, never across agents, recorded 
 <a id="mem-11"></a>**MEM-11** — `GET /api/v1/admin/agents/:slug/context-memory` returns `switchedFromOffAt` while set;
 any explicit mode write clears it. `PUT …/context-memory` with `mode: 'off'` for an agent whose blueprint keeps memory is
 `409 context_memory_shared_required` unless the body carries `shared: true` (checked first); never `off` for an agent
-with enabled capability grants (`409 context_memory_required`); a blueprint that omits memory (the moderator) stays
-on `off`. A change is audited `agent.context_memory_change` with a `[security-audit]` line. Accepted by the owner: notes
+with enabled capability grants (`409 context_memory_required`, read in the step after it took the agent's row), and
+`PATCH`/`PUT …/plugins` take that row first and answer the same 409 when they would enable a further grant under a
+stored `off`; a blueprint that omits memory (the moderator) stays on `off`. A change is audited `agent.context_memory_change` with a `[security-audit]` line. Accepted by the owner: notes
 written under `off` are no longer read after a switch until an administrator returns the agent to `off` or promotes them;
 `members` gives a group tier only when the channel reports a complete roster; API clients setting `off` must send
 `shared: true`; only turns that carry a `TurnOrigin` are context-bound (web chat, web routines and the public API carry
 one; other origin-less turns stay context-free); four modes multiply the test matrix.
 *Source: ADR 0261; ADR 0116.*
+Tested by: `test/adminAgentsTransaction.test.ts` › PUT context-memory off: a grant enabled after the route could have read the grants refuses the switch · PATCH plugins: enabling a grant on an agent a concurrent request switched to off is refused · PUT plugins: a set that enables a further grant under off is refused, the old set stays · under off a grant that is enabled already can be written again, disabled and removed
 
 ## Turn lifecycle
 

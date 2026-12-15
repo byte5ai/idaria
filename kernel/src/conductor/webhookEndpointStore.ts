@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import type { SecretVault } from '../secrets/vault.js';
-import { TransactionAbortedError, type Transaction } from '../platform/transaction.js';
+import { CommitOutcomeUnknownError, TransactionAbortedError, type Transaction } from '../platform/transaction.js';
 
 /**
  * Issue #437 — inbound Conductor webhooks: `conductor_webhook_endpoints` (metadata)
@@ -195,6 +195,8 @@ export class ConductorWebhookEndpointStore {
   constructor(
     private readonly pool: Pool,
     private readonly vault: SecretVault,
+    /** `restoreRetryMs`: the pause between two attempts to put a rotation's keys back. */
+    private readonly opts: { restoreRetryMs?: number } = {},
   ) {}
 
   /**
@@ -205,7 +207,8 @@ export class ConductorWebhookEndpointStore {
    * written FIRST and the row after it, through `inStep`: the route runs the INSERT
    * together with its audit row in one step. When that step fails, the secret is
    * deleted again, so a failed create leaves neither a row nor a secret. (A secret
-   * without a row is inert in any case: verification reads the row first.)
+   * without a row is inert in any case: verification reads the row first.) A step
+   * whose commit outcome cannot be read keeps the secret: the row may exist.
    */
   async create(
     input: { eventId: string; description?: string | null; createdBy: string },
@@ -231,6 +234,13 @@ export class ConductorWebhookEndpointStore {
       });
       return { endpoint, secret };
     } catch (err) {
+      // The row may be there: its secret stays, or the endpoint could verify no
+      // delivery. Every other error is a confirmed rollback (the transaction runner
+      // settles a COMMIT that got no answer).
+      if (err instanceof CommitOutcomeUnknownError) {
+        console.error(`[conductor] webhook endpoint ${endpointId}: the create did not confirm its commit; its secret is kept`);
+        throw err;
+      }
       await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId)).catch((cleanupErr: unknown) => {
         console.error(
           `[conductor] webhook endpoint create failed and its secret could not be removed: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
@@ -350,7 +360,12 @@ export class ConductorWebhookEndpointStore {
         // Both keys go back to what they held, still under the lock, so the secrets
         // that verified before the refused rotation verify after it: a sender inside
         // an earlier rotation's grace keeps its window.
-        await this.restoreSecretKeys(endpointId, { current, parked });
+        let restored = false;
+        for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !restored; attempt++) {
+          if (attempt > 0) await this.pauseBeforeRestoreRetry();
+          restored = await this.restoreSecretKeys(endpointId, { current, parked });
+        }
+        if (!restored) throw new WebhookSecretRestoreFailedError(endpointId, err);
         throw err;
       }
       swapped = { txid, current, parked };
@@ -369,6 +384,7 @@ export class ConductorWebhookEndpointStore {
         return secret;
       }
       if (outcome === 'rolled_back') throw err.cause;
+      if (outcome === 'restore_failed') throw new WebhookSecretRestoreFailedError(endpointId, err.cause);
       throw new Error(
         'the rotation could not be confirmed and its outcome could not be read; the signing secret may have changed, rotate again',
         { cause: err },
@@ -386,54 +402,78 @@ export class ConductorWebhookEndpointStore {
    * and that rotation's keys stand. When the outcome cannot be read (the database
    * is unreachable) the keys are left as they are and the caller reports the
    * rotation as failed.
+   *
+   * A rollback is only reported as one once the keys are known to be back. The
+   * lock and the vault are tried a bounded number of times; when the keys still
+   * could not be put back the answer is `restore_failed`, because the current key
+   * may then hold a secret nobody was shown. The keys are never restored without
+   * the lock: a later rotation's secret could be overwritten.
    */
   private async settleUnconfirmedRotation(
     endpointId: string,
     secret: string,
     swapped: { txid: string | undefined; current: string | undefined; parked: string | undefined },
     rolledBack: boolean,
-  ): Promise<'committed' | 'rolled_back' | 'unknown'> {
+  ): Promise<'committed' | 'rolled_back' | 'restore_failed' | 'unknown'> {
     let outcome: 'committed' | 'rolled_back' | 'unknown' = rolledBack ? 'rolled_back' : 'unknown';
-    try {
-      await this.withSecretLifecycleLock(endpointId, async (client) => {
-        if (outcome === 'unknown' && swapped.txid !== undefined) {
-          const r = await client.query<{ status: string | null }>('SELECT txid_status($1::bigint) AS status', [swapped.txid]);
-          const status = r.rows[0]?.status;
-          if (status === 'committed') outcome = 'committed';
-          else if (status === 'aborted') outcome = 'rolled_back';
-        }
-        if (outcome !== 'rolled_back') return;
-        if ((await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId))) !== secret) return;
-        await this.restoreSecretKeys(endpointId, { current: swapped.current, parked: swapped.parked });
-      });
-    } catch (settleErr) {
-      console.error(
-        `[conductor] webhook secret rotation for endpoint ${endpointId} did not confirm its commit and could not be settled (outcome ${outcome}): ${settleErr instanceof Error ? settleErr.message : String(settleErr)}`,
-      );
+    let restored = false;
+    const settled = (): boolean => outcome === 'committed' || (outcome === 'rolled_back' && restored);
+    for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !settled(); attempt++) {
+      if (attempt > 0) await this.pauseBeforeRestoreRetry();
+      try {
+        await this.withSecretLifecycleLock(endpointId, async (client) => {
+          if (outcome === 'unknown' && swapped.txid !== undefined) {
+            const r = await client.query<{ status: string | null }>('SELECT txid_status($1::bigint) AS status', [swapped.txid]);
+            const status = r.rows[0]?.status;
+            if (status === 'committed') outcome = 'committed';
+            else if (status === 'aborted') outcome = 'rolled_back';
+          }
+          if (outcome !== 'rolled_back') return;
+          if ((await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId))) !== secret) {
+            restored = true;
+            return;
+          }
+          restored = await this.restoreSecretKeys(endpointId, { current: swapped.current, parked: swapped.parked });
+        });
+        // Asked and not answered: asking again changes nothing.
+        if (outcome === 'unknown') break;
+      } catch (settleErr) {
+        console.error(
+          `[conductor] webhook secret rotation for endpoint ${endpointId} did not confirm its commit and could not be settled (outcome ${outcome}, attempt ${attempt + 1}/${RESTORE_ATTEMPTS}): ${settleErr instanceof Error ? settleErr.message : String(settleErr)}`,
+        );
+      }
     }
+    if (outcome === 'rolled_back' && !restored) return 'restore_failed';
     return outcome;
   }
 
-  /** Put the current and the previous vault key back to `before`, best effort. */
+  private pauseBeforeRestoreRetry(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, this.opts.restoreRetryMs ?? RESTORE_RETRY_MS));
+  }
+
+  /** Put the current and the previous vault key back to `before`; `false` when one of them could not be. */
   private async restoreSecretKeys(
     endpointId: string,
     before: { current: string | undefined; parked: string | undefined },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const restore = async (key: string, value: string | undefined): Promise<void> => {
       if ((await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, key)) === value) return;
       if (value === undefined) await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, key);
       else await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, key, value);
     };
+    let restored = true;
     for (const [key, value] of [
       [inboundSecretKey(endpointId), before.current],
       [inboundPreviousSecretKey(endpointId), before.parked],
     ] as const) {
       await restore(key, value).catch((restoreErr: unknown) => {
+        restored = false;
         console.error(
           `[conductor] webhook secret rotation failed and a signing key could not be put back: ${restoreErr instanceof Error ? restoreErr.message : String(restoreErr)}`,
         );
       });
     }
+    return restored;
   }
 
   /**
@@ -692,6 +732,26 @@ export class ConductorWebhookEndpointStore {
       [endpointId, safe],
     );
     return r.rows.map(toDelivery);
+  }
+}
+
+/** How often, and how far apart, a rolled-back rotation tries to put its keys back. */
+const RESTORE_ATTEMPTS = 3;
+const RESTORE_RETRY_MS = 250;
+
+/**
+ * A rotation rolled back and its vault keys could not be put back as they were:
+ * nothing was audited and no secret was handed out, yet the endpoint may verify
+ * against a secret nobody was shown, so the sender may be locked out until the
+ * administrator rotates again.
+ */
+export class WebhookSecretRestoreFailedError extends Error {
+  constructor(endpointId: string, cause: unknown) {
+    super(
+      `the rotation of endpoint '${endpointId}' was rolled back, but its signing keys could not be put back; the sender's secret may no longer verify: rotate again`,
+      { cause },
+    );
+    this.name = 'WebhookSecretRestoreFailedError';
   }
 }
 

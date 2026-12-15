@@ -183,22 +183,36 @@ commit together, so a failed audit write answers 500 and nothing changed. Policy
 registry reload, room access and connection drops run after the commit. This covers server create, patch, delete,
 discover, headers, config, sign-in mode, verdict acknowledgement, agent and plugin MCP grants, skill tool bindings,
 MCP sources, imports from a source or the catalog, the `plugin_only` switch, helpers, working modes, positions, skill
-import and graph edges. A Vault change cannot join the transaction: it goes first and a failed step undoes it (the old
-secret is put back, a new one removed). That holds for the secrets a config or header save writes, for the secrets of
+import and graph edges. A Vault change cannot join the transaction: it goes first and a rolled-back step undoes it (the
+old secret is put back, a new one removed); after a commit whose outcome stays unknown (`CommitOutcomeUnknownError`) it
+is kept, because the stored row may name it. That holds for the secrets a config or header save writes, for the secrets of
 fields the save drops (the stored schema is the only record of a server's keys, so a delete refused after the commit
 could not be found again) and for the token of a new MCP source and the header secrets of a new manual server, which
 are stored under an id chosen before the insert (server, headers, schema and audit row are one step). A Vault that
 refuses answers 500 with nothing changed. Saves of one server's secrets run one at a time through that compensation
-and plan from the server row read under that lock; so do the writers of one issuer's OAuth client, the automatic
+and plan from the server row read under that lock; the step of a config or header save locks the server row first
+(`lockMcpServer`) and answers 404 with the Vault put back when the server is gone. Server deletion takes the same lock
+and reads the server behind its row lock, so it removes the secrets of the last committed schema. So do the writers of one issuer's OAuth client, the automatic
 registration on Connect included (`withClientLock`; per kernel process), so no compensation undoes a later write. A
 manual OAuth client secret is staged under a Vault reference of its own and published with the client row, so a
-concurrent refresh reads the committed pair; the replaced secret is deleted after the commit (a failed delete is logged). Accepted by the maintainers: the
-secrets of a deleted server go after the commit and a failed delete is logged; the token of a deleted source goes after
-the commit and a failed delete answers 500 although the source is gone (the retry repeats only the delete); the OAuth
-disconnect of a deleted server and the self-heal of a reconciled config schema stay outside the step.
+concurrent refresh reads the committed pair; the replaced secret is deleted after the commit (a failed delete is
+logged), and the staged one after a rollback only once the stored row is read and does not name it. A reader takes no
+writer lock: when the secret its row names is gone it reads the row again, four times at most, and then fails with
+`client_secret_unavailable` without calling the provider, so no token is marked `refresh_failed`. Server deletion reads
+the users' authorizations in its step, behind the row lock, and ends them (provider revocation, Vault) after the
+commit, so a failed delete disconnects nobody. Accepted by the maintainers: the secrets of a deleted server go after
+the commit and a failed delete is logged; the token of a deleted source goes after the commit and a failed delete
+answers 500 although the source is gone (the retry repeats only the delete); a failure while ending the authorizations
+of a deleted server is logged, its token values in the Vault are read by nothing and go with a repeated `DELETE`, and
+the grant may stay live at the provider; the self-heal of a reconciled config schema stays outside the step.
 Tests: `agentBuilderTransaction.test.ts`, `mcpCatalogRoutes.test.ts` ("ADR 0482 · a catalog write is one step"),
 `agentGraphStoreStep.pg.test.ts`, `mcpOAuth.test.ts` ("a manual client secret ahead of its row"),
-`agentBuilderTransaction.test.ts` ("a save that waited for another drops the secret", "POST /mcp-servers with headers").
+`agentBuilderTransaction.test.ts` ("a save that waited for another drops the secret", "POST /mcp-servers with headers",
+"a save of a server that is deleted before its step", "DELETE /mcp-servers/:id waits for a config save", "DELETE
+/mcp-servers/:id and the users' authorizations", "a commit whose outcome is unknown keeps"), `mcpOAuth.test.ts` ("retired
+by two saves in a row", "the compensation keeps a staged secret the stored client names"), `mcpOAuthTokenState.test.ts`
+("a client whose stored secret cannot be read"), `agentGraphStoreStep.pg.test.ts` ("a delete step reads the
+authorizations behind the server lock").
 
 <a id="mcp-64"></a>**MCP-64** — A registry reload that changes anything refreshes the MCP grant policy after it loaded
 its snapshot and before it builds (`AgentRuntimeRegistry.setBeforeRebuild`, wired in `kernel/src/index.ts`). The epoch
@@ -206,16 +220,19 @@ bump of MCP-63 commits before the route refreshes the policy, and the notify of 
 can reload in between; without the refresh that reload would hydrate from the new epoch and the old blocklist, and the
 route's own reload would find nothing left to rebuild. Reloads run one at a time from load to adoption, and callers
 arriving meanwhile share one queued reload, so an older snapshot never replaces a newer one. A refresh that fails or
-does not settle within 15 s is logged and the reload goes on; the agents it built are rebuilt by the first later reload
-whose refresh succeeds, and every reload retries the refresh until then.
+does not settle within 15 s is logged and the reload goes on; each agent it built, or failed to build, stays pending
+until a build after a successful refresh went through or the agent is no longer served, and every reload retries until
+then.
 Tests: `agentRuntimeRegistryHotReload.test.ts` ("a reload refreshes outside state after loading the snapshot and
 before it rebuilds", "a reload that waits before rebuilding does not replace the snapshot of a later reload", "an agent
-built after a failed refresh is rebuilt once a refresh succeeds").
+built after a failed refresh is rebuilt once a refresh succeeds", "a repair build that throws is repeated by the next
+reload", "an agent whose first build threw while the refresh failed is built once a refresh succeeds").
 
 <a id="mcp-65"></a>**MCP-65** — A step that deletes an MCP tool grant locks the grant's server row first
 (`AgentGraphStore.deleteToolGrant` with a transaction), the order `applyMcpToolAllowlist` and a status change take.
 The step then bumps the epoch on every grant of that server; two revokes on one server that each deleted their own
 grant first would deadlock there. Discover takes the same lock before its first verdict write
-(`AgentGraphStore.lockMcpServer`), the order server deletion takes. Tests: `agentGraphStoreStep.pg.test.ts` ("two
+(`AgentGraphStore.lockMcpServer`), the order server deletion takes; a config or header save and the deletion itself
+take that lock as the first statement of their step. Tests: `agentGraphStoreStep.pg.test.ts` ("two
 steps that each revoke a grant of one server and bump its epoch both commit", "two discoveries of one server that
 list its tools in opposite orders both commit"), `agentGrantsStore.test.ts`, `mcpGrantsHydration.test.ts`.

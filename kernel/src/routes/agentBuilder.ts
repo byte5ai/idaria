@@ -92,7 +92,7 @@ import {
 } from '../services/mcpSignInMode.js';
 import { DISCOVERY_UNAVAILABLE, McpAuthDiscoveryError } from '../services/mcpAuthDiscovery.js';
 import { McpOAuthError } from '../services/mcpOAuthClient.js';
-import type { McpRevocationOutcome } from '../services/mcpOAuthService.js';
+import type { McpRevocationOutcome, McpStoredAuthorization } from '../services/mcpOAuthService.js';
 import {
   checkAdminOutboundUrl,
   createMcpConnectGuard,
@@ -169,7 +169,7 @@ import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js
 import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 import { createKeyedMutex } from '../platform/keyedMutex.js';
-import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
 import { assertSignedIn, signedInSub } from '../auth/signedInUser.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
@@ -292,7 +292,8 @@ export interface AgentBuilderRouterOptions {
     /** One writer of an issuer's stored client at a time, automatic registration included. */
     withClientLock<T>(issuer: string, work: () => Promise<T>): Promise<T>;
     /** The client secret into the Vault under a reference of its own, ahead of the step; `restore`
-     *  removes it when the step fails, `retire` removes the replaced one after the commit. */
+     *  removes it after a rolled-back step unless the stored row names it, `retire` removes the
+     *  replaced one after the commit. */
     stageManualClientSecret(
       issuer: string,
       clientSecret: string | null,
@@ -320,11 +321,16 @@ export interface AgentBuilderRouterOptions {
       userKey: string,
       opts: { readonly revoke: boolean },
     ): Promise<McpRevocationOutcome>;
-    /** #1925 — the same for every user of a server, before it is deleted. */
+    /** A server's authorizations, read in the step that deletes it. */
+    authorizationsOf(serverId: string, tx?: Transaction): Promise<readonly McpStoredAuthorization[]>;
+    /** The same for every authorization a deleted server had, after
+     *  the delete committed. */
     disconnectAll(
       server: McpServerRow,
-      opts: { readonly revoke: boolean },
+      opts: { readonly revoke: boolean; readonly authorizations: readonly McpStoredAuthorization[] },
     ): Promise<readonly { userKey: string; revocation: McpRevocationOutcome }[]>;
+    /** Remove the token values the Vault still holds under a server's id. */
+    purgeTokens(serverId: string): Promise<void>;
   };
   readonly mcpOAuthUserKey?: string;
   /** ADR 0449 — the router that gets `GET /mcp-oauth/callback`, which serves a
@@ -794,15 +800,42 @@ export function createAgentBuilderRouter(
     const restore = await writeVaultSecrets(row.id, plan.secretWrites, removedSecretKeys);
     try {
       await step(async (tx) => {
+        await lockServerOfSave(graph, row.id, tx);
         await graph.setMcpServerHeaders(row.id, plan.headers, tx);
         await graph.setMcpServerConfigSchema(row.id, schema as never, tx);
         await inStep?.(plan.headers, tx, row);
       });
     } catch (err) {
-      await restore();
+      await undoVaultOfFailedSave(row.id, err, restore);
+      if (err instanceof McpServerGoneError) return { code: SERVER_GONE, message: err.message };
       throw err;
     }
     return undefined;
+  }
+
+  /**
+   * First statement of a save's step: the server row, locked until the
+   * commit. The secrets lock holds for one kernel process; a deletion from
+   * another one can commit after the save read the server, and the setters
+   * would then update no row while the audit row still committed. A server
+   * that is gone rolls the step back.
+   */
+  async function lockServerOfSave(graph: AgentGraphStore, serverId: string, tx: Transaction | undefined): Promise<void> {
+    if (tx && !(await graph.lockMcpServer(serverId, tx))) throw new McpServerGoneError();
+  }
+
+  /**
+   * The Vault after a save whose step threw. A rolled-back step gets every
+   * touched key back. A commit whose outcome is unknown does not: the stored
+   * schema may name the new secrets, and putting the old ones back would
+   * leave it pointing at values the administrator replaced.
+   */
+  async function undoVaultOfFailedSave(serverId: string, err: unknown, restore: () => Promise<void>): Promise<void> {
+    if (err instanceof CommitOutcomeUnknownError) {
+      console.warn(`[mcp] the save of server ${serverId} may have committed; its Vault changes are kept: ${msg(err)}`);
+      return;
+    }
+    await restore();
   }
 
   /**
@@ -2261,46 +2294,62 @@ export function createAgentBuilderRouter(
     if (!l) return;
     try {
       const id = str(req.params.id);
-      // #1925 — the cascade only removes the token rows. Before they go, end
-      // every user's grant at the provider and clear the vault, or deleting
-      // the server leaves live credentials behind on both sides.
-      const server = (await l.graph.listMcpServers()).find((s) => s.id === id);
-      // #1947 — read the issuer while the server still exists.
-      const issuer =
-        server && options.mcpOAuth && (await oauthEndpointRefusal(server)) === null
-          ? await options.mcpOAuth.issuerFor(server).catch(() => null)
-          : null;
-      if (server && options.mcpOAuth) {
-        const revoke = (await oauthEndpointRefusal(server)) === null;
-        for (const { userKey, revocation } of await options.mcpOAuth.disconnectAll(server, {
-          revoke,
-        })) {
-          await recordOAuthDisconnect(req, server, {
-            identity: userKey,
-            cause: 'server_delete',
-            revocation,
+      const oauth = options.mcpOAuth;
+      // ADR 0482 — the delete and its audit row in one step. The step waits
+      // for a config or header save of this server (the secrets lock) and
+      // reads the server behind the lock on its row, so the secrets removed
+      // below are those of the schema the last save committed. The users'
+      // authorizations are read there too: the cascade removes their rows,
+      // and they are ended only after the commit, so a delete that fails
+      // leaves every user of the retained server connected.
+      const deleted = await withServerSecretsLock(id, () =>
+        step(async (tx) => {
+          if (tx && !(await l.graph.lockMcpServer(id, tx))) return undefined;
+          const server = (await l.graph.listMcpServers(tx)).find((s) => s.id === id);
+          if (!server) return undefined;
+          const authorizations = oauth ? await oauth.authorizationsOf(id, tx) : [];
+          await l.graph.deleteMcpServer(id, tx);
+          await auditMcpServerInStep(req, id, 'mcp_server.delete', mcpServerAuditView(server), null, tx);
+          return { server, authorizations };
+        }),
+      );
+      await invalidateMcpServer(id);
+      if (!deleted) {
+        // Nothing to delete. Token values an earlier delete of this server
+        // could not remove are read by nothing; this repeat removes them.
+        if (oauth && isUuid(id)) {
+          await oauth.purgeTokens(id).catch((err: unknown) => {
+            console.warn(`[mcp] could not remove the token values of deleted server ${id}: ${msg(err)}`);
           });
         }
+        await reload(l);
+        res.status(204).end();
+        return;
       }
-      // ADR 0482 — the delete and its audit row in one step. The provider
-      // revocation above is external and stays before it; the Vault and the
-      // connection pool follow the commit.
-      await step(async (tx) => {
-        await l.graph.deleteMcpServer(id, tx);
-        if (server) {
-          await auditMcpServerInStep(req, id, 'mcp_server.delete', mcpServerAuditView(server), null, tx);
+      const { server, authorizations } = deleted;
+      if (oauth) {
+        // The cascade only removed the token rows: end every user's
+        // grant at the provider and clear the vault. The server is gone, so
+        // a failure here cannot fail the delete; what it leaves in the vault
+        // is unreachable and goes with a repeated delete.
+        const reachable = (await oauthEndpointRefusal(server)) === null;
+        try {
+          for (const { userKey, revocation } of await oauth.disconnectAll(server, { revoke: reachable, authorizations })) {
+            await recordOAuthDisconnect(req, server, { identity: userKey, cause: 'server_delete', revocation });
+          }
+        } catch (err) {
+          console.warn(`[mcp] could not end every authorization of deleted server ${id}: ${msg(err)}`);
         }
-      });
-      await invalidateMcpServer(id);
-      if (issuer && options.mcpOAuth) {
-        await forgetIssuerClientIfUnused(l, issuer);
+        // After the revocation, which still needs the client.
+        const issuer = reachable ? await oauth.issuerFor(server).catch(() => null) : null;
+        if (issuer) await forgetIssuerClientIfUnused(l, issuer);
       }
       await reload(l);
       // #1912 — the server's config secrets (secret fields, secret headers)
       // would otherwise outlive it in the Vault. Best effort, AFTER the
       // connection is gone: a Vault hiccup must not leave a deleted server's
       // tools registered or turn a done delete into a 500.
-      if (server && options.mcpConfig) {
+      if (options.mcpConfig) {
         const secretKeys = new Set(
           [
             ...server.configSchema,
@@ -2657,6 +2706,7 @@ export function createAgentBuilderRouter(
         const restore = await writeVaultSecrets(id, secretWrites, droppedSecretKeys);
         try {
           await step(async (tx) => {
+            await lockServerOfSave(l.graph, id, tx);
             if (schemaToWrite) await l.graph.setMcpServerConfigSchema(id, schemaToWrite as never, tx);
             if (configToWrite) await l.graph.setMcpServerConfig(id, configToWrite, tx);
             if (configWritten || schemaWritten || after.secretsWritten > 0) {
@@ -2667,7 +2717,8 @@ export function createAgentBuilderRouter(
             await l.graph.bumpMcpGrantEpoch(id, tx);
           });
         } catch (err) {
-          await restore();
+          await undoVaultOfFailedSave(id, err, restore);
+          if (err instanceof McpServerGoneError) return { missing: true as const };
           throw err;
         }
         return { row };
@@ -3117,8 +3168,8 @@ export function createAgentBuilderRouter(
         // ADR 0482 — the client row and its audit row in one step. The secret
         // goes to the Vault ahead of it under a reference of its own, so the
         // committed row and its secret stay a pair while the step is open; a
-        // failed step removes the staged secret, a committed one the secret
-        // the row named before.
+        // rolled-back step removes the staged secret, a committed one the
+        // secret the row named before.
         const staged = await oauth.stageManualClientSecret(issuer, clientSecret);
         try {
           await step(async (tx) => {
@@ -3136,9 +3187,15 @@ export function createAgentBuilderRouter(
             }, tx);
           });
         } catch (err) {
-          await staged.restore().catch((restoreErr: unknown) => {
-            console.warn(`[mcp] could not remove the staged client secret after a failed save: ${msg(restoreErr)}`);
-          });
+          // Only a rollback makes the staged secret garbage. After a commit
+          // whose outcome is unknown the stored row may name it.
+          if (err instanceof CommitOutcomeUnknownError) {
+            console.warn(`[mcp] the save of an OAuth client may have committed; its staged secret is kept: ${msg(err)}`);
+          } else {
+            await staged.restore().catch((restoreErr: unknown) => {
+              console.warn(`[mcp] the staged client secret is kept after a failed save, it could not be removed: ${msg(restoreErr)}`);
+            });
+          }
           throw err;
         }
         await staged.retire().catch((retireErr: unknown) => {
@@ -4592,8 +4649,10 @@ async function deleteEdge(
       const sep = rest.indexOf(':');
       const channelType = sep >= 0 ? rest.slice(0, sep) : rest;
       const channelKey = sep >= 0 ? rest.slice(sep + 1) : '';
-      // The removed row is the source of the audit row and the room cleanup.
-      const removed = await l.config.removeChannelBinding(channelType, channelKey, tx);
+      // Only while the key still names this agent: a line left on an open
+      // canvas after the room moved to another agent removes nothing, and
+      // then there is nothing to audit and no access to end.
+      const removed = await l.config.removeChannelBinding(channelType, channelKey, tx, { ofAgent: agent.id });
       if (removed) {
         await audit?.({
           action: 'channel.binding_change',
@@ -5076,6 +5135,14 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** True for a canonical UUID string — guards `:id` routes against non-UUID input. */
+/** The server of a config or header save was deleted before the save's step. */
+class McpServerGoneError extends Error {
+  constructor() {
+    super('the MCP server no longer exists');
+    this.name = 'McpServerGoneError';
+  }
+}
+
 function isUuid(v: string): boolean {
   return UUID_RE.test(v);
 }

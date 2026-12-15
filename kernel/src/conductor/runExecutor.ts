@@ -54,6 +54,17 @@ export class WorkflowNotFoundError extends Error {}
 export class WorkflowDisabledError extends Error {}
 export class WorkflowNotPublishedError extends Error {}
 export class AwaitNotPendingError extends Error {}
+/**
+ * The await is open but its run is not parked on the step yet: the driver opens the
+ * await first and parks the run after it. Nothing is recorded; the same answer is
+ * accepted once the run is parked.
+ */
+export class AwaitRunNotParkedError extends Error {
+  constructor(awaitId: string) {
+    super(`await '${awaitId}' is not ready for an answer yet: its run is still being parked; answer again`);
+    this.name = 'AwaitRunNotParkedError';
+  }
+}
 /** #1706 — no await row carries this id at all (a stale or made-up awaitId), as
  *  opposed to one that exists but has already been answered/expired/cancelled.
  *  Separate so the administrator route can answer 404 instead of the 409 that reads
@@ -722,12 +733,16 @@ export class ConductorRunExecutor {
    * read under the lock, so a driver that finalizes at the same moment and this
    * recovery write one cancellation step between them (the driver's lease check
    * refuses a run that is no longer waiting).
+   *
+   * The lock is taken without waiting: the tick that calls this also sends the
+   * notices and reminders of every other run, and a run whose row another step
+   * holds stays flagged and `waiting`, so the next tick lists it again.
    */
   async recoverPendingCancels(): Promise<void> {
     for (const runId of await this.runStore.listWaitingWithCancelRequested()) {
       try {
         const run = await this.inStep(async (tx) => {
-          if (tx) await this.runStore.lockForStep(runId, tx);
+          if (tx && !(await this.runStore.tryLockForStep(runId, tx))) return null;
           const current = await this.runStore.get(runId, tx);
           if (!current || current.status !== 'waiting' || current.cancelRequestedAt == null) return null;
           return this.recordCancelledWaitingRun(runId, undefined, tx);
@@ -824,6 +839,23 @@ export class ConductorRunExecutor {
       if (tx && !(await this.awaitStore.lockWaiting(awaitId, tx))) {
         throw new AwaitNotPendingError(`await '${awaitId}' is not pending`);
       }
+      // Read under the lock. The driver opens the await before it parks the run, and
+      // the park writes the context the step counts with: an answer that got in
+      // between would take the lease the park is fenced on and checkpoint the context
+      // from before it. The await stays open and the responder answers again.
+      const parked = await this.runStore.get(aw.runId, tx);
+      if (!parked || parked.status === 'completed' || parked.status === 'failed' || parked.status === 'cancelled') {
+        throw new AwaitNotPendingError(`await '${awaitId}' is not pending`);
+      }
+      if (parked.status !== 'waiting' || parked.currentStepId !== aw.stepId) {
+        throw new AwaitRunNotParkedError(awaitId);
+      }
+      // A cancel recorded while the driver was parking outranks the answer: the run
+      // ends with the cancellation step, as the recovery on the await worker's tick
+      // would end it.
+      if (parked.cancelRequestedAt != null) {
+        return { cancelled: await this.recordCancelledWaitingRun(aw.runId, undefined, tx) } as const;
+      }
       for (const id of answering) await this.awaitStore.recordResponse(awaitId, id, response, tx);
 
       // Quorum: 'any' resumes on the first response (feeding that response on). 'all' records each
@@ -880,8 +912,8 @@ export class ConductorRunExecutor {
 
       const lease = randomUUID();
       await this.runStore.acquireLease(aw.runId, lease, tx); // take over the parked run's lease
-      const decision = nextStep(graph, aw.stepId, stepResult, run.context);
-      const context = this.accumulate(run.context, aw.stepId, stepResult);
+      const decision = nextStep(graph, aw.stepId, stepResult, parked.context);
+      const context = this.accumulate(parked.context, aw.stepId, stepResult);
       const seq = (await this.runStore.stepsForRun(aw.runId, {}, tx)).length;
       const next = await this.applyDecision(
         aw.runId, seq, aw.stepId, { kind: 'human', quorum: aw.quorum, resolvedUserId: responder }, decision, context, lease, aw.createdAt,
@@ -889,6 +921,10 @@ export class ConductorRunExecutor {
       );
       return { pending: false, next, context, lease } as const;
     });
+    if (outcome.cancelled) {
+      this.finalizeIfEnded(outcome.cancelled);
+      throw new AwaitNotPendingError(`await '${awaitId}' is not pending: its run was cancelled`);
+    }
     if (outcome.pending) return (await this.runStore.get(aw.runId)) ?? (await this.requireRun(aw.runId));
     if (outcome.next) return this.driveFrom(aw.runId, graph, outcome.next, outcome.context, outcome.lease);
     return this.finalizeIfEnded((await this.runStore.get(aw.runId)) ?? run);
@@ -936,6 +972,11 @@ export class ConductorRunExecutor {
       // context from before the park.
       const run = await this.runStore.get(aw.runId, tx);
       if (!run || run.status !== 'waiting' || run.currentStepId !== aw.stepId) return null;
+      // A cancel recorded while the driver was parking outranks the deadline: the
+      // await closes as cancelled, not as timed out, and no fallback is driven.
+      if (run.cancelRequestedAt != null) {
+        return { cancelled: await this.recordCancelledWaitingRun(aw.runId, undefined, tx) } as const;
+      }
       const won = await this.awaitStore.close(awaitId, 'timed_out', tx);
       if (!won) return null;
       const l = randomUUID();
@@ -950,6 +991,10 @@ export class ConductorRunExecutor {
       return { lease: l, context: run.context };
     });
     if (expired === null) return;
+    if (expired.cancelled) {
+      this.finalizeIfEnded(expired.cancelled);
+      return;
+    }
     if (!fallback) {
       const ended = await this.runStore.get(aw.runId);
       if (ended) this.finalizeIfEnded(ended);

@@ -164,6 +164,42 @@ describe('AgentGraphStore in a step (pg)', { skip: !pgAvailable }, () => {
     assert.deepEqual((stored?.discoveredTools ?? []).map((t) => (t as { name: string }).name), ['read', 'write']);
   });
 
+  it('a delete step reads the authorizations behind the server lock, and one stored meanwhile is refused', async () => {
+    const graph = new AgentGraphStore(pool);
+    const server = await graph.createMcpServer({
+      name: 'deleted-with-tokens', transport: 'http', endpoint: 'https://tok.example/mcp', status: 'enabled',
+    });
+    const token = (userKey: string) => ({
+      serverId: server.id,
+      userKey,
+      accessTokenRef: `token/${server.id}/${userKey}/access`,
+      refreshTokenRef: null,
+      expiresAt: null,
+      scopes: null,
+    });
+    await graph.upsertMcpOAuthToken(token('alice'));
+
+    let late: Promise<PromiseSettledResult<void>> | undefined;
+    const read = await withTransaction(pool, async (tx) => {
+      assert.equal(await graph.lockMcpServer(server.id, tx), true);
+      const rows = [];
+      for (const userKey of await graph.listMcpOAuthTokenUserKeys(server.id, tx)) {
+        rows.push(await graph.getMcpOAuthToken(server.id, userKey, tx));
+      }
+      // A Connect that finishes now waits for the server row.
+      late = graph.upsertMcpOAuthToken(token('late')).then(
+        () => ({ status: 'fulfilled' as const, value: undefined }),
+        (reason: unknown) => ({ status: 'rejected' as const, reason }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await graph.deleteMcpServer(server.id, tx);
+      return rows;
+    });
+    assert.deepEqual(read.map((row) => row?.userKey), ['alice']);
+    assert.equal((await late)?.status, 'rejected', 'no authorization the step did not read was stored');
+    assert.deepEqual(await graph.listMcpOAuthTokenUserKeys(server.id), []);
+  });
+
   it('a server takes the id it is handed with its headers and schema, and one of its own without', async () => {
     const graph = new AgentGraphStore(pool);
     const id = '5b9d2e63-4c2f-4d69-8e66-1a2b3c4d5e6f';

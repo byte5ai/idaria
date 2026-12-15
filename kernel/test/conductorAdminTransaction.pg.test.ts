@@ -11,7 +11,7 @@ import { ConductorGroupStore } from '../src/conductor/groupStore.js';
 import { ConductorRunStore } from '../src/conductor/runStore.js';
 import { ConductorAwaitStore } from '../src/conductor/awaitStore.js';
 import { ConductorWorkflowStore } from '../src/conductor/workflowStore.js';
-import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
+import { AwaitNotPendingError, AwaitRunNotParkedError, ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 import { ConductorWebhookEndpointStore } from '../src/conductor/webhookEndpointStore.js';
 import { ConductorWebhookSubscriptionStore } from '../src/conductor/webhookSubscriptionStore.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
@@ -513,6 +513,89 @@ describe('Conductor admin steps commit together (pg, ADR 0482)', { skip: !pgAvai
       assert.equal(after?.status, 'failed');
       assert.deepEqual(after?.context, parked);
       assert.deepEqual(ended, ['failed']);
+    });
+
+    const flag = (runId: string): Promise<unknown> =>
+      pool.query(`UPDATE conductor_runs SET cancel_requested_by = 'op-1', cancel_requested_at = now() WHERE id = $1`, [runId]);
+    const actorKinds = async (runId: string): Promise<Array<string | undefined>> =>
+      (await new ConductorRunStore(pool).stepsForRun(runId)).map((s) => (s.actor as { kind?: string } | null)?.kind);
+
+    it('the recovery passes over a flagged run whose row another step holds and completes it on a later pass', async () => {
+      const { runId, workflowStore } = await waitingRun();
+      const awaitId = await openAwait(runId);
+      await flag(runId);
+      const ended: string[] = [];
+      const exec = executor(new ConductorRunStore(pool), workflowStore, ended);
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM conductor_runs WHERE id = $1 FOR UPDATE', [runId]);
+        const outcome = await Promise.race([exec.recoverPendingCancels().then(() => 'returned'), pause(3_000).then(() => 'waited')]);
+        assert.equal(outcome, 'returned', 'the recovery does not wait for the run row');
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+      assert.equal((await new ConductorRunStore(pool).get(runId))?.status, 'waiting');
+      assert.equal(await awaitStatus(awaitId), 'waiting');
+      await exec.recoverPendingCancels();
+      assert.equal((await new ConductorRunStore(pool).get(runId))?.status, 'cancelled');
+      assert.ok(ended.includes('cancelled'));
+    });
+
+    it('a deadline on a flagged parked run closes the await as cancelled, not as timed out', async () => {
+      const { runId, workflowStore } = await waitingRun();
+      const awaitId = await openAwait(runId);
+      await flag(runId);
+      const ended: string[] = [];
+      await executor(new ConductorRunStore(pool), workflowStore, ended).expireAwait(awaitId);
+      assert.equal((await new ConductorRunStore(pool).get(runId))?.status, 'cancelled');
+      assert.equal(await awaitStatus(awaitId), 'cancelled');
+      assert.deepEqual(await actorKinds(runId), ['admin_cancel']);
+      assert.deepEqual(ended, ['cancelled']);
+    });
+
+    it('an answer to a flagged parked run ends the run as cancelled and records no response', async () => {
+      const { runId, workflowStore } = await waitingRun();
+      const awaitId = await openAwait(runId);
+      await flag(runId);
+      const ended: string[] = [];
+      await assert.rejects(
+        executor(new ConductorRunStore(pool), workflowStore, ended).resolveAwait(awaitId, 'alice', { approved: true }),
+        AwaitNotPendingError,
+      );
+      assert.equal((await new ConductorRunStore(pool).get(runId))?.status, 'cancelled');
+      assert.equal(await awaitStatus(awaitId), 'cancelled');
+      assert.deepEqual(await new ConductorAwaitStore(pool).listResponses(awaitId), []);
+      assert.deepEqual(await actorKinds(runId), ['admin_cancel']);
+      assert.deepEqual(ended, ['cancelled']);
+    });
+
+    it('an answer that reaches the run before the driver parked it is refused, then checkpoints the parked context', async () => {
+      const workflowStore = new ConductorWorkflowStore(pool);
+      const slug = `${MARK}-${randomUUID().slice(0, 8)}`;
+      const graph = { entryStepId: 's1', steps: [{ id: 's1', kind: 'action', actionId: 'noop' }], transitions: [] };
+      const { version } = await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
+      const claimedBy = randomUUID();
+      const plain = new ConductorRunStore(pool);
+      const run = await plain.create({
+        discretionLabels: { labels: [] }, workflowVersionId: version.id, entryStepId: 's1', context: {},
+        triggerKind: 'manual', claimedBy,
+      });
+      const awaitId = await openAwait(run.id);
+      const ended: string[] = [];
+      const exec = executor(plain, workflowStore, ended);
+
+      await assert.rejects(exec.resolveAwait(awaitId, 'alice', { approved: true }), AwaitRunNotParkedError);
+      assert.equal(await awaitStatus(awaitId), 'waiting');
+      assert.deepEqual(await new ConductorAwaitStore(pool).listResponses(awaitId), []);
+      // The driver's lease is untouched, so its park is not refused.
+      await plain.park(run.id, 's1', { stepAttempts: { s1: 1 } }, claimedBy);
+
+      const answered = await exec.resolveAwait(awaitId, 'alice', { approved: true });
+      assert.equal(answered.status, 'completed');
+      assert.deepEqual(answered.context, { stepAttempts: { s1: 1 }, steps: { s1: { approved: true } } });
+      assert.deepEqual(ended, ['completed']);
     });
 
     it('a committed cancel records the step and fires run-ended once', async () => {

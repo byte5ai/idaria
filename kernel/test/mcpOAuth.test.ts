@@ -1939,6 +1939,65 @@ describe('McpOAuthService — a manual client secret ahead of its row', () => {
     assert.equal(secrets.size, 1);
   });
 
+  it('a read that finds its secret retired by two saves in a row uses the stored client', async () => {
+    const { svc, secrets, table, save, connect } = await savedClientHarness();
+    await save('cid-1', 'one');
+    const first = { ...table.get(AS.issuer)! };
+    await save('cid-2', 'two');
+    const second = { ...table.get(AS.issuer)! };
+    await save('cid-3', 'three');
+    // Each read of the client returns a row whose secret the next save has retired by then.
+    const reads = [first, second];
+    const current = table.get(AS.issuer)!;
+    (svc as unknown as { deps: { graph: { getMcpOAuthClient: () => Promise<unknown> } } }).deps.graph.getMcpOAuthClient =
+      async () => reads.shift() ?? current;
+    assert.deepEqual(await connect(), { clientId: 'cid-3', clientSecret: 'three' });
+    assert.equal(secrets.size, 1);
+  });
+
+  it('a client whose secret stays unreadable is not used without it', async () => {
+    const { svc, secrets, save, connect } = await savedClientHarness();
+    await save('cid-1', 'one');
+    secrets.clear();
+    await assert.rejects(connect(), (err: Error & { code?: string; refused?: boolean }) => {
+      assert.equal(err.code, 'client_secret_unavailable');
+      assert.equal(err.refused, false);
+      return true;
+    });
+    // A saved client repairs it.
+    await save('cid-1', 'again');
+    assert.deepEqual(await svc.beginAuthorization(SERVER_ROW, 'u').then(() => 'connected'), 'connected');
+  });
+
+  it('the compensation keeps a staged secret the stored client names', async () => {
+    const { svc, secrets, save, connect } = await savedClientHarness();
+    await save('cid-1', 'one');
+    // The step committed, and its caller was told it failed.
+    const staged = await svc.stageManualClientSecret(AS.issuer, 'two');
+    await svc.setManualClient(AS.issuer, 'cid-2', staged.secretRef);
+    await staged.restore();
+    assert.equal(secrets.get(staged.secretRef!), 'two');
+    assert.deepEqual(await connect(), { clientId: 'cid-2', clientSecret: 'two' });
+  });
+
+  it('the compensation keeps the staged secret when the stored client cannot be read', async () => {
+    const { svc, secrets, table, save } = await savedClientHarness();
+    await save('cid-1', 'one');
+    const staged = await svc.stageManualClientSecret(AS.issuer, 'two');
+    const graph = (svc as unknown as { deps: { graph: { getMcpOAuthClient: (issuer: string) => Promise<unknown> } } }).deps.graph;
+    const read = graph.getMcpOAuthClient;
+    graph.getMcpOAuthClient = async () => {
+      throw new Error('database down');
+    };
+    await assert.rejects(staged.restore(), /database down/);
+    assert.equal(secrets.get(staged.secretRef!), 'two');
+    // The row is readable again and does not name the staged secret: it goes.
+    graph.getMcpOAuthClient = read;
+    await staged.restore();
+    assert.deepEqual([...secrets.values()], ['one']);
+    assert.equal(table.get(AS.issuer)?.['clientId'], 'cid-1');
+  });
+
   it('the compensation of a failed save leaves the secret of a registration on Connect alone', async () => {
     const { McpOAuthService } = await import('../src/services/mcpOAuthService.js');
     const secrets = new Map<string, string>();

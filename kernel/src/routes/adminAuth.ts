@@ -7,15 +7,16 @@ import {
   describePasswordPolicy,
   type PasswordPolicy,
 } from '../auth/passwordPolicy.js';
-import type {
-  ProviderCatalog,
-  ProviderRegistry,
+import {
+  resolveActiveProviderIds,
+  type ProviderCatalog,
+  type ProviderRegistry,
 } from '../auth/providerRegistry.js';
 import type { PlatformSettingsStore } from '../auth/platformSettings.js';
 import { SETTING_AUTH_ACTIVE_PROVIDERS } from '../auth/platformSettings.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 import { createKeyedMutex } from '../platform/keyedMutex.js';
-import type { RunInTransaction } from '../platform/transaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction } from '../platform/transaction.js';
 
 interface AdminAuthDeps {
   registry: ProviderRegistry;
@@ -59,7 +60,8 @@ interface ProviderRow {
  * the next /api/v1/auth/providers call reflects the new state without
  * a process restart. The stored set and the audit row commit first, in one
  * transaction; the registry changes only after that commit, so a failed
- * write leaves the provider as it was everywhere.
+ * write leaves the provider as it was everywhere. A commit whose outcome
+ * cannot be read re-reads the stored set and brings the registry to it.
  *
  * Self-lock-out: an admin can never disable the provider their own
  * session was minted by (`sessionOf(req).provider`) — without that gate
@@ -87,8 +89,90 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
     res.json({ password_policy: describePasswordPolicy(passwordPolicy) });
   });
 
+  // The registry mirrors the stored set. After a commit nobody could confirm
+  // and a stored set nobody could read, the mirror may be wrong either way.
+  let registryUnverified = false;
+
+  const mirror = (active: readonly string[]): void => {
+    deps.registry.replaceActive(
+      active.map((id) => deps.catalog.get(id)).filter((p): p is NonNullable<typeof p> => p !== undefined),
+    );
+    registryUnverified = false;
+  };
+
+  /** Bring the registry back to the stored set; an unreadable set leaves it marked. */
+  const reconcile = async (): Promise<void> => {
+    try {
+      mirror(resolveActiveProviderIds(deps.catalog, await deps.settings.get(SETTING_AUTH_ACTIVE_PROVIDERS)));
+    } catch (err) {
+      registryUnverified = true;
+      console.error(
+        `[admin-auth] the stored provider set could not be read: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  };
+
+  /**
+   * One toggle. The step decides and writes from the stored set it reads and
+   * locks itself, never from the registry: a registry that missed a commit
+   * cannot put a disabled provider back or drop an enabled one. The registry
+   * follows the set the step returns. Answers the request itself (and returns
+   * `undefined`) when the outcome of the step is not known.
+   */
+  const toggle = (
+    req: Request,
+    res: Response,
+    id: string,
+    enable: boolean,
+  ): Promise<'changed' | 'unchanged' | 'last_active' | undefined> =>
+    exclusively(async () => {
+      const unverified = registryUnverified;
+      try {
+        const decided = await deps.transaction(async (tx) => {
+          const current = resolveActiveProviderIds(
+            deps.catalog,
+            await deps.settings.getForUpdate(SETTING_AUTH_ACTIVE_PROVIDERS, tx),
+          );
+          if (current.includes(id) === enable) return { outcome: 'unchanged' as const, active: current };
+          // Disabling the only active provider would leave no way to log in.
+          if (!enable && current.length === 1) return { outcome: 'last_active' as const, active: current };
+          const active = enable ? [...current, id] : current.filter((other) => other !== id);
+          await deps.settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, active, tx);
+          await deps.audit.record(
+            {
+              actor: auditActorFromRequest(req),
+              action: enable ? 'auth.provider_enable' : 'auth.provider_disable',
+              target: `provider:${id}`,
+              after: { id, active: enable },
+            },
+            tx,
+          );
+          return { outcome: 'changed' as const, active };
+        });
+        mirror(decided.active);
+        return decided.outcome;
+      } catch (err) {
+        if (err instanceof CommitOutcomeUnknownError) {
+          await reconcile();
+          res.status(503).json({
+            code: 'admin_auth.outcome_unknown',
+            message: 'the change may or may not have been stored; reload the providers before trying again',
+          });
+          return undefined;
+        }
+        if (!unverified) throw err;
+        // A confirmed rollback, but the registry is still unverified.
+        res.status(503).json({
+          code: 'admin_auth.provider_set_unverified',
+          message: 'the stored provider set could not be read; try again',
+        });
+        return undefined;
+      }
+    });
+
   // ── GET /admin/auth/providers ─────────────────────────────────────────────
   router.get('/providers', async (_req: Request, res: Response) => {
+    if (registryUnverified) await exclusively(reconcile);
     const rows: ProviderRow[] = deps.catalog.list().map((p) => ({
       id: p.id,
       display_name: p.displayName,
@@ -115,24 +199,9 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       });
       return;
     }
-    const outcome = await exclusively(async () => {
-      if (deps.registry.has(id)) return 'already_active' as const;
-      await deps.transaction(async (tx) => {
-        await deps.settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, [...activeIds(deps), id], tx);
-        await deps.audit.record(
-          {
-            actor: auditActorFromRequest(req),
-            action: 'auth.provider_enable',
-            target: `provider:${id}`,
-            after: { id, active: true },
-          },
-          tx,
-        );
-      });
-      deps.registry.register(provider);
-      return 'enabled' as const;
-    });
-    res.json(outcome === 'already_active' ? { ok: true, already_active: true } : { ok: true });
+    const outcome = await toggle(req, res, provider.id, true);
+    if (outcome === undefined) return;
+    res.json(outcome === 'unchanged' ? { ok: true, already_active: true } : { ok: true });
   });
 
   // ── POST /admin/auth/providers/:id/disable ───────────────────────────────
@@ -156,29 +225,8 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       });
       return;
     }
-    const outcome = await exclusively(async () => {
-      if (!deps.registry.has(id)) return 'already_inactive' as const;
-      // Disabling the only active provider would leave no way to log in.
-      if (deps.registry.size() === 1) return 'last_active' as const;
-      await deps.transaction(async (tx) => {
-        await deps.settings.set(
-          SETTING_AUTH_ACTIVE_PROVIDERS,
-          activeIds(deps).filter((active) => active !== id),
-          tx,
-        );
-        await deps.audit.record(
-          {
-            actor: auditActorFromRequest(req),
-            action: 'auth.provider_disable',
-            target: `provider:${id}`,
-            after: { id, active: false },
-          },
-          tx,
-        );
-      });
-      deps.registry.unregister(id);
-      return 'disabled' as const;
-    });
+    const outcome = await toggle(req, res, id, false);
+    if (outcome === undefined) return;
     if (outcome === 'last_active') {
       res.status(409).json({
         code: 'admin_auth.last_active_provider',
@@ -187,14 +235,10 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       });
       return;
     }
-    res.json(outcome === 'already_inactive' ? { ok: true, already_inactive: true } : { ok: true });
+    res.json(outcome === 'unchanged' ? { ok: true, already_inactive: true } : { ok: true });
   });
 
   return router;
-}
-
-function activeIds(deps: AdminAuthDeps): string[] {
-  return deps.registry.list().map((p) => p.id);
 }
 
 function readParam(req: Request, key: string): string | undefined {

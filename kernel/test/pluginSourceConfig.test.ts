@@ -22,6 +22,7 @@ import { pluginSourceSeedFromEnv } from '../src/config.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signIn } from './_helpers/requestIdentity.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
+import { CommitOutcomeUnknownError, type Transaction } from '../src/platform/transaction.js';
 
 function freshStore(): {
   store: VaultBackedPluginSourceConfigStore;
@@ -57,7 +58,8 @@ describe('VaultBackedPluginSourceConfigStore', () => {
     // list() resolves the token for the client
     assert.equal((await store.list())[0]!.token, 'sek');
     // the token lives in the vault under the synthetic owner
-    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'sek');
+    const [key] = await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER);
+    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, key!), 'sek');
     // the persisted settings blob contains NO token
     const raw = await settings.get<unknown>(SETTING_PLUGIN_SOURCE_LIST);
     assert.ok(!JSON.stringify(raw).includes('sek'), 'token must not be in settings');
@@ -212,7 +214,10 @@ describe('VaultBackedPluginSourceConfigStore · overlapping changes', () => {
     await assert.rejects(refused, /audit db down/);
 
     // A restarted process reads the stored list and the stored vault.
-    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'first', 'the old token is not overwritten');
+    const stored = await Promise.all(
+      (await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER)).map((key) => vault.get(PLUGIN_SOURCE_VAULT_OWNER, key)),
+    );
+    assert.ok(stored.includes('first'), 'the old token is not overwritten');
     assert.deepEqual(await store.list(), [{ name: 'priv', url: 'https://priv.test', token: 'first' }]);
   });
 
@@ -236,6 +241,76 @@ describe('VaultBackedPluginSourceConfigStore · overlapping changes', () => {
     assert.equal((await store.list())[0]!.token, 'second');
   });
 
+  it('a creation that committed unanswered keeps its token', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const settings = new InMemoryPluginSourceSettings();
+    const vault = new InMemorySecretVault();
+    const store = new VaultBackedPluginSourceConfigStore({
+      settings,
+      vault,
+      transaction: async (work) => {
+        await inMemoryTransaction()(work);
+        throw new Error('connection lost on COMMIT');
+      },
+    });
+    await assert.rejects(store.add({ name: 'priv', url: 'https://priv.test', token: 'first' }), /connection lost/);
+    assert.deepEqual(await store.list(), [{ name: 'priv', url: 'https://priv.test', token: 'first' }]);
+  });
+
+  it('a creation with an unknown commit outcome keeps its token', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { vault } = steppedStore();
+    const settings = new InMemoryPluginSourceSettings();
+    const store = new VaultBackedPluginSourceConfigStore({
+      settings,
+      vault,
+      // The step's rows are not visible when the store looks: the commit may
+      // still go through afterwards.
+      transaction: async (work) => {
+        await work({ db: { query: async () => ({ rows: [] }) }, afterCommit: () => undefined } as unknown as Transaction);
+        const written = await settings.get<unknown>(SETTING_PLUGIN_SOURCE_LIST);
+        await settings.set(SETTING_PLUGIN_SOURCE_LIST, []);
+        queueMicrotask(() => void settings.set(SETTING_PLUGIN_SOURCE_LIST, written));
+        throw new CommitOutcomeUnknownError(new Error('connection lost on COMMIT'));
+      },
+    });
+    await assert.rejects(store.add({ name: 'priv', url: 'https://priv.test', token: 'first' }), CommitOutcomeUnknownError);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(await store.list(), [{ name: 'priv', url: 'https://priv.test', token: 'first' }]);
+  });
+
+  it('a rolled-back creation drops its token, unless the list is unreadable', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { store, vault } = steppedStore();
+    await assert.rejects(
+      store.add({ name: 'priv', url: 'https://priv.test', token: 'first' }, async () => {
+        throw new Error('audit db down');
+      }),
+      /audit db down/,
+    );
+    assert.deepEqual(await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER), []);
+    assert.deepEqual(await store.list(), []);
+
+    const settings = new InMemoryPluginSourceSettings();
+    let readable = true;
+    const unreadable = new VaultBackedPluginSourceConfigStore({
+      settings: {
+        get: <T,>(key: string): Promise<T | null> =>
+          readable ? settings.get<T>(key) : Promise.reject(new Error('settings unreadable')),
+        set: (key, value) => settings.set(key, value),
+      },
+      vault,
+      transaction: async (work) => {
+        await inMemoryTransaction()(work);
+        readable = false;
+        throw new Error('connection lost on COMMIT');
+      },
+    });
+    await assert.rejects(unreadable.add({ name: 'priv', url: 'https://priv.test', token: 'first' }), /connection lost/);
+    readable = true;
+    assert.deepEqual(await unreadable.list(), [{ name: 'priv', url: 'https://priv.test', token: 'first' }]);
+  });
+
   it('the clean-up of a removal does not delete the token of a source added again under its name', async () => {
     const { store, vault, hold } = steppedStore();
     await store.add({ name: 'priv', url: 'https://priv.test', token: 'first' });
@@ -246,7 +321,7 @@ describe('VaultBackedPluginSourceConfigStore · overlapping changes', () => {
     removing.pass();
     await removed;
     await addedAgain;
-    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'second');
+    assert.equal((await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER)).length, 1);
     assert.equal((await store.list())[0]!.token, 'second');
   });
 
@@ -280,8 +355,9 @@ describe('VaultBackedPluginSourceConfigStore · overlapping changes', () => {
 
     vault.failNext = true;
     await assert.rejects(store.update('priv', { token: 'refused' }), /vault file not writable/);
-    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'first');
-    assert.deepEqual(await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER), ['priv']);
+    const keys = await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER);
+    assert.equal(keys.length, 1);
+    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, keys[0]!), 'first');
     // A later change of the same source rebuilds the client from this list.
     await store.update('priv', { url: 'https://priv2.test' });
     assert.deepEqual(await store.list(), [{ name: 'priv', url: 'https://priv2.test', token: 'first' }]);

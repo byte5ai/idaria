@@ -256,3 +256,54 @@ export function readStoredTlsTrust(
   }
   return out;
 }
+
+/** The part of the installed registry the trust in effect is read from. */
+interface TlsTrustRegistry {
+  get(id: string): { readonly installed_at?: string; readonly http_tls_trust?: unknown } | undefined;
+}
+
+interface HeldTlsTrust {
+  readonly installedAt: string | undefined;
+  readonly entries: readonly StoredTlsTrustEntry[];
+}
+
+/** Per registry: plugin id → the trust that stays in effect while a consent change is open. */
+const heldTlsTrust = new WeakMap<TlsTrustRegistry, Map<string, HeldTlsTrust>>();
+
+/**
+ * Keep the plugin's TLS trust as the registry holds it right now in effect
+ * until the returned function is called. The grants route writes new trust
+ * into the registry before the transaction that records it, and that
+ * transaction may still roll back: an activation in between must not build
+ * its HTTP client with trust that has no committed consent. The hold takes no
+ * trust from the caller, so it can only keep what the registry already held.
+ */
+export function holdTlsTrust(registry: TlsTrustRegistry, id: string): () => void {
+  const entry = registry.get(id);
+  const held: HeldTlsTrust = { installedAt: entry?.installed_at, entries: readStoredTlsTrust(entry) };
+  let byPlugin = heldTlsTrust.get(registry);
+  if (!byPlugin) {
+    byPlugin = new Map();
+    heldTlsTrust.set(registry, byPlugin);
+  }
+  byPlugin.set(id, held);
+  return () => {
+    if (byPlugin.get(id) === held) byPlugin.delete(id);
+  };
+}
+
+/**
+ * The TLS trust an activation applies: the stored entries, or the held ones
+ * while a consent change of this installation is open ({@link holdTlsTrust}).
+ * An entry installed again meanwhile is another installation and reads its own.
+ */
+export function tlsTrustInEffect(
+  registry: TlsTrustRegistry,
+  id: string,
+  onDropped?: (index: number) => void,
+): readonly StoredTlsTrustEntry[] {
+  const entry = registry.get(id);
+  const held = heldTlsTrust.get(registry)?.get(id);
+  if (held && entry && held.installedAt === entry.installed_at) return held.entries;
+  return readStoredTlsTrust(entry, onDropped);
+}

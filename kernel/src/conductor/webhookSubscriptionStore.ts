@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import type { JsonObject } from '@idaria/conductor-core';
 
 import type { SecretVault } from '../secrets/vault.js';
-import type { Transaction } from '../platform/transaction.js';
+import { CommitOutcomeUnknownError, type Transaction } from '../platform/transaction.js';
 import { CONDUCTOR_VAULT_AGENT_ID } from './webhookEndpointStore.js';
 import type { ConductorRunEndedStatus } from './webhookEvents.js';
 
@@ -117,6 +117,7 @@ export class ConductorWebhookSubscriptionStore {
    * row inserted through `inStep`, which the route runs together with its audit row.
    * When that step fails the secret is deleted again: a failed create leaves neither
    * a row nor a secret. (The dispatcher only ever reads secrets of existing rows.)
+   * A step whose commit outcome cannot be read keeps the secret: the row may exist.
    */
   async create(
     input: {
@@ -149,6 +150,13 @@ export class ConductorWebhookSubscriptionStore {
       });
       return { subscription, secret };
     } catch (err) {
+      // The row may be there: its secret stays, or the dispatcher would find an
+      // enabled subscription it cannot sign for. Every other error is a confirmed
+      // rollback (the transaction runner settles a COMMIT that got no answer).
+      if (err instanceof CommitOutcomeUnknownError) {
+        console.error(`[conductor] webhook subscription ${id}: the create did not confirm its commit; its secret is kept`);
+        throw err;
+      }
       await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, outboundSecretKey(id)).catch((cleanupErr: unknown) => {
         console.error(
           `[conductor] webhook subscription create failed and its secret could not be removed: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,

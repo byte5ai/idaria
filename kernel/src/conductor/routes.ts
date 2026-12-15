@@ -35,6 +35,7 @@ import type { ConductorEventRouter } from './eventRouter.js';
 import {
   AwaitNotFoundError,
   AwaitNotPendingError,
+  AwaitRunNotParkedError,
   AwaitResponderNotHolderError,
   AwaitResponseInvalidError,
   RunAlreadyEndedError,
@@ -807,6 +808,10 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         res.status(404).json({ code: 'conductor.not_found', message: err.message });
       } else if (err instanceof AwaitNotPendingError) {
         res.status(409).json({ code: 'conductor.await_not_pending', message: err.message });
+      } else if (err instanceof AwaitRunNotParkedError) {
+        // The await is listed before its run is parked; nothing was recorded and the
+        // same answer goes through a moment later.
+        res.status(409).json({ code: 'conductor.await_not_ready', message: err.message });
       } else if (err instanceof AwaitResponderNotHolderError) {
         // A non-holder tried to answer. The authz gate already refused; surface it as 403,
         // not a generic 500.

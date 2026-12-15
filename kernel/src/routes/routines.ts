@@ -8,7 +8,7 @@ import {
   recordAdminAuditInStep,
   type AdminAuditLog,
 } from '../auth/adminAuditLog.js';
-import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
 import { runStep } from '../platform/optionalTransaction.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { nextCronRun, UTC_ZONE } from '../scheduler/zonedCron.js';
@@ -606,30 +606,44 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
       // #1025 — cross-tenant by design on this router (see PATCH).
       // ADR 0482 — the delete and its audit row commit together; the
       // scheduler, the run in flight and the history purge follow the commit.
-      const ok = await runStep(deps.transaction, async (tx) => {
-        const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
-        if (!(await deps.runner.deleteRoutine(id, ADMIN_SCOPE, tx))) return false;
-        await auditRoutineChange(deps, req, {
-          action: 'routine.delete',
-          target: `routine:${id}`,
-          before: previous === 'unknown' ? previous : previous && {
-            ...routineAuditStatus(previous),
-            name: previous.name,
-            cron: previous.cron,
-            channel: previous.channel,
-          },
-        }, tx);
-        return true;
-      });
+      let ok: boolean;
+      try {
+        ok = await runStep(deps.transaction, async (tx) => {
+          const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
+          if (!(await deps.runner.deleteRoutine(id, ADMIN_SCOPE, tx))) return false;
+          await auditRoutineChange(deps, req, {
+            action: 'routine.delete',
+            target: `routine:${id}`,
+            before: previous === 'unknown' ? previous : previous && {
+              ...routineAuditStatus(previous),
+              name: previous.name,
+              cron: previous.cron,
+              channel: previous.channel,
+            },
+          }, tx);
+          return true;
+        });
+      } catch (err) {
+        // The commit may have happened without its effects having run. The
+        // row decides: gone means deleted, so the runner disarms and purges
+        // here; still there means nothing was deleted and nothing is purged.
+        if (!(err instanceof CommitOutcomeUnknownError) || !(await deps.runner.settleDeletedRoutine(id))) throw err;
+        res.status(204).end();
+        return;
+      }
       if (!ok) {
+        // A delete that committed without its purge (lost answer, process
+        // ended in between) is repeated by the admin and arrives here: the
+        // history of a routine without a row is removed before the 404.
+        await deps.runner.settleDeletedRoutine(id);
         res.status(404).json({
           code: 'routines.not_found',
           message: `routine '${id}' not found`,
         });
         return;
       }
-      // A retried DELETE answers 404 and purges nothing, so 204 waits for
-      // the purge attempt; its failure is logged and the delete stands.
+      // 204 waits for the purge attempt; its failure is logged and the
+      // delete stands.
       await deps.runner.historyRemoved(id);
       res.status(204).end();
     } catch (err) {

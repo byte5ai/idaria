@@ -63,11 +63,15 @@ on routine deletion (`routine:<id>`, without an owner), nowhere else. For a chat
 person's idaria user id, so only their turns go; without it the graph is left alone. A scope with upper case is purged
 only by its injective key and keeps its transcript directory. A graph without the purge, or a failing purge, is logged
 and does not undo the deletion. The admin routine delete purges after its commit and answers 204 only once the purge
-has settled. Accepted: irreversible, without a preview (the audit row records the deletion, not a
+has settled. A delete that committed without its purge (commit outcome unknown, process ended in between) is finished
+by the row: an admin `DELETE` of a routine id without a row disarms it and purges its history before the 404, and an
+unknown commit outcome answers 204 with the purge when the row is gone, 500 without a purge while it exists. Accepted:
+until such a repeat the history stays, and a channel user's repeat does not purge; irreversible, without a preview (the audit row records the deletion, not a
 count); promoted knowledge stays; older turns without the owner's id stay; the match cannot use an index.
 *Source: ADR 0323.*
 Tested by: `test/routinesAuditStep.test.ts` › delete: answers 204 only once the history purge has settled
-Tested by: `test/routineRunner.test.ts` › purges the history after the commit and lets the caller wait for it · a failing purge is logged and leaves the committed delete in place
+Tested by: `test/routineRunner.test.ts` › purges the history after the commit and lets the caller wait for it · a failing purge is logged and leaves the committed delete in place · settles a delete whose effects never ran: purges once the row is gone, never while it exists
+Tested by: `test/routinesAuditStep.test.ts` › delete: a commit whose outcome is unknown answers 204 and purges when the row is gone · delete: a commit whose outcome is unknown answers 500 and purges nothing while the row exists · delete: a repeated delete of a routine without a row purges its history and answers 404
 
 ## Chat ids
 

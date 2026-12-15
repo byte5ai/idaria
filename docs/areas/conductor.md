@@ -27,7 +27,8 @@ agent step is not started either (every agent step of the graph is checked).
 conductor.webhooks_unavailable` branch; slug-shaped template ids are not guarded. Endpoint and subscription `status`,
 `DELETE` and `deliveries` read the row first and answer `404 conductor.not_found` for an unknown id. An unknown await is
 `404 conductor.not_found`, a closed one `409 conductor.await_not_pending`; the approve/reject card path maps both to
-`already_resolved`. Accepted: two conventions coexist (Conductor 400 for a malformed id, admin users and routines 404);
+`already_resolved`. An await whose run is not parked on its step yet is `409 conductor.await_not_ready`: nothing is
+recorded and the same answer is accepted once the run is parked. Accepted: two conventions coexist (Conductor 400 for a malformed id, admin users and routines 404);
 a client relying on `204` for an unknown endpoint gets `404`.
 *Source: ADR 0038.*
 
@@ -40,21 +41,25 @@ answered await (responses, close, lease, step record) and an expired await (clos
 each. Each locks the run row first, then the await, then writes the step row: the one that gets the run finishes, the
 other finds the await closed or the run ended and writes nothing, and two answers to a `quorum: 'all'` await see each
 other. One exception: a cancel after an expiry whose fallback left the run `running` sets the cancel flag, which the
-driver honours at the next step boundary. An expiry reads the run under that lock and leaves the await open until the
-run is parked on its step. When the driver's cancel step after a park fails, the await worker's next tick completes the
-flagged `waiting` run with the same step. Run-ended and the driving of the following steps run only after the commit. A group's membership is judged and
+driver honours at the next step boundary. An answer and an expiry read the run under that lock: until the run is parked
+on the await's step neither writes (the await stays open), both use the parked context, and a parked run that carries a
+cancel flag is ended by either with the cancel step instead (the answer is refused as not pending). When the driver's
+cancel step after a park fails, the await worker's next tick completes the flagged `waiting` run with the same step; it
+takes the run lock without waiting and leaves a held run to the next tick. Run-ended and the driving of the following steps run only after the commit. A group's membership is judged and
 stamped with the wall clock read after the group lock (`clock_timestamp()`, not the transaction's `now()`), so a
 removal committed while the step waited for the lock counts. Group-change listeners fire after the commit. Vault keys are
-outside the transaction: a new secret is written before the step and deleted again when it fails; a deleted object's
+outside the transaction: a new secret is written before the step and deleted again when it fails, but kept when the
+step's commit outcome cannot be read (the row may exist; the route answers `500`); a deleted object's
 keys are removed after the commit (a failure there is logged and the delete stands); an endpoint rotation writes its
 audit row inside its lock transaction before the current key is swapped, and a refused rotation puts both vault keys
 back under that lock, so a failed write leaves the sender's secret and an earlier rotation's grace secret working. A
 `COMMIT` that does not confirm after the swap is settled under the lock again: rolled back (a `ROLLBACK` tag, or
 `txid_status` says aborted) puts both keys back unless a later rotation replaced them, committed returns the new secret.
-Accepted: when the outcome cannot be read (database unreachable) the keys stay swapped, the route answers `500` and the
-administrator rotates again. A subscription rotation changes only the vault: its audit row follows it and a failure is only logged.
+Putting keys back is tried three times, only under the lock; when it still fails the route answers `500
+conductor.webhook_rotate_restore_failed` instead of a plain failed rotation. Accepted: then, and when the outcome cannot
+be read (database unreachable), the current key may hold a secret nobody was shown until the administrator rotates again. A subscription rotation changes only the vault: its audit row follows it and a failure is only logged.
 Accepted: a discussion start (`POST /conductors/discussions`) creates and starts its run in one call and is not one step.
-Tested by: `test/conductorWebhookEndpointStore.test.ts` › a COMMIT answered with ROLLBACK puts both signing keys back · a COMMIT that throws on a transaction that did commit hands out the new secret · `test/conductorAdminTransaction.pg.test.ts` › a rotation whose COMMIT is lost is settled by what the transaction did · an expiry that reaches the run before the driver parked it waits, then checkpoints the parked context · `test/conductorCancelAndStrictApproval.test.ts` › finalizes the run once: awaits closed, one cancellation step, run-ended
+Tested by: `test/conductorWebhookEndpointStore.test.ts` › a COMMIT answered with ROLLBACK puts both signing keys back · a rolled-back rotation whose lock cannot be taken again is reported as not restored, not as a rollback · a rolled-back rotation whose keys the vault refuses to take back is reported as not restored · keeps the endpoint secret: the row may be there · keeps the subscription secret: the row may be there · a COMMIT that throws on a transaction that did commit hands out the new secret · `test/conductorAdminTransaction.pg.test.ts` › a rotation whose COMMIT is lost is settled by what the transaction did · an expiry that reaches the run before the driver parked it waits, then checkpoints the parked context · the recovery passes over a flagged run whose row another step holds and completes it on a later pass · an answer that reaches the run before the driver parked it is refused, then checkpoints the parked context · a deadline on a flagged parked run closes the await as cancelled, not as timed out · an answer to a flagged parked run ends the run as cancelled and records no response · `test/conductorCancelAndStrictApproval.test.ts` › finalizes the run once: awaits closed, one cancellation step, run-ended
 *Source: ADR 0482.*
 
 ## Webhooks

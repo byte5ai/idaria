@@ -6,7 +6,7 @@ import express from 'express';
 
 import { createRoutinesRouter } from '../src/routes/routines.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
-import type { Transaction } from '../src/platform/transaction.js';
+import { CommitOutcomeUnknownError, type RunInTransaction, type Transaction } from '../src/platform/transaction.js';
 import type { RoutineRunner } from '../src/plugins/routines/routineRunner.js';
 import { RoutineNotFoundError } from '../src/plugins/routines/routineRunner.js';
 import type { RoutineRunsStore } from '../src/plugins/routines/routineRunsStore.js';
@@ -56,7 +56,12 @@ interface Harness {
   close(): Promise<void>;
 }
 
-async function harness(failAudit: boolean, slowPurge = false): Promise<Harness> {
+async function harness(
+  failAudit: boolean,
+  slowPurge = false,
+  /** Wraps the step, to lose the answer of a commit that did or did not happen. */
+  wrapStep: (run: RunInTransaction) => RunInTransaction = (run) => run,
+): Promise<Harness> {
   let rows = new Map<string, Routine>([[ID, routine()]]);
   const schedulerEffects: string[] = [];
   const audits: AuditEntryInput[] = [];
@@ -102,6 +107,11 @@ async function harness(failAudit: boolean, slowPurge = false): Promise<Harness> 
     historyRemoved: async () => {
       await purge;
     },
+    settleDeletedRoutine: async (id: string) => {
+      if (rows.has(id)) return false;
+      schedulerEffects.push(`unregister ${id}`, `purged ${id}`);
+      return true;
+    },
   } as unknown as RoutineRunner;
   const app = express();
   app.use(express.json());
@@ -121,12 +131,12 @@ async function harness(failAudit: boolean, slowPurge = false): Promise<Harness> 
           audits.push(entry);
         },
       },
-      transaction: inMemoryTransaction(() => {
+      transaction: wrapStep(inMemoryTransaction(() => {
         const was = new Map(rows);
         return () => {
           rows = was;
         };
-      }),
+      })),
       log: () => {},
     }),
   );
@@ -212,6 +222,40 @@ describe('ADR 0482 — a routine change commits with its audit row', () => {
     assert.equal(h.rows.has(ID), false, 'the delete itself is committed');
     h.finishPurge();
     assert.equal((await pending).status, 204);
+    assert.deepEqual(h.schedulerEffects, [`unregister ${ID}`, `purged ${ID}`]);
+  });
+
+  it('delete: a commit whose outcome is unknown answers 204 and purges when the row is gone', async () => {
+    h = await harness(false, false, () => async (work) => {
+      // The row is deleted and the step's effects never run.
+      await work({ db: undefined as never, afterCommit: () => undefined });
+      throw new CommitOutcomeUnknownError(new Error('x'));
+    });
+    const res = await fetch(`${h.base}/${ID}`, { method: 'DELETE' });
+    assert.equal(res.status, 204);
+    assert.deepEqual(h.schedulerEffects, [`unregister ${ID}`, `purged ${ID}`]);
+  });
+
+  it('delete: a commit whose outcome is unknown answers 500 and purges nothing while the row exists', async () => {
+    h = await harness(false, false, (run) => async (work) => {
+      await assert.rejects(run(async (tx) => {
+        await work(tx);
+        throw new Error('rolled back');
+      }));
+      throw new CommitOutcomeUnknownError(new Error('x'));
+    });
+    const res = await fetch(`${h.base}/${ID}`, { method: 'DELETE' });
+    assert.equal(res.status, 500);
+    assert.equal(h.rows.has(ID), true);
+    assert.deepEqual(h.schedulerEffects, []);
+  });
+
+  it('delete: a repeated delete of a routine without a row purges its history and answers 404', async () => {
+    h = await harness(false);
+    h.rows.delete(ID);
+    const res = await fetch(`${h.base}/${ID}`, { method: 'DELETE' });
+    assert.equal(res.status, 404);
+    assert.deepEqual(h.audits, []);
     assert.deepEqual(h.schedulerEffects, [`unregister ${ID}`, `purged ${ID}`]);
   });
 });
