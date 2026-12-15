@@ -84,7 +84,7 @@ and is always releasable. Everything else is a topic branch (`feat/…`,
 `main` is guarded on the server by the branch ruleset, not by local git
 hooks: no direct pushes, no force pushes, no merge without an approved
 pull request and green required checks. The only exception is an emergency
-bypass by the owner, recorded in a changelog fragment.
+bypass by the owner, noted in the pull request.
 
 ## Verification before pushing
 
@@ -170,25 +170,16 @@ Three rules keep that from turning into a surprise at the end:
   ([DEP-6](docs/areas/deployment.md#dep-6)). idaria ships no desktop installers (ADR 0481).
 - Each GitHub Release gets a categorized changelog (Added/Changed/Fixed,
   generated from commit subjects by `.github/scripts/generate-changelog.mjs`)
-  as part of the same step that creates the tag. This is the canonical,
-  always-current changelog per version.
-- **Changelog entries are fragments** (ADR 0380). Every pull request adds
-  its entry as a file of its own, `docs/changelog.d/<YYYY-MM-DD>-<slug>.md`:
-  a `###` heading and a paragraph on what changed and why (guide:
-  `docs/changelog.d/README.md`). Do **not** write under `## [Unreleased]` in
-  `docs/CHANGELOG.md` — two pull requests doing that always conflict, two new
-  files never do. The `changelog fragment` CI job fails a direct edit and
-  warns when code changes without a fragment; set the label `no-changelog`
-  when there is nothing to record.
-- `docs/CHANGELOG.md` is a periodically-refreshed *mirror* of the release
-  data, not auto-committed on every release (`main`'s ruleset
-  requires a PR, and this org doesn't allow GitHub Actions to open pull
-  requests — a bot-PR-per-release isn't actually less manual work than not
-  having one). Refresh it in a pull request labelled `changelog-fold` with
-  `node .github/scripts/generate-changelog.mjs fold` (after
-  `git fetch --tags`): it backfills a section for every missing tag and moves
-  each fragment into the section of the release that shipped it. **Do not
-  hand-edit past version sections** — they're regenerated the same way.
+  as part of the same step that creates the tag. This is the changelog
+  ([CIP-11](docs/areas/ci-process.md#cip-11)): a pull request's title is its
+  line. The bodies of its commits say why: the squash commit collects them
+  (`squash_merge_commit_message: COMMIT_MESSAGES`), not the PR description.
+- There are no changelog files to write. What an operator has to do or know
+  when updating (a new or renamed ENV variable, a schema change, a removed
+  config key, a plugin-API shift, a secret rotation) goes into
+  `docs/upgrading.md` as a `## Next release — …` section in the same pull
+  request. The root `CHANGELOG.md` only points to the GitHub Releases; do not
+  add entries to it.
 - Because the generator only recognizes `feat`/`fix`/`perf`/`refactor`/`revert`
   (chore/docs/test/ci/style/build are treated as internal and omitted),
   accurate Conventional Commit types are what keeps the changelog honest —

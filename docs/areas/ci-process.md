@@ -1,4 +1,4 @@
-# CI and process — rules (test layers, ratchets, evals, the dependency audit, worktrees, the CI pipeline, the idaria Admin pin, changelog fragments, landing pull requests, SDK checks)
+# CI and process — rules (test layers, ratchets, evals, the dependency audit, worktrees, the CI pipeline, the idaria Admin pin, the changelog, landing pull requests, SDK checks)
 
 <!-- Paths are relative to the repository root; `ci` is `.github/workflows/ci.yml`. Repository settings were read
 over the GitHub REST API. -->
@@ -151,8 +151,8 @@ not hidden by a shard count; the same holds for a Postgres suite that relied on 
 ## The idaria Admin pin
 
 <a id="cip-9"></a>**CIP-9** — A pull request is pin-only when it is a `pull_request` event from this repository with a
-non-empty file list that changes `admin-ui.json` and nothing else except changelog fragments (`docs/changelog.d/*`,
-not `README.md`); editing `docs/CHANGELOG.md`, the rule or the workflow makes it a full run. Doubt is the full run: any
+non-empty file list that changes `admin-ui.json` and nothing else; any second file, the rule or the workflow included,
+makes it a full run. Doubt is the full run: any
 other event, a fork, an empty file list, a second file; pushes to `main` are never shortened. The rule is
 `.github/scripts/ci-scope.mjs`, tested in the `scope` job on every run. For a pin-only pull request `middleware` (with
 its three jobs) and `schema` are skipped as jobs, and `audit` runs with its steps skipped (its leg is a
@@ -162,7 +162,7 @@ condition on every job that needs `scope`. Literals both sides share are pinned 
 (`kernel/test/mcpInputReplyContract.test.ts` for the MCP input reply prefix and envelope); a bump that moves one changes those files and is no
 longer pin-only. Accepted by the owner: the pin build reports through the `audit` legs, not under its own name in branch
 protection, and every full run's `audit` starts after the pin job.
-*Source: ADR 0369; ADR 0380.*
+*Source: ADR 0369.*
 
 <a id="cip-10"></a>**CIP-10** — One checkout path: `.github/actions/checkout-admin-ui` reads `admin-ui.json`, refuses a
 `repository` that is not `owner/name` or a `ref` that is not a full 40-character sha, and checks the commit out into
@@ -182,22 +182,20 @@ request never builds the pin, so a fork's pin is first built by release CI; the 
 the admin repository's CI; a pull request's repeated pushes read `main`'s cache instead of sharing their own.
 *Source: ADR 0364; ADR 0369; ADR 0374.*
 
-## Changelog fragments
+## The changelog
 
-<a id="cip-11"></a>**CIP-11** — Each pull request records its entry as `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` (date of
-writing plus a lower-case slug): one `###` heading and at least one paragraph, no `#` or `##` headings;
-`docs/changelog.d/README.md` is the writer's guide. Nobody writes `docs/CHANGELOG.md` directly: a person runs
-`node .github/scripts/generate-changelog.mjs fold` in a pull request labelled `changelog-fold`, which backfills missing
-tags, puts each fragment verbatim at the top of the section of the first tag that contains the commit that added it (no
-tag: `[Unreleased]`, newest first) and deletes it; nothing runs it automatically, and the release workflow never commits
-the changelog. GitHub Releases are the changelog's source of truth. The CI job `changelog fragment` (pull requests only)
-fails a malformed fragment and an edit of `docs/CHANGELOG.md` by a pull request that neither deletes a fragment nor
-carries `changelog-fold`, and warns when code (anything outside `docs/` that is not Markdown) changes without a fragment;
-the label `no-changelog` silences the warning. It is not a required check, so a missing fragment never blocks a merge.
-The 721 old `[Unreleased]` sections of 2026-07-06 to 2026-12-03 are only in git history (the journal file was
-removed on 2026-12-14). Accepted by the owner: recent history spans two places (fragments and the changelog; AGENTS.md
-names the reading order); labels are read when a run starts, so a label set after the push needs a re-run.
-*Source: ADR 0380; ADR 0158.*
+<a id="cip-11"></a>**CIP-11** — GitHub Releases are the changelog: the release workflow writes each release's notes from
+the Conventional Commit subjects since the last tag (`node .github/scripts/generate-changelog.mjs notes`), so a pull
+request's title is its changelog line and the bodies of its commits say why: the squash commit collects them
+(`squash_merge_commit_message: COMMIT_MESSAGES`), not the pull request description. What an operator must do
+or know when updating (a new or renamed ENV variable, a schema change an instance notices, a removed config key, a
+plugin-API shift, a secret rotation) goes into `docs/upgrading.md` as a `## Next release — …` section in the same pull
+request. There are no changelog fragments and no CI check for them. The root `CHANGELOG.md` only points to the
+releases; the hand-written changelog and its fragments, kept until 2026-12-15, are in git history at commit
+`d69d53eb0`. Accepted by the owner: `chore`,
+`docs`, `test` and `ci` changes appear in no release notes, only in git history; an operator note missing from
+`docs/upgrading.md` is caught only in review.
+*Source: ADR 0158.*
 
 ## Landing pull requests
 
@@ -215,7 +213,7 @@ After each batch it checks the `push` runs on `main`; when `main` turns red, lan
 requests land only after review. The `merge_group` trigger, the `scope` answer for merge groups (always full) and the
 pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exists. The way back to strict is the ruleset flag `strict_required_status_checks_policy`. Accepted by the owner: two pull requests that are each green can break `main` together; the guards are procedure of the coordinating session, not
 enforced by GitHub. The ruleset's bypass actor (the owner) stays for emergencies ([CIP-14](#cip-14)); a bypass merge is noted
-in a changelog fragment.
+in its pull request.
 *Source: ADR 0437; ADR 0158; ADR 0381.*
 
 <a id="cip-14"></a>**CIP-14** — `main` is the only long-lived branch. Every change starts on a topic branch from `main`
@@ -230,7 +228,7 @@ thread must be resolved. The ruleset "Main" holds this as its `pull_request` rul
 off in the repository settings, and a merged branch is deleted. The ruleset refuses deletion, direct pushes, force pushes
 and merges without the approval and the required checks, for admins too. Its one bypass actor, the owner, has
 `pull_request` mode: he can merge a pull request past the rules but cannot push to `main` directly; a bypass merge is
-noted in a changelog fragment. Accepted: anyone with admin rights can change the ruleset; a larger feature still
+noted in its pull request. Accepted: anyone with admin rights can change the ruleset; a larger feature still
 ends in one large pull request, and a direct push is refused by the server, not locally.
 *Source: ADR 0454.*
 

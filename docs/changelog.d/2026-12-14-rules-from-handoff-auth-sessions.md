@@ -1,3 +1,0 @@
-### Auth spec takes the session, renewal, sign-out and sign-in limiter rules from the handoff
-
-The binding statements of the handoff's session renewal, server-side revocation, first-user setup and password sign-in sections and of security-architecture §10b, §10d, §10e, §10k, §10l and §10m now stand as rules in the auth spec: AUT-59 to AUT-65 in the new part `docs/areas/auth-sessions.md` (sign-out, renewal and minting, live channel sockets and builder event streams, kernel return paths, setup details) and AUT-66, AUT-67 in `docs/areas/auth-gates.md` (sign-in refusals, audit overflow, client address parsing, the device cookie).

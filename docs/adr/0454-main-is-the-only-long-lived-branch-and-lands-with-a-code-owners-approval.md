@@ -45,7 +45,7 @@ a code owner listed in the repository's code-owner file; a push after an approva
 the most recent push must be approved by someone other than its pusher. The server's rules on `main`
 refuse direct pushes, force pushes and merges without the approval and the required checks, for
 admins too; the owner's bypass can merge a pull request past them but cannot push directly. The
-local commit guard of ADR-0157 stays. An emergency bypass merge is noted in a changelog fragment.
+local commit guard of ADR-0157 stays. An emergency bypass merge is noted in its pull request.
 
 ## Consequences
 

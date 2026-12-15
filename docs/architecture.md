@@ -94,4 +94,4 @@ parallel.
 
 - The area spec of the task and the ADRs it lists ([`areas/README.md`](areas/README.md)). This is binding.
 - [`terminology.md`](terminology.md) before naming anything.
-- The newest fragments in [`changelog.d/`](changelog.d/README.md) for recent changes.
+- `git log` and the GitHub Releases for recent changes; [`upgrading.md`](upgrading.md) for what the next release asks of operators.

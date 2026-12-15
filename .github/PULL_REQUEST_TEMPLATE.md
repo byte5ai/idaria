@@ -19,11 +19,10 @@
      - changes rules <ids> (same PR changes the spec)
      - adds ADR NNNN / changes ADR NNNN / removes ADR NNNN (REDIRECTS.md row)      -->
 
-## Changelog
-<!-- Required (ADR 0380). Name the fragment this PR adds, e.g.
-     docs/changelog.d/2026-12-03-my-branch.md (### heading + paragraph), or say
-     "label no-changelog" when there is nothing to record. Never edit
-     docs/CHANGELOG.md directly; only a fold PR (label changelog-fold) does.      -->
+## Upgrade note
+<!-- The PR title becomes the release-notes line (CIP-11). If an operator must do or know
+     something when updating (ENV variable, schema, config key, plugin API, secret rotation),
+     name the `## Next release — …` section this PR adds to docs/upgrading.md; else "none". -->
 
 ## Risk / blast radius
 <!-- Optional. Mention if this:
