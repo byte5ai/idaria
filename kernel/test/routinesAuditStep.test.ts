@@ -51,13 +51,17 @@ interface Harness {
   rows: Map<string, Routine>;
   schedulerEffects: string[];
   audits: AuditEntryInput[];
+  /** Lets the history purge of a deleted routine finish. */
+  finishPurge(): void;
   close(): Promise<void>;
 }
 
-async function harness(failAudit: boolean): Promise<Harness> {
+async function harness(failAudit: boolean, slowPurge = false): Promise<Harness> {
   let rows = new Map<string, Routine>([[ID, routine()]]);
   const schedulerEffects: string[] = [];
   const audits: AuditEntryInput[] = [];
+  let finishPurge: () => void = () => undefined;
+  let purge: Promise<void> | undefined;
   const store = {
     get: async (id: string) => rows.get(id) ?? null,
     setOutputTemplate: async (id: string, template: Routine['outputTemplate']) => {
@@ -82,8 +86,21 @@ async function harness(failAudit: boolean): Promise<Harness> {
     },
     deleteRoutine: async (id: string, _scope: unknown, tx?: Transaction) => {
       if (!rows.delete(id)) return false;
-      tx?.afterCommit(() => schedulerEffects.push(`unregister ${id}`));
+      tx?.afterCommit(() => {
+        schedulerEffects.push(`unregister ${id}`);
+        if (slowPurge) {
+          purge = new Promise<void>((resolve) => {
+            finishPurge = () => {
+              schedulerEffects.push(`purged ${id}`);
+              resolve();
+            };
+          });
+        }
+      });
       return true;
+    },
+    historyRemoved: async () => {
+      await purge;
     },
   } as unknown as RoutineRunner;
   const app = express();
@@ -123,6 +140,7 @@ async function harness(failAudit: boolean): Promise<Harness> {
     },
     schedulerEffects,
     audits,
+    finishPurge: () => finishPurge(),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -179,5 +197,21 @@ describe('ADR 0482 — a routine change commits with its audit row', () => {
     assert.equal(h.rows.has(ID), false);
     assert.deepEqual(h.audits.map((a) => a.action), ['routine.delete']);
     assert.deepEqual(h.schedulerEffects, [`unregister ${ID}`]);
+  });
+
+  it('delete: answers 204 only once the history purge has settled', async () => {
+    h = await harness(false, true);
+    let answered = false;
+    const pending = fetch(`${h.base}/${ID}`, { method: 'DELETE' }).then((res) => {
+      answered = true;
+      return res;
+    });
+    while (h.schedulerEffects.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(answered, false, 'no answer while the purge is still running');
+    assert.equal(h.rows.has(ID), false, 'the delete itself is committed');
+    h.finishPurge();
+    assert.equal((await pending).status, 204);
+    assert.deepEqual(h.schedulerEffects, [`unregister ${ID}`, `purged ${ID}`]);
   });
 });

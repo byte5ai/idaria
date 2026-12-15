@@ -1213,8 +1213,11 @@ describe('InstallService — clean-up and purge are one step each (ADR 0482)', (
       assert.deepEqual(
         rows.map((r) => [r.action, r.after]),
         [
-          ['plugin.uninstall', undefined],
-          ['plugin.uninstall', { completed: false, grants_removed: true, registry_entry_removed: false }],
+          ['plugin.uninstall', { phase: 'grants_removed', completed: false }],
+          [
+            'plugin.uninstall',
+            { phase: 'registry_entry_kept', completed: false, grants_removed: true, registry_entry_removed: false },
+          ],
         ],
       );
 
@@ -1222,10 +1225,130 @@ describe('InstallService — clean-up and purge are one step each (ADR 0482)', (
       const retried = await fetch(url, { method: 'DELETE' });
       assert.equal(retried.status, 204, 'not a 404: the plugin was still installed');
       assert.equal(registry.has('@test/stuck'), false);
-      assert.equal(rows.length, 3);
+      assert.deepEqual(
+        rows.slice(2).map((r) => r.after),
+        [
+          { phase: 'grants_removed', completed: false },
+          { phase: 'completed', completed: true },
+        ],
+      );
     } finally {
       server.close();
     }
+  });
+
+  it('uninstall: the row written with the purge names that phase, and completion is a row of its own', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const registry = makeRegistry([makeActive('@test/gone')]);
+    const rows: Array<{ after: unknown; inStep: boolean }> = [];
+    const app = express();
+    app.use((req, _res, next) => {
+      signIn(req, { email: 'admin@example.com', uid: '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087' });
+      next();
+    });
+    app.use(
+      '/install',
+      createInstallRouter({
+        service: new InstallService({
+          catalog: makeCatalog([]),
+          registry,
+          vault: noopVault,
+          transaction: () => inMemoryTransaction(),
+        }),
+        audit: {
+          record: async (entry: AuditEntryInput, tx?: unknown) => {
+            // The trail takes the row of the step and loses the one after it.
+            if (!tx) throw new Error('admin_audit is unwritable');
+            rows.push({ after: entry.after, inStep: true });
+          },
+        } as never,
+      }),
+    );
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    try {
+      const port = String((server.address() as AddressInfo).port);
+      const res = await fetch(`http://127.0.0.1:${port}/install/installed/${encodeURIComponent('@test/gone')}`, {
+        method: 'DELETE',
+      });
+      assert.equal(res.status, 204);
+      assert.equal(registry.has('@test/gone'), false);
+      assert.deepEqual(rows, [{ after: { phase: 'grants_removed', completed: false }, inStep: true }]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('uninstall: the bindings are deleted on the step\'s client while the agent runtime store is unpublished', async () => {
+    const registry = makeRegistry([makeActive('@test/bound')]);
+    const statements: Array<[string, unknown[]]> = [];
+    const steps: string[] = [];
+    const service = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: noopVault,
+      agentPluginBindingStore: () => undefined,
+      transaction: () => async (work) => {
+        const effects: Array<() => void> = [];
+        const result = await work({
+          db: {
+            query: (async (text: string, values: unknown[]) => {
+              statements.push([text, values]);
+              return { rowCount: 2 };
+            }) as never,
+          },
+          afterCommit: (effect) => {
+            effects.push(effect);
+          },
+        });
+        steps.push('commit');
+        for (const effect of effects) effect();
+        return result;
+      },
+      onUninstall: async () => {
+        steps.push('teardown');
+      },
+    });
+    await service.uninstall('@test/bound', async () => {
+      steps.push('audit');
+    });
+    assert.deepEqual(statements, [['DELETE FROM agent_plugins WHERE plugin_id = $1', ['@test/bound']]]);
+    assert.deepEqual(steps, ['audit', 'commit', 'teardown']);
+    assert.equal(registry.has('@test/bound'), false);
+  });
+
+  it('uninstall: a binding delete that fails while the agent runtime store is unpublished refuses the uninstall', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const registry = makeRegistry([makeActive('@test/bound')]);
+    const steps: string[] = [];
+    const service = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: noopVault,
+      agentPluginBindingStore: () => {
+        throw new Error('service lookup unavailable');
+      },
+      transaction: () => (work) =>
+        work({
+          db: {
+            query: (async () => {
+              throw new Error('connection closed');
+            }) as never,
+          },
+          afterCommit: () => undefined,
+        }),
+      onUninstall: async () => {
+        steps.push('teardown');
+      },
+    });
+    await assert.rejects(
+      service.uninstall('@test/bound', async () => {
+        steps.push('audit');
+      }),
+      (err: unknown) => err instanceof InstallError && err.code === 'install.write_failed' && err.status === 500,
+    );
+    assert.deepEqual(steps, [], 'no audit row, not stopped');
+    assert.equal(registry.has('@test/bound'), true);
   });
 
   it('configure: a failing clean-up audit row fails the install before the vault and the registry are written', async () => {

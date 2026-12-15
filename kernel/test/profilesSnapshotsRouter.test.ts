@@ -835,6 +835,53 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
       }
     });
 
+    it('rollback: a draft saved in Builder meanwhile keeps that save and is reported as not restored', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+      const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
+      await draftStore.open();
+      const draft = await draftStore.create('op@example.com', 'Weather');
+      const detail = { ...makeDetail(), profileId: draft.id };
+      const restored: string[] = [];
+      // The save lands in the millisecond of the draft's last write.
+      const clock = Date.now;
+      Date.now = () => draft.updatedAt;
+      const local = await startHarness({
+        detail,
+        draftStore,
+        inStep: true,
+        onDraftRestored: (u, d) => restored.push(`${u}/${d}`),
+        rollbackKnowledge: [
+          {
+            filename: 'knowledge/spec.json',
+            content: Buffer.from(JSON.stringify({ ...draft.spec, description: 'at snapshot' })),
+          },
+        ],
+        // Builder saves the draft while the live state is being written.
+        onAudit: () =>
+          draftStore
+            .update('op@example.com', draft.id, { spec: { ...draft.spec, description: 'saved in Builder' } })
+            .then(() => undefined),
+      });
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/${draft.id}/rollback/${detail.snapshotId}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { draft_restored?: unknown; draft_restore_failed?: boolean };
+        assert.equal(body.draft_restored, undefined);
+        assert.equal(body.draft_restore_failed, true);
+        assert.equal((await draftStore.findById(draft.id))!.spec.description, 'saved in Builder');
+        assert.deepEqual(restored, []);
+        assert.equal(local.storage.setAgentMd.length, 1, 'the live state was rolled back');
+      } finally {
+        Date.now = clock;
+        await local.close();
+        await draftStore.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     it('snapshot: the audit row is written inside the service\'s transaction', async () => {
       const local = await startHarness({ failAudit: true });
       const errors = console.error;

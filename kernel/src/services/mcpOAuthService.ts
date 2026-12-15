@@ -12,6 +12,8 @@
  *    started it (#1908, ADR-0175), exchange the code, store the token in the
  *    vault. Called by the OAuth callback route.
  */
+import { randomUUID } from 'node:crypto';
+
 import {
   DISCOVERY_UNAVAILABLE,
   McpAuthDiscovery,
@@ -738,16 +740,25 @@ export class McpOAuthService {
   }
 
   private async loadClient(issuer: string): Promise<OAuthClientCredentials | null> {
-    let row: Awaited<ReturnType<typeof this.deps.graph.getMcpOAuthClient>> | null = null;
     for (const candidate of this.issuerKeyCandidates(issuer)) {
-      row = await this.deps.graph.getMcpOAuthClient(candidate);
-      if (row) break;
+      const row = await this.deps.graph.getMcpOAuthClient(candidate);
+      if (!row) continue;
+      if (!row.clientSecretRef) return { clientId: row.clientId, clientSecret: null };
+      const secret = await this.deps.vault.get(VAULT_NS, row.clientSecretRef);
+      if (secret !== undefined) return { clientId: row.clientId, clientSecret: secret };
+      // A save that committed between the two reads has retired the secret
+      // this row named; the stored row names the one of its own client id.
+      const current = await this.deps.graph.getMcpOAuthClient(candidate);
+      if (!current) return null;
+      if (!current.clientSecretRef || current.clientSecretRef === row.clientSecretRef) {
+        return { clientId: current.clientId, clientSecret: null };
+      }
+      return {
+        clientId: current.clientId,
+        clientSecret: (await this.deps.vault.get(VAULT_NS, current.clientSecretRef)) ?? null,
+      };
     }
-    if (!row) return null;
-    const secret = row.clientSecretRef
-      ? ((await this.deps.vault.get(VAULT_NS, row.clientSecretRef)) ?? null)
-      : null;
-    return { clientId: row.clientId, clientSecret: secret };
+    return null;
   }
 
   /**
@@ -778,11 +789,10 @@ export class McpOAuthService {
 
   /**
    * One writer of an issuer's stored client at a time (per kernel process):
-   * an automatic registration and an administrator's save keep the secret
-   * under the same Vault reference, and the save undoes its Vault write when
-   * its step fails. Run unserialized, that compensation could delete or
-   * replace the secret a registration stored in between, and leave the
-   * registration's row pointing at it. Spellings of one issuer share a lock.
+   * an administrator's save retires the secret reference the row named
+   * before it, read ahead of its step. Run unserialized, it could retire the
+   * secret a registration or another save stored in between, and leave that
+   * row pointing at nothing. Spellings of one issuer share a lock.
    */
   withClientLock<T>(issuer: string, work: () => Promise<T>): Promise<T> {
     return this.clientLock(canonicalIssuer(issuer), work);
@@ -913,27 +923,37 @@ export class McpOAuthService {
 
   /**
    * The Vault half of a manually registered client, ahead of the step that
-   * writes its row (ADR 0482: no Vault call inside a transaction). Returns
-   * the reference the row stores and the compensation the caller runs when
-   * that step fails: the secret the issuer had is put back, a first one is
-   * removed. The caller holds `withClientLock` from here until the step has
-   * committed or the compensation has run.
+   * writes its row (ADR 0482: no Vault call inside a transaction). The secret
+   * goes under a reference of its own, so the committed row keeps naming the
+   * secret that belongs to its client id: a refresh or callback that reads
+   * the client while the step is open, and a Vault whose refused write stays
+   * in its memory, both still see the committed pair. `restore` removes the
+   * staged secret when the step fails; `retire` removes the secret the row
+   * named before, once the step has committed. The caller holds
+   * `withClientLock` from here until one of the two has run.
    */
   async stageManualClientSecret(
     issuer: string,
     clientSecret: string | null,
-  ): Promise<{ secretRef: string | null; restore: () => Promise<void> }> {
-    if (!clientSecret) return { secretRef: null, restore: async () => undefined };
-    const ref = this.clientSecretRef(issuer);
-    const previous = await this.deps.vault.get(VAULT_NS, ref);
-    await this.deps.vault.set(VAULT_NS, ref, clientSecret);
-    return {
-      secretRef: ref,
-      restore: async () => {
-        if (previous == null) await this.deps.vault.deleteKey(VAULT_NS, ref);
-        else await this.deps.vault.set(VAULT_NS, ref, previous);
-      },
+  ): Promise<{ secretRef: string | null; restore: () => Promise<void>; retire: () => Promise<void> }> {
+    const previousRef = (await this.deps.graph.getMcpOAuthClient(issuer))?.clientSecretRef ?? null;
+    const retire = async (): Promise<void> => {
+      if (previousRef) await this.deps.vault.deleteKey(VAULT_NS, previousRef);
     };
+    if (!clientSecret) return { secretRef: null, restore: async () => undefined, retire };
+    const ref = `${this.clientSecretRef(issuer)}/${randomUUID()}`;
+    const restore = async (): Promise<void> => {
+      await this.deps.vault.deleteKey(VAULT_NS, ref);
+    };
+    try {
+      await this.deps.vault.set(VAULT_NS, ref, clientSecret);
+    } catch (err) {
+      // No row names the reference; the value a refusing Vault may still
+      // hold in memory goes too.
+      await restore().catch(() => undefined);
+      throw err;
+    }
+    return { secretRef: ref, restore, retire };
   }
 
   /** The row of a manually registered client; `secretRef` comes from

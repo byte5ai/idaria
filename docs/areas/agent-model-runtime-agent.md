@@ -212,11 +212,15 @@ Tested by: `test/systemNoticeOutbox.pg.test.ts`
 <a id="agt-177"></a>**AGT-177** — One run per routine per process; pausing or deleting cancels it (`cancelled`), the
 timeout floor is 30 s, and the abort reaches both in-process tool loops between iterations (not the CLI process). A
 routine is bound to its agent by id: a slug now held by another agent, a disabled or deleted agent, or no agent means
-no run (`routines.agent_unavailable`), never the default agent; end of service pauses the agent's routines. `POST
+no run (`routines.agent_unavailable`), never the default agent; end of service pauses the agent's routines, on the
+admin routes in the transaction that disables or deletes the agent (the scheduler follows the commit; ADR 0482), so
+a change that rolls back leaves them active. `POST
 /api/v1/routines/:id/trigger` answers `409 routines.not_active`, `routines.run_in_progress` or
 `routines.agent_unavailable`; `manage_routine run_now` applies the same checks and runs detached from the asking turn.
 A cron fire on an inactive routine is skipped without a run record.
 *Source: ADR 0182; ADR 0243.*
+Tested by: `test/adminAgentsTransaction.test.ts` › PATCH disable: a failed audit row → 500, the agent stays enabled and its routines active · DELETE: a failed audit row → 500, the routines stay active
+Tested by: `test/routineRunner.test.ts` › an agent's end of service inside a step: the scheduler follows the commit, a rolled-back step leaves the routines armed
 
 <a id="agt-178"></a>**AGT-178** — The web sender exists only with Postgres. Its chat reference needs the turn's own
 `sessionId` (`validateChatRef`). Before the agent turn `checkDeliverable` throws `ProactiveTargetGoneError` for a

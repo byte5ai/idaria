@@ -37,6 +37,8 @@ interface Harness {
   auditFails: boolean;
   /** The next audit write settles as this promise does. */
   nextAudit?: Promise<void>;
+  /** Called when an audit write that waits for `nextAudit` is reached. */
+  onAuditReached?: () => void;
   close(): Promise<void>;
 }
 
@@ -97,7 +99,7 @@ async function makeHarness(
   const harness = {
     recomputes: 0,
     auditFails: false,
-  } as { recomputes: number; auditFails: boolean; nextAudit?: Promise<void> };
+  } as { recomputes: number; auditFails: boolean; nextAudit?: Promise<void>; onAuditReached?: () => void };
   app.use(
     '/fc',
     createFieldClassificationRoutes({
@@ -109,7 +111,10 @@ async function makeHarness(
         record: async (entry) => {
           const gate = harness.nextAudit;
           harness.nextAudit = undefined;
-          if (gate !== undefined) await gate;
+          if (gate !== undefined) {
+            harness.onAuditReached?.();
+            await gate;
+          }
           if (harness.auditFails) throw new Error('audit down');
           audits.push(entry as unknown as Record<string, unknown>);
         },
@@ -408,6 +413,52 @@ describe('bulk accept', () => {
     assert.equal((await h.store.get(stage.id))?.status, 'suggested');
     assert.equal(await h.store.latestOpenBulkBatch(), undefined);
     assert.equal(h.audits.length, 0);
+    assert.deepEqual(h.writes, [], 'the setting is not written before the step committed');
+  });
+
+  it('writes the entries only after batch, decisions and audit rows are committed', async () => {
+    h = await makeHarness({ non_personal_fields: 'keep_me' });
+    const team = await seed('team_id', 'crm.team');
+    const store = h.store;
+    const audits = h.audits;
+    const original = h.registry.updateConfig.bind(h.registry);
+    let atSettingWrite: { batch: boolean; decision: string | undefined; audits: number } | undefined;
+    h.registry.updateConfig = async (id, next) => {
+      // A kernel that stops here leaves a batch that can undo what follows.
+      atSettingWrite = {
+        batch: (await store.latestOpenBulkBatch()) !== undefined,
+        decision: (await store.get(team.id))?.decision?.action,
+        audits: audits.length,
+      };
+      await original(id, next);
+    };
+    assert.equal((await post('/bulk/confirm', { ids: [team.id] })).status, 200);
+    assert.deepEqual(atSettingWrite, { batch: true, decision: 'confirm', audits: 1 });
+    assert.equal(npf(), 'keep_me\nodoo_execute:sale.order/team_id');
+  });
+
+  it('a setting write that fails after the commit withdraws the batch and its decisions', async () => {
+    h = await makeHarness({ non_personal_fields: 'keep_me' });
+    const team = await seed('team_id', 'crm.team');
+    const original = h.registry.updateConfig.bind(h.registry);
+    h.registry.updateConfig = async () => {
+      throw new Error('registry file not writable');
+    };
+    assert.equal((await post('/bulk/confirm', { ids: [team.id] })).status, 500);
+    assert.equal(npf(), 'keep_me');
+    const row = await h.store.get(team.id);
+    assert.equal(row?.decision, null);
+    assert.equal(row?.status, 'suggested');
+    assert.equal(await h.store.latestOpenBulkBatch(), undefined);
+    assert.deepEqual(
+      h.audits.map((a) => (a['after'] as Record<string, unknown>)['withdrawn'] ?? (a['after'] as Record<string, unknown>)['decision']),
+      ['confirm', 'confirm'],
+    );
+    assert.equal((h.audits[1]!['after'] as Record<string, unknown>)['reason'], 'setting_write_failed');
+    h.registry.updateConfig = original;
+    const again = await json<{ applied: Array<{ id: string }> }>(await post('/bulk/confirm', { ids: [team.id] }));
+    assert.deepEqual(again.applied.map((a) => a.id), [team.id]);
+    assert.equal(npf(), 'keep_me\nodoo_execute:sale.order/team_id');
   });
 
   it('ADR 0482: a failed audit row rolls the decision back and takes its setting change back', async () => {
@@ -508,15 +559,104 @@ describe('legacy conversion · another decision while its step is open', () => {
     h.nextAudit = new Promise<void>((_resolve, reject) => {
       fail = () => reject(new Error('audit down'));
     });
-    const conversion = post('/legacy/convert', { entry: 'odoo_execute:team_id' });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(npf(), 'odoo_execute:sale.order/team_id', 'the conversion is waiting for its audit row');
-    const confirm = post(`/${stage.id}/decision`, { action: 'confirm', fingerprint: stage.fingerprint });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    fail();
-    assert.equal((await conversion).status, 500);
-    assert.equal((await confirm).status, 200);
-    assert.equal(npf(), 'odoo_execute:team_id\nodoo_execute:sale.order/stage_id');
+    const auditReached = new Promise<void>((resolve) => {
+      h!.onAuditReached = resolve;
+    });
+    const store = h.store;
+    const readStage = store.get.bind(store);
+    let stageRead: () => void = () => undefined;
+    const confirmReadItsField = new Promise<void>((resolve) => {
+      stageRead = resolve;
+    });
+    store.get = async (id) => {
+      const row = await readStage(id);
+      if (id === stage.id) stageRead();
+      return row;
+    };
+    const started: Promise<Response>[] = [];
+    try {
+      const conversion = post('/legacy/convert', { entry: 'odoo_execute:team_id' });
+      started.push(conversion);
+      await auditReached;
+      assert.equal(npf(), 'odoo_execute:sale.order/team_id', 'the conversion is waiting for its audit row');
+      const confirm = post(`/${stage.id}/decision`, { action: 'confirm', fingerprint: stage.fingerprint });
+      started.push(confirm);
+      // The confirm is on its way to the setting's lock, which the conversion holds.
+      await confirmReadItsField;
+      fail();
+      assert.equal((await conversion).status, 500);
+      assert.equal((await confirm).status, 200);
+      assert.equal(npf(), 'odoo_execute:team_id\nodoo_execute:sale.order/stage_id');
+    } finally {
+      // A request left waiting for the audit row would keep the server from closing.
+      fail();
+      await Promise.allSettled(started);
+    }
+  });
+});
+
+describe('bulk accept · an individual decision made on the state before it', () => {
+  it('refuses a revert read before the batch committed and leaves the entry in', async () => {
+    h = await makeHarness();
+    const team = await seed('team_id', 'crm.team');
+    const store = h.store;
+    const registry = h.registry;
+
+    // The bulk accept stops inside its step, before its decision is written.
+    const createBatch = store.createBulkBatch.bind(store);
+    let stepReached: () => void = () => undefined;
+    const bulkInStep = new Promise<void>((resolve) => {
+      stepReached = resolve;
+    });
+    let releaseStep: () => void = () => undefined;
+    const stepReleased = new Promise<void>((resolve) => {
+      releaseStep = resolve;
+    });
+    store.createBulkBatch = async (batch, tx) => {
+      stepReached();
+      await stepReleased;
+      return createBatch(batch, tx);
+    };
+
+    const started: Promise<Response>[] = [];
+    try {
+      const bulk = post('/bulk/confirm', { ids: [team.id] });
+      started.push(bulk);
+      await bulkInStep;
+
+      // The settings form, which does not take the lock, puts the entry in:
+      // the field reads as confirmed while its row carries no decision yet.
+      await registry.updateConfig(GUARD_ID, { non_personal_fields: 'odoo_execute:sale.order/team_id' });
+
+      const readField = store.get.bind(store);
+      let fieldRead: () => void = () => undefined;
+      const revertReadItsField = new Promise<void>((resolve) => {
+        fieldRead = resolve;
+      });
+      store.get = async (id) => {
+        const row = await readField(id);
+        fieldRead();
+        return row;
+      };
+      const revert = post(`/${team.id}/decision`, { action: 'revert', fingerprint: team.fingerprint });
+      started.push(revert);
+      // The revert read the field without a decision and waits for the lock.
+      await revertReadItsField;
+      releaseStep();
+
+      const bulkBody = await json<{ batchId: string; applied: Array<{ id: string }> }>(await bulk);
+      assert.deepEqual(bulkBody.applied.map((a) => a.id), [team.id]);
+      const res = await revert;
+      assert.equal(res.status, 409);
+      assert.equal((await json(res))['error'], 'stale_decision');
+      assert.equal(npf(), 'odoo_execute:sale.order/team_id', 'the refused revert leaves the entry in');
+      const row = await store.get(team.id);
+      assert.equal(row?.decision?.action, 'confirm');
+      assert.equal(row?.decision?.batchId, bulkBody.batchId);
+    } finally {
+      releaseStep();
+      await Promise.allSettled(started);
+    }
   });
 });
 

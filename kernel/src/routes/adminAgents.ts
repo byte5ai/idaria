@@ -3208,15 +3208,25 @@ export function createAdminAgentsRouter(
       // #2088 — END OF SERVICE comes before the status changes: what the agent
       // was doing ends while it is still enabled (its blueprint plugin can
       // close its processes), then nothing is delivered for it any more.
-      const disabling = body.status === 'disabled' && existing.status === 'enabled';
       const actor = auditActorFromRequest(req);
-      const endOfService = disabling
-        ? await options.endOfService?.run(existing, 'agent_disabled', actor)
-        : undefined;
+      const endService = (agent: AgentRow) =>
+        options.endOfService?.run(agent, 'agent_disabled', actor, { routines: 'with_status_change' });
+      let endedService = body.status === 'disabled' && existing.status === 'enabled';
+      let endOfService = endedService ? await endService(existing) : undefined;
       // ADR 0482 — end of service (above) reaches outside Postgres and stays
-      // first; the row and its audit rows are one step.
-      await step(async (tx) => {
+      // first; the row, the routines it pauses and the audit rows are one step.
+      const write = (): Promise<{ serviceToEnd: AgentRow } | { routinesPaused: number }> => step(async (tx) => {
         const replaced = await agentInStep(live.store, existing, tx);
+        const disabling = body.status === 'disabled' && replaced.status === 'enabled';
+        // The row the step holds is enabled and this request ended nothing
+        // (the read before the step still saw it disabled): nothing is
+        // written, the route ends the service and runs the step again.
+        if (disabling && !endedService) return { serviceToEnd: replaced };
+        // The routines pause with the status: a step that rolls back leaves
+        // them active, like the agent.
+        const routinesPaused = disabling
+          ? ((await options.endOfService?.pauseRoutines(replaced, 'agent_disabled', tx)) ?? 0)
+          : 0;
         const updated = await live.store.updateAgent(existing.id, {
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.description !== undefined
@@ -3246,12 +3256,28 @@ export function createAdminAgentsRouter(
             action: 'agent.disable',
             target: `agent:${existing.id}`,
             before: { status: replaced.status },
-            after: { status: body.status, slug: existing.slug, blueprint: blueprintOf(existing) },
+            after: {
+              status: body.status,
+              slug: existing.slug,
+              blueprint: blueprintOf(existing),
+              ...(disabling ? { routines_paused: routinesPaused } : {}),
+            },
           }, tx);
         }
+        return { routinesPaused };
       });
+      let outcome = await write();
+      if ('serviceToEnd' in outcome) {
+        endOfService = await endService(outcome.serviceToEnd);
+        endedService = true;
+        outcome = await write();
+      }
+      const routinesPaused = 'routinesPaused' in outcome ? outcome.routinesPaused : 0;
       await live.registry.reload();
-      res.json({ ok: true, ...(endOfService ? { end_of_service: endOfServiceDto(endOfService) } : {}) });
+      res.json({
+        ok: true,
+        ...(endOfService ? { end_of_service: endOfServiceDto({ ...endOfService, routinesPaused }) } : {}),
+      });
     } catch (err) {
       badRequest(res, err);
     }
@@ -3323,12 +3349,16 @@ export function createAdminAgentsRouter(
       } catch (err) {
         console.error('[agent-teams] could not end the coupled rooms of a deleted agent:', err instanceof Error ? err.message : err);
       }
-      const endOfService = await options.endOfService?.run(existing, 'agent_deleted', actor);
-      // ADR 0482 — the tombstone, the end of its teams (edges, revision
-      // claims, their audit rows) and the delete's audit row: one step. What
-      // reaches outside Postgres ran above or follows the commit.
-      const { tombstone, teamsEnded } = await step(async (tx) => {
+      const endOfService = await options.endOfService?.run(existing, 'agent_deleted', actor, {
+        routines: 'with_status_change',
+      });
+      // ADR 0482 — the tombstone, the routines it pauses, the end of its
+      // teams (edges, revision claims, their audit rows) and the delete's
+      // audit row: one step. What reaches outside Postgres ran above or
+      // follows the commit.
+      const { tombstone, teamsEnded, routinesPaused } = await step(async (tx) => {
         await lockForDelete(live.store, existing.id, tx);
+        const paused = (await options.endOfService?.pauseRoutines(existing, 'agent_deleted', tx)) ?? 0;
         const row = await live.store.deleteAgent(existing.id, deletedBy, tx);
         // ADR-0384 — a deleted agent leads no team and belongs to none. Its
         // edges go with it, so a member is free for another lead.
@@ -3338,9 +3368,9 @@ export function createAdminAgentsRouter(
           action: 'agent.delete',
           target: `agent:${existing.id}`,
           before: { slug: existing.slug, name: existing.name, status: existing.status, blueprint: blueprintOf(existing) },
-          after: { tombstone: true, deleted_at: row?.deletedAt ?? null },
+          after: { tombstone: true, deleted_at: row?.deletedAt ?? null, routines_paused: paused },
         }, tx);
-        return { tombstone: row, teamsEnded: ended };
+        return { tombstone: row, teamsEnded: ended, routinesPaused: paused };
       });
       if (teamsEnded) {
         try {
@@ -3371,7 +3401,7 @@ export function createAdminAgentsRouter(
         ...(tombstone && typeof tombstone.deletedAt === 'string'
           ? { tombstone: tombstoneDto(tombstone, retentionDays()) }
           : {}),
-        ...(endOfService ? { end_of_service: endOfServiceDto(endOfService) } : {}),
+        ...(endOfService ? { end_of_service: endOfServiceDto({ ...endOfService, routinesPaused }) } : {}),
       });
     } catch (err) {
       badRequest(res, err);
@@ -4194,7 +4224,13 @@ export function createAdminAgentsRouter(
       // ADR 0482 — the read it builds on, the save, its audit row and the
       // recompiled prompt: one step. The reload and the Teams re-publish
       // follow the commit.
+      //
+      // The step takes the agent's row before it reads what it compiles
+      // against. A model-policy write holds that row while it recompiles the
+      // stored prompt, so it has committed by then (and its policy is the one
+      // read here) or waits and recompiles what this step stores.
       const { before, language, quality, composed, current } = await step(async (tx) => {
+        const row = await agentInStep(live.store, agent, tx);
         const before = await deps.store.getByAgentId(agent.id, tx);
         const personality = (body.personality ?? null) as PersonalityConfig | null;
         const quality = (body.quality ?? null) as QualityConfig | null;
@@ -4220,9 +4256,9 @@ export function createAdminAgentsRouter(
             instructions: body.instructions ?? null,
             personality,
             quality,
-            blueprint: blueprintOf(agent),
+            blueprint: blueprintOf(row),
           },
-          agentPersonalityFamilies(agent, live.registry.runModelFor(agent)),
+          agentPersonalityFamilies(row, live.registry.runModelFor(row)),
         );
         const family = compiled.family;
         const composed = compiled.primary;

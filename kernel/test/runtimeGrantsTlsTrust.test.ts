@@ -71,6 +71,9 @@ interface Harness {
   reactivations: number;
   /** Hosts whose trust the last activation built the HTTP client with. */
   liveTrust: string[];
+  /** With `liveAccessor`: the plugin context the last activation built, whose
+   *  `http` holds the trust it read then. */
+  liveContext?: ReturnType<typeof createPluginContext>;
   /** #1860 — set to make the re-activation wait for the next restart. */
   restartPending: boolean;
   close(): Promise<void>;
@@ -83,6 +86,8 @@ async function makeHarness(opts: {
   failAudit?: boolean;
   /** Runs inside the consent step, before the audit write is answered. */
   duringAudit?: (h: Harness) => Promise<void>;
+  /** Every activation builds a real plugin context (`liveContext`). */
+  liveAccessor?: boolean;
 } = {}): Promise<Harness> {
   const registry = new InMemoryInstalledRegistry();
   await registry.register({
@@ -118,6 +123,7 @@ async function makeHarness(opts: {
         // What an activation does: it reads the trust on record once and
         // keeps it for the HTTP client of the running plugin.
         harness.liveTrust = readStoredTlsTrust(registry.get(PLUGIN)).map((t) => t.host);
+        if (opts.liveAccessor) harness.liveContext = contextFor(harness as Harness);
       },
       restartPending: () => harness.restartPending === true,
       audit: {
@@ -292,6 +298,44 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
       assert.equal(h.registry.get(PLUGIN)!.config['audit_mode'], 'allowlist', 'the mode change itself stands');
     } finally {
       await h.close();
+    }
+  });
+
+  it('after a failed consent change the HTTP client of the running plugin trusts only the CA on record', async () => {
+    const otherServer = await startHttpsServer(secondCa.issue(['localhost']));
+    const underPendingCa = `https://localhost:${String(server.port)}/`;
+    const underRecordedCa = `https://localhost:${String(otherServer.port)}/`;
+    const opts: Parameters<typeof makeHarness>[0] = {
+      network: { outbound: ['localhost'], web_scanner: true },
+      liveAccessor: true,
+    };
+    const h = await makeHarness(opts);
+    try {
+      assert.equal((await putGrants(h, { tls_trust: [{ host: 'localhost', ca_pem: secondCa.caPem }] })).status, 200);
+      assert.equal((await h.liveContext!.http!.fetch(underRecordedCa)).status, 200);
+
+      opts.failAudit = true;
+      // An audit-mode change lands between the trust write and the audit
+      // write that fails: the client it builds holds the pending CA.
+      opts.duringAudit = async (running) => {
+        opts.duringAudit = undefined;
+        const res = await fetch(`${running.baseUrl}/api/v1/admin/runtime/installed/${encodeURIComponent(PLUGIN)}/audit-mode`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode: 'allowlist' }),
+        });
+        assert.equal(res.status, 200);
+        assert.equal((await running.liveContext!.http!.fetch(underPendingCa)).status, 200, 'the client in between holds the pending CA');
+      };
+      const res = await putGrants(h, { tls_trust: [{ host: 'localhost', ca_pem: ca.caPem }] });
+      assert.equal(res.status, 500);
+
+      const live = h.liveContext!.http!;
+      await assert.rejects(() => live.fetch(underPendingCa), 'the refused CA is not trusted');
+      assert.equal((await live.fetch(underRecordedCa)).status, 200, 'the CA on record still is');
+    } finally {
+      await h.close();
+      await otherServer.close();
     }
   });
 

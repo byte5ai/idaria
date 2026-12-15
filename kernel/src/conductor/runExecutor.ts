@@ -711,6 +711,34 @@ export class ConductorRunExecutor {
     return this.finalizeIfEnded(run);
   }
 
+  /**
+   * Finalize every 'waiting' run that still carries a cancel flag. A cancel
+   * finalizes a waiting run in its own step, so such a run exists only where the
+   * flag was set on a running run and the driver's finalizer after the park did
+   * not commit: the cancel was acknowledged and nothing else completes it. Called
+   * on the await worker's tick.
+   *
+   * The same step as every other cancel: the run row locked first and its status
+   * read under the lock, so a driver that finalizes at the same moment and this
+   * recovery write one cancellation step between them (the driver's lease check
+   * refuses a run that is no longer waiting).
+   */
+  async recoverPendingCancels(): Promise<void> {
+    for (const runId of await this.runStore.listWaitingWithCancelRequested()) {
+      try {
+        const run = await this.inStep(async (tx) => {
+          if (tx) await this.runStore.lockForStep(runId, tx);
+          const current = await this.runStore.get(runId, tx);
+          if (!current || current.status !== 'waiting' || current.cancelRequestedAt == null) return null;
+          return this.recordCancelledWaitingRun(runId, undefined, tx);
+        });
+        if (run) this.finalizeIfEnded(run);
+      } catch (err) {
+        this.log(`[conductor] run ${runId} pending cancel not finalized: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
   /** The writes of a cancel of a 'waiting' run; `tx` joins them to the caller's step. */
   private async recordCancelledWaitingRun(runId: string, lease?: string, tx?: Transaction): Promise<ConductorRun> {
     const run = await this.runStore.get(runId, tx);
@@ -871,7 +899,7 @@ export class ConductorRunExecutor {
     const aw = await this.awaitStore.get(awaitId);
     if (!aw || aw.status !== 'waiting') return;
 
-    const { graph, run } = await this.loadRunGraph(aw.runId);
+    const { graph } = await this.loadRunGraph(aw.runId);
     const fallback = aw.fallbackTransitionId ? graph.transitions.find((tr) => tr.id === aw.fallbackTransitionId) : undefined;
     // #330 C3 — a timer expiry is the step doing exactly its job, not a
     // missed deadline; the actor says so, and the trace stays honest.
@@ -897,11 +925,17 @@ export class ConductorRunExecutor {
 
     // ADR 0482 — the closed await, the lease and the step record commit together; the
     // fallback is driven and run-ended fires only after the commit.
-    const lease = await this.inStep(async (tx) => {
+    const expired = await this.inStep(async (tx) => {
       // The run before the await and the step row, the order a cancel and an answer take
       // them in: whichever step gets the run first finishes, and the other one finds the
       // await closed or the run ended instead of waiting on a row the first one holds.
       if (tx) await this.runStore.lockForStep(aw.runId, tx);
+      // Read under the lock. The driver opens the await before it parks the run, and
+      // the park writes the context the step counts with: an expiry that got in
+      // between leaves the await open for the next tick instead of checkpointing the
+      // context from before the park.
+      const run = await this.runStore.get(aw.runId, tx);
+      if (!run || run.status !== 'waiting' || run.currentStepId !== aw.stepId) return null;
       const won = await this.awaitStore.close(awaitId, 'timed_out', tx);
       if (!won) return null;
       const l = randomUUID();
@@ -913,16 +947,16 @@ export class ConductorRunExecutor {
         context: run.context, status: fallback ? 'running' : 'failed', claimedBy: l,
         startedAt: aw.createdAt, error: expiryError,
       }, tx);
-      return l;
+      return { lease: l, context: run.context };
     });
-    if (lease === null) return;
+    if (expired === null) return;
     if (!fallback) {
       const ended = await this.runStore.get(aw.runId);
       if (ended) this.finalizeIfEnded(ended);
       return;
     }
     this.log(`[conductor] await ${awaitId} timed out → fallback '${fallback.id}' (run ${aw.runId})`);
-    await this.driveFrom(aw.runId, graph, fallback.target, run.context, lease);
+    await this.driveFrom(aw.runId, graph, fallback.target, expired.context, expired.lease);
   }
 
   /**

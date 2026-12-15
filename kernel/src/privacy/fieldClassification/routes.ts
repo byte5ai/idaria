@@ -121,7 +121,7 @@ import {
 import { NON_PERSONAL_FIELDS_KEY, readNonPersonalFieldsConfig } from './shieldConfig.js';
 import { baseOf, cachedVerdicts, fieldVisitorKey, isRatedPersonal, liveStatus, subjectOf } from './live.js';
 import { PREVIEW_LIMIT, fieldKeyOf, type RecomputeResult } from './recompute.js';
-import type { CandidateDecision, FieldCandidate, FieldClassificationStore } from './store.js';
+import { sameDecision, type CandidateDecision, type FieldCandidate, type FieldClassificationStore } from './store.js';
 
 export { fieldAuditTarget, liveStatus };
 
@@ -349,9 +349,32 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
   const listable = async (filter: { toolName?: string } = {}): Promise<FieldCandidate[]> =>
     (await deps.store.list(filter)).filter((c) => isValidFieldIdentity(c));
 
-  /** Append or remove the field's scoped entry. */
-  function writeConfigEntry(candidate: FieldCandidate, mode: 'append' | 'remove'): Promise<ConfigChange> {
-    return editor.edit((before) => {
+  /**
+   * Append or remove the field's scoped entry. With `ifUndecidedSince` the
+   * decision the request was made on is read again inside the plugin lock,
+   * before the setting changes: a bulk accept holds that lock until its
+   * decisions are committed, so a request that read the field before it is
+   * refused (`stale_decision`) with the entry untouched.
+   */
+  function writeConfigEntry(
+    candidate: FieldCandidate,
+    mode: 'append' | 'remove',
+    opts: { readonly ifUndecidedSince?: boolean } = {},
+  ): Promise<ConfigChange> {
+    return editor.edit(async (before) => {
+      if (opts.ifUndecidedSince === true) {
+        const fresh = await deps.store.get(candidate.id);
+        if (
+          fresh === undefined ||
+          fresh.fingerprint !== candidate.fingerprint ||
+          !sameDecision(fresh.decision, candidate.decision)
+        ) {
+          throw new ConfigEditConflict({
+            error: 'stale_decision',
+            ...(fresh !== undefined ? { fingerprint: fresh.fingerprint } : {}),
+          });
+        }
+      }
       if (mode === 'append') return appendConfigEntry(before, candidate);
       // A legacy entry applies to every model: removing the scoped entry
       // would leave the field in clear text. The page offers to convert it.
@@ -697,10 +720,10 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       const covered = COVERED_STATUSES.has(shownBefore.status);
       // On a covered field, confirm only acknowledges: decision row, no write.
       if (action === 'confirm' && !covered) {
-        configChange = await writeConfigEntry(candidate, 'append');
+        configChange = await writeConfigEntry(candidate, 'append', { ifUndecidedSince: true });
       }
       if (action === 'revert' && covered) {
-        configChange = await writeConfigEntry(candidate, 'remove');
+        configChange = await writeConfigEntry(candidate, 'remove', { ifUndecidedSince: true });
       }
       // Only a write that changed the setting is this decision's to undo.
       if (configChange !== undefined && configChange.before === configChange.after) configChange = undefined;

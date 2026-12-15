@@ -1875,8 +1875,8 @@ async function main(): Promise<void> {
     emitSystemNotice,
     // #1744 — an agent that ends service takes its routines with it (paused,
     // with the reason on the routine), instead of each failing at its next run.
-    pauseRoutinesOf: async (agent, reason) =>
-      (await routinesHandle?.runner.pauseRoutinesOfAgent(agent, agentEndedText(agent.name, reason))) ?? 0,
+    pauseRoutinesOf: async (agent, reason, tx) =>
+      (await routinesHandle?.runner.pauseRoutinesOfAgent(agent, agentEndedText(agent.name, reason), tx)) ?? 0,
     log: (m) => console.log(m),
   });
   const moderationEngineSources = (): ModerationEngineSources => ({
@@ -4677,13 +4677,15 @@ async function main(): Promise<void> {
       // about to rebuild refreshes it first, so an agent rebuilt because a
       // verdict, an acknowledgement or a reservation changed is never built
       // from the policy of before that change. A refresh that a newer one
-      // took over published nothing; it is tried again.
+      // took over published nothing; it is tried again. Rejecting tells the
+      // registry that its builds read an older policy: it repeats them after
+      // the next refresh that publishes.
       reg.setBeforeRebuild(async () => {
         if (!graphPool) return;
         for (let attempt = 0; attempt < 3; attempt += 1) {
           if (await refreshMcpGrantPolicy()) return;
         }
-        console.warn('[kernel] mcp grant policy was not published before a registry rebuild');
+        throw new Error('the mcp grant policy was not published: concurrent refreshes kept taking over');
       });
     };
     if (registryForHydrate) hydrateRegistry(registryForHydrate);

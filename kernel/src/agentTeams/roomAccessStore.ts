@@ -217,6 +217,42 @@ export class RoomAccessStore {
   }
 
   /**
+   * Hold the roster one source gave an agent in one chat until the step ends.
+   * Replacing a roster is an upsert, a read of the open rows and an end of
+   * the stale ones; a second replacement that ran beside it would not see the
+   * first one's uncommitted rows and both rosters would stay open. With the
+   * lock the second waits and reads what the first committed.
+   */
+  async lockRoster(
+    place: { readonly channelType: string; readonly chatId: string },
+    agentId: string,
+    source: RoomAccessSource,
+    tx: Transaction,
+  ): Promise<void> {
+    await tx.db.query(
+      `SELECT pg_advisory_xact_lock(
+         hashtextextended('room_access:' || $1::text || ':' || $2::text || ':' || $3::text || ':' || $4::text, 0))`,
+      [place.channelType, place.chatId, agentId, source],
+    );
+  }
+
+  /**
+   * Does the binding of this chat name the agent? The binding's row is held
+   * until the step ends (`FOR KEY SHARE`): a removal waits for the step and
+   * then ends the rows it wrote, and a binding that is gone answers `false`,
+   * so no row of a binding outlives it.
+   */
+  async bindingNames(channelType: string, channelKey: string, agentId: string, tx: Transaction): Promise<boolean> {
+    const { rows } = await tx.db.query(
+      `SELECT 1 FROM channel_bindings
+        WHERE channel_type = $1 AND channel_key = $2 AND agent_id = $3::uuid
+          FOR KEY SHARE`,
+      [channelType, channelKey, agentId],
+    );
+    return rows.length > 0;
+  }
+
+  /**
    * End open rows in a room: of one agent (or every agent with `agentId`
    * undefined), of these people only when `principals` is given, of one
    * source only when `source` is given. Returns the rows that ended.

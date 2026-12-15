@@ -431,6 +431,8 @@ export class RoutineRunner {
   private readonly bookManualRunCost: RoutineRunnerOptions['bookManualRunCost'];
   private readonly manualRunRefusalOf: RoutineRunnerOptions['manualRunRefusal'];
   private readonly purgeTranscripts: RoutineRunnerOptions['purgeTranscripts'];
+  /** History purges of routines deleted inside a step, until they settle. */
+  private readonly historyRemovals = new Map<string, Promise<void>>();
   private readonly senders: ProactiveSenderRegistry;
   private readonly log: (msg: string) => void;
   private readonly maxActivePerUser: number;
@@ -668,14 +670,22 @@ export class RoutineRunner {
   /**
    * #1744 — the agent ended service (disabled or deleted): its active
    * routines are paused with `message` (the owner reads it on the routine),
-   * unregistered, and a run in flight is cancelled. Returns how many.
+   * unregistered, and a run in flight is cancelled. Returns how many. Handed
+   * a step's `tx` (ADR 0482), the rows join it and the scheduler follows the
+   * commit: a status change that rolls back leaves the routines running.
    */
-  async pauseRoutinesOfAgent(agent: { readonly id: string; readonly slug: string }, message: string): Promise<number> {
-    const ids = await this.store.pauseForAgent(agent.id, agent.slug, message);
-    for (const id of ids) {
-      this.unregisterFromScheduler(id);
-      this.inFlight.cancel(id, 'paused');
-    }
+  async pauseRoutinesOfAgent(
+    agent: { readonly id: string; readonly slug: string },
+    message: string,
+    tx?: Transaction,
+  ): Promise<number> {
+    const ids = await this.store.pauseForAgent(agent.id, agent.slug, message, tx);
+    afterCommit(tx, () => {
+      for (const id of ids) {
+        this.unregisterFromScheduler(id);
+        this.inFlight.cancel(id, 'paused');
+      }
+    });
     return ids.length;
   }
 
@@ -915,13 +925,17 @@ export class RoutineRunner {
     const deleted = await this.store.delete(id, ownerFilter(scope), tx);
     if (!deleted) return false;
     // ADR 0482 — inside a step the scheduler, the run in flight and the
-    // transcripts are touched only after the commit; the transcript purge
-    // then runs on its own (it logs its failure).
+    // history are touched only after the commit. An effect after the commit
+    // cannot be awaited, so the purge is kept for the caller, who waits for
+    // it with `historyRemoved` before reporting the delete.
     if (tx) {
       tx.afterCommit(() => {
         this.unregisterFromScheduler(id);
         this.inFlight.cancel(id, 'deleted');
-        void this.removeTranscripts(id);
+        const removal = this.removeTranscripts(id).finally(() => {
+          if (this.historyRemovals.get(id) === removal) this.historyRemovals.delete(id);
+        });
+        this.historyRemovals.set(id, removal);
       });
       return true;
     }
@@ -931,6 +945,16 @@ export class RoutineRunner {
     this.inFlight.cancel(id, 'deleted');
     await this.removeTranscripts(id);
     return true;
+  }
+
+  /**
+   * Resolves once the history purge of a routine deleted inside a step has
+   * settled (MEM-31: transcripts, then graph history). The step's caller
+   * awaits it after the commit, so the delete is reported only when the
+   * purge was attempted; a failed purge is logged and never rejects.
+   */
+  async historyRemoved(id: string): Promise<void> {
+    await this.historyRemovals.get(id);
   }
 
   /**
@@ -956,9 +980,11 @@ export class RoutineRunner {
 
   /** #1753 — a deleted routine's transcripts go with it; a failure is logged. */
   private async removeTranscripts(id: string): Promise<void> {
-    await this.purgeTranscripts?.(`routine:${id}`).catch((err: unknown) => {
+    try {
+      await this.purgeTranscripts?.(`routine:${id}`);
+    } catch (err) {
       this.log(`[routines/runner] removing the transcripts of routine ${id} failed: ${errMsg(err)}`);
-    });
+    }
   }
 
   private registerInScheduler(routine: Routine): void {

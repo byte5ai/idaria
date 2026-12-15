@@ -291,11 +291,12 @@ export interface AgentBuilderRouterOptions {
     ): Promise<{ serverId: string; actor?: AuditActor }>;
     /** One writer of an issuer's stored client at a time, automatic registration included. */
     withClientLock<T>(issuer: string, work: () => Promise<T>): Promise<T>;
-    /** The client secret into the Vault, ahead of the step; `restore` undoes it when the step fails. */
+    /** The client secret into the Vault under a reference of its own, ahead of the step; `restore`
+     *  removes it when the step fails, `retire` removes the replaced one after the commit. */
     stageManualClientSecret(
       issuer: string,
       clientSecret: string | null,
-    ): Promise<{ secretRef: string | null; restore: () => Promise<void> }>;
+    ): Promise<{ secretRef: string | null; restore: () => Promise<void>; retire: () => Promise<void> }>;
     /** The client row; with `tx` it joins the step. */
     setManualClient(issuer: string, clientId: string, secretRef: string | null, tx?: Transaction): Promise<void>;
     getValidAccessToken(server: McpServerRow, userKey: string): Promise<string | null>;
@@ -729,8 +730,9 @@ export function createAgentBuilderRouter(
     graph: AgentGraphStore,
     row: McpServerRow,
     raw: unknown,
-    /** ADR 0482 — more writes of the same step (audit row, epoch bump). */
-    inStep?: (headers: Record<string, string>, tx: Transaction | undefined) => Promise<void>,
+    /** ADR 0482 — more writes of the same step (audit row, epoch bump).
+     *  `current` is the server as read under the secrets lock. */
+    inStep?: (headers: Record<string, string>, tx: Transaction | undefined, current: McpServerRow) => Promise<void>,
   ): Promise<{ code: string; message: string } | undefined> {
     if (row.transport === 'stdio') {
       return { code: 'headers_not_supported', message: 'a stdio server takes config fields, not headers' };
@@ -743,8 +745,18 @@ export function createAgentBuilderRouter(
     if (hasSecrets && !vault) {
       return { code: 'secrets_unavailable', message: 'no vault is configured for MCP secrets' };
     }
-    return withServerSecretsLock(row.id, () => storeServerHeaders(graph, row, plan, inStep));
+    return withServerSecretsLock(row.id, async () => {
+      // Read again under the lock: the schema a save reconciles against, and
+      // the secrets it therefore keeps or deletes, are the ones the save
+      // before it committed, not the ones this request saw on arrival.
+      const current = (await graph.listMcpServers()).find((s) => s.id === row.id);
+      if (!current) return { code: SERVER_GONE, message: 'the MCP server no longer exists' };
+      return storeServerHeaders(graph, current, plan, inStep);
+    });
   }
+
+  /** Refusal code of a save whose server was deleted while it waited. */
+  const SERVER_GONE = 'mcp_server_not_found';
 
   /**
    * One save of a server's secrets at a time, from its first Vault read to
@@ -759,7 +771,9 @@ export function createAgentBuilderRouter(
     graph: AgentGraphStore,
     row: McpServerRow,
     plan: ReturnType<typeof planHeaders>,
-    inStep: ((headers: Record<string, string>, tx: Transaction | undefined) => Promise<void>) | undefined,
+    inStep:
+      | ((headers: Record<string, string>, tx: Transaction | undefined, current: McpServerRow) => Promise<void>)
+      | undefined,
   ): Promise<{ code: string; message: string } | undefined> {
     const vault = options.mcpConfig;
     for (const key of plan.keptSecretKeys) {
@@ -782,7 +796,7 @@ export function createAgentBuilderRouter(
       await step(async (tx) => {
         await graph.setMcpServerHeaders(row.id, plan.headers, tx);
         await graph.setMcpServerConfigSchema(row.id, schema as never, tx);
-        await inStep?.(plan.headers, tx);
+        await inStep?.(plan.headers, tx, row);
       });
     } catch (err) {
       await restore();
@@ -2071,13 +2085,19 @@ export function createAgentBuilderRouter(
       // #1912 — optional static headers, checked BEFORE the row exists so a
       // bad header never leaves a half-configured server behind.
       const rawHeaders: unknown = (req.body ?? {}).headers;
+      let headerPlan: ReturnType<typeof planHeaders> | undefined;
       if (rawHeaders !== undefined) {
         const checked = validateHeaderInput(rawHeaders);
+        if (!isHeaderRefusal(checked)) headerPlan = planHeaders(checked);
         const headerRefusal = isHeaderRefusal(checked)
           ? checked
           : valid.transport === 'stdio'
             ? { code: 'headers_not_supported', message: 'a stdio server takes config fields, not headers' }
-            : undefined;
+            : headerPlan && headerPlan.keptSecretKeys.length > 0
+              ? { code: 'header_secret_required', message: 'a new secret header needs a value' }
+              : headerPlan && headerPlan.secretWrites.size > 0 && !options.mcpConfig
+                ? { code: 'secrets_unavailable', message: 'no vault is configured for MCP secrets' }
+                : undefined;
         if (headerRefusal) {
           res.status(400).json({ error: 'invalid_mcp_headers', ...headerRefusal });
           return;
@@ -2109,30 +2129,35 @@ export function createAgentBuilderRouter(
           return;
         }
       }
-      // ADR 0482 — the row and its audit row in one step. Headers follow in
-      // their own step: their secrets go to the Vault under the new row's id.
-      const row = await step(async (tx) => {
-        const created = await l.graph.createMcpServer({
-          name: valid.name,
-          transport: valid.transport,
-          endpoint: valid.endpoint,
-          status: valid.status,
-        }, tx);
-        if (created.transport === 'stdio') await recordStdioServerSavedInStep(req, created, 'manual', tx);
-        else await auditMcpServerInStep(req, created.id, 'mcp_server.create', null, mcpServerAuditView(created), tx);
-        return created;
-      });
-      if (rawHeaders !== undefined) {
-        const refusal = await applyServerHeaders(l.graph, row, rawHeaders);
-        if (refusal) {
-          // Only a vault outage can get here after the check above; the server
-          // exists, so say so instead of pretending nothing was saved.
-          res.status(400).json({ error: 'invalid_mcp_headers', serverId: row.id, ...refusal });
-          return;
-        }
-        const created = (await l.graph.listMcpServers()).find((s) => s.id === row.id) ?? row;
-        res.json(mcpNode(created));
-        return;
+      // ADR 0482 — the row, its headers, the schema they imply and the audit
+      // row in one step. The id is chosen here, so the header secrets go to
+      // the Vault under it ahead of the step; a failed step removes them, and
+      // the same request can be sent again.
+      const id = randomUUID();
+      const restoreSecrets = await writeVaultSecrets(id, headerPlan?.secretWrites ?? []);
+      let row: McpServerRow;
+      try {
+        row = await step(async (tx) => {
+          const created = await l.graph.createMcpServer({
+            id,
+            name: valid.name,
+            transport: valid.transport,
+            endpoint: valid.endpoint,
+            status: valid.status,
+            ...(headerPlan
+              ? {
+                  headers: headerPlan.headers,
+                  configSchema: reconcileConfigSchema(valid.endpoint ?? null, headerPlan.headers, []).schema,
+                }
+              : {}),
+          }, tx);
+          if (created.transport === 'stdio') await recordStdioServerSavedInStep(req, created, 'manual', tx);
+          else await auditMcpServerInStep(req, created.id, 'mcp_server.create', null, mcpServerAuditView(created), tx);
+          return created;
+        });
+      } catch (err) {
+        await restoreSecrets();
+        throw err;
       }
       res.json(mcpNode(row));
     } catch (err) {
@@ -2378,6 +2403,7 @@ export function createAgentBuilderRouter(
       // audit row and epoch bumps commit together in one step.
       const persisted = await step(async (tx) => {
         const outcome = await persistDiscoveredTools({
+          ...(tx ? { lockServer: (serverId: string) => l.graph.lockMcpServer(serverId, tx) } : {}),
           upsertMcpToolVerdict: (verdict) => l.graph.upsertMcpToolVerdict(verdict, tx),
           pruneMcpToolVerdicts: (serverId, keep) => l.graph.pruneMcpToolVerdicts(serverId, keep, tx),
           setMcpDiscoveredTools: (serverId, list) => l.graph.setMcpDiscoveredTools(serverId, list, tx),
@@ -2523,13 +2549,17 @@ export function createAgentBuilderRouter(
         return;
       }
       // ADR 0482 — headers, schema, audit row and epoch bump in one step.
-      const refusal = await applyServerHeaders(l.graph, row, (req.body ?? {}).headers, async (headers, tx) => {
+      const refusal = await applyServerHeaders(l.graph, row, (req.body ?? {}).headers, async (headers, tx, current) => {
         // Header names only: a value can be a credential (ADR-0210).
         await auditMcpServerInStep(req, id, 'mcp_server.config_change',
-          { headers: Object.keys(row.headers ?? {}) },
+          { headers: Object.keys(current.headers ?? {}) },
           { headers: Object.keys(headers) }, tx);
         await l.graph.bumpMcpGrantEpoch(id, tx);
       });
+      if (refusal?.code === SERVER_GONE) {
+        res.status(404).json({ error: 'mcp_server_not_found' });
+        return;
+      }
       if (refusal) {
         res.status(400).json({ error: 'invalid_mcp_headers', ...refusal });
         return;
@@ -2553,80 +2583,77 @@ export function createAgentBuilderRouter(
     if (!l) return;
     try {
       const id = str(req.params.id);
-      const row = (await l.graph.listMcpServers()).find((s) => s.id === id);
-      if (!row) {
-        res.status(404).json({ error: 'mcp_server_not_found' });
-        return;
-      }
       const body = (req.body ?? {}) as {
         schema?: unknown;
         config?: unknown;
         secrets?: unknown;
       };
-      // #2414 — a stdio schema declares environment variables; check it
-      // before anything is written.
-      let stdioSchema: McpConfigField[] | undefined;
-      if (row.transport === 'stdio' && Array.isArray(body.schema)) {
-        const checked = validateStdioConfigSchema(body.schema, row.endpoint);
-        if (isStdioSchemaRefusal(checked)) {
-          res.status(400).json({ error: 'invalid_mcp_config_schema', ...checked });
-          return;
+      // The server is read under the secrets lock, and the whole save is
+      // planned from that row: which secrets a save drops depends on the
+      // schema the save before it committed.
+      const outcome = await withServerSecretsLock(id, async () => {
+        const row = (await l.graph.listMcpServers()).find((s) => s.id === id);
+        if (!row) return { missing: true as const };
+        // #2414 — a stdio schema declares environment variables; check it
+        // before anything is written.
+        let stdioSchema: McpConfigField[] | undefined;
+        if (row.transport === 'stdio' && Array.isArray(body.schema)) {
+          const checked = validateStdioConfigSchema(body.schema, row.endpoint);
+          if (isStdioSchemaRefusal(checked)) return { refusal: checked };
+          stdioSchema = checked;
         }
-        stdioSchema = checked;
-      }
-      const before = {
-        fields: Object.keys(row.config ?? {}).length,
-        schemaFields: row.configSchema?.length ?? 0,
-      };
-      const after = { ...before, secretsWritten: 0 };
-      // ADR 0482 — plan first, then the Vault, then one step. New secret
-      // values are written and the secrets of fields that went are deleted
-      // before the step; a Vault that refuses either answers an error with
-      // nothing changed, and a failed step puts every touched key back.
-      let schemaToWrite: McpConfigField[] | undefined;
-      const droppedSecretKeys = new Set<string>();
-      if (Array.isArray(body.schema)) {
-        // #1912 — the posted schema keeps its labels/secret flags, but for
-        // http/sse it is reconciled with the endpoint/header placeholders, so
-        // a field the form still sends after its placeholder went is dropped
-        // and its Vault secret deleted.
-        const posted = body.schema as McpConfigField[];
-        if (stdioSchema) {
-          // A removed (or no longer secret) field must not leave its secret
-          // behind in the Vault.
-          for (const key of droppedStdioSecretKeys(row.configSchema, stdioSchema)) droppedSecretKeys.add(key);
-          schemaToWrite = stdioSchema;
-        } else {
-          const { schema } = reconcileConfigSchema(row.endpoint, row.headers, posted);
-          schemaToWrite = [...schema];
-          // Against the STORED schema too: a secret field the form left out
-          // must not be orphaned in the Vault.
-          const kept = new Set(schema.map((f) => f.key));
-          for (const f of [...row.configSchema, ...posted]) {
-            if (f.secret && !kept.has(f.key)) droppedSecretKeys.add(f.key);
+        const before = {
+          fields: Object.keys(row.config ?? {}).length,
+          schemaFields: row.configSchema?.length ?? 0,
+        };
+        const after = { ...before, secretsWritten: 0 };
+        // ADR 0482 — plan first, then the Vault, then one step. New secret
+        // values are written and the secrets of fields that went are deleted
+        // before the step; a Vault that refuses either answers an error with
+        // nothing changed, and a failed step puts every touched key back.
+        let schemaToWrite: McpConfigField[] | undefined;
+        const droppedSecretKeys = new Set<string>();
+        if (Array.isArray(body.schema)) {
+          // #1912 — the posted schema keeps its labels/secret flags, but for
+          // http/sse it is reconciled with the endpoint/header placeholders, so
+          // a field the form still sends after its placeholder went is dropped
+          // and its Vault secret deleted.
+          const posted = body.schema as McpConfigField[];
+          if (stdioSchema) {
+            // A removed (or no longer secret) field must not leave its secret
+            // behind in the Vault.
+            for (const key of droppedStdioSecretKeys(row.configSchema, stdioSchema)) droppedSecretKeys.add(key);
+            schemaToWrite = stdioSchema;
+          } else {
+            const { schema } = reconcileConfigSchema(row.endpoint, row.headers, posted);
+            schemaToWrite = [...schema];
+            // Against the STORED schema too: a secret field the form left out
+            // must not be orphaned in the Vault.
+            const kept = new Set(schema.map((f) => f.key));
+            for (const f of [...row.configSchema, ...posted]) {
+              if (f.secret && !kept.has(f.key)) droppedSecretKeys.add(f.key);
+            }
+          }
+          after.schemaFields = schemaToWrite.length;
+        }
+        const configToWrite =
+          body.config && typeof body.config === 'object' ? (body.config as Record<string, unknown>) : undefined;
+        if (configToWrite) after.fields = Object.keys(configToWrite).length;
+        const secretWrites: Array<readonly [string, string]> = [];
+        if (body.secrets && typeof body.secrets === 'object' && options.mcpConfig) {
+          // stdio: only a declared secret field takes a Vault value.
+          const secretKeys =
+            row.transport === 'stdio'
+              ? new Set((stdioSchema ?? row.configSchema).filter((f) => f.secret).map((f) => f.key))
+              : undefined;
+          for (const [k, v] of Object.entries(body.secrets as Record<string, unknown>)) {
+            if (secretKeys && !secretKeys.has(k)) continue;
+            if (typeof v === 'string' && v.length > 0) secretWrites.push([k, v]);
           }
         }
-        after.schemaFields = schemaToWrite.length;
-      }
-      const configToWrite =
-        body.config && typeof body.config === 'object' ? (body.config as Record<string, unknown>) : undefined;
-      if (configToWrite) after.fields = Object.keys(configToWrite).length;
-      const secretWrites: Array<readonly [string, string]> = [];
-      if (body.secrets && typeof body.secrets === 'object' && options.mcpConfig) {
-        // stdio: only a declared secret field takes a Vault value.
-        const secretKeys =
-          row.transport === 'stdio'
-            ? new Set((stdioSchema ?? row.configSchema).filter((f) => f.secret).map((f) => f.key))
-            : undefined;
-        for (const [k, v] of Object.entries(body.secrets as Record<string, unknown>)) {
-          if (secretKeys && !secretKeys.has(k)) continue;
-          if (typeof v === 'string' && v.length > 0) secretWrites.push([k, v]);
-        }
-      }
-      after.secretsWritten = secretWrites.length;
-      const schemaWritten = schemaToWrite !== undefined;
-      const configWritten = configToWrite !== undefined;
-      await withServerSecretsLock(id, async () => {
+        after.secretsWritten = secretWrites.length;
+        const schemaWritten = schemaToWrite !== undefined;
+        const configWritten = configToWrite !== undefined;
         const restore = await writeVaultSecrets(id, secretWrites, droppedSecretKeys);
         try {
           await step(async (tx) => {
@@ -2643,7 +2670,17 @@ export function createAgentBuilderRouter(
           await restore();
           throw err;
         }
+        return { row };
       });
+      if ('missing' in outcome) {
+        res.status(404).json({ error: 'mcp_server_not_found' });
+        return;
+      }
+      if ('refusal' in outcome) {
+        res.status(400).json({ error: 'invalid_mcp_config_schema', ...outcome.refusal });
+        return;
+      }
+      const { row } = outcome;
       await refreshMcpGrantPolicy();
       // …and drop the live connection, which still holds the OLD env/headers.
       await invalidateMcpServer(id);
@@ -3073,13 +3110,15 @@ export function createAgentBuilderRouter(
       const issuerHost = URL.canParse(issuer) ? new URL(issuer).hostname : null;
       const oauth = options.mcpOAuth;
       // One writer per issuer at a time, shared with the automatic
-      // registration on Connect: the secret sits under the issuer's key, and
-      // the compensation of a failed save must not put an old secret back
-      // over (or delete) the one a later save or a registration stored.
+      // registration on Connect: a save retires the secret the row named
+      // before it, and must not retire the one a later save or a
+      // registration stored.
       await oauth.withClientLock(issuer, async () => {
         // ADR 0482 — the client row and its audit row in one step. The secret
-        // goes to the Vault ahead of it; a failed step runs the compensation,
-        // so the Vault is as it was.
+        // goes to the Vault ahead of it under a reference of its own, so the
+        // committed row and its secret stay a pair while the step is open; a
+        // failed step removes the staged secret, a committed one the secret
+        // the row named before.
         const staged = await oauth.stageManualClientSecret(issuer, clientSecret);
         try {
           await step(async (tx) => {
@@ -3098,10 +3137,13 @@ export function createAgentBuilderRouter(
           });
         } catch (err) {
           await staged.restore().catch((restoreErr: unknown) => {
-            console.warn(`[mcp] could not restore the client secret after a failed save: ${msg(restoreErr)}`);
+            console.warn(`[mcp] could not remove the staged client secret after a failed save: ${msg(restoreErr)}`);
           });
           throw err;
         }
+        await staged.retire().catch((retireErr: unknown) => {
+          console.warn(`[mcp] could not remove the replaced client secret, no client names it any more: ${msg(retireErr)}`);
+        });
       });
       res.json({ issuer, clientId });
     } catch (err) {

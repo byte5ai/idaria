@@ -20,6 +20,7 @@ import {
   WorkflowNotFoundError,
 } from '../src/conductor/runExecutor.js';
 import type { ConductorAwait } from '../src/conductor/awaitStore.js';
+import { ConductorAwaitWorker } from '../src/conductor/awaitWorker.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
 import { signIn } from './_helpers/requestIdentity.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
@@ -95,6 +96,10 @@ function makeHarness(opts: {
     async acquireLease() {},
     async stepsForRun() { return []; },
     async isCancelRequested() { return opts.cancelRequested ?? false; },
+    async listWaitingWithCancelRequested() {
+      const run = opts.run as { id: string; status: string; cancelRequestedAt: Date | null };
+      return run.status === 'waiting' && run.cancelRequestedAt ? [run.id] : [];
+    },
     async requestCancel(_runId: string, requestedBy: string) {
       if ('requestCancelResult' in opts) return opts.requestCancelResult;
       // Model the real store: the flag columns are written on the run row.
@@ -274,6 +279,75 @@ describe('ADR 0482 — cancel and answer are one step', () => {
     h.awaitRow.status = 'resolved';
     await assert.rejects(h.executor.resolveAwait('aw1', 'alice', {}), /not pending/);
     assert.deepEqual(h.recordedResponses, []);
+  });
+});
+
+describe('a cancel flag left on a parked run is completed by the recovery', () => {
+  const flagged = () => ({ ...WAITING_RUN, cancelRequestedBy: 'marcel', cancelRequestedAt: new Date(0) });
+
+  it('finalizes the run once: awaits closed, one cancellation step, run-ended', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    await h.executor.recoverPendingCancels();
+    await h.executor.recoverPendingCancels();
+    assert.deepEqual(h.cancelledAwaitRuns, ['run1']);
+    assert.deepEqual(h.recorded.map((s) => [s.status, s.actor]), [['cancelled', { kind: 'admin_cancel', requestedBy: 'marcel' }]]);
+    assert.deepEqual(h.locks, ['run'], 'the run row is locked before its status is read');
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('writes nothing for a run the driver finalized between the listing and the lock', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    h.executor['runStore'].lockForStep = async () => { run.status = 'cancelled'; };
+    await h.executor.recoverPendingCancels();
+    assert.deepEqual(h.recorded, []);
+    assert.deepEqual(h.cancelledAwaitRuns, []);
+    assert.deepEqual(h.ended, []);
+  });
+
+  it('a failed step record leaves the run waiting for the next tick', async () => {
+    const run = flagged();
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true, recordThrows: true });
+    await h.executor.recoverPendingCancels();
+    assert.equal(run.status, 'waiting');
+    assert.deepEqual(h.cancelledAwaitRuns, []);
+    assert.deepEqual(h.ended, []);
+  });
+
+  it('the await worker runs the recovery on every tick', async () => {
+    let recoveries = 0;
+    const worker = new ConductorAwaitWorker({
+      awaitStore: { listDue: async () => [] } as never,
+      executor: { recoverPendingCancels: async () => { recoveries += 1; } } as never,
+    });
+    await worker.tick();
+    await worker.tick();
+    assert.equal(recoveries, 2);
+  });
+});
+
+describe('a deadline expiry reads the run under its lock', () => {
+  it('leaves the await open while the driver has not parked the run', async () => {
+    const run = { ...WAITING_RUN, status: 'running' };
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    await h.executor.expireAwait('aw1');
+    assert.equal(h.awaitRow.status, 'waiting');
+    assert.deepEqual(h.recorded, []);
+    assert.deepEqual(h.ended, []);
+  });
+
+  it('checkpoints the context the run was parked with, not the one read before the lock', async () => {
+    const run: typeof WAITING_RUN & { context: Record<string, unknown> } = { ...WAITING_RUN, status: 'running', context: {} };
+    const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
+    // The driver parks while the expiry waits for the run lock.
+    h.executor['runStore'].lockForStep = async () => {
+      run.status = 'waiting';
+      run.context = { stepAttempts: { h1: 1 } };
+    };
+    await h.executor.expireAwait('aw1');
+    assert.equal(h.recorded.length, 1);
+    assert.deepEqual(h.recorded[0]!.context, { stepAttempts: { h1: 1 } });
   });
 });
 

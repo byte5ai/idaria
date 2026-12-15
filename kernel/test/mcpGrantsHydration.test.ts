@@ -120,6 +120,9 @@ describe('persistDiscoveredTools (#1917)', () => {
         setMcpDiscoveredTools: async () => {
           calls.push('store');
         },
+        lockServer: async () => {
+          calls.push('lock');
+        },
       } as never,
     };
   }
@@ -135,12 +138,12 @@ describe('persistDiscoveredTools (#1917)', () => {
     const { calls, graph } = fakeGraph();
     const out = await persistDiscoveredTools(graph, { id: SERVER_ID, discoveredTools: [] }, []);
     assert.equal(out.emptyListIgnored, false);
-    assert.deepEqual(calls, ['prune', 'store']);
+    assert.deepEqual(calls, ['lock', 'prune', 'store']);
   });
 
-  it('scans, prunes, then stores a non-empty list', async () => {
+  it('locks the server row, then scans, prunes and stores a non-empty list', async () => {
     const { calls, graph } = fakeGraph();
     await persistDiscoveredTools(graph, { id: SERVER_ID, discoveredTools: [] }, [{ name: 'sum' }]);
-    assert.deepEqual(calls, ['verdict', 'prune', 'store']);
+    assert.deepEqual(calls, ['lock', 'verdict', 'prune', 'store']);
   });
 });

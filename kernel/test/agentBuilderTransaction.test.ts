@@ -131,7 +131,20 @@ async function start(over: Partial<AgentBuilderRouterOptions> = {}): Promise<Har
     setMcpServerConfig: async (id: string, cfg: Record<string, unknown>) => {
       state.servers = state.servers.map((s) => (s['id'] === id ? { ...s, config: cfg } : s));
     },
-    setMcpServerConfigSchema: async () => undefined,
+    setMcpServerConfigSchema: async (id: string, configSchema: unknown) => {
+      state.servers = state.servers.map((s) => (s['id'] === id ? { ...s, configSchema } : s));
+    },
+    setMcpServerHeaders: async (id: string, headers: Record<string, string>) => {
+      state.servers = state.servers.map((s) => (s['id'] === id ? { ...s, headers } : s));
+    },
+    createMcpServer: async (input: Record<string, unknown>) => {
+      if (state.servers.some((s) => s['name'] === input['name'])) {
+        throw Object.assign(new Error('duplicate key'), { code: '23505', constraint: 'mcp_servers_name_key' });
+      }
+      const row = { ...serverRow(), configSchema: [], config: {}, ...input };
+      state.servers.push(row);
+      return row;
+    },
     deleteToolGrant: async (id: string) => {
       state.grants = state.grants.filter((g) => g['id'] !== id);
     },
@@ -433,6 +446,139 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     assert.equal(h.vault.get(`${SERVER_ID}:api_key`), 'old-secret');
   });
 
+  it('PUT config: a save that waited for another drops the secret of the field that one added', async () => {
+    let writeReached: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => {
+      writeReached = resolve;
+    });
+    let finishWrite: () => void = () => undefined;
+    const writeMayFinish = new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    });
+    const vault = new Map<string, string>();
+    const h = await start({
+      mcpConfig: {
+        getSecret: async (id, key) => vault.get(`${id}:${key}`),
+        setSecret: async (id, key, value) => {
+          writeReached();
+          await writeMayFinish;
+          vault.set(`${id}:${key}`, value);
+        },
+        deleteSecret: async (id, key) => {
+          vault.delete(`${id}:${key}`);
+        },
+        secretsSet: async () => ({}),
+        secretValuesFor: async () => [],
+        getConfigHeaders: async () => ({}),
+        getConfigEnv: async () => ({}),
+      },
+    });
+    h.failAudit.value = false;
+    Object.assign(h.state.servers[0]!, { transport: 'stdio', endpoint: 'npx -y some-mcp', configSchema: [] });
+    const field = { key: 'API_KEY', label: 'API key', secret: true, required: false };
+    const addsTheField = send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', {
+      schema: [field],
+      secrets: { API_KEY: 's3cret' },
+    });
+    await reached;
+    // Arrives while the stored schema is still empty.
+    const emptiesTheSchema = send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', { schema: [] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    finishWrite();
+    assert.equal((await addsTheField).status, 200);
+    assert.equal((await emptiesTheSchema).status, 200);
+    assert.deepEqual(h.state.servers[0]?.['configSchema'], []);
+    assert.equal(vault.size, 0, 'no secret is left for a field the schema does not name');
+  });
+
+  it('PUT headers: a save that waited for another drops the secret of the header that one added', async () => {
+    let writeReached: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => {
+      writeReached = resolve;
+    });
+    let finishWrite: () => void = () => undefined;
+    const writeMayFinish = new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    });
+    const vault = new Map<string, string>();
+    const h = await start({
+      mcpConfig: {
+        getSecret: async (id, key) => vault.get(`${id}:${key}`),
+        setSecret: async (id, key, value) => {
+          writeReached();
+          await writeMayFinish;
+          vault.set(`${id}:${key}`, value);
+        },
+        deleteSecret: async (id, key) => {
+          vault.delete(`${id}:${key}`);
+        },
+        secretsSet: async () => ({}),
+        secretValuesFor: async () => [],
+        getConfigHeaders: async () => ({}),
+        getConfigEnv: async () => ({}),
+      },
+    });
+    h.failAudit.value = false;
+    Object.assign(h.state.servers[0]!, { configSchema: [] });
+    const addsTheHeader = send(`${h.url}/mcp-servers/${SERVER_ID}/headers`, 'PUT', {
+      headers: [{ name: 'X-Api-Key', value: 's3cret', secret: true }],
+    });
+    await reached;
+    const clearsTheHeaders = send(`${h.url}/mcp-servers/${SERVER_ID}/headers`, 'PUT', { headers: [] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    finishWrite();
+    assert.equal((await addsTheHeader).status, 200);
+    assert.equal((await clearsTheHeaders).status, 200);
+    assert.deepEqual(h.state.servers[0]?.['headers'], {});
+    assert.equal(vault.size, 0, 'no secret is left for a header that is gone');
+    assert.deepEqual(h.audits.at(-1)?.before, { headers: ['X-Api-Key'] }, 'the audit row names the headers the save replaced');
+  });
+
+  describe('POST /mcp-servers with headers', () => {
+    const BODY = {
+      name: 'crm-mcp',
+      transport: 'http',
+      endpoint: 'https://crm.example/mcp',
+      headers: [
+        { name: 'X-Api-Key', value: 's3cret', secret: true },
+        { name: 'X-Tenant', value: 'acme' },
+      ],
+    };
+
+    it('a failed step stores no server and no secret, and the same request then creates it whole', async () => {
+      const h = await start();
+      const before = h.vault.size;
+      const refused = await send(`${h.url}/mcp-servers`, 'POST', BODY);
+      assert.equal(refused.status, 500);
+      assert.equal(h.state.servers.length, 1, 'no server row');
+      assert.equal(h.vault.size, before, 'the header secret is removed again');
+
+      h.failAudit.value = false;
+      const retry = await send(`${h.url}/mcp-servers`, 'POST', BODY);
+      assert.equal(retry.status, 200);
+      const created = h.state.servers.find((s) => s['name'] === 'crm-mcp');
+      assert.deepEqual(created?.['headers'], { 'X-Api-Key': '{header_x_api_key}', 'X-Tenant': 'acme' });
+      assert.deepEqual(
+        (created?.['configSchema'] as Array<{ key: string; secret: boolean }>).map((f) => [f.key, f.secret]),
+        [['header_x_api_key', true]],
+      );
+      assert.equal(h.vault.get(`${String(created?.['id'])}:header_x_api_key`), 's3cret', 'the secret sits under the id the row got');
+      assert.deepEqual(h.audits.map((a) => a.action), ['mcp_server.create']);
+    });
+
+    it('a secret header without a value is refused before anything is stored', async () => {
+      const h = await start();
+      h.failAudit.value = false;
+      const res = await send(`${h.url}/mcp-servers`, 'POST', {
+        ...BODY,
+        headers: [{ name: 'X-Api-Key', secret: true }],
+      });
+      assert.equal(res.status, 400);
+      assert.equal(((await res.json()) as { code: string }).code, 'header_secret_required');
+      assert.equal(h.state.servers.length, 1);
+    });
+  });
+
   describe('POST /mcp-sources with a token', () => {
     const SOURCE = { name: 'private', url: 'http://10.0.0.5/', authKind: 'bearer', token: 't0ken' };
 
@@ -495,6 +641,7 @@ describe('ADR 0482 · MCP Control Center steps', () => {
 
   it('PUT /mcp-oauth-clients: a client row that cannot be written runs the Vault compensation', async () => {
     let restored = 0;
+    let retired = 0;
     const h = await start({
       mcpOAuth: {
         withClientLock: createKeyedMutex(),
@@ -502,6 +649,9 @@ describe('ADR 0482 · MCP Control Center steps', () => {
           secretRef: 'ref',
           restore: async () => {
             restored += 1;
+          },
+          retire: async () => {
+            retired += 1;
           },
         }),
         setManualClient: async () => {
@@ -517,6 +667,38 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     });
     assert.equal(res.status, 500);
     assert.equal(restored, 1);
+    assert.equal(retired, 0, 'the secret the committed client names stays');
+  });
+
+  it('PUT /mcp-oauth-clients: a committed save retires the replaced secret after its step, a Vault refusal there is no error', async () => {
+    const order: string[] = [];
+    const h = await start({
+      mcpOAuth: {
+        withClientLock: createKeyedMutex(),
+        stageManualClientSecret: async () => ({
+          secretRef: 'ref',
+          restore: async () => {
+            order.push('restore');
+          },
+          retire: async () => {
+            order.push('retire');
+            throw new Error('vault refuses');
+          },
+        }),
+        setManualClient: async () => {
+          order.push('row');
+        },
+      } as never,
+    });
+    h.failAudit.value = false;
+    const res = await send(`${h.url}/mcp-oauth-clients`, 'PUT', {
+      issuer: 'https://login.example.com',
+      clientId: 'client-1',
+      clientSecret: 's3cret',
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(order, ['row', 'retire']);
+    assert.equal(h.audits.length, 1);
   });
 
   it('PUT /mcp-oauth-clients: a failed save does not put the old secret back over a later save of the issuer', async () => {
@@ -541,6 +723,7 @@ describe('ADR 0482 · MCP Control Center steps', () => {
             restore: async () => {
               secret.value = previous;
             },
+            retire: async () => undefined,
           };
         },
         setManualClient: async () => {
@@ -574,6 +757,7 @@ describe('ADR 0482 · MCP Control Center steps', () => {
           restore: async () => {
             restored += 1;
           },
+          retire: async () => undefined,
         }),
         setManualClient: async () => undefined,
       } as never,

@@ -399,6 +399,9 @@ export interface McpServerInput {
   readonly catalogId?: string | null;
   /** ADR-0418 — reserved for plugins with a tool list from the start. */
   readonly pluginOnly?: boolean;
+  /** The id the row gets. A caller that stores header secrets in the vault
+   *  ahead of the insert passes the id they are keyed by. */
+  readonly id?: string;
 }
 
 /** One administrator-performed skill-contract → MCP-tool binding (issue #456). */
@@ -2552,8 +2555,8 @@ export class AgentGraphStore {
     try {
       const { rows } = await (tx?.db ?? this.pool).query<McpServerDbRow>(
         `INSERT INTO mcp_servers
-           (name, transport, endpoint, headers, secret_ref, status, source, mcp_source_id, license, author, source_url, config_schema, catalog_id, plugin_only)
-         VALUES ($1,$2,$3,COALESCE($4::jsonb,'{}'::jsonb),$5,COALESCE($6,'enabled'),COALESCE($7,'manual'),$8,$9,$10,$11,COALESCE($12::jsonb,'[]'::jsonb),$13,COALESCE($14,false))
+           (id, name, transport, endpoint, headers, secret_ref, status, source, mcp_source_id, license, author, source_url, config_schema, catalog_id, plugin_only)
+         VALUES (COALESCE($15::uuid, gen_random_uuid()),$1,$2,$3,COALESCE($4::jsonb,'{}'::jsonb),$5,COALESCE($6,'enabled'),COALESCE($7,'manual'),$8,$9,$10,$11,COALESCE($12::jsonb,'[]'::jsonb),$13,COALESCE($14,false))
          RETURNING *`,
         [
           input.name,
@@ -2570,6 +2573,7 @@ export class AgentGraphStore {
           input.configSchema ? JSON.stringify(input.configSchema) : null,
           input.catalogId ?? null,
           input.pluginOnly ?? null,
+          input.id ?? null,
         ],
       );
       return mapMcpServer(rows[0]!);
@@ -2583,6 +2587,19 @@ export class AgentGraphStore {
       }
       throw err;
     }
+  }
+
+  /**
+   * Lock a server row for the rest of the step, before the step writes rows
+   * that hang off it (tool verdicts, grants). Server deletion takes the row
+   * first and cascades to those rows, and two steps that each wrote their
+   * first child row would wait on each other for the second; taking the
+   * server row first puts every such step in one queue. Returns whether the
+   * server exists.
+   */
+  async lockMcpServer(id: string, tx: StepTransaction): Promise<boolean> {
+    const { rowCount } = await tx.db.query('SELECT 1 FROM mcp_servers WHERE id = $1 FOR UPDATE', [id]);
+    return (rowCount ?? 0) > 0;
   }
 
   /**

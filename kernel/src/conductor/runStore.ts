@@ -668,6 +668,21 @@ export class ConductorRunStore {
     return r.rows[0] ? toRun(r.rows[0]) : null;
   }
 
+  /**
+   * 'waiting' runs that carry a cancel flag, oldest request first. A cancel of a
+   * waiting run ends it in the same transaction as the flag, so these are runs
+   * whose driver parked after the flag was set and did not get to finalize.
+   */
+  async listWaitingWithCancelRequested(limit = 100): Promise<string[]> {
+    const r = await this.pool.query<{ id: string }>(
+      `SELECT id FROM conductor_runs
+        WHERE status = 'waiting' AND cancel_requested_at IS NOT NULL
+        ORDER BY cancel_requested_at ASC LIMIT $1`,
+      [Math.min(Math.max(1, Math.trunc(limit)), 200)],
+    );
+    return r.rows.map((row) => row.id);
+  }
+
   /** #759 — cheap per-step-boundary poll the driver uses to honour a cancel. */
   async isCancelRequested(runId: string): Promise<boolean> {
     const r = await this.pool.query<{ cancel_requested_at: Date | null }>(

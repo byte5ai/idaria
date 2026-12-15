@@ -40,6 +40,7 @@ import type {
   AgentIdentitySaveInput,
 } from '../src/platform/agentIdentityStore.js';
 import { AgentIdentityRevisionConflictError } from '../src/platform/agentIdentityStore.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 // ---------------------------------------------------------------------------
@@ -977,6 +978,58 @@ describe('admin agent identity routes (#914)', () => {
         ((await res.json()) as { error: string }).error,
         'agent_identity_unavailable',
       );
+    }
+  });
+});
+
+describe('PUT identity compiles against the agent row its step holds (ADR 0482)', () => {
+  it('a model policy that committed after the route read the agent decides the compiled family', async () => {
+    const order: string[] = [];
+    const read = { id: 'agent-1', slug: 'sales', name: 'Sales Agent', description: null };
+    const store = {
+      // What the route reads before the step: the policy still names Opus.
+      getAgentBySlug: () =>
+        Promise.resolve({ ...read, modelPolicy: { primary: { provider: 'anthropic', model: 'claude-opus-5' }, fallback: 'none' } }),
+      lockAgentRows: () => {
+        order.push('lock');
+        return Promise.resolve();
+      },
+      // What the step reads once it holds the row: the policy write committed.
+      getAgentById: () =>
+        Promise.resolve({ ...read, modelPolicy: { primary: { provider: 'anthropic', model: 'claude-haiku-4-5' }, fallback: 'none' } }),
+    };
+    const identityStore = new FakeIdentityStore();
+    const readIdentity = identityStore.getByAgentId.bind(identityStore);
+    identityStore.getByAgentId = (agentId) => {
+      order.push('identity');
+      return readIdentity(agentId);
+    };
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/agents',
+      createAdminAgentsRouter({
+        getConfigStore: () => store as unknown as ConfigStore,
+        getRegistry: () =>
+          ({ reload: () => Promise.resolve(), runModelFor: () => undefined, get: () => undefined }) as unknown as AgentRuntimeRegistry,
+        getChatSessionStore: () => undefined,
+        getAgentIdentity: () => ({ store: identityStore }),
+        transaction: inMemoryTransaction(),
+      }),
+    );
+    const server = await listenLoopback(app);
+    try {
+      const res = await fetch(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}/agents/sales/identity`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ personality: { axes: { directness: 95 } } }),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(((await res.json()) as { composed_family: string }).composed_family, 'haiku');
+      assert.equal(identityStore.rows.get('agent-1')?.composed.family, 'haiku');
+      assert.deepEqual(order.slice(0, 2), ['lock', 'identity'], 'the row is taken before the identity is read');
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
     }
   });
 });

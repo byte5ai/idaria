@@ -13,8 +13,18 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 
 import express from 'express';
 
+import type { ChatRoster } from '@idaria/channel-sdk';
 import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
+import {
+  ManagementRouter,
+  type RoutingAgentRecord,
+  type RoutingView,
+} from '../packages/harness-agent-runtime/src/routing/managementRouter.js';
+import { RoomAccess } from '../src/agentTeams/roomAccess.js';
+import { RoomAccessIndex } from '../src/agentTeams/roomAccessIndex.js';
+import { sourceOf, type RoomAccessRow, type RoomAccessStore } from '../src/agentTeams/roomAccessStore.js';
+import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
 import type { BindingRoomAccess, BindingRoomAccessResult } from '../src/routes/bindingRoomAccess.js';
 import { createAdminChannelsRouter } from '../src/routes/adminChannels.js';
@@ -462,4 +472,212 @@ describe('ADR 0482 · the room access of a removed binding ends in the binding c
       h.close();
     }
   });
+});
+
+describe('ADR-0389 item 12 · the access of a removed binding stays ended (the real room access behind the route)', () => {
+  const MARTA = 'user:marta@example.org';
+  const BOB = 'user:bob@example.org';
+  type Binding = { channelType: string; channelKey: string; agentId: string };
+
+  /**
+   * The binding route over the real `RoomAccess`, index and router. Bindings
+   * and access rows are in memory; a step that throws puts both back, as a
+   * rollback does.
+   */
+  const start = async () => {
+    const w = {
+      bindings: [] as Binding[],
+      rows: new Map<string, RoomAccessRow>(),
+      /** Who may use the agent by its own availability. */
+      mayUse: new Set([MARTA]),
+      admin: 'marta@example.org',
+      roster: (): ChatRoster => ({
+        chatType: 'group',
+        participants: ['marta', 'bob'].map((name) => ({
+          userRef: { kind: 'teams-aad', id: `oid-${name}`, displayName: name, email: `${name}@example.org` },
+        })),
+        partial: false,
+        status: 'complete',
+      }),
+      roomAuditFails: false,
+      audits: [] as AuditEntryInput[],
+    };
+    const transaction = inMemoryTransaction(() => {
+      const bindings = w.bindings;
+      const rows = new Map(w.rows);
+      return () => {
+        w.bindings = bindings;
+        w.rows = rows;
+      };
+    });
+    const audit = {
+      record: async (entry: AuditEntryInput) => {
+        if (w.roomAuditFails && entry.action === 'agent.room_access') throw new Error('audit insert failed');
+        w.audits.push(entry);
+      },
+    };
+    const keyOf = (r: Pick<RoomAccessRow, 'chatId' | 'agentId' | 'principal' | 'how'>): string =>
+      `${r.chatId}|${r.agentId}|${r.principal}|${sourceOf(r.how)}`;
+    const open = (): RoomAccessRow[] => [...w.rows.values()].filter((r) => r.endedAt === null);
+    const rooms: Pick<RoomAccessStore, 'openIn' | 'cover' | 'endIn' | 'endOfAgent' | 'listOpen' | 'lockRoster' | 'bindingNames'> = {
+      listOpen: async () => open(),
+      lockRoster: async () => undefined,
+      bindingNames: async (channelType, channelKey, agentId) =>
+        w.bindings.some((b) => b.channelType === channelType && b.channelKey === channelKey && b.agentId === agentId),
+      openIn: async (place, agentId) =>
+        open().filter((r) => place.rooms.includes(r.chatId) && (agentId === undefined || r.agentId === agentId)),
+      cover: async (inputs) =>
+        inputs.map((input) => {
+          const row: RoomAccessRow = { ...input, createdAt: new Date(0), updatedAt: new Date(0), endedAt: null, endReason: null };
+          w.rows.set(keyOf(row), row);
+          return row;
+        }),
+      endIn: async (place, agentId, reason, principals, source) => {
+        const ended: RoomAccessRow[] = [];
+        for (const r of open()) {
+          if (!place.rooms.includes(r.chatId) || (agentId !== undefined && r.agentId !== agentId)) continue;
+          if (source !== undefined && sourceOf(r.how) !== source) continue;
+          if (principals !== undefined && !principals.includes(r.principal)) continue;
+          const next = { ...r, endedAt: new Date(1), endReason: reason };
+          w.rows.set(keyOf(r), next);
+          ended.push(next);
+        }
+        return ended;
+      },
+      endOfAgent: async () => [],
+    };
+    const index = new RoomAccessIndex({ store: rooms });
+    const access = new RoomAccess({
+      store: rooms,
+      presence: { note: async () => undefined, noteUncovered: async () => undefined, presentIn: async () => [] },
+      getRoster: async () => w.roster(),
+      agentById: (id) => (id === 'a-mgmt' ? { id, slug: 'management' } : undefined),
+      ownChannelKey: () => 'bot:mgmt',
+      identityOwnerFor: () => undefined,
+      mayGive: (_agentId, sender) => w.mayUse.has(sender.principal),
+      onChanged: () => index.refresh(),
+      audit: (entry) => audit.record(entry),
+      transaction,
+    });
+    const find = (channelType: string, channelKey: string): Binding | undefined =>
+      w.bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+    const store = {
+      listAgents: async () => [],
+      listChannelBindings: async () => w.bindings,
+      resolveBinding: async (channelType: string, channelKey: string) => find(channelType, channelKey),
+      getAgentBySlug: async (slug: string) => (slug === 'management' ? { id: 'a-mgmt', slug } : undefined),
+      lockChannelKey: async () => undefined,
+      createChannelBinding: async (agentId: string, input: { channelType: string; channelKey: string }) => {
+        w.bindings = [...w.bindings, { ...input, agentId }];
+      },
+      removeChannelBinding: async (channelType: string, channelKey: string) => {
+        const removed = find(channelType, channelKey);
+        w.bindings = w.bindings.filter((b) => b !== removed);
+        return removed;
+      },
+      listBots: async () => [],
+    } as unknown as ConfigStore;
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      signIn(req, { email: w.admin });
+      next();
+    });
+    app.use(
+      '/api/v1/admin/channels',
+      createAdminChannelsRouter({
+        getConfigStore: () => store,
+        getRegistry: () => ({ reload: async () => undefined }) as unknown as AgentRuntimeRegistry,
+        getDirectoryRegistry: () => new ChannelDirectoryRegistry(),
+        getAudit: () => audit,
+        roomAccess: () => access,
+        transaction,
+      }),
+    );
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/channels/binding`;
+    const put = (slug: string | null): Promise<Response> =>
+      fetch(url, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ channel_type: 'teams', channel_key: CHAT, agent_slug: slug }),
+      });
+    /** Is a message of `principal` in the chat answered by the agent the chat is bound to? */
+    const served = (principal: string): boolean => {
+      const record: RoutingAgentRecord = {
+        id: 'a-mgmt',
+        slug: 'management',
+        displayName: 'Management',
+        status: 'enabled',
+        deleted: false,
+        availableToEveryone: false,
+        availableChannels: null,
+        availablePrincipals: [...w.mayUse],
+        bindable: true,
+        defaultable: true,
+      };
+      const view: RoutingView = {
+        agentById: (id) => (id === 'a-mgmt' ? record : undefined),
+        agentBySlug: (slug) => (slug === 'management' ? record : undefined),
+        identityOwner: () => undefined,
+        bindingOwner: (channelType, key) => find(channelType, key)?.agentId,
+        selectionOwner: () => undefined,
+        defaultEntries: () => [],
+      };
+      return new ManagementRouter({
+        view,
+        roomAccess: (agentId, channelType, room, p) => index.giversOf(agentId, channelType, room, p),
+      }).route({ channelType: 'teams', channelKey: CHAT, principal }).kind === 'agent';
+    };
+    const openPrincipals = (): string[] => open().map((r) => r.principal).sort();
+    return { w, put, served, openPrincipals, close: () => { server.close(); } };
+  };
+
+  for (const refusal of ['roster_unavailable', 'inviter_not_available'] as const) {
+    it(`a clear whose room-access audit row fails keeps binding and access; cleared again and rebound with ${refusal}, the person stays out`, async () => {
+      const t = await start();
+      try {
+        const drawn = (await (await t.put('management')).json()) as { roomAccess?: unknown };
+        assert.deepEqual(drawn.roomAccess, { status: 'granted', covered: 2, notCovered: 0 });
+        assert.equal(t.served(BOB), true, 'the binding gave Bob the agent');
+
+        // The clear ends the access in its step; the audit row of that end fails.
+        t.w.roomAuditFails = true;
+        assert.equal((await t.put(null)).status, 500);
+        assert.equal(t.w.bindings.length, 1, 'the binding stays');
+        assert.deepEqual(t.openPrincipals(), [BOB, MARTA], 'and so does the access it gave');
+
+        // The retried clear finds the binding and ends the access.
+        t.w.roomAuditFails = false;
+        const cleared = await t.put(null);
+        assert.equal(cleared.status, 200);
+        assert.equal(((await cleared.json()) as { cleared: boolean }).cleared, true);
+        assert.deepEqual(t.openPrincipals(), []);
+        assert.equal(t.served(BOB), false);
+        assert.ok(t.w.audits.some((a) => a.action === 'agent.room_access' && (a.after as { event?: string }).event === 'ended'));
+
+        // Bound to the same agent again, and the new binding covers nobody.
+        // Marta, who gave the old access, may still use the agent.
+        if (refusal === 'roster_unavailable') {
+          t.w.roster = () => {
+            throw new Error('graph down');
+          };
+        } else {
+          t.w.admin = 'olga@example.org';
+        }
+        const again = await t.put('management');
+        assert.equal(again.status, 200);
+        const body = (await again.json()) as { bound_to?: string; roomAccess?: { status: string } };
+        assert.equal(body.bound_to, 'management');
+        assert.equal(body.roomAccess?.status, refusal);
+        assert.equal(t.w.mayUse.has(MARTA), true);
+        assert.deepEqual(t.openPrincipals(), []);
+        assert.equal(t.served(BOB), false, 'Bob is not let in by the access the removed binding gave');
+      } finally {
+        t.close();
+      }
+    });
+  }
 });

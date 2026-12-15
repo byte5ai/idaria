@@ -205,6 +205,46 @@ describe('Conductor admin steps commit together (pg, ADR 0482)', { skip: !pgAvai
     assert.deepEqual(await store.getVerificationSecrets(endpoint.endpointId), { current: rotated, previous: secret });
   });
 
+  it('a rotation whose COMMIT is lost is settled by what the transaction did', async () => {
+    /** `pool` whose next COMMIT loses its answer, after the transaction ended as `ending`. */
+    function losingCommit(ending: 'COMMIT' | 'ROLLBACK'): Pool {
+      let armed = true;
+      return {
+        query: pool.query.bind(pool),
+        connect: async () => {
+          const client = await pool.connect();
+          return {
+            query: async (...args: unknown[]) => {
+              if (armed && args[0] === 'COMMIT') {
+                armed = false;
+                await client.query(ending);
+                throw new Error('connection terminated unexpectedly');
+              }
+              return (client.query as (...a: unknown[]) => Promise<unknown>)(...args);
+            },
+            release: () => client.release(),
+          };
+        },
+      } as unknown as Pool;
+    }
+    const plain = new ConductorWebhookEndpointStore(pool, vault);
+    const { endpoint, secret } = await plain.create({ eventId: 'orders.created', createdBy: MARK });
+
+    // Rolled back: the sender's secret keeps verifying, with and without a grace.
+    for (const graceMs of [3_600_000, 0]) {
+      const store = new ConductorWebhookEndpointStore(losingCommit('ROLLBACK'), vault);
+      await assert.rejects(store.rotateSecret(endpoint.endpointId, graceMs), /connection terminated/);
+      assert.deepEqual(await plain.getVerificationSecrets(endpoint.endpointId), { current: secret });
+      assert.equal((await plain.get(endpoint.endpointId))?.secretPreviousUntil, null);
+    }
+
+    // Committed: the administrator gets the secret the vault now holds.
+    const store = new ConductorWebhookEndpointStore(losingCommit('COMMIT'), vault);
+    const rotated = await store.rotateSecret(endpoint.endpointId, 3_600_000);
+    assert.deepEqual(await plain.getVerificationSecrets(endpoint.endpointId), { current: rotated, previous: secret });
+    assert.ok((await plain.get(endpoint.endpointId))?.secretPreviousUntil instanceof Date);
+  });
+
   it('a delete in a rolled-back step keeps the row; the secrets go only when the caller removes them', async () => {
     const store = new ConductorWebhookEndpointStore(pool, vault);
     const { endpoint, secret } = await store.create({ eventId: 'orders.created', createdBy: MARK });
@@ -427,10 +467,52 @@ describe('Conductor admin steps commit together (pg, ADR 0482)', { skip: !pgAvai
       assert.equal(rows[0]?.await_status, 'waiting', 'the await closes only with the step record');
       assert.deepEqual(ended, []);
 
-      // The run is still cancellable in one piece.
+      // The acknowledged cancel is completed by the recovery, in one piece and once.
+      await exec.recoverPendingCancels();
+      assert.equal((await runStore.get(rows[0]!.id))?.status, 'waiting', 'a failed recovery changes nothing');
       runStore.failCancelStep = false;
-      assert.equal((await exec.cancelRun(rows[0]!.id, 'op-1')).status, 'cancelled');
+      await exec.recoverPendingCancels();
+      await exec.recoverPendingCancels();
+      assert.equal((await runStore.get(rows[0]!.id))?.status, 'cancelled');
+      assert.equal(await awaitStatus((await pool.query<{ id: string }>('SELECT id FROM conductor_awaits WHERE run_id = $1', [rows[0]!.id])).rows[0]!.id), 'cancelled');
+      const steps = await runStore.stepsForRun(rows[0]!.id);
+      assert.deepEqual(steps.map((s) => (s.actor as { kind?: string; requestedBy?: string } | null)?.requestedBy), ['op-1']);
       assert.deepEqual(ended, ['cancelled']);
+    });
+
+    it('an expiry that reaches the run before the driver parked it waits, then checkpoints the parked context', async () => {
+      const workflowStore = new ConductorWorkflowStore(pool);
+      const slug = `${MARK}-${randomUUID().slice(0, 8)}`;
+      const graph = { entryStepId: 's1', steps: [{ id: 's1', kind: 'action', actionId: 'noop' }], transitions: [] };
+      const { version } = await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
+      const claimedBy = randomUUID();
+      const plain = new ConductorRunStore(pool);
+      const run = await plain.create({
+        discretionLabels: { labels: [] }, workflowVersionId: version.id, entryStepId: 's1', context: {},
+        triggerKind: 'manual', claimedBy,
+      });
+      const awaitId = await openAwait(run.id);
+      const ended: string[] = [];
+
+      // The await is open, the run not parked yet.
+      await executor(plain, workflowStore, ended).expireAwait(awaitId);
+      assert.equal(await awaitStatus(awaitId), 'waiting');
+      assert.deepEqual(await plain.stepsForRun(run.id), []);
+
+      // The driver parks after the expiry started and before it holds the run lock.
+      const parked = { stepAttempts: { s1: 1 } };
+      class ParkedBeforeLockStore extends ConductorRunStore {
+        override async lockForStep(...args: Parameters<ConductorRunStore['lockForStep']>): Promise<void> {
+          await super.park(run.id, 's1', parked, claimedBy);
+          await super.lockForStep(...args);
+        }
+      }
+      await executor(new ParkedBeforeLockStore(pool), workflowStore, ended).expireAwait(awaitId);
+      assert.equal(await awaitStatus(awaitId), 'timed_out');
+      const after = await plain.get(run.id);
+      assert.equal(after?.status, 'failed');
+      assert.deepEqual(after?.context, parked);
+      assert.deepEqual(ended, ['failed']);
     });
 
     it('a committed cancel records the step and fires run-ended once', async () => {

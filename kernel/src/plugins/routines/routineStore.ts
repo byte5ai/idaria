@@ -597,8 +597,8 @@ export class RoutineStore {
    * it runs is paused with `message`, so none fires into an error. Matches
    * the id, and the slug for rows not yet bound by id. Returns the paused ids.
    */
-  async pauseForAgent(agentId: string, agentSlug: string, message: string): Promise<string[]> {
-    const result = await this.pool.query<{ id: string }>(
+  async pauseForAgent(agentId: string, agentSlug: string, message: string, tx?: Transaction): Promise<string[]> {
+    const result = await (tx?.db ?? this.pool).query<{ id: string }>(
       `UPDATE routines SET status = 'paused', last_run_error = $3, updated_at = now()
         WHERE status = 'active'
           AND (agent_id = $1 OR (agent_id IS NULL AND agent_slug = $2))

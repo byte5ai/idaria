@@ -112,6 +112,10 @@ export interface AgentIdentityProvider {
    * Store the credentials in the plugin's vault and start serving the bot
    * `channelKey` (the key {@link identify} returned for the same input).
    * Called only for a bot no agent owns and that is not the default bot.
+   * That can be a key the plugin already serves: the kernel could not store
+   * its row after an earlier call and could not release the bot, and the
+   * administrator registers it again. The plugin then keeps serving the bot
+   * with these credentials and answers `ok`.
    */
   provision(input: AgentIdentityProvisionInput, channelKey: string): Promise<AgentIdentityProvisionOutcome>;
   /**

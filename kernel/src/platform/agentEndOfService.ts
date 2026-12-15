@@ -23,6 +23,11 @@
 // plugin. The procedure never throws: a step that fails is in the report and
 // in the audit, and the change still happens. Leaving an agent in service
 // because its plugin misbehaved would be the worse failure.
+//
+// THE ROUTINES of the agent are Postgres rows, unlike everything above. A
+// caller that changes the status in a transaction pauses them in that
+// transaction (`run` with `routines: 'with_status_change'`, then
+// `pauseRoutines`): a status change that rolls back leaves them active.
 
 import type {
   AgentEndOfServiceReason,
@@ -32,6 +37,7 @@ import type {
 import { blueprintOf, type BlueprintBearer, type SystemNoticeRequest } from '@idaria/orchestrator';
 
 import type { AuditActor, AuditEntryInput } from '../auth/adminAuditLog.js';
+import type { Transaction } from './transaction.js';
 
 export interface EndOfServiceAgent extends BlueprintBearer {
   readonly id: string;
@@ -69,8 +75,20 @@ export interface EndOfServiceReport {
   readonly reservationsReleased: readonly EndedSubscription[];
   /** `system` notices owed (one per affected chat), handed to the outbox. */
   readonly noticesOwed: number;
-  /** #1744 — the agent's active routines, paused (none of them could run). */
+  /**
+   * #1744 — the agent's active routines, paused (none of them could run). 0
+   * when the caller pauses them with its status change (`pauseRoutines`).
+   */
   readonly routinesPaused: number;
+}
+
+export interface EndOfServiceRunOptions {
+  /**
+   * `with_status_change`: `run` leaves the routines alone; the caller pauses
+   * them in the transaction that changes the agent's status (`pauseRoutines`).
+   * Default: `run` pauses them itself.
+   */
+  readonly routines?: 'with_status_change';
 }
 
 export interface AgentEndOfServiceDeps {
@@ -90,9 +108,14 @@ export interface AgentEndOfServiceDeps {
   ) => Promise<{ scopesEnded: number; reservationsReleased: readonly EndedSubscription[] }>;
   /**
    * #1744 — pause every active routine the agent runs; returns how many.
-   * Absent = no routines feature (no database).
+   * Absent = no routines feature (no database). Handed a transaction, the
+   * rows join it and the scheduler follows its commit.
    */
-  readonly pauseRoutinesOf?: (agent: EndOfServiceAgent, reason: AgentEndOfServiceReason) => Promise<number>;
+  readonly pauseRoutinesOf?: (
+    agent: EndOfServiceAgent,
+    reason: AgentEndOfServiceReason,
+    tx?: Transaction,
+  ) => Promise<number>;
   readonly audit?: (entry: AuditEntryInput) => Promise<void>;
   /** Called once per chat that is owed a notice (the outbox). */
   readonly emitSystemNotice: (notice: SystemNoticeRequest) => void | Promise<void>;
@@ -142,7 +165,18 @@ function readProcesses(value: unknown): BlueprintProcessEnded[] {
 
 export interface AgentEndOfService {
   /** Take `agent` out of service. Never throws. */
-  run(agent: EndOfServiceAgent, reason: AgentEndOfServiceReason, actor: AuditActor): Promise<EndOfServiceReport>;
+  run(
+    agent: EndOfServiceAgent,
+    reason: AgentEndOfServiceReason,
+    actor: AuditActor,
+    options?: EndOfServiceRunOptions,
+  ): Promise<EndOfServiceReport>;
+  /**
+   * Pause the agent's active routines as part of the caller's transaction;
+   * returns how many. Unlike `run` it throws: a pause that cannot be written
+   * fails the status change it belongs to.
+   */
+  pauseRoutines(agent: EndOfServiceAgent, reason: AgentEndOfServiceReason, tx: Transaction | undefined): Promise<number>;
 }
 
 export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOfService {
@@ -184,7 +218,11 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
   }
 
   return {
-    async run(agent, reason, actor) {
+    async pauseRoutines(agent, reason, tx) {
+      return (await deps.pauseRoutinesOf?.(agent, reason, tx)) ?? 0;
+    },
+    async run(agent, reason, actor, options) {
+      const routinesWithStatusChange = options?.routines === 'with_status_change';
       const blueprint = blueprintOf(agent);
       const processes = await endProcesses(agent, reason);
 
@@ -219,7 +257,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
 
       let routinesPaused = 0;
       try {
-        routinesPaused = (await deps.pauseRoutinesOf?.(agent, reason)) ?? 0;
+        if (!routinesWithStatusChange) routinesPaused = (await deps.pauseRoutinesOf?.(agent, reason)) ?? 0;
       } catch (err) {
         log(
           `[end-of-service] pausing the routines of '${agent.slug}' failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -285,7 +323,8 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
             execution_scopes_ended: report.scopesEnded,
             reservations_released: report.reservationsReleased,
             system_notices_owed: report.noticesOwed,
-            routines_paused: report.routinesPaused,
+            // Paused with the status change: the count is on that change's row.
+            ...(routinesWithStatusChange ? {} : { routines_paused: report.routinesPaused }),
           },
         });
       } catch (err) {

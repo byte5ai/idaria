@@ -702,6 +702,38 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     assert.deepEqual(drafts.map((d) => d.name), ['Renamed in Builder']);
   });
 
+  it('a draft import whose file step fails keeps a draft its owner changed within the same millisecond', async () => {
+    const clock = Date.now;
+    const frozen = clock();
+    Date.now = () => frozen;
+    try {
+      storageStub.storage.setAgentMd = async (profileId: string) => {
+        await draftStore.update('op@example.com', profileId, { name: 'Renamed in Builder' });
+        throw new Error('cause-marker');
+      };
+      const res = await uploadBundle(baseUrl, await draftBundle());
+      assert.equal(res.status, 500, JSON.stringify(res.body));
+      const drafts = await draftStore.list('op@example.com');
+      assert.deepEqual(drafts.map((d) => d.name), ['Renamed in Builder']);
+    } finally {
+      Date.now = clock;
+    }
+  });
+
+  it('a draft import whose file step fails removes its untouched draft when the clock stands still', async () => {
+    const clock = Date.now;
+    const frozen = clock();
+    Date.now = () => frozen;
+    try {
+      storageStub.storage.setAgentMd = () => Promise.reject(new Error('cause-marker'));
+      const res = await uploadBundle(baseUrl, await draftBundle());
+      assert.equal(res.status, 500, JSON.stringify(res.body));
+      assert.deepEqual(await draftStore.list('op@example.com'), []);
+    } finally {
+      Date.now = clock;
+    }
+  });
+
   it('rejects upload with missing file (400 bundle.upload_no_file)', async () => {
     const form = new FormData();
     form.set('target', 'draft');

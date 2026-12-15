@@ -4,7 +4,9 @@
  * update the `PATCH /admin/runtime/installed/:id/config` route uses,
  * serialized per plugin id. The admin routes (decision, legacy conversion,
  * bulk accept / undo) and the recompute's auto-approval share one instance,
- * so their writes never interleave.
+ * so their writes never interleave. A bulk accept holds the lock from its
+ * coverage check through its commit to its write (`locked`), a conversion and
+ * an undo from their write through their commit (`editThen`).
  *
  * Known race (L3, accepted): the lock only orders writes made through this
  * editor. A concurrent `PATCH /admin/runtime/installed/:id/config` (the
@@ -34,6 +36,15 @@ export interface ConfigChange {
   readonly shieldId: string;
 }
 
+/** The setting as the holder of the plugin lock sees it. */
+export interface LockedSetting {
+  /** The value when the lock was taken. */
+  readonly value: string;
+  readonly shieldId: string;
+  /** Store `edit` of the value as it is at that moment; the lock stays held. */
+  edit(edit: (before: string) => string | Promise<string>): Promise<ConfigChange>;
+}
+
 export interface NonPersonalFieldsEditor {
   /** Run `edit` on the current value under the plugin lock and store the
    *  result when it differs. `edit` may throw to refuse (nothing is written);
@@ -49,6 +60,11 @@ export interface NonPersonalFieldsEditor {
     edit: (before: string) => string | Promise<string>,
     step: (change: ConfigChange) => Promise<T>,
   ): Promise<{ change: ConfigChange; result: T }>;
+  /** Run `work` under the plugin lock without changing the setting first: for
+   *  a caller that commits its database step before the setting follows from
+   *  it, so a kernel that stops in between leaves no entry without its rows.
+   *  No other write of this editor lands before `work` ends. */
+  locked<T>(work: (setting: LockedSetting) => Promise<T>): Promise<T>;
   /** The shield's auto-approval settings, read now. */
   autoApproveSettings(): AutoApproveSettings;
 }
@@ -114,6 +130,14 @@ export function createNonPersonalFieldsEditor(deps: {
           }
           throw err;
         }
+      });
+    },
+    async locked(work) {
+      const shieldId = shield();
+      return withPluginLock(shieldId, async () => {
+        const entry = deps.installedRegistry.get(shieldId);
+        if (entry === undefined) throw notInstalled();
+        return work({ value: valueOf(entry.config), shieldId, edit: (edit) => apply(shieldId, edit) });
       });
     },
     autoApproveSettings() {

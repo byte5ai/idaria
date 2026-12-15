@@ -1839,39 +1839,104 @@ describe('RFC 8707 resource indicator on token requests', () => {
 });
 
 describe('McpOAuthService — a manual client secret ahead of its row', () => {
-  it('the compensation puts the earlier secret back, and removes a first one', async () => {
+  /** A Vault and a client table, plus the credentials a Connect hands the provider. */
+  async function savedClientHarness(vaultSet?: (key: string, value: string, secrets: Map<string, string>) => void) {
     const { McpOAuthService } = await import('../src/services/mcpOAuthService.js');
     const secrets = new Map<string, string>();
     const vault = {
       get: async (_ns: string, key: string) => secrets.get(key),
       set: async (_ns: string, key: string, value: string) => {
-        secrets.set(key, value);
+        if (vaultSet) vaultSet(key, value, secrets);
+        else secrets.set(key, value);
       },
       deleteKey: async (_ns: string, key: string) => {
         secrets.delete(key);
       },
     } as never;
-    const rows: unknown[] = [];
+    const table = new Map<string, Record<string, unknown>>();
     const graph = {
-      upsertMcpOAuthClient: async (row: unknown) => {
-        rows.push(row);
+      getMcpOAuthClient: async (issuer: string) => table.get(issuer),
+      upsertMcpOAuthClient: async (row: Record<string, unknown>) => {
+        table.set(String(row['issuer']), row);
       },
+      createMcpOAuthFlow: async () => {},
     } as never;
-    const svc = new McpOAuthService({ graph, vault, redirectUri: 'https://host/cb' });
+    const sent: Array<{ clientId: string; clientSecret: string | null }> = [];
+    const svc = new McpOAuthService({
+      graph,
+      vault,
+      redirectUri: 'https://host/cb',
+      discovery: discoveryFor(AS),
+      client: {
+        buildAuthorizeUrl: (args: { client: { clientId: string; clientSecret: string | null } }) => {
+          sent.push({ ...args.client });
+          return { url: 'https://as.example/authorize', state: 'st', codeVerifier: 'v' };
+        },
+      } as never,
+    });
+    /** A committed save: secret, row, then the replaced secret goes. */
+    const save = async (clientId: string, secret: string | null): Promise<void> => {
+      const staged = await svc.stageManualClientSecret(AS.issuer, secret);
+      await svc.setManualClient(AS.issuer, clientId, staged.secretRef);
+      await staged.retire();
+    };
+    const connect = async () => {
+      await svc.beginAuthorization(SERVER_ROW, 'u');
+      return sent.at(-1);
+    };
+    return { svc, secrets, table, save, connect };
+  }
 
-    const first = await svc.stageManualClientSecret('https://as.example', 'one');
-    assert.equal(rows.length, 0, 'staging writes no row');
-    assert.deepEqual([...secrets.values()], ['one']);
-    const second = await svc.stageManualClientSecret('https://as.example', 'two');
-    assert.equal(second.secretRef, first.secretRef);
-    await second.restore();
-    assert.deepEqual([...secrets.values()], ['one']);
-    await first.restore();
-    assert.equal(secrets.size, 0);
+  it('a secret staged for a save is not read with the committed client id', async () => {
+    const { svc, secrets, save, connect } = await savedClientHarness();
+    await save('cid-1', 'one');
 
-    const none = await svc.stageManualClientSecret('https://as.example', null);
-    assert.equal(none.secretRef, null);
+    // The save of another client is open: its secret is in the Vault, its row is not committed.
+    const staged = await svc.stageManualClientSecret(AS.issuer, 'two');
+    assert.deepEqual(await connect(), { clientId: 'cid-1', clientSecret: 'one' });
+
+    // The step fails: only the staged secret goes.
+    await staged.restore();
+    assert.deepEqual([...secrets.values()], ['one']);
+    assert.deepEqual(await connect(), { clientId: 'cid-1', clientSecret: 'one' });
+  });
+
+  it('a committed save retires the secret it replaced, also when the new client has none', async () => {
+    const { secrets, save, connect } = await savedClientHarness();
+    await save('cid-1', 'one');
+    await save('cid-2', 'two');
+    assert.deepEqual([...secrets.values()], ['two']);
+    assert.deepEqual(await connect(), { clientId: 'cid-2', clientSecret: 'two' });
+    await save('cid-3', null);
     assert.equal(secrets.size, 0);
+    assert.deepEqual(await connect(), { clientId: 'cid-3', clientSecret: null });
+  });
+
+  it('a Vault that keeps a refused secret in memory leaves the committed client its own secret', async () => {
+    let refuse = false;
+    const { svc, secrets, save, connect } = await savedClientHarness((key, value, store) => {
+      store.set(key, value);
+      if (refuse) throw new Error('vault could not persist');
+    });
+    await save('cid-1', 'one');
+    refuse = true;
+    await assert.rejects(svc.stageManualClientSecret(AS.issuer, 'refused'), /could not persist/);
+    assert.deepEqual([...secrets.values()], ['one'], 'the refused value is not left behind');
+    assert.deepEqual(await connect(), { clientId: 'cid-1', clientSecret: 'one' });
+  });
+
+  it('a read that finds its secret retired by a save in between uses the stored client', async () => {
+    const { svc, secrets, table, save, connect } = await savedClientHarness();
+    await save('cid-1', 'one');
+    const stale = { ...table.get(AS.issuer)! };
+    await save('cid-2', 'two');
+    // The first read of the client still returns the row from before the save.
+    let reads = 0;
+    const current = table.get(AS.issuer)!;
+    (svc as unknown as { deps: { graph: { getMcpOAuthClient: () => Promise<unknown> } } }).deps.graph.getMcpOAuthClient =
+      async () => (reads++ === 0 ? stale : current);
+    assert.deepEqual(await connect(), { clientId: 'cid-2', clientSecret: 'two' });
+    assert.equal(secrets.size, 1);
   });
 
   it('the compensation of a failed save leaves the secret of a registration on Connect alone', async () => {

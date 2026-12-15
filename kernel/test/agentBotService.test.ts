@@ -353,6 +353,48 @@ describe('agent bots — one step with the audit row (ADR 0482)', () => {
     assert.equal(h.reloads(), 0);
   });
 
+  it('a started bot that can be neither stored nor stopped is named in the answer; registering it again stores it, and it can be removed', async () => {
+    for (const cannot of ['stop the bot', 'read its owner'] as const) {
+      const h = stepHarness();
+      const release = h.provider.release;
+      const ownerOf = h.store.ownerOf;
+      let ownerReads = 0;
+      if (cannot === 'stop the bot') h.provider.release = () => Promise.reject(new Error(`cannot stop, token ${TOKEN}`));
+      // The first read is the check before the plugin starts the bot.
+      else h.store.ownerOf = (type, key) => (ownerReads++ === 0 ? ownerOf(type, key) : Promise.reject(new Error('connection reset')));
+      const failed = await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN }, () => Promise.reject(new Error('audit insert failed')));
+      assert.deepEqual(failed.ok ? null : [failed.status, failed.error], [500, 'bot_left_running'], cannot);
+      assert.match(failed.ok ? '' : failed.message, /same credentials/);
+      assert.equal(failed.ok ? '' : failed.message.includes(TOKEN), false);
+      assert.deepEqual(h.store.rows, []);
+      assert.deepEqual(h.provider.released, [], 'the bot still runs in the plugin');
+      assert.equal(h.reloads(), 0);
+
+      // The plugin and the database answer again.
+      h.provider.release = release;
+      h.store.ownerOf = ownerOf;
+      const again = await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN }, () => Promise.resolve());
+      assert.equal(again.ok, true);
+      assert.deepEqual(h.provider.provisionedKeys, ['tg:7000000001', 'tg:7000000001']);
+      assert.deepEqual(h.store.rows.map((r) => r.channelKey), ['tg:7000000001']);
+      const removed = await h.service.remove(MIRA, 'telegram');
+      assert.equal(removed.ok, true);
+      assert.deepEqual(h.provider.released, ['tg:7000000001']);
+      assert.deepEqual(h.store.rows, []);
+    }
+  });
+
+  it('a bot another agent took meanwhile is that agent\'s, also when it cannot be read or stopped', async () => {
+    const h = stepHarness();
+    h.store.failNext = new AgentBotConflict('bot_taken', 'taken');
+    const ownerOf = h.store.ownerOf;
+    let ownerReads = 0;
+    h.store.ownerOf = (type, key) => (ownerReads++ === 0 ? ownerOf(type, key) : Promise.reject(new Error('connection reset')));
+    const result = await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN });
+    assert.deepEqual(result.ok ? null : [result.status, result.error], [409, 'bot_taken']);
+    assert.deepEqual(h.provider.released, []);
+  });
+
   it('removal: an audit row that cannot be written keeps the row and does not reload', async () => {
     const h = stepHarness();
     await h.service.provision(MIRA, 'telegram', { bot_token: TOKEN });

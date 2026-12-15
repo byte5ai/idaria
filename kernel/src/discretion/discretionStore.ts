@@ -7,8 +7,9 @@
  * snapshot refreshed every few seconds and after every administrator write. A
  * failing periodic refresh keeps the last snapshot; a failing refresh after a
  * write makes the written integration count as not loaded (fail closed) until
- * a read succeeds. The audit is fire-and-forget and never receives content:
- * label ids and violation codes only.
+ * a read succeeds. A read that began before a committed change never publishes
+ * over it. The audit is fire-and-forget and never receives content: label ids
+ * and violation codes only.
  */
 
 import type { Pool } from 'pg';
@@ -36,6 +37,11 @@ import { declaredToolEffect, type DeclaredToolEffect } from '../plugins/toolSide
 
 const SNAPSHOT_TTL_MS = 10_000;
 const MAX_IDS_PER_LOOKUP = 500;
+/** Reads a post-commit refresh makes while later changes keep overtaking it. */
+const MAX_REFRESH_READS = 3;
+
+/** `superseded`: the read succeeded, but a change committed after it began. */
+type RefreshOutcome = 'published' | 'failed' | 'superseded';
 
 /**
  * What every integration counts as while the declarations were never read
@@ -105,6 +111,10 @@ export class DiscretionStore implements DiscretionPort {
   private snapshotAt = 0;
   private loaded = false;
   private refreshing: Promise<unknown> | undefined;
+  /** Counts the committed changes that began their post-commit refresh. */
+  private changeGeneration = 0;
+  /** The change generation the published snapshot's read began at. */
+  private publishedGeneration = 0;
 
   constructor(
     private readonly poolRef: Pool | (() => Pool | undefined),
@@ -137,19 +147,28 @@ export class DiscretionStore implements DiscretionPort {
     return typeof this.poolRef === 'function' ? this.poolRef() : this.poolRef;
   }
 
-  /** Whether a fresh snapshot was published. */
-  private async refresh(): Promise<boolean> {
+  /**
+   * Reads the table and publishes it as the snapshot, unless a committed
+   * change began its refresh while the read was pending: such a read may
+   * predate the change, so publishing it would put back the declaration the
+   * change replaced, or lift the not-loaded marker of a change that could not
+   * be re-read.
+   */
+  private async refresh(): Promise<RefreshOutcome> {
     const pool = this.pool;
-    if (!pool) return false;
+    if (!pool) return 'failed';
+    const generation = this.changeGeneration;
     try {
       const rows = await this.listReaderships();
+      if (generation !== this.changeGeneration) return 'superseded';
       this.snapshot = new Map(rows.map((r) => [r.integration, r.declaration]));
       this.snapshotAt = Date.now();
       this.loaded = true;
-      return true;
+      this.publishedGeneration = generation;
+      return 'published';
     } catch (err) {
       this.log(`[discretion] declaration refresh failed, keeping the last snapshot: ${String(err)}`);
-      return false;
+      return 'failed';
     }
   }
 
@@ -350,14 +369,26 @@ export class DiscretionStore implements DiscretionPort {
    * after the answer reads the old readership. Without `tx` the write
    * refreshes itself.
    *
-   * Returns whether a fresh snapshot was published. When the read failed,
-   * the committed change of `integration` is not in the snapshot: that
-   * integration then counts as not loaded (restricted, readable by nobody,
-   * accepting nothing) instead of by its old declaration, and the next
-   * `declarationOf` waits for a fresh read.
+   * Returns whether the snapshot holds the committed change. When no read
+   * that began after the change succeeded, the change of `integration` is
+   * not in the snapshot: that integration then counts as not loaded
+   * (restricted, readable by nobody, accepting nothing) instead of by its
+   * old declaration, and the next `declarationOf` waits for a fresh read.
+   *
+   * The call starts a new change generation, which keeps every read still
+   * pending from publishing. A later change does the same to this call's
+   * read, so it reads again, a bounded number of times.
    */
   async refreshReaderships(integration?: string): Promise<boolean> {
-    if (await this.refresh()) return true;
+    const change = ++this.changeGeneration;
+    for (let read = 0; read < MAX_REFRESH_READS; read += 1) {
+      const outcome = await this.refresh();
+      if (outcome === 'published') return true;
+      if (outcome === 'failed') break;
+    }
+    // A later change's read began after this change committed, so its
+    // snapshot holds this change as well.
+    if (this.publishedGeneration >= change) return true;
     if (integration !== undefined) {
       this.snapshot.set(integration, NOT_LOADED);
       this.snapshotAt = 0;

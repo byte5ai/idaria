@@ -44,15 +44,17 @@ the graph pool). Accepted: up to 50 MB per snapshot with no retention; one healt
 `profile_snapshot.create` commits inside the snapshot's transaction (an existing snapshot writes none), mark-deploy-ready
 with its flag, and a rollback's `agent.md` writes, knowledge writes and deletes with `profile_snapshot.rollback`; a
 Builder draft's spec and slots (their own store) are written only after that commit, without the draft's `agent.md`
-mirror (the snapshot's bytes stay); a draft that is gone or cannot be written answers `draft_restore_failed: true` and
-the rollback stands; the snapshot page then shows a partial-rollback warning instead of "Rolled back". A bundle import writes `agent.md` and the knowledge files as one step, its draft without the
+mirror (the snapshot's bytes stay); a draft that is gone, cannot be written or was written since the rollback read it (that write is kept) answers
+`draft_restore_failed: true` and the rollback stands; the snapshot page then shows a partial-rollback warning instead of "Rolled back". A bundle import writes `agent.md` and the knowledge files as one step, its draft without the
 mirror; a draft it created is removed again when that step fails, unless its owner changed it in Builder meanwhile
-(the removal matches the draft's `updated_at` as the import wrote it).
+(the removal matches the draft's `updated_at` as the import wrote it; every draft write moves `updated_at` strictly
+forward, also within one millisecond).
 *Source: ADR 0122; ADR 0482.*
 Tested by: `test/profilesSnapshotsRouter.test.ts` › rollback: a failing audit row answers 500, the live state and the draft stay as they were · rollback of a draft keeps the snapshot's agent.md: the draft write does not mirror a rendering over it · rollback: a draft deleted meanwhile is reported as not restored, and no rebuild is scheduled
 Tested by: `test/adminStepTransactions.pg.test.ts` › a snapshot whose audit row fails is not stored; one whose row succeeds stores both
 Tested by: `test/profilesSnapshotsRouter.test.ts` › warns when the live files were restored but the draft was not
-Tested by: `test/profilesImportRoute.test.ts` › a draft import whose file step fails keeps a draft its owner changed meanwhile
+Tested by: `test/profilesImportRoute.test.ts` › a draft import whose file step fails keeps a draft its owner changed meanwhile · a draft import whose file step fails keeps a draft its owner changed within the same millisecond · a draft import whose file step fails removes its untouched draft when the clock stands still
+Tested by: `test/profilesSnapshotsRouter.test.ts` › rollback: a draft saved in Builder meanwhile keeps that save and is reported as not restored
 
 ## The scratch store
 

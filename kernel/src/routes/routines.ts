@@ -605,7 +605,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
     try {
       // #1025 — cross-tenant by design on this router (see PATCH).
       // ADR 0482 — the delete and its audit row commit together; the
-      // scheduler, the run in flight and the transcripts follow the commit.
+      // scheduler, the run in flight and the history purge follow the commit.
       const ok = await runStep(deps.transaction, async (tx) => {
         const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
         if (!(await deps.runner.deleteRoutine(id, ADMIN_SCOPE, tx))) return false;
@@ -628,6 +628,9 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         });
         return;
       }
+      // A retried DELETE answers 404 and purges nothing, so 204 waits for
+      // the purge attempt; its failure is logged and the delete stands.
+      await deps.runner.historyRemoved(id);
       res.status(204).end();
     } catch (err) {
       answerInternalError(res, { code: 'routines.delete_failed', text: CHANGE_FAILED_TEXT }, err, 'routines');

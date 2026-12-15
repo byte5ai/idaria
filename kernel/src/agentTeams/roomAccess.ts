@@ -61,6 +61,7 @@ const AGENT_DELETED = 'the agent was deleted';
 const TAKEN_BACK = 'taken back by the admin';
 const NOT_ON_NEW_ROSTER = 'not on the roster of a new invitation';
 const UNBOUND = 'the binding was removed or names another agent';
+const NOT_BOUND = 'the chat is not bound to the agent, so there is no binding to give its people the agent';
 
 /** What a binding came to (ADR-0389 item 12), for the route's answer. */
 export interface RoomAccessBindResult {
@@ -94,7 +95,7 @@ export interface RoomAccessActor {
 }
 
 export interface RoomAccessDeps {
-  readonly store: Pick<RoomAccessStore, 'openIn' | 'cover' | 'endIn' | 'endOfAgent'>;
+  readonly store: Pick<RoomAccessStore, 'openIn' | 'cover' | 'endIn' | 'endOfAgent' | 'lockRoster' | 'bindingNames'>;
   /** The agent's presence row: what an invitation came to (it gives nobody anything). */
   readonly presence: {
     readonly note: (
@@ -290,10 +291,24 @@ export class RoomAccess {
     const roster = await this.readRoster(place, agent, { orDefaultIdentity: true });
     if (!roster.ok) return refuse('roster_unavailable', roster.detail);
     // ADR 0482 — the roster was read above; covering it is one step.
-    const result = await this.adminStep(async (tx) => ({
-      value: await this.coverRoster(place, agent, roster.people, admin, 'bound', actor, tx),
-      changed: true,
-    }));
+    const result = await this.adminStep<RoomAccessResult | undefined>(async (tx) => {
+      // The binding was written before the roster was read and may be gone
+      // by now. Rows covered for a binding that no longer names the agent
+      // would be ended by nobody and count again once the chat is bound to
+      // the agent anew, so the step holds the binding while it covers.
+      if (tx && !(await this.deps.store.bindingNames(place.channelType, place.chatId, agent.id, tx))) {
+        await this.audit(agent, place, actor, {
+          event: 'refused',
+          how: 'bound',
+          given_by: admin,
+          outcome: 'roster_unavailable',
+          reason: NOT_BOUND,
+        }, tx);
+        return { value: undefined, changed: false };
+      }
+      return { value: await this.coverRoster(place, agent, roster.people, admin, 'bound', actor, tx), changed: true };
+    });
+    if (!result) return { status: 'roster_unavailable', covered: 0, notCovered: 0, detail: NOT_BOUND };
     return { status: result.outcome, covered: result.covered, notCovered: result.notCovered };
   }
 
@@ -496,28 +511,13 @@ export class RoomAccess {
     const uncovered: RoomAccessUncovered[] = people
       .filter((person) => person.principal === null)
       .map((person) => ({ principal: null, name: nameOf(person.participant.userRef), reason: 'no_email' }));
-    await this.deps.store.cover(principals.map((principal) => this.input(place, agent, principal, giver, how)), tx);
-    const coveredNow = new Set(principals);
     const source = sourceOf(how);
-    const open = await this.deps.store.openIn({ channelType: place.channelType, rooms: [place.chatId] }, agent.id, tx);
-    const stale = [
-      ...new Set(
-        open
-          .filter((row) => sourceOf(row.how) === source)
-          .map((row) => row.principal)
-          .filter((principal) => !coveredNow.has(principal)),
-      ),
-    ];
-    if (stale.length > 0) {
-      await this.deps.store.endIn(
-        { channelType: place.channelType, rooms: [place.chatId] },
-        agent.id,
-        NOT_ON_NEW_ROSTER,
-        stale,
-        source,
-        tx,
-      );
-    }
+    const replace = (step: Transaction | undefined): Promise<readonly string[]> =>
+      this.replaceRoster(place, agent, principals, giver, how, step);
+    // Outside an administrator's step the replacement still runs as one
+    // transaction of its own: the lock that keeps two replacements apart
+    // lasts only that long. Presence note and audit row stay as they are.
+    const stale = tx || !this.deps.transaction ? await replace(tx) : await this.deps.transaction(replace);
     const result: RoomAccessResult = {
       outcome: 'granted',
       detail: null,
@@ -538,6 +538,38 @@ export class RoomAccess {
       ...this.principals(principals),
     }, tx);
     return result;
+  }
+
+  /**
+   * The rows of a roster replacement: these people are covered, and whoever
+   * the same source covered before and is not among them ends. Returns the
+   * people who ended. One replacement of a roster at a time: the step holds
+   * the roster before it writes and before it reads the open rows.
+   */
+  private async replaceRoster(
+    place: RoomAccessPlaceRef,
+    agent: RoomAccessAgent,
+    principals: readonly string[],
+    giver: string,
+    how: RoomAccessHow,
+    tx: Transaction | undefined,
+  ): Promise<readonly string[]> {
+    const source = sourceOf(how);
+    const room = { channelType: place.channelType, rooms: [place.chatId] };
+    if (tx) await this.deps.store.lockRoster(place, agent.id, source, tx);
+    await this.deps.store.cover(principals.map((principal) => this.input(place, agent, principal, giver, how)), tx);
+    const coveredNow = new Set(principals);
+    const open = await this.deps.store.openIn(room, agent.id, tx);
+    const stale = [
+      ...new Set(
+        open
+          .filter((row) => sourceOf(row.how) === source)
+          .map((row) => row.principal)
+          .filter((principal) => !coveredNow.has(principal)),
+      ),
+    ];
+    if (stale.length > 0) await this.deps.store.endIn(room, agent.id, NOT_ON_NEW_ROSTER, stale, source, tx);
+    return stale;
   }
 
   /**

@@ -229,13 +229,16 @@ stricter; administrators must declare integration readership to send restricted 
 <a id="agt-184"></a>**AGT-184** — A change of an agent's consultation switches, of a grant or of an integration's
 readership commits with its audit rows in one transaction ([AUT-114](auth-api.md#aut-114)). Before the audit's `before`
 is read the step locks what it changes: the agent's row for the switches, a transaction-scoped advisory lock on the pair
-for a grant and on the integration for a readership (the first write has no row to lock), so a concurrent change of
-the same target waits and its audit row names the real predecessor. After the commit and before the answer the
+for a grant (its removal too) and on the integration for a readership (the first write has no row to lock), so a
+concurrent change of the same target waits and its audit row names the real predecessor. After the commit and before the answer the
 readership snapshot is re-read. A re-read that fails does not fail the request, since the change is committed; the
 integration then counts as restricted, readable by nobody and accepting nothing until a read succeeds, instead of by
-its old declaration. A failed periodic refresh without a preceding write keeps the last snapshot.
+its old declaration. A read that began before a committed change never publishes: it neither replaces the snapshot of
+that change nor reopens an integration closed this way. A failed periodic refresh without a preceding write keeps the
+last snapshot.
 *Source: ADR 0019; ADR 0034; ADR 0482.*
-Tested by: `test/agentAdminTransaction.pg.test.ts` › a concurrent change waits for the first, so its audit row names the real predecessor · a readership whose refresh cannot read fails closed instead of keeping the old declaration · a readership written in a step is in the snapshot when the answer arrives
+Tested by: `test/agentAdminTransaction.pg.test.ts` › a concurrent change waits for the first, so its audit row names the real predecessor · a readership whose refresh cannot read fails closed instead of keeping the old declaration · a readership written in a step is in the snapshot when the answer arrives · a grant upsert behind a removal of the same pair reads no grant as its predecessor
+Tested by: `test/discretion/readershipSnapshot.test.ts` › a read begun before a committed change does not reopen the integration its failed re-read closed · a read begun before a committed change does not replace the snapshot that change published · a change overtaken by a later change reads again and publishes both · a failed periodic read without a preceding change keeps the last snapshot
 Tested by: `test/consultation/adminConsultationRouter.test.ts` › readership: a refresh that could not read does not turn the committed change into an error
 
 <a id="agt-78"></a>**AGT-78** — Only in a team consultation (lead → direct member) whose member can

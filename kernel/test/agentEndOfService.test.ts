@@ -193,6 +193,39 @@ describe('end of service: the procedure', () => {
     assert.equal(r2.routinesPaused, 0);
   });
 
+  it('routines left to the status change: `run` does not pause them, `pauseRoutines` does in the caller\'s transaction and fails with it', async () => {
+    const calls: unknown[] = [];
+    const audits: AuditEntryInput[] = [];
+    const tx = { db: { query: () => Promise.reject(new Error('unused')) }, afterCommit: () => undefined } as never;
+    const eos = createAgentEndOfService({
+      processesFor: () => undefined,
+      pauseRoutinesOf: async (_agent, _reason, handed) => {
+        calls.push(handed);
+        return 2;
+      },
+      audit: async (entry) => {
+        audits.push(entry);
+      },
+      emitSystemNotice: () => undefined,
+      log: () => undefined,
+    });
+    const report = await eos.run(MARA, 'agent_disabled', ACTOR, { routines: 'with_status_change' });
+    assert.equal(report.routinesPaused, 0);
+    assert.deepEqual(calls, [], 'nothing paused before the status change');
+    assert.equal(Object.hasOwn(audits[0]?.after as object, 'routines_paused'), false);
+
+    assert.equal(await eos.pauseRoutines(MARA, 'agent_disabled', tx), 2);
+    assert.deepEqual(calls, [tx]);
+
+    const failing = createAgentEndOfService({
+      processesFor: () => undefined,
+      pauseRoutinesOf: () => Promise.reject(new Error('db down')),
+      emitSystemNotice: () => undefined,
+      log: () => undefined,
+    });
+    await assert.rejects(failing.pauseRoutines(MARA, 'agent_disabled', tx), /db down/);
+  });
+
   it('a plugin that throws or does not answer does not keep the agent in service', async () => {
     const throwing = setup({ processes: { endProcessesOfAgent: () => Promise.reject(new Error('lease lost')) } });
     const a = await throwing.endOfService.run(MARA, 'agent_disabled', ACTOR);
@@ -465,6 +498,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
               noticesOwed: 1,
             });
           },
+          pauseRoutines: () => Promise.resolve(0),
         },
         recordAudit: (entry: AuditEntryInput) => {
           order.push(`audit(${entry.action})`);
@@ -514,6 +548,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
       execution_scopes_ended: 2,
       reservations_released: [{ channel_type: 'teams', chat_id: '19:offsite@thread.v2' }],
       system_notices_owed: 1,
+      routines_paused: 0,
     });
     assert.deepEqual(audits[0]?.before, { status: 'enabled' });
   });

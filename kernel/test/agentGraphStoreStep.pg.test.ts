@@ -9,6 +9,7 @@ import { AgentGraphStore } from '../packages/harness-agent-runtime/src/registry/
 import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { withTransaction } from '../src/platform/transaction.js';
+import { persistDiscoveredTools } from '../src/services/mcpDiscoveryPersist.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 /**
@@ -120,6 +121,65 @@ describe('AgentGraphStore in a step (pg)', { skip: !pgAvailable }, () => {
     assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'fulfilled']);
     const left = (await graph.listAllToolGrants()).filter((g) => g.mcpServerId === server.id);
     assert.deepEqual(left.map((g) => g.toolRef), ['kept']);
+  });
+
+  it('two discoveries of one server that list its tools in opposite orders both commit', async () => {
+    const graph = new AgentGraphStore(pool);
+    const server = await graph.createMcpServer({
+      name: 'two-discoveries', transport: 'http', endpoint: 'https://disc.example/mcp', status: 'enabled',
+    });
+
+    // Each step pauses after its first verdict row until the other has
+    // written one too: without a common first lock each then waits on the
+    // verdict row the other holds.
+    let firstVerdicts = 0;
+    let bothWrote: () => void = () => undefined;
+    const proceed = new Promise<void>((resolve) => {
+      bothWrote = resolve;
+    });
+    const discover = (names: readonly string[]) =>
+      withTransaction(pool, async (tx) => {
+        let written = 0;
+        await persistDiscoveredTools(
+          {
+            lockServer: (id) => graph.lockMcpServer(id, tx),
+            upsertMcpToolVerdict: async (verdict) => {
+              await graph.upsertMcpToolVerdict(verdict, tx);
+              written += 1;
+              if (written > 1) return;
+              firstVerdicts += 1;
+              if (firstVerdicts === 2) bothWrote();
+              await Promise.race([proceed, new Promise((resolve) => setTimeout(resolve, 300))]);
+            },
+            pruneMcpToolVerdicts: (id, keep) => graph.pruneMcpToolVerdicts(id, keep, tx),
+            setMcpDiscoveredTools: (id, list) => graph.setMcpDiscoveredTools(id, list, tx),
+          },
+          { id: server.id, discoveredTools: [] },
+          names.map((name) => ({ name, description: name, inputSchema: { type: 'object' } })),
+        );
+      });
+    const results = await Promise.allSettled([discover(['read', 'write']), discover(['write', 'read'])]);
+    assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'fulfilled']);
+    const stored = (await graph.listMcpServers()).find((s) => s.id === server.id);
+    assert.deepEqual((stored?.discoveredTools ?? []).map((t) => t.name), ['read', 'write']);
+  });
+
+  it('a server takes the id it is handed with its headers and schema, and one of its own without', async () => {
+    const graph = new AgentGraphStore(pool);
+    const id = '5b9d2e63-4c2f-4d69-8e66-1a2b3c4d5e6f';
+    const handed = await graph.createMcpServer({
+      id,
+      name: 'handed-id',
+      transport: 'http',
+      endpoint: 'https://handed.example/mcp',
+      headers: { 'X-Api-Key': '{header_x_api_key}' },
+      configSchema: [{ key: 'header_x_api_key', label: 'X-Api-Key', secret: true, required: true }],
+    });
+    assert.equal(handed.id, id);
+    assert.deepEqual(handed.headers, { 'X-Api-Key': '{header_x_api_key}' });
+    assert.deepEqual(handed.configSchema.map((f) => f.key), ['header_x_api_key']);
+    const own = await graph.createMcpServer({ name: 'own-id', transport: 'http', endpoint: 'https://own.example/mcp' });
+    assert.notEqual(own.id, id);
   });
 
   it('a source takes the id it is handed, and one of its own without', async () => {

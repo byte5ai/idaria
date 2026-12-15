@@ -90,16 +90,25 @@ function setup(world: World, steps: StepOptions = {}) {
   // ── the room access record ───────────────────────────────────────────
   const rows = new Map<string, RoomAccessRow>();
   let coverCalls = 0;
+  /** The store calls of a roster replacement, in order. */
+  const storeCalls: string[] = [];
   const keyOf = (r: Pick<RoomAccessRow, 'channelType' | 'chatId' | 'agentId' | 'principal' | 'how'>): string =>
     `${r.channelType}|${r.chatId}|${r.agentId}|${r.principal}|${sourceOf(r.how)}`;
   const inPlace = (r: RoomAccessRow, place: { channelType: string; rooms: readonly string[] }): boolean =>
     r.channelType === place.channelType && (place.rooms.includes(r.chatId) || (r.scopeId !== null && place.rooms.includes(r.scopeId)));
-  const store: Pick<RoomAccessStore, 'openIn' | 'cover' | 'endIn' | 'endOfAgent' | 'listOpen'> = {
+  const store: Pick<RoomAccessStore, 'openIn' | 'cover' | 'endIn' | 'endOfAgent' | 'listOpen' | 'lockRoster' | 'bindingNames'> = {
     listOpen: async () => [...rows.values()].filter((r) => r.endedAt === null),
-    openIn: async (place, agentId) =>
-      [...rows.values()].filter((r) => r.endedAt === null && inPlace(r, place) && (agentId === undefined || r.agentId === agentId)),
+    lockRoster: async (place, agentId, source) => {
+      storeCalls.push(`lock ${place.chatId} ${agentId} ${source}`);
+    },
+    bindingNames: async (_type, chatId, agentId) => world.bindings?.get(chatId) === agentId,
+    openIn: async (place, agentId) => {
+      storeCalls.push('openIn');
+      return [...rows.values()].filter((r) => r.endedAt === null && inPlace(r, place) && (agentId === undefined || r.agentId === agentId));
+    },
     cover: async (inputs) => {
       coverCalls += 1;
+      storeCalls.push('cover');
       return inputs.map((input) => {
         const next: RoomAccessRow = {
           ...input,
@@ -311,6 +320,7 @@ function setup(world: World, steps: StepOptions = {}) {
     openPrincipals,
     outcomeOf,
     coverCalls: () => coverCalls,
+    storeCalls,
     indexRefreshes: () => indexRefreshes,
   };
 }
@@ -678,6 +688,26 @@ describe('room access: an administrator\'s change is one step (ADR 0482)', () =>
   });
 });
 
+describe('room access: one replacement of a roster at a time', () => {
+  const MGMT = { id: 'management', slug: 'management' };
+  const PLACE = { channelType: CHANNEL, chatId: CHAT };
+
+  it('an administrator\'s refresh holds the roster before it writes and before it reads the open rows', async () => {
+    const t = setup(martasChat(), { transaction: true });
+    await t.access.refreshByAdmin(PLACE, MGMT, OLGA, {});
+    assert.deepEqual(t.storeCalls.slice(0, 3), [`lock ${CHAT} management invitation`, 'cover', 'openIn']);
+  });
+
+  it('an invitation and a binding hold the roster of their own source', async () => {
+    const t = setup(martasChat({ bindings: new Map([[CHAT, 'management']]) }), { transaction: true });
+    await t.coInvite.onBotAdded(botAdded());
+    assert.deepEqual(t.storeCalls.slice(0, 3), [`lock ${CHAT} management invitation`, 'cover', 'openIn']);
+    t.storeCalls.length = 0;
+    await t.access.onBound(PLACE, MGMT, MARTA, { email: 'marta@example.org' });
+    assert.deepEqual(t.storeCalls.slice(0, 3), [`lock ${CHAT} management binding`, 'cover', 'openIn']);
+  });
+});
+
 describe('room access: binding a chat (ADR-0389 item 12)', () => {
   const OP = { email: 'marta@example.org' };
   const MGMT = { id: 'management', slug: 'management' };
@@ -723,6 +753,21 @@ describe('room access: binding a chat (ADR-0389 item 12)', () => {
     assert.ok(t.audits.some((a) => (a.after as { event?: string; how?: string }).how === 'bound'));
   });
 
+  it('a binding that is gone or names another agent by the time its roster is covered gives nobody anything', async () => {
+    for (const owner of [undefined, 'hr']) {
+      const world = boundChat();
+      const t = setup(world, { transaction: true });
+      if (owner) world.bindings!.set(CHAT, owner);
+      else world.bindings!.delete(CHAT);
+      const result = await t.access.onBound(PLACE, MGMT, MARTA, OP);
+      assert.equal(result.status, 'roster_unavailable');
+      assert.equal(result.covered, 0);
+      assert.match(result.detail ?? '', /not bound to the agent/);
+      assert.deepEqual(t.openPrincipals(), []);
+      assert.ok(t.audits.some((a) => (a.after as { event?: string; how?: string }).event === 'refused'));
+    }
+  });
+
   it('the binding removed or pointed elsewhere: closed at once, and the rows end', async () => {
     const world = boundChat();
     const t = setup(world);
@@ -749,7 +794,9 @@ describe('room access: binding a chat (ADR-0389 item 12)', () => {
     assert.equal(t.indexRefreshes(), refreshes + 1);
     assert.deepEqual(t.openPrincipals(), []);
     // A rolled-back step reloads nothing.
+    world.bindings!.set(CHAT, 'management');
     await t.access.onBound(PLACE, MGMT, MARTA, OP);
+    assert.deepEqual(t.openPrincipals(), [BOB, CARL, MARTA]);
     const before = t.indexRefreshes();
     let rolledBackReload: (() => Promise<void>) | undefined | void;
     await assert.rejects(

@@ -96,8 +96,8 @@ status?, tool?, scope? } }` or `{}` (every open suggestion); both together are `
 status (exactly `suggested`), applies at most 500 in one config write (rest as `remaining`), and skips with `not_suggested`,
 `person_model`, `detector_hit`, `conflict`, `no_scope`, `invalid_field`, `already_covered` or `stale`; no field to add
 means `batchId: null` and no write. Each applied field gets decision `confirm` with the batch id and one audit row
-([PRV-53](#prv-53)); a field whose decision write fails or loses is `stale` and its entry removed again (a failed
-removal is logged and the entry stays, unowned, so undo skips it), so when all fail the answer has a `batchId` and no `applied`. The batch is a `privacy_field_bulk_batches` row. `GET …/bulk/latest` names the newest batch. `POST …/bulk/:batchId/undo`
+([PRV-53](#prv-53)); a field whose decision write loses is `stale` and gets no entry (the entries are written after the commit,
+[PRV-10](privacy-receipts.md#prv-10)), so when all lose the answer has a `batchId` and no `applied`. The batch is a `privacy_field_bulk_batches` row. `GET …/bulk/latest` names the newest batch. `POST …/bulk/:batchId/undo`
 undoes only the latest open batch (`409 not_latest_batch` / `already_undone`, `404 not_found`), removes only entries the
 batch still owns (skips `not_present`, `not_owned`, `stale`) and records `revert` with the batch id.
 *Source: ADR 0091.*

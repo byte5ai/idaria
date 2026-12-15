@@ -88,12 +88,22 @@ describe('VaultBackedPluginSourceConfigStore', () => {
     assert.equal((await store.listPublic())[0]!.url, 'https://b.test');
 
     await store.update('r', { token: 'tok' });
-    assert.equal((await store.listPublic())[0]!.has_token, true);
-    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'r'), 'tok');
+    assert.deepEqual(await store.listPublic(), [{ name: 'r', url: 'https://b.test', has_token: true }]);
+    assert.equal((await store.list())[0]!.token, 'tok');
 
     await store.update('r', { token: null });
     assert.equal((await store.listPublic())[0]!.has_token, false);
-    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'r'), undefined);
+    assert.deepEqual(await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER), []);
+  });
+
+  it('a replaced token leaves the vault with one stored token, also after the source is removed', async () => {
+    const { store, vault } = freshStore();
+    await store.add({ name: 'r', url: 'https://a.test', token: 'first' });
+    await store.update('r', { token: 'second' });
+    assert.equal((await store.list())[0]!.token, 'second');
+    assert.equal((await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER)).length, 1);
+    await store.remove('r');
+    assert.deepEqual(await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER), []);
   });
 
   it('404s on update/remove of an unknown source', async () => {
@@ -175,7 +185,55 @@ describe('VaultBackedPluginSourceConfigStore · overlapping changes', () => {
     failing.fail();
     await assert.rejects(refused, /audit db down/);
     await accepted;
-    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'accepted');
+    assert.equal((await store.list())[0]!.token, 'accepted');
+    assert.equal((await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER)).length, 1);
+  });
+
+  it('a failed token change whose vault clean-up also fails leaves the old token stored for the next start', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { store, vault, hold } = steppedStore();
+    await store.add({ name: 'priv', url: 'https://priv.test', token: 'first' });
+    // The vault takes the replacement and is not writable after that:
+    // nothing can be put back or deleted.
+    const set = vault.set.bind(vault);
+    let writable = true;
+    t.mock.method(vault, 'set', async (owner: string, key: string, value: string) => {
+      if (!writable) throw new Error('vault file not writable');
+      writable = false;
+      await set(owner, key, value);
+    });
+    t.mock.method(vault, 'deleteKey', async () => {
+      throw new Error('vault file not writable');
+    });
+    const failing = hold();
+    const refused = store.update('priv', { token: 'refused' }, failing.recorder);
+    await failing.reached;
+    failing.fail();
+    await assert.rejects(refused, /audit db down/);
+
+    // A restarted process reads the stored list and the stored vault.
+    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'first', 'the old token is not overwritten');
+    assert.deepEqual(await store.list(), [{ name: 'priv', url: 'https://priv.test', token: 'first' }]);
+  });
+
+  it('a token change whose step fails after its commit went through keeps the token the list names', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const settings = new InMemoryPluginSourceSettings();
+    const vault = new InMemorySecretVault();
+    let breakAfterCommit = false;
+    const store = new VaultBackedPluginSourceConfigStore({
+      settings,
+      vault,
+      transaction: async (work) => {
+        const result = await inMemoryTransaction()(work);
+        if (breakAfterCommit) throw new Error('connection lost on COMMIT');
+        return result;
+      },
+    });
+    await store.add({ name: 'priv', url: 'https://priv.test', token: 'first' });
+    breakAfterCommit = true;
+    await assert.rejects(store.update('priv', { token: 'second' }), /connection lost/);
+    assert.equal((await store.list())[0]!.token, 'second');
   });
 
   it('the clean-up of a removal does not delete the token of a source added again under its name', async () => {
@@ -223,6 +281,7 @@ describe('VaultBackedPluginSourceConfigStore · overlapping changes', () => {
     vault.failNext = true;
     await assert.rejects(store.update('priv', { token: 'refused' }), /vault file not writable/);
     assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'first');
+    assert.deepEqual(await vault.listKeys(PLUGIN_SOURCE_VAULT_OWNER), ['priv']);
     // A later change of the same source rebuilds the client from this list.
     await store.update('priv', { url: 'https://priv2.test' });
     assert.deepEqual(await store.list(), [{ name: 'priv', url: 'https://priv2.test', token: 'first' }]);

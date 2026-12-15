@@ -8,9 +8,10 @@
  * POST /bulk/confirm   `{ ids }` or `{ filter: { status?, tool?, scope? } }`
  *        (at most one; neither = every open suggestion). Every candidate is
  *        re-validated against the LIVE classification: only status exactly
- *        `suggested` with a formable entry is applied. ONE config write under
- *        the plugin lock, a batch row, decision `confirm` with the batch id
- *        and one audit row per field. At most `BULK_CONFIRM_LIMIT` per call;
+ *        `suggested` with a formable entry is applied. Under the plugin lock:
+ *        a batch row, decision `confirm` with the batch id and one audit row
+ *        per field in one step, then ONE config write. At most
+ *        `BULK_CONFIRM_LIMIT` per call;
  *        the rest is reported as `remaining`.
  *        → `{ batchId, applied: [{ id, toolName, scope, fieldPath, entry }],
  *           skipped: [{ id, reason }], remaining }`
@@ -434,14 +435,23 @@ export interface BatchResult {
 }
 
 /**
- * Write `items` as ONE bulk batch: one config write under the plugin lock, a
- * batch row (the latest batch can be undone, `POST /bulk/:batchId/undo`),
- * decision `confirm` with the batch id — and the `basis` of `origin`
- * (ADR 0430; the audit row also names the declaring plugin) — per field,
- * compare-and-set over the decision read, and one audit row per field. A
- * field covered meanwhile is skipped (`already_covered`), one decided anew
- * meanwhile (`stale`) loses its entry again. Shared by the bulk accept and
- * the take-over of a plugin's declaration (`declaredRoutes.ts`).
+ * Write `items` as ONE bulk batch: a batch row (the latest batch can be
+ * undone, `POST /bulk/:batchId/undo`), decision `confirm` with the batch id —
+ * and the `basis` of `origin` (ADR 0430; the audit row also names the
+ * declaring plugin) — per field, compare-and-set over the decision read, one
+ * audit row per field, and one config write. A field covered meanwhile is
+ * skipped (`already_covered`), one decided anew meanwhile (`stale`) gets no
+ * entry. Shared by the bulk accept and the take-over of a plugin's
+ * declaration (`declaredRoutes.ts`).
+ *
+ * ADR 0482 — the setting is the installed-plugin registry file and cannot
+ * join the step, so the order decides what a kernel that stops in between
+ * leaves behind. The step commits first and the entries follow from it: a
+ * stop before the commit changes nothing, a stop after it leaves the fields
+ * decided but masked (shown as open again), never an entry without the batch
+ * that can undo it. The plugin lock is held from the coverage check to the
+ * setting write, so an individual decision on one of the fields waits and
+ * then sees this batch's decision.
  */
 export async function applyConfirmBatch(
   ctx: BulkRouteContext,
@@ -450,34 +460,25 @@ export async function applyConfirmBatch(
   origin: { readonly basis: DecisionBasis; readonly declaredBy?: string } | undefined = undefined,
 ): Promise<BatchResult> {
   const basis = origin?.basis;
-  const skipped: { id: string; reason: BulkSkipReason }[] = [];
-  const added: BatchItem[] = [];
-  const change = await ctx.editor.edit((before) => {
-    let next = before;
+  const actor = auditActorFromRequest(req);
+  return ctx.editor.locked(async (setting) => {
+    const skipped: { id: string; reason: BulkSkipReason }[] = [];
+    const added: BatchItem[] = [];
+    let planned = setting.value;
     for (const e of items) {
       // Covered meanwhile (another admin, a recompute): not this batch's.
-      if (configCoverage(next, e.candidate).covered) {
+      if (configCoverage(planned, e.candidate).covered) {
         skipped.push({ id: e.candidate.id, reason: 'already_covered' });
         continue;
       }
-      next = appendConfigEntry(next, e.candidate);
+      planned = appendConfigEntry(planned, e.candidate);
       added.push(e);
     }
-    return next;
-  });
-  if (added.length === 0) return { batchId: null, applied: [], skipped };
+    if (added.length === 0) return { batchId: null, applied: [], skipped };
 
-  const actor = auditActorFromRequest(req);
-  const at = ctx.now().toISOString();
-  const failed: BatchItem[] = [];
-  let outcome: { batchId: string; applied: ReturnType<typeof itemOf>[] };
-  try {
-    // ADR 0482 — the batch row, every decision and every audit row are one
-    // step: a failure rolls all of them back, and the entries this request
-    // added to the setting (the installed-plugin registry file, outside the step) are
-    // taken out again below. No entry without the batch that can undo it.
-    outcome = await ctx.runStep(async (tx) => {
-      const batchId = await ctx.store.createBulkBatch(
+    const at = ctx.now().toISOString();
+    const { batchId, confirmed, failed } = await ctx.runStep(async (tx) => {
+      const id = await ctx.store.createBulkBatch(
         {
           actorId: actor.id ?? null,
           actorEmail: actor.email ?? null,
@@ -485,8 +486,8 @@ export async function applyConfirmBatch(
         },
         tx,
       );
-      const applied: ReturnType<typeof itemOf>[] = [];
-      failed.length = 0;
+      const written: { item: BatchItem; decision: CandidateDecision }[] = [];
+      const lost: BatchItem[] = [];
       for (const e of added) {
         const decision: CandidateDecision = {
           action: 'confirm',
@@ -494,7 +495,7 @@ export async function applyConfirmBatch(
           byId: actor.id ?? null,
           byEmail: actor.email ?? null,
           at,
-          batchId,
+          batchId: id,
           ...(basis !== undefined ? { basis } : {}),
         };
         // Compare-and-set over the decision the validation read: a
@@ -507,10 +508,10 @@ export async function applyConfirmBatch(
           tx,
         );
         if (!saved) {
-          failed.push(e);
+          lost.push(e);
           continue;
         }
-        applied.push(itemOf(e));
+        written.push({ item: e, decision });
         await ctx.auditInStep(
           {
             actor,
@@ -520,9 +521,9 @@ export async function applyConfirmBatch(
             after: {
               decision: 'confirm',
               status: 'confirmed',
-              batchId,
+              batchId: id,
               entry: e.entry,
-              plugin: change.shieldId,
+              plugin: setting.shieldId,
               ...(basis !== undefined ? { basis } : {}),
               ...(origin?.declaredBy !== undefined ? { declaredBy: origin.declaredBy } : {}),
             },
@@ -530,24 +531,78 @@ export async function applyConfirmBatch(
           tx,
         );
       }
-      return { batchId, applied };
+      return { batchId: id, confirmed: written, failed: lost };
+    });
+    for (const e of failed) skipped.push({ id: e.candidate.id, reason: 'stale' });
+
+    if (confirmed.length > 0) {
+      try {
+        await setting.edit((current) =>
+          confirmed.reduce(
+            // The settings form writes without the lock: an entry it added
+            // meanwhile is not doubled.
+            (next, c) =>
+              configCoverage(next, c.item.candidate).covered ? next : appendConfigEntry(next, c.item.candidate),
+            current,
+          ),
+        );
+      } catch (err) {
+        await withdrawBatch(ctx, actor, signedInEmail(req), batchId, confirmed, setting.shieldId);
+        throw err;
+      }
+    }
+    return { batchId, applied: confirmed.map((c) => itemOf(c.item)), skipped };
+  });
+}
+
+/**
+ * The setting write after a committed batch failed: the fields stay masked,
+ * so the rows that call them confirmed are taken back in a second step — the
+ * batch closed, each decision put back to the one before (unless decided anew
+ * meanwhile) with an audit row saying so. Best effort: when this step fails
+ * too, the rows stand for masked fields and the page shows them open again.
+ */
+async function withdrawBatch(
+  ctx: BulkRouteContext,
+  actor: ReturnType<typeof auditActorFromRequest>,
+  admin: string,
+  batchId: string,
+  confirmed: readonly { item: BatchItem; decision: CandidateDecision }[],
+  shieldId: string,
+): Promise<void> {
+  try {
+    await ctx.runStep(async (tx) => {
+      await ctx.store.markBulkBatchUndone(batchId, admin, ctx.now(), tx);
+      for (const { item, decision } of confirmed) {
+        const { candidate } = item;
+        const restored = await ctx.store.saveDecision(
+          candidate.id,
+          candidate.decision,
+          candidate.status,
+          { decision, fingerprint: candidate.fingerprint },
+          tx,
+        );
+        if (!restored) continue;
+        await ctx.auditInStep(
+          {
+            actor,
+            action: AUDIT_ACTION,
+            target: fieldAuditTarget(candidate),
+            before: { status: 'confirmed' },
+            after: {
+              withdrawn: 'confirm',
+              reason: 'setting_write_failed',
+              status: candidate.status,
+              batchId,
+              entry: item.entry,
+              plugin: shieldId,
+            },
+          },
+          tx,
+        );
+      }
     });
   } catch (err) {
-    await ctx.editor
-      .edit((before) => added.reduce((next, e) => removeConfigEntry(next, e.candidate), before))
-      .catch((undoErr: unknown) => {
-        console.error('[privacy-fields] bulk rollback failed:', errorText(undoErr));
-      });
-    throw err;
+    console.error('[privacy-fields] withdrawing a bulk batch after a failed setting write failed:', errorText(err));
   }
-  const { batchId, applied } = outcome;
-  for (const e of failed) skipped.push({ id: e.candidate.id, reason: 'stale' });
-  if (failed.length > 0) {
-    await ctx.editor
-      .edit((before) => failed.reduce((next, e) => removeConfigEntry(next, e.candidate), before))
-      .catch((err: unknown) => {
-        console.error('[privacy-fields] bulk rollback failed:', errorText(err));
-      });
-  }
-  return { batchId, applied, skipped };
 }

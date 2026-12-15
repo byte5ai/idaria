@@ -24,7 +24,10 @@ export interface DiscoveryPersistOutcome {
 }
 
 export async function persistDiscoveredTools(
-  graph: Pick<AgentGraphStore, 'upsertMcpToolVerdict' | 'pruneMcpToolVerdicts' | 'setMcpDiscoveredTools'>,
+  graph: Pick<AgentGraphStore, 'upsertMcpToolVerdict' | 'pruneMcpToolVerdicts' | 'setMcpDiscoveredTools'> & {
+    /** Inside a step: takes the server row lock for the rest of the step. */
+    readonly lockServer?: (serverId: string) => Promise<unknown>;
+  },
   server: Pick<McpServerRow, 'id' | 'discoveredTools'>,
   tools: readonly McpToolDescriptor[],
 ): Promise<DiscoveryPersistOutcome> {
@@ -32,6 +35,12 @@ export async function persistDiscoveredTools(
     return { emptyListIgnored: true, scanned: 0 };
   }
   const verdicts = scanDiscoveredTools(server.id, tools);
+  // The server row before the first verdict row. A step holds every verdict
+  // lock until it ends, and a server may list its tools in another order on
+  // each call: two discoveries of one server would otherwise take the same
+  // verdict rows in opposite orders, and a server deletion takes the server
+  // row before it cascades to them.
+  await graph.lockServer?.(server.id);
   for (const verdict of verdicts) {
     await graph.upsertMcpToolVerdict(verdict);
   }

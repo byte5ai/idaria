@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import type { SecretVault } from '../secrets/vault.js';
-import type { Transaction } from '../platform/transaction.js';
+import { TransactionAbortedError, type Transaction } from '../platform/transaction.js';
 
 /**
  * Issue #437 — inbound Conductor webhooks: `conductor_webhook_endpoints` (metadata)
@@ -292,15 +292,20 @@ export class ConductorWebhookEndpointStore {
     beforeSwap?: (tx: Transaction, previousSecretValidUntil: Date | null) => Promise<void>,
   ): Promise<string> {
     const secret = mintSecret();
+    // What a COMMIT that does not confirm needs to settle the swapped keys: the
+    // transaction's id (its outcome can be asked for afterwards) and the keys as
+    // they were.
+    let swapped: { txid: string | undefined; current: string | undefined; parked: string | undefined } | undefined;
     // Under the secret-lifecycle lock (see SECRET_LIFECYCLE_LOCK_NAMESPACE): the
     // deadline and the previous vault key live in different stores, so the lock —
     // not a transaction — is what keeps the lazy cleanup from observing this
     // rotation half-done and deleting the key it just wrote. It also serialises two
     // concurrent rotations of the same endpoint, so the second one supersedes the
     // first's secret rather than both reading the same original.
-    return this.withSecretLifecycleLock(endpointId, async (client, tx) => {
+    const rotation = this.withSecretLifecycleLock(endpointId, async (client, tx) => {
       const currentKey = inboundSecretKey(endpointId);
       const previousKey = inboundPreviousSecretKey(endpointId);
+      const txid = (await client.query<{ txid: string }>('SELECT txid_current()::text AS txid')).rows[0]?.txid;
       const current = await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, currentKey);
       const parked = await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, previousKey);
       const superseded = graceMs > 0 ? current : undefined;
@@ -348,8 +353,65 @@ export class ConductorWebhookEndpointStore {
         await this.restoreSecretKeys(endpointId, { current, parked });
         throw err;
       }
+      swapped = { txid, current, parked };
       return secret;
     });
+    try {
+      return await rotation;
+    } catch (err) {
+      if (!(err instanceof SecretLifecycleCommitError) || !swapped) throw err;
+      // The keys are swapped and the COMMIT did not confirm. The administrator is
+      // handed the new secret only when the rotation did commit; a rotation that
+      // rolled back gets its keys put back, so the sender's secret keeps verifying.
+      const outcome = await this.settleUnconfirmedRotation(endpointId, secret, swapped, err.rolledBack);
+      if (outcome === 'committed') {
+        err.runEffects();
+        return secret;
+      }
+      if (outcome === 'rolled_back') throw err.cause;
+      throw new Error(
+        'the rotation could not be confirmed and its outcome could not be read; the signing secret may have changed, rotate again',
+        { cause: err },
+      );
+    }
+  }
+
+  /**
+   * Decide a rotation whose COMMIT did not confirm, under the lifecycle lock again.
+   *
+   * The lock is transaction-scoped, so taking it anew waits for the unconfirmed
+   * transaction to end; `txid_status` then answers for certain whether it committed.
+   * A rolled-back rotation gets both keys put back, unless a later rotation got the
+   * lock in between: the current key then no longer holds this rotation's secret,
+   * and that rotation's keys stand. When the outcome cannot be read (the database
+   * is unreachable) the keys are left as they are and the caller reports the
+   * rotation as failed.
+   */
+  private async settleUnconfirmedRotation(
+    endpointId: string,
+    secret: string,
+    swapped: { txid: string | undefined; current: string | undefined; parked: string | undefined },
+    rolledBack: boolean,
+  ): Promise<'committed' | 'rolled_back' | 'unknown'> {
+    let outcome: 'committed' | 'rolled_back' | 'unknown' = rolledBack ? 'rolled_back' : 'unknown';
+    try {
+      await this.withSecretLifecycleLock(endpointId, async (client) => {
+        if (outcome === 'unknown' && swapped.txid !== undefined) {
+          const r = await client.query<{ status: string | null }>('SELECT txid_status($1::bigint) AS status', [swapped.txid]);
+          const status = r.rows[0]?.status;
+          if (status === 'committed') outcome = 'committed';
+          else if (status === 'aborted') outcome = 'rolled_back';
+        }
+        if (outcome !== 'rolled_back') return;
+        if ((await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId))) !== secret) return;
+        await this.restoreSecretKeys(endpointId, { current: swapped.current, parked: swapped.parked });
+      });
+    } catch (settleErr) {
+      console.error(
+        `[conductor] webhook secret rotation for endpoint ${endpointId} did not confirm its commit and could not be settled (outcome ${outcome}): ${settleErr instanceof Error ? settleErr.message : String(settleErr)}`,
+      );
+    }
+    return outcome;
   }
 
   /** Put the current and the previous vault key back to `before`, best effort. */
@@ -433,34 +495,56 @@ export class ConductorWebhookEndpointStore {
     });
   }
 
-  /** Run `fn` holding this endpoint's secret-lifecycle advisory lock. The lock is
-   *  transaction-scoped, so it is released by the COMMIT/ROLLBACK and cannot leak
-   *  past a thrown callback. */
+  /**
+   * Run `fn` holding this endpoint's secret-lifecycle advisory lock. The lock is
+   * transaction-scoped, so it is released by the COMMIT/ROLLBACK and cannot leak
+   * past a thrown callback.
+   *
+   * A COMMIT that does not confirm is reported apart from a failure of `fn`, as a
+   * {@link SecretLifecycleCommitError}: `fn` has finished by then, so what it did
+   * outside Postgres (the vault) is not undone by its own error handling. Postgres
+   * answers COMMIT on an aborted transaction with a ROLLBACK tag instead of an
+   * error; that is a confirmed rollback. A COMMIT that throws leaves the outcome open.
+   */
   private async withSecretLifecycleLock<T>(
     endpointId: string,
     fn: (client: PoolClient, tx: Transaction) => Promise<T>,
   ): Promise<T> {
     const client = await this.pool.connect();
     const effects: Array<() => void> = [];
-    let result: T;
-    try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [SECRET_LIFECYCLE_LOCK_NAMESPACE, endpointId]);
-      result = await fn(client, { db: client, afterCommit: (effect) => { effects.push(effect); } });
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw err;
-    } finally {
-      client.release();
-    }
-    for (const effect of effects) {
-      try {
-        effect();
-      } catch (err) {
-        console.error(`[conductor] an effect after the commit failed: ${err instanceof Error ? err.message : String(err)}`);
+    const runEffects = (): void => {
+      for (const effect of effects) {
+        try {
+          effect();
+        } catch (err) {
+          console.error(`[conductor] an effect after the commit failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
+    };
+    let result: T;
+    let broken: Error | undefined;
+    try {
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [SECRET_LIFECYCLE_LOCK_NAMESPACE, endpointId]);
+        result = await fn(client, { db: client, afterCommit: (effect) => { effects.push(effect); } });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      }
+      let tag: string | undefined;
+      try {
+        tag = (await client.query('COMMIT'))?.command;
+      } catch (err) {
+        // The connection's state is as unknown as the commit's: it is not reused.
+        broken = err instanceof Error ? err : new Error(String(err));
+        throw new SecretLifecycleCommitError(false, broken, runEffects);
+      }
+      if (tag === 'ROLLBACK') throw new SecretLifecycleCommitError(true, new TransactionAbortedError(), runEffects);
+    } finally {
+      client.release(broken);
     }
+    runEffects();
     return result;
   }
 
@@ -608,6 +692,23 @@ export class ConductorWebhookEndpointStore {
       [endpointId, safe],
     );
     return r.rows.map(toDelivery);
+  }
+}
+
+/**
+ * The COMMIT of a secret-lifecycle transaction did not confirm, after its work had
+ * finished. `rolledBack` tells a confirmed rollback from an outcome nobody was told;
+ * `runEffects` runs the transaction's after-commit effects once the caller has
+ * established that it did commit.
+ */
+class SecretLifecycleCommitError extends Error {
+  constructor(
+    readonly rolledBack: boolean,
+    override readonly cause: Error,
+    readonly runEffects: () => void,
+  ) {
+    super(`the secret-lifecycle transaction did not confirm its commit: ${cause.message}`);
+    this.name = 'SecretLifecycleCommitError';
   }
 }
 

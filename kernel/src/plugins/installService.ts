@@ -1300,21 +1300,30 @@ export class InstallService {
     }
   }
 
-  /** OM-95 — the agent bindings of the plugin. Inside a step a failed delete
-   *  throws (it would have aborted the transaction anyway); without one it is
-   *  best effort, as `purgePluginAgentBindings` always was. */
+  /** OM-95 — the agent bindings of the plugin. Inside a step the delete
+   *  always runs and a failure throws: the agent runtime's store is used
+   *  while it is published, and the step's own client otherwise. That store
+   *  is unpublished while the agent runtime restarts, and an uninstall that
+   *  committed without this delete would leave the plugin bound to its
+   *  agents for a reinstall. `agent_plugins` is a table of the kernel's own
+   *  migrations, so it exists whether or not the agent runtime is active.
+   *  Without a step it is best effort, as `purgePluginAgentBindings` is. */
   private async purgeAgentBindings(agentId: string, tx: Transaction | undefined): Promise<void> {
     if (!tx) {
       await purgePluginAgentBindings(agentId, this.deps.agentPluginBindingStore);
       return;
     }
+    // A host wired without the agent runtime has no bindings.
+    if (!this.deps.agentPluginBindingStore) return;
     let store: AgentPluginBindingStore | undefined;
     try {
-      store = this.deps.agentPluginBindingStore?.();
+      store = this.deps.agentPluginBindingStore();
     } catch {
       store = undefined;
     }
-    const removed = await store?.deleteAgentPluginsForPlugin(agentId, tx);
+    const removed = store
+      ? await store.deleteAgentPluginsForPlugin(agentId, tx)
+      : ((await tx.db.query('DELETE FROM agent_plugins WHERE plugin_id = $1', [agentId])).rowCount ?? 0);
     if (removed) {
       tx.afterCommit(() => {
         console.log(`[install] removed ${String(removed)} agent-plugin binding(s) for ${agentId}`);

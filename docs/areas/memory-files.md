@@ -62,9 +62,12 @@ injective). `purgeChatRecords` deletes the transcripts, then the graph history, 
 on routine deletion (`routine:<id>`, without an owner), nowhere else. For a chat the graph purge carries the deleting
 person's idaria user id, so only their turns go; without it the graph is left alone. A scope with upper case is purged
 only by its injective key and keeps its transcript directory. A graph without the purge, or a failing purge, is logged
-and does not undo the deletion. Accepted: irreversible, without a preview (the audit row records the deletion, not a
+and does not undo the deletion. The admin routine delete purges after its commit and answers 204 only once the purge
+has settled. Accepted: irreversible, without a preview (the audit row records the deletion, not a
 count); promoted knowledge stays; older turns without the owner's id stay; the match cannot use an index.
 *Source: ADR 0323.*
+Tested by: `test/routinesAuditStep.test.ts` › delete: answers 204 only once the history purge has settled
+Tested by: `test/routineRunner.test.ts` › purges the history after the commit and lets the caller wait for it · a failing purge is logged and leaves the committed delete in place
 
 ## Chat ids
 

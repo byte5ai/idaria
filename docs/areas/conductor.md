@@ -39,14 +39,22 @@ cancel (flag, closed awaits, lease, step record; also when the driver finds the 
 answered await (responses, close, lease, step record) and an expired await (close, lease, step record) are one step
 each. Each locks the run row first, then the await, then writes the step row: the one that gets the run finishes, the
 other finds the await closed or the run ended and writes nothing, and two answers to a `quorum: 'all'` await see each
-other. Run-ended and the driving of the following steps run only after the commit. A group's membership is judged and
+other. One exception: a cancel after an expiry whose fallback left the run `running` sets the cancel flag, which the
+driver honours at the next step boundary. An expiry reads the run under that lock and leaves the await open until the
+run is parked on its step. When the driver's cancel step after a park fails, the await worker's next tick completes the
+flagged `waiting` run with the same step. Run-ended and the driving of the following steps run only after the commit. A group's membership is judged and
 stamped with the wall clock read after the group lock (`clock_timestamp()`, not the transaction's `now()`), so a
 removal committed while the step waited for the lock counts. Group-change listeners fire after the commit. Vault keys are
 outside the transaction: a new secret is written before the step and deleted again when it fails; a deleted object's
 keys are removed after the commit (a failure there is logged and the delete stands); an endpoint rotation writes its
 audit row inside its lock transaction before the current key is swapped, and a refused rotation puts both vault keys
-back under that lock, so a failed write leaves the sender's secret and an earlier rotation's grace secret working. A subscription rotation changes only the vault: its audit row follows it and a failure is only logged.
+back under that lock, so a failed write leaves the sender's secret and an earlier rotation's grace secret working. A
+`COMMIT` that does not confirm after the swap is settled under the lock again: rolled back (a `ROLLBACK` tag, or
+`txid_status` says aborted) puts both keys back unless a later rotation replaced them, committed returns the new secret.
+Accepted: when the outcome cannot be read (database unreachable) the keys stay swapped, the route answers `500` and the
+administrator rotates again. A subscription rotation changes only the vault: its audit row follows it and a failure is only logged.
 Accepted: a discussion start (`POST /conductors/discussions`) creates and starts its run in one call and is not one step.
+Tested by: `test/conductorWebhookEndpointStore.test.ts` › a COMMIT answered with ROLLBACK puts both signing keys back · a COMMIT that throws on a transaction that did commit hands out the new secret · `test/conductorAdminTransaction.pg.test.ts` › a rotation whose COMMIT is lost is settled by what the transaction did · an expiry that reaches the run before the driver parked it waits, then checkpoints the parked context · `test/conductorCancelAndStrictApproval.test.ts` › finalizes the run once: awaits closed, one cancellation step, run-ended
 *Source: ADR 0482.*
 
 ## Webhooks

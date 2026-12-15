@@ -242,34 +242,39 @@ export function createInstallRouter(deps: InstallDeps): Router {
           return;
         }
         const grants = await readGrantsForAudit(deps, agentId);
+        // Two rows, like `plugin.data_purge`. This one commits with the purge
+        // of the plugin's grants (ADR 0482; a failed write leaves the plugin
+        // installed) and says so: the plugin is not gone yet, and the row
+        // that reports the outcome is best effort. Alone it never reads as a
+        // completed uninstall. Without a database there is no step and this
+        // write is best effort too.
         const entry: AuditEntryInput = {
           actor: auditActorFromRequest(req),
           action: 'plugin.uninstall',
           target: `plugin:${agentId}`,
           ...(grants ? { before: { grants } } : {}),
+          after: { phase: 'grants_removed', completed: false },
         };
-        // ADR 0482 — the row commits with the purge of the plugin's grants
-        // (and a failed write leaves the plugin installed); without a
-        // database there is no step and the write stays best effort.
+        const recordOutcome = (after: Record<string, unknown>): Promise<void> =>
+          recordAudit(deps, { actor: entry.actor, action: 'plugin.uninstall', target: entry.target, after });
         try {
           await deps.service.uninstall(agentId, async (tx) => {
             if (tx) await deps.audit?.record(entry, tx);
             else await recordAudit(deps, entry);
           });
         } catch (err) {
-          // The row above committed with the purge, but the plugin is still
-          // installed: a second row says how far the uninstall got, so the
-          // trail does not read as a completed one.
+          // The purge is committed and the plugin stopped, but it is still installed.
           if (err instanceof InstallError && err.code === 'install.registry_write_failed') {
-            await recordAudit(deps, {
-              actor: entry.actor,
-              action: 'plugin.uninstall',
-              target: entry.target,
-              after: { completed: false, grants_removed: true, registry_entry_removed: false },
+            await recordOutcome({
+              phase: 'registry_entry_kept',
+              completed: false,
+              grants_removed: true,
+              registry_entry_removed: false,
             });
           }
           throw err;
         }
+        await recordOutcome({ phase: 'completed', completed: true });
         res.status(204).end();
       });
     },

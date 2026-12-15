@@ -102,6 +102,41 @@ function fakePool(): { pool: Pool; queries: IssuedQuery[]; deliveryRows: Map<str
 
 const NO_RATE_LIMIT = { limit: 1_000_000, windowMs: 60_000 };
 
+/**
+ * `pool` with scripted COMMIT answers, taken in order ('ok' once the script is
+ * used up): a ROLLBACK command tag, which is what Postgres answers on an aborted
+ * transaction, or a COMMIT that throws. `txidStatus` is what `txid_status` reports
+ * for the unconfirmed transaction afterwards; `onLock` runs each time the
+ * secret-lifecycle lock is taken, with the count so far.
+ */
+function scriptedCommits(
+  pool: Pool,
+  script: {
+    commits: Array<'ok' | 'rollback_tag' | 'throws'>;
+    txidStatus?: 'committed' | 'aborted' | Error;
+    onLock?: (n: number) => Promise<void>;
+  },
+): Pool {
+  let locks = 0;
+  const query = async (sql: string, params: unknown[] = []): Promise<unknown> => {
+    const s = sql.replace(/\s+/g, ' ').trim();
+    if (s.startsWith('COMMIT')) {
+      const next = script.commits.shift() ?? 'ok';
+      if (next === 'throws') throw new Error('connection terminated unexpectedly');
+      if (next === 'rollback_tag') return { rows: [], rowCount: 0, command: 'ROLLBACK' };
+    }
+    if (s.startsWith('SELECT pg_advisory_xact_lock')) await script.onLock?.((locks += 1));
+    if (s.startsWith('SELECT txid_current()')) return { rows: [{ txid: '4711' }], rowCount: 1 };
+    if (s.startsWith('SELECT txid_status')) {
+      assert.deepEqual(params, ['4711']);
+      if (script.txidStatus instanceof Error) throw script.txidStatus;
+      return { rows: [{ status: script.txidStatus ?? null }], rowCount: 1 };
+    }
+    return (pool as unknown as { query: typeof query }).query(sql, params);
+  };
+  return { query, connect: async () => ({ query, release: () => undefined }) } as unknown as Pool;
+}
+
 function fakeVault(): { vault: SecretVault; written: Map<string, string> } {
   const written = new Map<string, string>();
   const vault: SecretVault = {
@@ -168,6 +203,80 @@ describe('ConductorWebhookEndpointStore', () => {
       );
       assert.deepEqual(keys(), { current: second, previous: first }, `grace ${String(graceMs)}`);
     }
+  });
+
+  describe('a rotation whose COMMIT does not confirm', () => {
+    async function rotatedOnce(script: Parameters<typeof scriptedCommits>[1]): Promise<{
+      store: ConductorWebhookEndpointStore;
+      endpointId: string;
+      first: string;
+      second: string;
+      keys: () => { current: string | undefined; previous: string | undefined };
+      written: Map<string, string>;
+    }> {
+      const { pool } = fakePool();
+      const { vault, written } = fakeVault();
+      const setup = new ConductorWebhookEndpointStore(pool, vault);
+      const { endpoint, secret: first } = await setup.create({ eventId: 'orders.created', createdBy: 'admin' });
+      const second = await setup.rotateSecret(endpoint.endpointId, 60_000);
+      const keys = (): { current: string | undefined; previous: string | undefined } => ({
+        current: written.get(`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/${endpoint.endpointId}/secret`),
+        previous: written.get(`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/${endpoint.endpointId}/secret.previous`),
+      });
+      const store = new ConductorWebhookEndpointStore(scriptedCommits(pool, script), vault);
+      return { store, endpointId: endpoint.endpointId, first, second, keys, written };
+    }
+
+    it('a COMMIT answered with ROLLBACK puts both signing keys back', async () => {
+      for (const graceMs of [60_000, 0]) {
+        const h = await rotatedOnce({ commits: ['rollback_tag'] });
+        await assert.rejects(h.store.rotateSecret(h.endpointId, graceMs), /nothing was committed/);
+        assert.deepEqual(h.keys(), { current: h.second, previous: h.first }, `grace ${String(graceMs)}`);
+      }
+    });
+
+    it('a COMMIT that throws on a transaction that rolled back puts both signing keys back', async () => {
+      for (const graceMs of [60_000, 0]) {
+        const h = await rotatedOnce({ commits: ['throws'], txidStatus: 'aborted' });
+        await assert.rejects(h.store.rotateSecret(h.endpointId, graceMs), /connection terminated/);
+        assert.deepEqual(h.keys(), { current: h.second, previous: h.first }, `grace ${String(graceMs)}`);
+      }
+    });
+
+    it('a COMMIT that throws on a transaction that did commit hands out the new secret', async () => {
+      const h = await rotatedOnce({ commits: ['throws'], txidStatus: 'committed' });
+      let effects = 0;
+      const rotated = await h.store.rotateSecret(h.endpointId, 60_000, async (tx) => {
+        tx.afterCommit(() => { effects += 1; });
+      });
+      assert.deepEqual(h.keys(), { current: rotated, previous: h.second });
+      assert.equal(effects, 1, 'the step did commit, so its effects run');
+    });
+
+    it('keeps the keys of a rotation that got the lock before the rolled-back one was settled', async () => {
+      const later = 'a-later-rotations-secret';
+      const swapKey: { now?: () => void } = {};
+      const h = await rotatedOnce({
+        commits: ['throws'],
+        txidStatus: 'aborted',
+        // The second lock is the settlement's: by then another rotation has swapped the key.
+        onLock: async (n) => {
+          if (n === 2) swapKey.now?.();
+        },
+      });
+      swapKey.now = () => {
+        h.written.set(`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/${h.endpointId}/secret`, later);
+      };
+      await assert.rejects(h.store.rotateSecret(h.endpointId, 0), /connection terminated/);
+      assert.equal(h.keys().current, later);
+    });
+
+    it('reports the rotation as failed and leaves the keys when the outcome cannot be read', async () => {
+      const h = await rotatedOnce({ commits: ['throws'], txidStatus: new Error('database unreachable') });
+      await assert.rejects(h.store.rotateSecret(h.endpointId, 60_000), /could not be confirmed.*rotate again/);
+      assert.equal(h.keys().previous, h.second, 'the superseded secret still verifies within its grace');
+      assert.notEqual(h.keys().current, h.second);
+    });
   });
 
   it('create() leaves no secret behind when the vault rejects the write', async () => {

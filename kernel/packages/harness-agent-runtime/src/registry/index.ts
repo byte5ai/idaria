@@ -142,7 +142,18 @@ export interface AgentRuntimeRegistryOptions {
     built: BuiltAgentRuntime,
     reason: 'initial' | 'add' | 'rebuild',
   ) => void;
+  /**
+   * How long `reload` waits for the pre-rebuild callback before it treats the
+   * refresh as failed. Reloads run one after the other, so a callback that
+   * never settles would otherwise stop every later reload.
+   */
+  readonly beforeRebuildTimeoutMs?: number;
 }
+
+const DEFAULT_BEFORE_REBUILD_TIMEOUT_MS = 15_000;
+
+/** The reason of a rebuild that repeats a build made without a fresh pre-rebuild state. */
+export const PENDING_REFRESH_REBUILD_REASON = 'pre_rebuild_refresh';
 
 export interface ActiveAgent {
   readonly agent: AgentRow;
@@ -193,6 +204,16 @@ export class AgentRuntimeRegistry {
   /** ADR-0366 — the inactive default grants last logged (`logInactiveDefaultGrants`). */
   private inactiveDefaultGrantsLogged: string | undefined;
   private beforeRebuild: (() => Promise<void>) | undefined;
+  /**
+   * The agents built while the pre-rebuild refresh had failed, by slug. Their
+   * build may have read state older than their rows, and the snapshot they
+   * were built from is adopted, so no later diff names them: they are rebuilt
+   * by the first reload whose refresh succeeds.
+   */
+  private readonly builtWithoutRefresh = new Set<string>();
+  /** The reload that is running, and the one waiting for it (see `reload`). */
+  private runningReload: Promise<DiffPlan> | undefined;
+  private queuedReload: Promise<DiffPlan> | undefined;
   /**
    * Provisioned bots from the last snapshot. Flat, not indexed
    * per agent: the lookup is always key → agent and the list is one row per
@@ -261,25 +282,51 @@ export class AgentRuntimeRegistry {
    * Per-action isolation (T022): a throwing build / close is caught + logged
    * and the diff continues with the next action.
    */
-  async reload(): Promise<DiffPlan> {
+  reload(): Promise<DiffPlan> {
+    // One reload at a time, from loading the snapshot to adopting it: a reload
+    // that waits in the pre-rebuild callback would otherwise apply its
+    // snapshot after a later reload applied a newer one. A caller that arrives
+    // while one reload runs shares the single queued reload; that one loads
+    // its snapshot after the call, so it holds what the caller committed.
+    if (this.queuedReload) return this.queuedReload;
+    const run = (): Promise<DiffPlan> => {
+      const started: Promise<DiffPlan> = this.reloadOnce().finally(() => {
+        if (this.runningReload === started) this.runningReload = undefined;
+      });
+      this.runningReload = started;
+      return started;
+    };
+    if (!this.runningReload) return run();
+    const settled = (): void => undefined;
+    const queued = this.runningReload.then(settled, settled).then(() => {
+      this.queuedReload = undefined;
+      return run();
+    });
+    this.queuedReload = queued;
+    return queued;
+  }
+
+  private async reloadOnce(): Promise<DiffPlan> {
     const snap = await this.store.loadSnapshot();
     const safe = this.quarantineUnsatisfiablePlugins(snap);
     validateSnapshot(safe, this.options.pluginLookup);
     let plan = this.withEngineGrantDrift(diffSnapshots(this.snapshot, safe), safe);
-    if (plan.actions.length > 0 && this.beforeRebuild) {
+    if ((plan.actions.length > 0 || this.builtWithoutRefresh.size > 0) && this.beforeRebuild) {
       // Whatever a build reads besides the snapshot is brought up to date
       // AFTER the snapshot was loaded, so it is never older than the rows
-      // that caused the rebuild. A failure is logged and the reload goes on:
-      // the registry must keep following the database.
-      try {
-        await this.beforeRebuild();
-      } catch (err) {
-        this.log(`registry: beforeRebuild callback threw — continuing`, {
-          error: (err as Error).message,
-        });
+      // that caused the rebuild. A failure does not stop the reload (the
+      // registry must keep following the database); the agents it builds are
+      // remembered and rebuilt once a refresh succeeds.
+      if (await this.refreshBeforeRebuild(this.beforeRebuild)) {
+        plan = this.withRebuildsAfterRefresh(plan, safe);
+        this.builtWithoutRefresh.clear();
+      } else {
+        for (const action of plan.actions) {
+          if (action.kind === 'add' || action.kind === 'rebuild') {
+            this.builtWithoutRefresh.add(action.agent.slug);
+          }
+        }
       }
-      // A reload that ran in the meantime may have applied this snapshot.
-      plan = this.withEngineGrantDrift(diffSnapshots(this.snapshot, safe), safe);
     }
     if (plan.actions.length === 0) {
       // Identities are NOT part of the diff: an agent whose bot finished
@@ -295,6 +342,48 @@ export class AgentRuntimeRegistry {
     }
     this.applyDiffActions(plan, safe);
     return plan;
+  }
+
+  /** Awaits the pre-rebuild callback; `false` when it threw or did not settle in time. */
+  private async refreshBeforeRebuild(refresh: () => Promise<void>): Promise<boolean> {
+    const timeoutMs = this.options.beforeRebuildTimeoutMs ?? DEFAULT_BEFORE_REBUILD_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        refresh(),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error(`no result after ${String(timeoutMs)} ms`));
+          }, timeoutMs);
+        }),
+      ]);
+      return true;
+    } catch (err) {
+      this.log(`registry: beforeRebuild callback failed — rebuilding again after the next refresh`, {
+        error: (err as Error).message,
+      });
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Adds a rebuild for every agent that was built while the refresh had
+   * failed and that `plan` does not build or remove anyway.
+   */
+  private withRebuildsAfterRefresh(plan: DiffPlan, snap: ConfigSnapshot): DiffPlan {
+    if (this.builtWithoutRefresh.size === 0) return plan;
+    const settled = new Set(
+      plan.actions.filter((action) => action.kind !== 'update').map((action) => actionSlug(action)),
+    );
+    const repeated: DiffAction[] = [];
+    for (const agent of snap.agents) {
+      if (!this.builtWithoutRefresh.has(agent.slug) || settled.has(agent.slug)) continue;
+      if (!this.active.has(agent.slug)) continue;
+      repeated.push({ kind: 'rebuild', agent, reason: PENDING_REFRESH_REBUILD_REASON });
+    }
+    return repeated.length === 0 ? plan : { ...plan, actions: [...plan.actions, ...repeated] };
   }
 
   /**
@@ -638,6 +727,7 @@ export class AgentRuntimeRegistry {
         // PluginContext lifecycle is US8 / future work.
         this.active.delete(action.slug);
         this.moderatorGrants.delete(action.slug);
+        this.builtWithoutRefresh.delete(action.slug);
         this.log(`registry: agent removed`, {
           slug: action.slug,
           agentId: before.agent.id,
@@ -905,6 +995,10 @@ export class AgentRuntimeRegistry {
    * rows and the old state, and no later reload would see a difference.
    * Refreshing here, after the snapshot was loaded, closes that order for
    * every caller of `reload`.
+   *
+   * The callback rejects when the state could not be refreshed. The reload
+   * then builds anyway and repeats those builds after the next refresh that
+   * succeeds; until then every reload calls the callback again.
    */
   setBeforeRebuild(cb: (() => Promise<void>) | undefined): void {
     this.beforeRebuild = cb;

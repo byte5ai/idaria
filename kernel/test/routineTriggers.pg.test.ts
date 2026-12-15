@@ -22,6 +22,7 @@ import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/conf
 import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { currentExecutionContext, recordUsage, type ModelExecutionContext } from '../packages/harness-usage-telemetry/src/index.js';
 import { runRoutineMigrations } from '../src/plugins/routines/migrator.js';
+import { withTransaction } from '../src/platform/transaction.js';
 import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
 import { RoutineRunner } from '../src/plugins/routines/routineRunner.js';
 import { RoutineRunsStore } from '../src/plugins/routines/routineRunsStore.js';
@@ -342,6 +343,16 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
     await store.bindAgentId(routine.id, agentId);
     await store.bindAgentId(routine.id, 'someone-else');
     assert.equal((await store.get(routine.id))?.agentId, agentId);
+
+    // Inside a step that rolls back, the pause is undone with it.
+    await assert.rejects(
+      withTransaction(pool, async (tx) => {
+        assert.deepEqual(await store.pauseForAgent(agentId, 'erika', 'paused', tx), [routine.id]);
+        throw new Error('the status change failed');
+      }),
+      /the status change failed/,
+    );
+    assert.equal((await store.get(routine.id))?.status, 'active');
 
     const paused = await store.pauseForAgent(agentId, 'erika', "paused: its agent 'Erika' was disabled");
     assert.deepEqual(paused, [routine.id]);

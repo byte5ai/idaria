@@ -16,6 +16,7 @@ import express from 'express';
 import type { AgentRuntimeRegistry, ChatSessionStore, ConfigStore } from '@idaria/orchestrator';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
+import type { AgentEndOfService, EndOfServiceReport } from '../src/platform/agentEndOfService.js';
 import type { Transaction } from '../src/platform/transaction.js';
 import { createAdminAgentsRouter } from '../src/routes/adminAgents.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
@@ -43,6 +44,8 @@ interface State {
   bindings: { channelType: string; channelKey: string; agentId: string }[];
   principals: { agentId: string; principal: string }[];
   deleted: string[];
+  /** The agent's routines that are still active. */
+  activeRoutines: number;
   /**
    * What a read outside a step answers for `alice`, laid over the stored row:
    * the agent as it was before a concurrent request's change committed.
@@ -50,6 +53,11 @@ interface State {
   staleRead?: Partial<Agent>;
   /** The same for the bindings a read outside a step lists. */
   staleBindings?: { channelType: string; channelKey: string; agentId: string }[];
+  /**
+   * What the read inside the step lists, when another request's change of a
+   * key commits between that read and this step's delete.
+   */
+  bindingsReadInStep?: { channelType: string; channelKey: string; agentId: string }[];
 }
 
 function seed(): State {
@@ -66,6 +74,7 @@ function seed(): State {
     bindings: [{ channelType: 'slack', channelKey: 'C-old', agentId: 'a1' }],
     principals: [],
     deleted: [],
+    activeRoutines: 2,
   };
 }
 
@@ -115,7 +124,7 @@ function fakeStore(get: () => State, txSeen: string[]) {
       return row;
     },
     listChannelBindingsForAgent: async (agentId: string, tx?: Transaction) =>
-      ((tx === undefined ? get().staleBindings : undefined) ?? get().bindings).filter((b) => b.agentId === agentId),
+      ((tx === undefined ? get().staleBindings : get().bindingsReadInStep) ?? get().bindings).filter((b) => b.agentId === agentId),
     removeChannelBinding: async (channelType: string, channelKey: string, tx?: Transaction, only?: { ofAgent: string }) => {
       note('removeChannelBinding', tx);
       const removed = get().bindings.find(
@@ -168,6 +177,29 @@ describe('admin agents: one step per change (ADR 0482)', () => {
   let txSeen: string[];
   let teamEdges: { leadAgentId: string; memberAgentId: string }[];
   let teamChanged: number;
+  /** What the end of service did, in order. */
+  let service: string[];
+
+  /** An end of service whose routines live in `state`, so a rollback restores them. */
+  const endOfService: AgentEndOfService = {
+    run: async (agent, reason, _actor, opts) => {
+      service.push(`run(${agent.slug},${reason},${opts?.routines ?? 'own'}) while ${String(state.agents.find((a) => a.id === agent.id)?.status)}`);
+      // Left to itself it pauses the routines outside any step.
+      if (opts?.routines !== 'with_status_change') state.activeRoutines = 0;
+      const report: EndOfServiceReport = {
+        agentId: agent.id, agentSlug: agent.slug, agentName: agent.name, blueprint: 'standard', reason,
+        processOutcome: 'not_supported', processes: [], subscriptionsEnded: [], scopesEnded: 0,
+        reservationsReleased: [], noticesOwed: 0, routinesPaused: 0,
+      };
+      return report;
+    },
+    pauseRoutines: async (_agent, _reason, tx) => {
+      service.push(`pauseRoutines:${tx === undefined ? 'no-tx' : 'tx'}`);
+      const paused = state.activeRoutines;
+      state.activeRoutines = 0;
+      return paused;
+    },
+  };
 
   beforeEach(async () => {
     state = seed();
@@ -177,6 +209,7 @@ describe('admin agents: one step per change (ADR 0482)', () => {
     failOn = undefined;
     txSeen = [];
     teamChanged = 0;
+    service = [];
     teamEdges = [{ leadAgentId: 'a1', memberAgentId: 'a2' }];
     const store = fakeStore(() => state, txSeen);
     const app = express();
@@ -211,6 +244,7 @@ describe('admin agents: one step per change (ADR 0482)', () => {
             return removed as never;
           },
         },
+        endOfService,
         onTeamChanged: () => {
           teamChanged += 1;
         },
@@ -378,6 +412,61 @@ describe('admin agents: one step per change (ADR 0482)', () => {
     });
   });
 
+  describe('end of service and the status change', () => {
+    it('PATCH disable: the routines pause in the step, counted on the audit row and in the answer', async () => {
+      const res = await send('PATCH', '/alice', { status: 'disabled' });
+      assert.equal(res.status, 200);
+      assert.deepEqual(service, ['run(alice,agent_disabled,with_status_change) while enabled', 'pauseRoutines:tx']);
+      assert.equal(state.activeRoutines, 0);
+      assert.equal(((await res.json()) as { end_of_service: { routines_paused: number } }).end_of_service.routines_paused, 2);
+      const row = auditEntries.find((e) => e.action === 'agent.disable');
+      assert.equal((row?.after as { routines_paused: number }).routines_paused, 2);
+    });
+
+    it('PATCH disable: a failed audit row → 500, the agent stays enabled and its routines active', async () => {
+      failOn = 'agent.disable';
+      const res = await send('PATCH', '/alice', { status: 'disabled' });
+      assert.equal(res.status, 500);
+      assert.equal(state.agents[0]?.status, 'enabled');
+      assert.equal(state.activeRoutines, 2);
+      assert.equal(reloads, 0);
+    });
+
+    it('DELETE: a failed audit row → 500, the routines stay active', async () => {
+      failOn = 'agent.delete';
+      const res = await send('DELETE', '/alice');
+      assert.equal(res.status, 500);
+      assert.deepEqual(state.deleted, []);
+      assert.equal(state.activeRoutines, 2);
+    });
+
+    it('DELETE: the routines pause in the step that writes the tombstone', async () => {
+      const res = await send('DELETE', '/alice');
+      assert.equal(res.status, 200);
+      assert.deepEqual(service, ['run(alice,agent_deleted,with_status_change) while enabled', 'pauseRoutines:tx']);
+      assert.equal(((await res.json()) as { end_of_service: { routines_paused: number } }).end_of_service.routines_paused, 2);
+    });
+
+    it('PATCH disable: an agent a concurrent request enabled after the route read it is taken out of service before it is disabled', async () => {
+      // The route reads `disabled`; the enable commits before this step gets the row.
+      state.staleRead = { status: 'disabled' };
+      const res = await send('PATCH', '/alice', { status: 'disabled' });
+      assert.equal(res.status, 200);
+      assert.deepEqual(service, ['run(alice,agent_disabled,with_status_change) while enabled', 'pauseRoutines:tx']);
+      assert.equal(state.agents[0]?.status, 'disabled');
+      assert.deepEqual(audits.map((a) => a.action), ['agent.disable']);
+      assert.equal(typeof ((await res.json()) as { end_of_service?: object }).end_of_service, 'object');
+    });
+
+    it('PATCH disable of an agent that is disabled already ends nothing', async () => {
+      state.agents[0]!.status = 'disabled';
+      const res = await send('PATCH', '/alice', { status: 'disabled' });
+      assert.equal(res.status, 200);
+      assert.deepEqual(service, []);
+      assert.equal(state.activeRoutines, 2);
+    });
+  });
+
   describe('PUT bindings reads the agent\'s bindings inside the step', () => {
     it('clears a binding a concurrent request added after the route could have read the set', async () => {
       state.staleBindings = [];
@@ -386,6 +475,15 @@ describe('admin agents: one step per change (ADR 0482)', () => {
       assert.deepEqual(txSeen, ['lock(a1):tx', 'claim:tx', 'removeChannelBinding:tx']);
       assert.deepEqual(state.bindings, []);
       assert.deepEqual(auditEntries.map((e) => [e.action, e.target]), [['channel.binding_change', 'slack:C-old']]);
+    });
+
+    it('leaves a key that names another agent by the time of the delete, without an audit row', async () => {
+      state.bindingsReadInStep = [...state.bindings];
+      state.bindings = [{ channelType: 'slack', channelKey: 'C-old', agentId: 'a2' }];
+      const res = await send('PUT', '/alice/bindings', { bindings: [] });
+      assert.equal(res.status, 200);
+      assert.deepEqual(state.bindings, [{ channelType: 'slack', channelKey: 'C-old', agentId: 'a2' }]);
+      assert.deepEqual(auditEntries, []);
     });
 
     it('a set that is empty inside the step is cleared without a removal', async () => {

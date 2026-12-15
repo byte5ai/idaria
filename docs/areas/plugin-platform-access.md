@@ -48,7 +48,7 @@ re-read from the table (a failed read closes every prefix of the plugin) only af
 transaction or a commit whose outcome is unknown.
 *Source: ADR 0050; ADR 0052; ADR 0482.*
 Tested by: `test/runtimeGrantsRoute.test.ts` › a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were · a commit whose outcome is unknown re-reads the routing registry from the table · a ledger owned by another plugin rolls back the paths written in the same request · the routing registry learns the committed set only after the commit
-Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry · a plugin re-activated while a failing consent change held its trust does not keep that trust · takes the trust back out when the registry file cannot be written · a failed change does not put its earlier trust onto a plugin that was installed again meanwhile
+Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry · a plugin re-activated while a failing consent change held its trust does not keep that trust · after a failed consent change the HTTP client of the running plugin trusts only the CA on record · takes the trust back out when the registry file cannot be written · a failed change does not put its earlier trust onto a plugin that was installed again meanwhile
 
 <a id="plg-198"></a>**PLG-198** — An MCP tool-list change that committed while the reach-policy refresh after it
 failed stays committed and is not answered as an error. The kernel drops every tool list of that plugin from the
@@ -64,12 +64,14 @@ Tested by: `test/runtimeGrantsRoute.test.ts` › the view reports an MCP grant c
 <a id="plg-196"></a>**PLG-196** — Consent does not outlive the installation. `DELETE /api/v1/admin/install/installed/:id`
 first removes, in one transaction ([AUT-114](auth-api.md#aut-114)), the plugin's `agent_plugins` rows, its public-path,
 SQL, kernel-capability and direct-message grants, its access-scope bindings with the kernel's `access_scope.revoke`
-row, and writes the `plugin.uninstall` row; a failure answers `500 install.write_failed` and the plugin stays
-installed, running and granted. Only after the commit is the plugin stopped, its vault namespace purged, its sandbox
+row, and writes a `plugin.uninstall` row with `after.phase: "grants_removed"`, `completed: false`; a failure answers
+`500 install.write_failed` and the plugin stays installed, running and granted. The `agent_plugins` delete runs on
+the transaction's own connection while the agent runtime's store is unpublished. Only after the commit is the plugin stopped, its vault namespace purged, its sandbox
 torn down, its templates unregistered and its registry entry removed (failures before the last are logged). A
 registry entry that cannot be removed answers `500 install.registry_write_failed`: the plugin is stopped and
-ungranted but still installed, a second `plugin.uninstall` row (`after.completed: false`, best effort) says so, and
-repeating the `DELETE` finishes the uninstall. Uninstall and a
+ungranted but still installed, and repeating the `DELETE` finishes the uninstall. A second `plugin.uninstall` row
+(best effort) carries the outcome: `phase: "completed"`, `completed: true`, or `phase: "registry_entry_kept"`,
+`completed: false`. Uninstall and a
 consent change of the same plugin exclude each other: `409 install.consent_in_flight` for the uninstall,
 `409 runtime.uninstalling` for the consent. The kept-data
 record (ADR 0446) runs before the step and refuses the uninstall when it fails. `POST /install/jobs/:id/configure`
@@ -79,21 +81,23 @@ touched; a failure fails the job with `install.write_failed`. Without a database
 best effort. The `plugin.install` row records the activation outcome in the registry file and stays best effort.
 *Source: ADR 0050; ADR 0482.*
 Tested by: `test/installService.test.ts` › uninstall: a failing audit row leaves the grants, the bindings and the plugin as they were · uninstall: the caller's row is written in the step, before the plugin is stopped · configure: a failing clean-up audit row fails the install before the vault and the registry are written
-Tested by: `test/installService.test.ts` › uninstall: a registry entry that cannot be removed leaves the plugin installed, says so in the trail, and a second uninstall finishes
+Tested by: `test/installService.test.ts` › uninstall: a registry entry that cannot be removed leaves the plugin installed, says so in the trail, and a second uninstall finishes · uninstall: the row written with the purge names that phase, and completion is a row of its own · uninstall: the bindings are deleted on the step's client while the agent runtime store is unpublished · uninstall: a binding delete that fails while the agent runtime store is unpublished refuses the uninstall
 Tested by: `test/installedRegistry.test.ts` › a removal whose file write fails keeps the entry, so it can be tried again
 Tested by: `test/installService.test.ts` › refuses an uninstall while a consent change of the plugin is applied, and a consent sees the uninstall
 Tested by: `test/runtimeGrantsRoute.test.ts` › answers 409 runtime.uninstalling and writes nothing
 
 <a id="plg-197"></a>**PLG-197** — A `POST`, `PATCH` or `DELETE` on `/api/v1/admin/plugin-sources`
 ([PLG-2](plugin-platform.md#plg-2)) writes the source list and its `plugin_source.*` audit row in one transaction
-([AUT-114](auth-api.md#aut-114)); a failed audit row answers 500 and the list is as it was. A new token goes to the
-vault before the step and is taken back when the step or the vault write itself fails; a dropped token leaves the
-vault after the commit. Changes,
+([AUT-114](auth-api.md#aut-114)); a failed audit row answers 500 and the list is as it was. A first token goes to
+the vault before the step and is taken back when the step or the vault write itself fails. A replacement token goes
+to the vault before the step under a key of its own, which the step publishes in the list; the token in use is never
+overwritten, so a failed step leaves it in use even when the unused replacement cannot be deleted or the process
+restarts. A replaced or dropped token leaves the vault after the commit. Changes,
 with their vault clean-up, and the token read for the live client run one at a time (per kernel process), so a
 failed change never puts an old token back over a later one and the client never holds a refused token. The live
 client is reloaded after the commit. Without a database the list write and the audit row run one after the other.
 *Source: ADR 0051; ADR 0482.*
-Tested by: `test/pluginSourceConfig.test.ts` › ADR 0482: a failing audit write answers 500 and leaves the list, the token and the client as they were · a failed token change does not put the old token back over a later, successful one · the clean-up of a removal does not delete the token of a source added again under its name · the list for the live client waits for an open token change and never carries a refused token · a vault write that holds the new token and then fails leaves the old token for the live client
+Tested by: `test/pluginSourceConfig.test.ts` › ADR 0482: a failing audit write answers 500 and leaves the list, the token and the client as they were · a failed token change does not put the old token back over a later, successful one · the clean-up of a removal does not delete the token of a source added again under its name · the list for the live client waits for an open token change and never carries a refused token · a vault write that holds the new token and then fails leaves the old token for the live client · a failed token change whose vault clean-up also fails leaves the old token stored for the next start · a token change whose step fails after its commit went through keeps the token the list names
 
 <a id="plg-43"></a>**PLG-43** — The kernel runs a plugin's migrations before `activate()`: the whole batch
 in one transaction under a namespace lock and then `pg_advisory_xact_lock` in namespace 4420 (kernel

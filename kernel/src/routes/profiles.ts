@@ -161,10 +161,16 @@ function draftSourceFromSnapshot(
   return { spec, slots: parseBundleSlots(byName(BUNDLE_SLOTS_FILE)) };
 }
 
-/** `null` when the draft no longer exists: nothing was written into it. */
+/**
+ * `null` when nothing was written into the draft: it no longer exists, or it
+ * was written since the rollback read it (`draft.updatedAt`). A Builder save
+ * that lands while the live files are being rolled back is kept this way; the
+ * snapshot's spec written over it would leave the draft and the save's
+ * `agent.md` mirror at different states.
+ */
 async function restoreDraftFromSnapshot(
   draftStore: DraftStore,
-  draft: { id: string; userEmail: string },
+  draft: { id: string; userEmail: string; updatedAt: number },
   { spec, slots }: DraftSource,
 ): Promise<{ spec: boolean; slots: boolean } | null> {
   if (spec === null && slots === null) return { spec: false, slots: false };
@@ -178,7 +184,7 @@ async function restoreDraftFromSnapshot(
       ...(slots !== null ? { slots } : {}),
     },
     undefined,
-    { skipOnUpdated: true },
+    { skipOnUpdated: true, ifUpdatedAt: draft.updatedAt },
   );
   if (!written) return null;
   return { spec: spec !== null, slots: slots !== null };
@@ -1409,7 +1415,8 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       // The Builder draft lives in its own store (SQLite), outside the step:
       // written only once the live state has committed, so a failed step
       // leaves the draft as it was. The live state stands when this write
-      // fails or the draft is gone; the answer says the draft was not restored.
+      // fails, the draft is gone or Builder saved it meanwhile (that save is
+      // kept); the answer says the draft was not restored.
       let draftRestored: { spec: boolean; slots: boolean } | null = null;
       let draftRestoreFailed = false;
       if (draft && deps.draftStore && captured.draftSource) {

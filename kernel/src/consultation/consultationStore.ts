@@ -160,6 +160,22 @@ export class ConsultationStore {
     return rows.map(mapGrant);
   }
 
+  /**
+   * Inside a step the pair is locked until the step ends, before the grant
+   * is read or removed: a concurrent change of the same pair waits and then
+   * reads what this step committed. A lock on the pair's key rather than its
+   * row: the first grant of a pair has no row yet, and a removed one has none
+   * any more. Transaction-scoped (safe behind a transaction pooler); its key
+   * differs from the day budget's.
+   */
+  private async lockGrantPair(fromAgentId: string, toAgentId: string, tx?: Transaction): Promise<void> {
+    if (!tx) return;
+    await tx.db.query("SELECT pg_advisory_xact_lock(hashtextextended('consultation-grant:' || $1 || ':' || $2, 0))", [
+      fromAgentId,
+      toAgentId,
+    ]);
+  }
+
   async upsertGrant(
     fromAgentId: string,
     toAgentId: string,
@@ -167,17 +183,7 @@ export class ConsultationStore {
     actor: string,
     tx?: Transaction,
   ): Promise<{ before: ConsultationGrant | undefined; after: ConsultationGrant }> {
-    // Inside a step the pair is locked before `before` is read, so a
-    // concurrent upsert of the same pair waits and then reads this one's
-    // result. A lock on the pair's key rather than its row: the first grant
-    // of a pair has no row yet. Transaction-scoped (safe behind a
-    // transaction pooler); its key differs from the day budget's.
-    if (tx) {
-      await tx.db.query("SELECT pg_advisory_xact_lock(hashtextextended('consultation-grant:' || $1 || ':' || $2, 0))", [
-        fromAgentId,
-        toAgentId,
-      ]);
-    }
+    await this.lockGrantPair(fromAgentId, toAgentId, tx);
     const before = await this.getGrant(fromAgentId, toAgentId, tx);
     const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
       `INSERT INTO agent_consultation_grants
@@ -211,7 +217,9 @@ export class ConsultationStore {
     return { before, after: mapGrant(rows[0] as GrantDbRow) };
   }
 
+  /** Takes the pair's lock like an upsert: an upsert waiting behind a delete reads no grant as its `before`. */
   async deleteGrant(fromAgentId: string, toAgentId: string, tx?: Transaction): Promise<ConsultationGrant | undefined> {
+    await this.lockGrantPair(fromAgentId, toAgentId, tx);
     const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
       `DELETE FROM agent_consultation_grants WHERE from_agent_id = $1 AND to_agent_id = $2
        RETURNING ${GRANT_COLUMNS}`,

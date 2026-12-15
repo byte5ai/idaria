@@ -359,6 +359,42 @@ describe('agent administration stores in one step (pg, ADR 0482)', { skip: !pgAv
     }
   });
 
+  it('a grant upsert behind a removal of the same pair reads no grant as its predecessor', async () => {
+    const store = new ConsultationStore(pool);
+    await store.upsertGrant(lead, member, { maxCallsPerDay: 5 }, 'admin@example.com');
+    let removalDone: () => void = () => undefined;
+    const removed = new Promise<void>((resolve) => {
+      removalDone = resolve;
+    });
+    let commitRemoval: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      commitRemoval = resolve;
+    });
+    try {
+      // The removal has deleted the row and waits, as it does at its audit rows.
+      const removal = withTransaction(pool, async (tx) => {
+        const grant = await store.deleteGrant(lead, member, tx);
+        removalDone();
+        await held;
+        return grant;
+      });
+      await removed;
+      const upsert = withTransaction(pool, (tx) =>
+        store.upsertGrant(lead, member, { maxCallsPerTurn: 3 }, 'admin@example.com', tx),
+      );
+      await new Promise((r) => setTimeout(r, 150));
+      commitRemoval();
+      assert.equal((await removal)?.maxCallsPerDay, 5);
+      const written = await upsert;
+      assert.equal(written.before, undefined, 'the removed grant is not the predecessor');
+      assert.equal(written.after.maxCallsPerDay, 50, 'a new grant, not an update of the removed one');
+      assert.equal(written.after.maxCallsPerTurn, 3);
+    } finally {
+      commitRemoval();
+      await pool.query('DELETE FROM agent_consultation_grants');
+    }
+  });
+
   describe('triggers router', () => {
     let base = '';
     let server: ReturnType<ReturnType<typeof express>['listen']> | undefined;

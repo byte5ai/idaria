@@ -90,3 +90,30 @@ setting changed; the routine expiry sweep pauses a routine only if its deadline 
 it read. Rules: new AGT-184, AGT-185, MCP-64, MCP-65, PLG-198; changed AGT-84, AGT-112, AGT-148,
 BLD-4, BLD-21, CON-74, MCP-63, MEM-17, PLG-42, PLG-196, PLG-197; ADR 0482 now limits its error
 and retry guarantees to failures before the commit.
+
+Second review follow-up. Rule ids: main took AUT-59, CON-42, MCP-51 to 53, PLG-137 to 139 and
+AGT-156/157 meanwhile, so this change's rules are AUT-114, CON-74, MCP-63 to 65, PLG-196 to 198 and
+AGT-184/185; AUT-36 moved to the sessions part of the auth spec. Behaviour: a webhook secret
+rotation whose COMMIT does not confirm is settled through `txid_status` (keys put back on a
+rollback, the new secret returned on a commit); a cancel flag left on a parked run is completed by
+the await worker, and a deadline expiry reads the run under its lock; registry reloads run one at a
+time, and agents built after a failed MCP policy refresh (bounded at 15 s) are rebuilt by the first
+reload whose refresh succeeds; a readership read begun before a committed change never publishes
+over it, and removing a consultation grant takes the pair lock; an agent's routines pause in the
+transaction that disables or deletes it, a disable that raced an enable runs end of service first,
+and the identity save compiles against the locked agent row; a roster replacement holds an advisory
+lock per chat, agent and source, and a binding removed while its roster is covered leaves no
+`bound` rows; a bot that was started but neither stored nor stopped answers `500 bot_left_running`
+and is stored by registering the same credentials again; bulk accept of field suggestions commits
+batch, decisions and audit rows before it writes the setting, and a single decision re-validates
+under the setting's lock (`409 stale_decision` without touching the entry); MCP saves read the
+server under its secrets lock, a manual server commits with its headers, Discover locks the server
+row first, and a manual OAuth client secret and a replaced plugin-source token are each staged
+under their own Vault reference with the old one retired after the commit (source rows gain an
+optional `token_ref`, no migration); an uninstall deletes `agent_plugins` on the step's client when
+the runtime store is unpublished, and its transactional `plugin.uninstall` row is marked
+`completed: false` with completion in a second row; draft `updated_at` is strictly increasing per
+write, so a failed import and a snapshot rollback never remove or overwrite a concurrent Builder
+save; the routine DELETE answers 204 only after its history purge settled. Rules changed: AGT-110,
+AGT-112, AGT-177, AGT-184, AGT-185, AUT-114, CHN-32, CON-74, MCP-63, MCP-64, MCP-65, MEM-17,
+MEM-31, PLG-196, PLG-197, PRV-10, PRV-56.
