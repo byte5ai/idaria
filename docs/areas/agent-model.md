@@ -4,7 +4,7 @@
 blueprints, envelope, triggers, routines, configuration), agent-model-consultation.md
 (consultation, discretion, identity judge), agent-model-teams.md, agent-model-rooms.md
 (co-invitation, room access), agent-model-workforce.md (workforce plans, broad reach),
-agent-model-access.md (tool grants, access scopes, CRM writes). Rule ids are unique
+agent-model-access.md (tool grants, access scopes, CRM writes), agent-model-runtime-agent.md. Rule ids are unique
 across the parts. -->
 
 **Code:** `kernel/packages/harness-agent-runtime/src` (routing, registry, identity guard,
