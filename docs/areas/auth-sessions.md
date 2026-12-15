@@ -18,9 +18,9 @@ no cookie cleared. For a signature-valid cookie whose row still vouches for it (
 logged). A stale cookie (row gone or not vouching) changes nothing server-side and forgets no refresh token; an expired
 or malformed cookie is `200` with nothing bumped. A row that cannot be read or written answers `503
 auth.logout_revocation_failed`, keeps the cookie and the version, but for an `entra` session still tries to forget the
-refresh token (the kept session renews only while a token is on file: a renewal already redeeming can save a rotated one
-after the forget; a failed forget is logged, but the file vault cleared the token in memory first, so this process denies
-renewal until a restart reloads it); a retry after recovery revokes. The route clears only
+refresh token (the kept session renews only while a token is on file: a renewal already redeeming or a new sign-in can
+save one after the forget; a failed forget is logged, but the file vault cleared the token in memory first, and a restart
+restores it only if no later vault write replaced the file); a retry after recovery revokes. The route clears only
 cookies the request carried: `idaria_session` and the UI prefs cookie `idaria-ui-prefs`. It answers `{ ok: true,
 logout_urls }`, naming an IdP sign-out URL only for a verified session of an active OIDC provider that offers one.
 *Source: ADR 0106; #2623 (no ADR); #2621 (no ADR).*
