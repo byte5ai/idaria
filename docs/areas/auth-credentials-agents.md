@@ -53,7 +53,7 @@ ordinary tool-result path, interned by the Privacy Shield. Denials reach the mod
 `upstream-timeout`/`upstream-unreachable` reach it as `{ status: 'outcome_unknown', note }` instead.
 Accepted: the subscription-CLI loopback dispatcher runs only the scope-label check (`guardScopeLabelsAtTool`), not the
 per-credential egress check. A CLI turn takes its account from the scope it was called in (`turnIdentityOf`); the web
-chat, channel and consultation scopes set none, so both tools refuse `account_not_linked`.
+chat and channel scopes set none, so both tools refuse `account_not_linked`; a consultation's envelope does not offer them.
 *Source: ADR 0290; ADR 0355.*
 Tested by: `test/pluginContextToolsInvokeGrants.test.ts` › gets no tool that runs only as the agent's own tool call
 Tested by: `test/discretion/registeredToolEffect2338.test.ts` › is checked as that system with its declared effect; a plain kernel tool belongs to none
