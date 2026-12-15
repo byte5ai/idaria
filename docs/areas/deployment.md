@@ -10,14 +10,16 @@ self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-
 
 ## Version and health
 
-<a id="dep-1"></a>**DEP-1** — A running process learns its version only from `IDARIA_VERSION` (`resolveAppVersion`,
-`kernel/src/update/version.ts`); `package.json` is never a fallback. Three kinds: `release` (a semver tag,
+<a id="dep-1"></a>**DEP-1** — A running process learns its version only from its build stamp; `package.json` is never a
+fallback. The kernel (`resolveAppVersion`, `kernel/src/update/version.ts`) reads the image's `/app/build-version`; an
+existing file decides alone, even when empty, and the variable `IDARIA_VERSION` counts only without it, so a line in
+`kernel/.env` cannot change the reported version. The UI reads the variable. Three kinds: `release` (a semver tag,
 comparable against GitHub), `floating` (`latest`, `edge`, `sha-<short>`: "newer release available" is undecidable) and
 `unknown` (unstamped, reported as `unknown`). `publish-images.yml` stamps the release tag, or `sha-<short>` for an edge
-build, as build argument `IDARIA_VERSION`; both Dockerfiles turn it into image `ENV`, and an empty argument prints a
-warning banner without failing the build. Compose does not pass the stamp through: `IDARIA_VERSION` selects the image
-tag only and is under no service's `environment:`, and when the updater recreates a container it drops a stale
-`IDARIA_VERSION` env entry so the new image's value wins. Accepted by the maintainers: the running release is visible to
+build, as build argument `IDARIA_VERSION`; both Dockerfiles turn it into image `ENV`, the kernel's also into that
+file, and an empty argument prints a warning banner without failing the build. Compose does not pass the stamp through:
+`IDARIA_VERSION` selects the image tag only and is under no service's `environment:`, and when the updater recreates a
+container it drops a stale `IDARIA_VERSION` env entry so the new image's value wins. Accepted by the maintainers: the running release is visible to
 unauthenticated callers on `/health` (release tags are public); an unstamped build is only warned about.
 *Source: ADR 0148.*
 
@@ -141,8 +143,9 @@ build depends on GitHub's hosted arm64 runners.
 
 <a id="dep-9"></a>**DEP-9** — Image dependency layers survive code changes: a `manifests` stage keeps only the
 `packages/*/package.json` files, both `npm ci` steps run on those plus the lockfile, and sources and compiled packages
-are copied after the install. The stamp is the last layer: `ARG IDARIA_VERSION`, its `ENV` and the empty-stamp warning
-come after everything else in the runtime stage, and nothing that changes per build stands above a layer that does not.
+are copied after the install. The stamp is the last layer: `ARG IDARIA_VERSION`, its `ENV`, the `build-version` file
+and the empty-stamp warning come after everything else in the runtime stage, and nothing that changes per build stands
+above a layer that does not.
 Everything under `/app` belongs to `node`: `/app` is handed over while empty, every COPY into it says
 `--chown=node:node`, the runtime install runs as `node` (through `gosu`; the image user stays unset), and no recursive
 `chown` runs over installed or copied trees. Accepted by the owner: a change to the lockfile or any workspace manifest

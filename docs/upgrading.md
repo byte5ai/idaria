@@ -367,6 +367,17 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — `IDARIA_VERSION` in `kernel/.env` no longer changes the reported version
+
+`/health` and Admin → Update now report the version stamped into the running kernel image,
+whatever `IDARIA_VERSION` says in the container's environment. Before, a line in `kernel/.env`
+replaced it, so the page could offer an update to the release already running, or none at all.
+
+Nothing has to be done. A leftover `IDARIA_VERSION` line in `kernel/.env` has no effect and can
+go; pin a release in the project-root `.env` or the shell. If you build your own kernel image,
+pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
+container starts no longer works, and the image reports `unknown`.
+
 ## Next release — an empty numeric setting means its default, not 0 (#2970)
 
 A numeric setting of the kernel's config schema left empty (`FOO=` in `kernel/.env`, or a Compose

@@ -889,9 +889,10 @@ const configShape = {
    *  blocks an install. */
   SKILLSPECTOR_URL: z.string().url().optional(),
   SKILLSPECTOR_TIMEOUT_MS: z.coerce.number().int().positive().default(20_000),
-  /** Build identity, stamped into the image by publish-images.yml (#432).
-   *  Unset ⇒ the build reports itself as `unknown` rather than guessing from
-   *  package.json, which has been stale for the whole current release series.
+  /** Build identity (#432), read only where the image's `build-version` file
+   *  is missing (`update/version.ts`). Both unset ⇒ the build reports
+   *  itself as `unknown` rather than guessing from package.json, which has
+   *  been stale for the whole current release series.
    *  Deliberately NOT set by docker-compose.yaml: compose passing an empty
    *  value would override the value baked into the image. */
   IDARIA_VERSION: z.string().optional(),

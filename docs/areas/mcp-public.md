@@ -18,7 +18,7 @@ datasets and detector caches of the request are dropped), best effort: a finaliz
 *Source: ADR 0143; ADR 0271.*
 
 <a id="mcp-61"></a>**MCP-61** — The endpoint names itself `serverInfo: { name: 'idaria-public-mcp', version }`,
-`version` being the build stamp `IDARIA_VERSION`, else `unknown` (the word `/health` uses).
+`version` being the build stamp ([DEP-1](deployment.md#dep-1)), else `unknown` (the word `/health` uses).
 *Source: ADR 0143.*
 
 <a id="mcp-30"></a>**MCP-30** — Four gates. Authentication: `requireApiKey` over a verify-only key store; the endpoint
