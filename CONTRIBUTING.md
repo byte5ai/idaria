@@ -177,8 +177,8 @@ Three rules keep that from turning into a surprise at the end:
   when updating (a new or renamed ENV variable, a schema change, a removed
   config key, a plugin-API shift, a secret rotation) goes into
   `docs/upgrading.md` as a `## Next release — …` section in the same pull
-  request. `docs/CHANGELOG.md` is frozen history up to 2026-12-15; do not
-  edit it.
+  request. The root `CHANGELOG.md` only points to the GitHub Releases; do not
+  add entries to it.
 - Because the generator only recognizes `feat`/`fix`/`perf`/`refactor`/`revert`
   (chore/docs/test/ci/style/build are treated as internal and omitted),
   accurate Conventional Commit types are what keeps the changelog honest —

@@ -1,8 +1,8 @@
 # Upgrade and migration guide
 
 How to move an idaria deployment from one version to the next.
-The GitHub Release notes record *what* changed (older history up to
-2026-12-15 is in [`CHANGELOG.md`](CHANGELOG.md)); this guide covers *how
+The GitHub Release notes record *what* changed (see
+[`CHANGELOG.md`](../CHANGELOG.md)); this guide covers *how
 to migrate*: renamed environment variables, schema changes, removed config
 keys, and shifts in the plugin API.
 

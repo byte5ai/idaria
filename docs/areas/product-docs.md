@@ -153,7 +153,7 @@ budgets, the index, that every ADR is linked from an area spec, and that every r
 *Source: ADR 0451.*
 
 <a id="doc-32"></a>**DOC-32** — Agents load the docs as context, so every file directly under `docs/` stays at or under
-4,000 words and `AGENTS.md` at or under 1,500. Exempt are `CHANGELOG.md` (frozen history), `upgrading.md`
+4,000 words and `AGENTS.md` at or under 1,500. Exempt are `upgrading.md`
 (the next release and the last two), `terminology.md`, and the public guides `creating-plugins.md` and
 `teams-multi-agent-identities.md`. A topic past the budget goes into an area spec as rules, not into a longer file.
 `kernel/test/adrIndexGuard.test.ts` enforces it.
@@ -225,8 +225,8 @@ decision: `system-function` (ADR 0459), `working_mode` (ADR 0460), `personality`
 party can still send one it is refused by name ([PLG-131](plugin-platform.md#plg-131),
 [PLG-132](plugin-platform.md#plg-132), [PLG-134](plugin-platform-services.md#plg-134),
 [AUT-56](auth-gates.md#aut-56), [CON-40](conductor-runs.md#con-40)). Stored data is migrated; rows of
-the admin audit log keep the strings of their day, as do applied migration files, package changelogs,
-`docs/CHANGELOG.md` and upgrade notes of released versions. Four
+the admin audit log keep the strings of their day, as do applied migration files, package changelogs
+and upgrade notes of released versions. Four
 guard tests fail when an old name comes back in `kernel/src`, `kernel/packages` or
 `kernel/test` (the persona guard also in `kernel/assets`, the group guard also in
 `kernel/migrations`) outside an allow-list that states each reason: `systemFunctionVocabularyGuard.test.ts`

@@ -20,7 +20,7 @@ Dokumentation im selben Schritt ist nach Stunden unklar, was gilt.
 | Offener Punkt / TODO | GitHub-Issue in `byte5ai/idaria` |
 
 Das Changelog sind die GitHub Releases, erzeugt aus den Commit-Subjects: PR-Titel ist die Changelog-Zeile, der
-PR-Body (= Squash-Body) sagt warum. `docs/CHANGELOG.md` ist eingefroren, nie bearbeiten.
+PR-Body (= Squash-Body) sagt warum. Das Root-`CHANGELOG.md` verweist nur darauf; keine Einträge.
 `docs/security-architecture.md` ist nur noch ein Index alter §-Nummern; neue Regeln gehören nie dorthin.
 
 ## Einstiegsreihenfolge

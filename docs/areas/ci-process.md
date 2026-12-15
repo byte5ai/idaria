@@ -189,8 +189,9 @@ the Conventional Commit subjects since the last tag (`node .github/scripts/gener
 request's title is its changelog line and its description, the squash commit body, says why. What an operator must do
 or know when updating (a new or renamed ENV variable, a schema change an instance notices, a removed config key, a
 plugin-API shift, a secret rotation) goes into `docs/upgrading.md` as a `## Next release — …` section in the same pull
-request. There are no changelog fragments and no CI check for them, and nothing writes `docs/CHANGELOG.md`: it is
-frozen history up to 2026-12-15, the day the last fragments were folded into it. Accepted by the owner: `chore`,
+request. There are no changelog fragments and no CI check for them. The root `CHANGELOG.md` only points to the
+releases; the hand-written changelog and its fragments, kept until 2026-12-15, are in git history at commit
+`d69d53eb0`. Accepted by the owner: `chore`,
 `docs`, `test` and `ci` changes appear in no release notes, only in git history; an operator note missing from
 `docs/upgrading.md` is caught only in review.
 *Source: ADR 0158.*

@@ -8,7 +8,6 @@ Die Arbeitsregeln stehen in [`/AGENTS.md`](../AGENTS.md); dort steht auch die Ei
 | [`areas/`](areas/README.md) | Die verbindlichen Regeln je Bereich (`<PREFIX>-<n>`), mit ihren ADRs |
 | [`adr/`](adr/README.md) | Geltende Entscheidungen, je ≤700 Wörter; [`REDIRECTS.md`](adr/REDIRECTS.md) für entfernte Nummern |
 | [`terminology.md`](terminology.md) | Begriffe des Agentenmodells |
-| [`CHANGELOG.md`](CHANGELOG.md) | Eingefroren (bis 2026-12-15); das Changelog sind die GitHub Releases |
 | [`security-architecture.md`](security-architecture.md) | Index: alte Security-§-Nummern (`§10m`) → Regel-Ids |
 | [`upgrading.md`](upgrading.md) | Upgrade-Schritte der nächsten und der letzten zwei Versionen |
 | [`model-gateway-call-sites.md`](model-gateway-call-sites.md) | Jede Modell-Aufrufstelle mit Ausführungskontext (von einem Test gelesen) |
