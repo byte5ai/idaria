@@ -19,7 +19,7 @@ best-effort: a failed one is logged and not retried ([PRV-11](areas/privacy-rece
 | **Plugin runtime** | Loads plugins behind one contract, [`@idaria/plugin-api`](../kernel/packages/plugin-api). Plugins ship as ZIPs pinned by SHA-256; there is no publisher signature. A ZIP can bundle its dependencies, and whatever it does not bundle resolves from the idaria image. Plugins run in the kernel process. | [plugin-platform](areas/plugin-platform.md) |
 | **Model gateway** | Every model call runs in an execution context and through a provider adapter; providers are plugins. | [models](areas/models.md) |
 | **Privacy Shield** | A plugin that masks personal data in what reaches a model and restores it in the answer; records receipts. Names are masked only with the name detector wired. The user's typed message, inlined document text and replayed user messages are masked only with `mask_user_prompt` on (default off); `read_attachment` text, embeddings, images and a plugin's `ctx.llm` call outside a turn go out as they are ([PRV-7](areas/privacy-shield.md#prv-7), [`trust-and-privacy.md`](trust-and-privacy.md)). | [privacy](areas/privacy.md) |
-| **Fact check** | Opt-in (`fact_check_enabled`, default off; then `shadow` until set to `enforce`). Checks answers its trigger patterns match (amounts, dates, percentages, hours, aggregates) against the turn's evidence. `enforce` releases an answer no trigger matches unless a check that needs no trigger (failure replay, tool postconditions, missing citations) blocks it, and a turn ending in an input card or a turn-incomplete notice unchecked. The subscription-CLI runtime and routines are not checked. | [turn-pipeline](areas/turn-pipeline.md) |
+| **Fact check** | Opt-in (`fact_check_enabled`, default off; then `shadow` until set to `enforce`); it runs only with a key for its provider (not `claude-cli`) and the knowledge graph ([TRN-5](areas/turn-pipeline.md#trn-5)). Checks answers its trigger patterns match (amounts, dates, percentages, hours, aggregates) against the turn's evidence. `enforce` releases an answer no trigger matches unless a check that needs no trigger (failure replay, tool postconditions, missing citations) blocks it, and a turn ending in an input card or a turn-incomplete notice unchecked. The subscription-CLI runtime and routines are not checked. | [turn-pipeline](areas/turn-pipeline.md) |
 | **Memory and knowledge graph** | Per-agent and per-context memory trees, the knowledge graph (pgvector on Postgres, in-memory for tests), datasets, object storage. | [memory](areas/memory.md) |
 | **Conductor** | Deterministic workflow engine: the engine, not the model, picks every next step; human steps, webhooks, discussions. | [conductor](areas/conductor.md) |
 | **Channels** | Where chats enter: web chat in-tree, Teams, Telegram, Slack, Discord and others as channel plugins; agents own their bots. | [channels](areas/channels.md) |
@@ -71,7 +71,7 @@ channel ─▶ dispatcher ─▶ management layer ─▶ agent runtime ─▶ to
    settings.
 4. Tools run only inside the agent's envelope and grants; helpers and consultations run as their own turns.
 5. The answer streams back (`done` is authoritative). The fact check, when on, judges it before release under
-   `enforce`. The transcript is the guaranteed record; the knowledge-graph trace is best-effort telemetry, and a
+   `enforce`. The transcript is the primary record (a failed write is logged and the turn still answers); the knowledge-graph trace is best-effort telemetry, and a
    missing trace means "not recorded", never "no such turn".
 
 ## Commands
@@ -83,7 +83,7 @@ npm install
 npm run dev                    # kernel with live reload
 npm run lint && npm run typecheck
 npm run test:file -- <files>   # targeted tests; CI runs the full suite
-npm run test:pg                # Postgres suites; GRAPH_PG_TEST_URL, MEMORY_PG_TEST_URL, `WS3_PG_URL` and every suite-specific `*_PG_TEST_URL` must name disposable pgvector databases (a suite takes the first one set in its list, e.g. `WS3_PG_URL` before `MEMORY_PG_TEST_URL`, the shared URLs before `WS5_PG_TEST_URL`): the suites truncate and drop tables
+npm run test:pg                # Postgres suites; GRAPH_PG_TEST_URL, MEMORY_PG_TEST_URL, `WS3_PG_URL`, every suite-specific `*_PG_TEST_URL` and `DATABASE_URL` (many suites fall back to it) must be unset or name disposable pgvector databases (a suite takes the first one set in its list, e.g. `WS3_PG_URL` before `MEMORY_PG_TEST_URL`, the shared URLs before `WS5_PG_TEST_URL`): the suites truncate and drop tables
 npm run build                  # workspace packages, then the kernel
 ```
 
