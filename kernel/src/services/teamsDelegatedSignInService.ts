@@ -127,6 +127,23 @@ export type DelegatedSignInFailureCode =
   | 'delegated_sign_in_unsupported'
   | 'device_code_flow_failed';
 
+/**
+ * Why the sign-in cannot be offered: no connector publishes the provisioner,
+ * or the installed one predates the delegated sign-in. The two need different
+ * next steps (install vs. upgrade), so they are never folded into one flag.
+ */
+export type DelegatedSignInUnsupportedReason = Extract<
+  DelegatedSignInFailureCode,
+  'teams_provisioner_unavailable' | 'delegated_sign_in_unsupported'
+>;
+
+const UNSUPPORTED_MESSAGES: Record<DelegatedSignInUnsupportedReason, string> = {
+  teams_provisioner_unavailable:
+    'teamsProvisioner@1 is not installed — install and activate the M365 connector plugin before signing in.',
+  delegated_sign_in_unsupported:
+    'the installed M365 connector does not publish the delegated Teams sign-in — upgrade it to 0.6.0 or newer.',
+};
+
 export class DelegatedSignInUnavailableError extends Error {
   constructor(
     public readonly code: DelegatedSignInFailureCode,
@@ -166,7 +183,15 @@ export class TeamsDelegatedSignInService {
   /** Is the delegated half available RIGHT NOW? Resolved per call, never
    *  cached: the connector can be installed or upgraded while we run. */
   supported(): boolean {
-    return supportsDelegatedCatalogUpload(this.getProvisioner());
+    return this.unsupportedReason() === null;
+  }
+
+  /** Why the delegated half is missing right now, or `null` when it is available. */
+  unsupportedReason(): DelegatedSignInUnsupportedReason | null {
+    const provisioner = this.getProvisioner();
+    if (provisioner === undefined) return 'teams_provisioner_unavailable';
+    if (!supportsDelegatedCatalogUpload(provisioner)) return 'delegated_sign_in_unsupported';
+    return null;
   }
 
   /**
@@ -175,12 +200,15 @@ export class TeamsDelegatedSignInService {
    */
   async status(): Promise<{
     readonly supported: boolean;
+    readonly unsupportedReason: DelegatedSignInUnsupportedReason | null;
     readonly signIn: DelegatedSignInPresence;
     readonly pending: DeviceCodePublicStart | null;
   }> {
     const flow = this.livePending();
+    const unsupportedReason = this.unsupportedReason();
     return {
-      supported: this.supported(),
+      supported: unsupportedReason === null,
+      unsupportedReason,
       signIn: await this.tokens.describe(),
       pending: flow?.public ?? null,
     };
@@ -341,20 +369,11 @@ export class TeamsDelegatedSignInService {
   }
 
   private requireDelegated(): TeamsDelegatedProvisionerMethods {
-    const provisioner = this.getProvisioner();
-    if (provisioner === undefined) {
-      throw new DelegatedSignInUnavailableError(
-        'teams_provisioner_unavailable',
-        'teamsProvisioner@1 is not installed — install and activate the M365 connector plugin before signing in.',
-      );
+    const reason = this.unsupportedReason();
+    if (reason !== null) {
+      throw new DelegatedSignInUnavailableError(reason, UNSUPPORTED_MESSAGES[reason]);
     }
-    if (!supportsDelegatedCatalogUpload(provisioner)) {
-      throw new DelegatedSignInUnavailableError(
-        'delegated_sign_in_unsupported',
-        'the installed M365 connector does not publish the delegated Teams sign-in — upgrade it to 0.6.0 or newer.',
-      );
-    }
-    return provisioner as TeamsDelegatedProvisionerMethods;
+    return this.getProvisioner() as TeamsDelegatedProvisionerMethods;
   }
 
   /** Wrap a connector failure as a typed, redacted service error. */
