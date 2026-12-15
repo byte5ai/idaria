@@ -69,5 +69,5 @@ The rules that implement this decision: [CIP-7](../areas/ci-process.md#cip-7),
 
 - 2026-12-09, #2749: the local pre-push guard is gone; the server's rules on `main` refuse a direct
   push (ADR-0454).
-- 2026-12-15, #PR_NUMBER: the feature specs, the spec-kit scaffolding and the constitution are removed;
+- 2026-12-15, #3149: the feature specs, the spec-kit scaffolding and the constitution are removed;
   the spec-driven workflow moved to the considered options (B).
