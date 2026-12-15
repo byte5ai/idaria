@@ -49,6 +49,14 @@ class InMemoryUserStore {
     }
     return this.rows.find((r) => r.id === id) ?? null;
   }
+  /** Runs once before the next `lockById`: a change another request committed after this one's first read. */
+  beforeNextLock: (() => void) | null = null;
+  async lockById(id: string): Promise<UserRecord | null> {
+    const interleaved = this.beforeNextLock;
+    this.beforeNextLock = null;
+    interleaved?.();
+    return this.rows.find((r) => r.id === id) ?? null;
+  }
   async findByEmail(provider: string, email: string): Promise<UserRecord | null> {
     return (
       this.rows.find(
@@ -954,6 +962,63 @@ describe('/api/v1/admin/users router', () => {
       });
       assert.equal(clearedAccounts.at(-1), `local:${target.email}`);
       assert.equal(audit.entries.at(-1)?.action, 'user.update');
+    });
+
+    // What a second administrator committed between this request's first
+    // read and its row lock.
+    function interleave(change: Partial<UserRecord>): void {
+      store.beforeNextLock = () => {
+        store.rows = store.rows.map((r) => (r.id === target.id ? { ...r, ...change } : r));
+      };
+    }
+
+    it('records the state it replaced, not the one it read before a concurrent rename', async () => {
+      interleave({ displayName: 'Renamed by B' });
+      const user = await patchTarget({ display_name: 'Renamed by A' });
+      assert.equal(user.display_name, 'Renamed by A');
+      const row = audit.entries.at(-1)!;
+      assert.equal((row.before as { display_name: string }).display_name, 'Renamed by B');
+      assert.equal((row.after as { display_name: string }).display_name, 'Renamed by A');
+    });
+
+    it('a save that repeats a value a concurrent request replaced is a change and gets its row', async () => {
+      interleave({ displayName: 'Renamed by B' });
+      const start = counters();
+      const user = await patchTarget({ display_name: 'Unchanged' });
+      assert.equal(user.display_name, 'Unchanged');
+      assert.deepEqual(counters(), { ...start, rows: start.rows + 1, writes: start.writes + 1 });
+      assert.equal((audit.entries.at(-1)!.before as { display_name: string }).display_name, 'Renamed by B');
+    });
+
+    it('a disable that a concurrent request already made ends no session twice and writes no row', async () => {
+      interleave({ status: 'disabled' });
+      const start = counters();
+      const user = await patchTarget({ status: 'disabled' });
+      assert.equal(user.status, 'disabled');
+      assert.deepEqual(counters(), start);
+    });
+
+    it('answers 404 without a row when the account was deleted before the lock', async () => {
+      store.beforeNextLock = () => {
+        store.rows = store.rows.filter((r) => r.id !== target.id);
+      };
+      const rows = audit.entries.length;
+      const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ display_name: 'Too late' }),
+      });
+      assert.equal(res.status, 404);
+      assert.equal(audit.entries.length, rows);
+    });
+
+    it('DELETE records the account as deleted, a concurrent rename included', async () => {
+      interleave({ displayName: 'Renamed by B' });
+      const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, { method: 'DELETE' });
+      assert.equal(res.status, 204);
+      const row = audit.entries.at(-1)!;
+      assert.equal(row.action, 'user.delete');
+      assert.equal((row.before as { display_name: string }).display_name, 'Renamed by B');
     });
   });
 

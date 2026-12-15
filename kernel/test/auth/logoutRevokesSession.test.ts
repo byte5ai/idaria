@@ -79,6 +79,9 @@ class UsersTable {
     return row ? publicRow(row) : null;
   }
 
+  async lockById(id: string): Promise<UserRecord | null> {
+    return this.findById(id);
+  }
   async findById(id: string): Promise<UserRecord | null> {
     const row = this.rows.find((r) => r.id === id);
     return row ? publicRow(row) : null;
