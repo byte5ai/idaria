@@ -8024,7 +8024,7 @@ async function main(): Promise<void> {
     // ADMIN_SETUP_TOKEN, else a generated token shared via platform_settings
     // and printed once per boot. No boot with an open wizard is exempt. Decided
     // after the registry exists: without an active `local` provider the wizard
-    // refuses every request, so no token is printed for it (#2973).
+    // refuses every request, so no token is printed for it.
     const setupWizardFacts = {
       setupRequired: bootstrapResult.setupRequired,
       localProviderActive: providerRegistry.get(LOCAL_PROVIDER_ID) !== undefined,

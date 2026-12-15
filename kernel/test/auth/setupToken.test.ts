@@ -44,7 +44,7 @@ describe('resolveSetupTokenPolicy', () => {
     });
   });
 
-  it('no users but no local provider: the wizard is closed, so no token (#2973)', () => {
+  it('no users but no local provider: the wizard is closed, so no token', () => {
     assert.deepEqual(resolveSetupTokenPolicy({ ...OPEN, localProviderActive: false }), {
       kind: 'not_needed',
     });
@@ -191,7 +191,7 @@ describe('initSetupToken (boot wiring)', () => {
  * `config` is parsed once at import, so each case loads `src/config.ts` in a
  * fresh child process with a controlled environment.
  */
-describe('initSetupToken without the local provider (#2973)', () => {
+describe('initSetupToken without the local provider', () => {
   const failingStore = (): SetupTokenStore => ({
     claim: () => Promise.reject(new Error('claim must not run')),
     clear: () => Promise.reject(new Error('clear must not run')),

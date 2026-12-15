@@ -45,7 +45,7 @@ export interface SetupTokenPolicyInput {
    *  and no env seed ran. */
   setupRequired: boolean;
   /** The `local` provider is active on this boot. Without it `resolveSetupState`
-   *  answers `no_local_provider` and the wizard refuses every request (#2973). */
+   *  answers `no_local_provider` and the wizard refuses every request. */
   localProviderActive: boolean;
 }
 
