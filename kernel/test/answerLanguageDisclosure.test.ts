@@ -158,3 +158,37 @@ describe('an undecided answer follows the user message (#2367, ADR-0331)', () =>
     assert.ok(result.text.endsWith(DE_LINE), result.text);
   });
 });
+
+describe('table rows do not decide the language of the line (#3221)', () => {
+  const TABLE = [
+    '| Nr | Firma | Ort |',
+    '|---|---|---|',
+    '| 1 | Müller IT GmbH | Berlin |',
+    '| 2 | Data at Rest GmbH | Köln |',
+  ].join('\n');
+  // The search hits withDataText appends to the prose: English titles and snippets.
+  const HITS = [
+    '| Title | Snippet |',
+    '| --- | --- |',
+    '| FY 2027 Per Diem Rates for New York City | The per diem rate for lodging is set by the GSA for each fiscal year. |',
+    '| Per Diem Rates Lookup | Look up the rates for any city in the United States by ZIP code. |',
+  ].join('\n');
+  const GERMAN_WITH_HITS = `Ich habe auf gsa.gov gesucht, die Treffer stehen in der Tabelle unten.\n\n${HITS}`;
+
+  it('ignores markdown table rows like code', () => {
+    assert.equal(detectAnswerLocale(TABLE), undefined);
+    assert.equal(detectAnswerLocale(GERMAN_WITH_HITS), 'de');
+    assert.equal(detectAnswerLocale(`${ENGLISH}\n\n${TABLE}`), 'en');
+  });
+
+  it('a table-only answer and German prose with English hits get the German line', async () => {
+    const tableOnly = await agentRuntimeAnswering(TABLE).chat({
+      userMessage: 'Erstelle bitte eine erfundene Kundenliste als Tabelle.',
+    });
+    assert.ok(tableOnly.text.endsWith(DE_LINE), tableOnly.text);
+    const withHits = await agentRuntimeAnswering(GERMAN_WITH_HITS).chat({
+      userMessage: 'Such bitte im Web nach der GSA-Tagespauschale für New York City.',
+    });
+    assert.ok(withHits.text.endsWith(DE_LINE), withHits.text);
+  });
+});
