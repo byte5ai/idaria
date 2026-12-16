@@ -1389,9 +1389,8 @@ export function buildAgentRuntime(
       ...(deps.turnHookRegistry
         ? { turnHookRegistry: deps.turnHookRegistry }
         : {}),
-      // The notice for an answer `enforce` withholds is worded in the turn's
-      // disclosure locale; this is the fallback when the administrator turned the
-      // disclosure off (same rule as the turn-incomplete notice).
+      // Fall back to the administrator locale when the request has no
+      // detectable language, as for the turn-incomplete notice.
       ...(deps.aiDisclosure?.locale ? { locale: deps.aiDisclosure.locale } : {}),
     }));
   }
