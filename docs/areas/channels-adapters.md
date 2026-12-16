@@ -129,9 +129,11 @@ carry a surface. The manifest capability `canvas` opts a channel in; a channel w
 
 <a id="chn-41"></a>**CHN-41** — A turn's channel kind is `turnChannelKind`: the dispatcher-minted `channelIdentity.channelKind`,
 else the kind its `TurnOrigin.channelType` maps to; receipts, the AI-disclosure override and the audience read only this.
-Earlier answers replayed to a model pass `stripKnownAiDisclosureLines` (channel SDK), which removes every known German or
-English disclosure line wherever it stands; an administrator's custom note is not recognised and stays.
+Earlier answers replayed to a model and the routine deliveries the next turn quotes (`formatDeliveriesHint`, web and
+channel chats) pass `stripKnownAiDisclosureLines` (channel SDK), which removes every known German or English disclosure
+line wherever it stands; a delivery left empty is not quoted; an administrator's custom note is not recognised and stays.
 *Source: ADR 0089.*
+Tested by: `test/channelDeliveryContext.test.ts` › strips the folded line from channel and web-chat deliveries · leaves out a delivery that is nothing but the line
 
 ## Other contracts
 
