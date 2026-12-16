@@ -315,6 +315,51 @@ test('an unchanged name does not rebuild anything', () => {
   assert.deepEqual(plan.actions, []);
 });
 
+test('#2045 — uploading or removing an avatar rebuilds the agent', () => {
+  // The speaker (with its avatar) is stamped when the agent is built, and the
+  // agent directory reads the registry row: both stay old without a rebuild.
+  for (const [before, after] of [
+    [null, 'etag-1'],
+    ['etag-1', 'etag-2'],
+    ['etag-2', null],
+  ] as const) {
+    const plan = diffSnapshots(
+      snapshot(agentRow({ avatarEtag: before })),
+      snapshot(agentRow({ avatarEtag: after })),
+    );
+    assert.equal(plan.actions.length, 1, `${String(before)} → ${String(after)}`);
+    const action = plan.actions[0];
+    assert.equal(action?.kind, 'rebuild');
+    assert.match((action as { reason: string }).reason, /speaker/);
+  }
+
+  // No avatar (null) and absent are the same state: no rebuild between them.
+  assert.deepEqual(
+    diffSnapshots(snapshot(agentRow({ avatarEtag: null })), snapshot(agentRow())).actions,
+    [],
+  );
+});
+
+test('#2045 — renaming an agent without an authored name rebuilds it', () => {
+  // The speaker falls back to the agent name, so the name the answers carry
+  // changes with it.
+  const plan = diffSnapshots(
+    snapshot(agentRow({ name: 'Sales Agent' })),
+    snapshot(agentRow({ name: 'Vertrieb' })),
+  );
+  assert.equal(plan.actions[0]?.kind, 'rebuild');
+  assert.match((plan.actions[0] as { reason: string }).reason, /speaker/);
+
+  // With an authored name the agent name is not spoken: nothing to rebuild.
+  assert.deepEqual(
+    diffSnapshots(
+      snapshot(agentRow({ name: 'Sales Agent', identityName: 'Willi' })),
+      snapshot(agentRow({ name: 'Vertrieb', identityName: 'Willi' })),
+    ).actions,
+    [],
+  );
+});
+
 // ---------------------------------------------------------------------------
 // #967 follow-up — the authored SELF-DESCRIPTION (Steckbrief) reaching the prompt
 // ---------------------------------------------------------------------------

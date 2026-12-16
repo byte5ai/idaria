@@ -543,6 +543,13 @@ function runtimeChangeReasons(oldAgent: AgentRow, newAgent: AgentRow): string[] 
   if ((oldAgent.identityName ?? '') !== (newAgent.identityName ?? '')) {
     reasons.push('identity_display_name');
   }
+  // #2045 — the speaker every answer carries (name and avatar) is stamped
+  // when the agent is built. Without this reason an uploaded or removed
+  // avatar was stored and shown on the identity page, while answers and the
+  // agent directory kept the old picture until some unrelated edit rebuilt it.
+  if (JSON.stringify(speakerFor(oldAgent)) !== JSON.stringify(speakerFor(newAgent))) {
+    reasons.push('speaker');
+  }
   // #967 follow-up — the Steckbrief is part of the system prompt too, so the
   // same rule applies as for the name: an edit the administrator saved and the UI
   // confirmed must reach the running Agent, or the agent page and the bot go on
@@ -583,8 +590,9 @@ function runtimeChangeReasons(oldAgent: AgentRow, newAgent: AgentRow): string[] 
   if ((oldAgent.contextMemory ?? 'off') !== (newAgent.contextMemory ?? 'off')) {
     reasons.push('context_memory');
   }
-  // `name` / `description` are display-only and never warrant a rebuild —
-  // they would invalidate sessions for no semantic gain.
+  // `name` / `description` are display-only and never warrant a rebuild of
+  // their own — they would invalidate sessions for no semantic gain. `name`
+  // rebuilds only through `speaker`, when the agent has no authored name.
   return reasons;
 }
 
