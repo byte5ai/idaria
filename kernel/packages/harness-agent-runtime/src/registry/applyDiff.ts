@@ -571,6 +571,12 @@ function runtimeChangeReasons(oldAgent: AgentRow, newAgent: AgentRow): string[] 
   if ((oldAgent.answerVerbosity ?? null) !== (newAgent.answerVerbosity ?? null)) {
     reasons.push('identity_verbosity');
   }
+  // #1876 — the fast lane is wired into the agent only when it is built.
+  // Without this reason the switch was stored, audited and reported as off,
+  // while the running agent kept answering through the fast lane.
+  if ((oldAgent.fastLane !== false) !== (newAgent.fastLane !== false)) {
+    reasons.push('fast_lane');
+  }
   // #2043 — the agent's language is baked into the built agent as well.
   if ((oldAgent.identityLanguage ?? null) !== (newAgent.identityLanguage ?? null)) {
     reasons.push('identity_language');

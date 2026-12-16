@@ -291,6 +291,30 @@ test('changing the answer-size level rebuilds the agent', () => {
   assert.equal(same.actions.length, 0);
 });
 
+test('#1876 — switching the fast lane rebuilds the agent', () => {
+  // The fast lane is wired in when the agent is built, so a switch the
+  // administrator saved has to rebuild it, in both directions.
+  for (const [before, after] of [
+    [true, false],
+    [false, true],
+  ] as const) {
+    const plan = diffSnapshots(
+      snapshot(agentRow({ fastLane: before })),
+      snapshot(agentRow({ fastLane: after })),
+    );
+    assert.equal(plan.actions.length, 1, `${String(before)} → ${String(after)}`);
+    const action = plan.actions[0];
+    assert.equal(action?.kind, 'rebuild');
+    assert.match((action as { reason: string }).reason, /fast_lane/);
+  }
+
+  // On (true) and absent are the same state: no rebuild between them.
+  assert.deepEqual(
+    diffSnapshots(snapshot(agentRow({ fastLane: true })), snapshot(agentRow())).actions,
+    [],
+  );
+});
+
 test('renaming an agent rebuilds it', () => {
   // Without this the administrator renames the bot, sees it saved, and keeps
   // hearing the old name in chat until some unrelated edit rebuilds the
