@@ -8740,6 +8740,7 @@ async function main(): Promise<void> {
         registry: installedRegistry,
         store: uploadedPackageStore,
         log: (msg) => console.log(msg),
+        ...(adminAudit ? { audit: adminAudit } : {}),
       }),
     );
     console.log(
