@@ -605,7 +605,7 @@ Nothing has to be done on a single instance. With several kernel instances behin
 only the instance running the turn: route a chat's requests to one instance (sticky sessions), as steering already
 needs.
 
-Plugin authors: `@idaria/channel-sdk` 0.6.0 also adds the optional `stopped: true` on the `done` stream event. A
+Plugin authors: `@idaria/channel-sdk` 0.6.1 adds the optional `stopped: true` on the `done` stream event. A
 consumer that ignores it renders the partial answer as an ordinary one.
 
 ## Next release — a sign-in method without its settings is listed as not configured
