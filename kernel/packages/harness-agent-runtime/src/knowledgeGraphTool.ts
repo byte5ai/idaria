@@ -10,6 +10,7 @@ import {
   type SessionSummary,
   type SessionView,
 } from '@idaria/plugin-api';
+import { knowledgeGraphRefsOfValue } from './knowledgeGraphRefs.js';
 import { currentTurnIsShielded } from './turnProtection.js';
 import { turnContext } from './turnContext.js';
 
@@ -40,7 +41,7 @@ export const KNOWLEDGE_GRAPH_TOOL_NAME = 'query_knowledge_graph';
 export const knowledgeGraphToolSpec = {
   name: KNOWLEDGE_GRAPH_TOOL_NAME,
   description:
-    'Read-only lookup against the kernel\'s local knowledge graph of past sessions, turns, and the integration entities they touched. Use BEFORE delegating to a helper when the user references prior work ("wie bei Müller letztens", "die Diskussion über Projekt X", "das gleiche wie gestern"). Queries:\n- `stats`: node/edge counts.\n- `list_sessions`: recent sessions with counts.\n- `find_entity`: entities by `name_contains` and/or `model`, plus turns that mentioned them. Use for "wer ist …" / "haben wir Kunde X" questions.\n- `session_summary`: turns in one scope with captured entities.\n- **`search_turns`**: full-text search across ALL past turn bodies (userMessage + assistantAnswer). Use for topical questions like "haben wir schon mal über Mahnwesen gesprochen?" — pass `text` with the keyword(s).\n- **`search_turns_semantic`**: embedding-based (cosine) search. Use for paraphrases / conceptual questions where exact keywords may not appear ("Rechnungsprobleme" ≈ "offene Posten", "Darlehen" ≈ "Kredit"). Pass `text`. More expensive than `search_turns`; prefer it when FTS returns nothing.',
+    'Read-only lookup against the kernel\'s local knowledge graph of past sessions, turns, and the integration entities they touched. Use BEFORE delegating to a helper when the user references prior work ("wie bei Müller letztens", "die Diskussion über Projekt X", "das gleiche wie gestern"). Queries:\n- `stats`: node/edge counts.\n- `list_sessions`: recent sessions with counts.\n- `find_entity`: entities by `name_contains` and/or `model`, plus turns that mentioned them. Use for "wer ist …" / "haben wir Kunde X" questions.\n- `session_summary`: turns in one scope with captured entities.\n- **`search_turns`**: full-text search across ALL past turn bodies (userMessage + assistantAnswer). Use for topical questions like "haben wir schon mal über Mahnwesen gesprochen?" — pass `text` with the keyword(s).\n- **`search_turns_semantic`**: embedding-based (cosine) search. Use for paraphrases / conceptual questions where exact keywords may not appear ("Rechnungsprobleme" ≈ "offene Posten", "Darlehen" ≈ "Kredit"). Pass `text`. More expensive than `search_turns`; prefer it when FTS returns nothing.\nA result that names citable sources carries a `citation` field: follow it in your answer.',
   input_schema: {
     type: 'object' as const,
     properties: {
@@ -296,6 +297,9 @@ export class KnowledgeGraphTool {
   }
 
   /**
+   * The tool's answer as the model reads it. A result that names citable
+   * sources carries the citation rule beside them ({@link withCitationRule}).
+   *
    * `history`: where the turn's own chat starts (its last reset). Its earlier
    * turns are left out of every query, as if they were never written.
    */
@@ -304,6 +308,19 @@ export class KnowledgeGraphTool {
     view?: KnowledgeGraphToolView,
     history?: OwnChatHistoryStart,
   ): Promise<string> {
+    const result = await this.answer(input, view, history);
+    return typeof result === 'string' ? result : JSON.stringify(withCitationRule(result));
+  }
+
+  /**
+   * Final text (an `Error:` line, or graph counts that name no source), or
+   * the result object before the citation rule.
+   */
+  private async answer(
+    input: unknown,
+    view: KnowledgeGraphToolView | undefined,
+    history: OwnChatHistoryStart | undefined,
+  ): Promise<string | Record<string, unknown>> {
     const parsed = KnowledgeGraphInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid knowledge-graph input — ${parsed.error.issues
@@ -321,20 +338,20 @@ export class KnowledgeGraphTool {
       case 'stats': {
         if (countVisible) {
           const sessions = await this.visibleSessions(access);
-          return JSON.stringify({
+          return {
             ...noteField,
             sessions: sessions.length,
             turns: sessions.reduce((n, s) => n + s.view.turns.length, 0),
-          });
+          };
         }
-        const stats = await this.graph.stats();
-        return JSON.stringify(stats);
+        // Counts only: no source to cite, so it is final text already.
+        return JSON.stringify(await this.graph.stats());
       }
 
       case 'list_sessions': {
         if (!countVisible) {
           const all = await this.graph.listSessions();
-          return JSON.stringify({ sessions: all.slice(0, args.limit).map(sessionInTurnZone) });
+          return { sessions: all.slice(0, args.limit).map(sessionInTurnZone) };
         }
         // Counts and dates from the VISIBLE turns: the stored summary would
         // tell how much was said before or without the people present.
@@ -347,16 +364,14 @@ export class KnowledgeGraphTool {
             lastAt: times.at(-1) ?? summary.lastAt,
           });
         });
-        return JSON.stringify({ sessions: sessions.slice(0, args.limit), ...noteField });
+        return { sessions: sessions.slice(0, args.limit), ...noteField };
       }
 
       case 'find_entity': {
         if (!args.name_contains && !args.model) {
           return 'Error: find_entity requires at least one of `name_contains` or `model`.';
         }
-        return JSON.stringify(
-          await this.findEntity(args.name_contains, args.model, args.limit, access),
-        );
+        return this.findEntity(args.name_contains, args.model, args.limit, access);
       }
 
       case 'search_turns': {
@@ -364,7 +379,7 @@ export class KnowledgeGraphTool {
           return 'Error: search_turns requires `text` (a keyword / phrase).';
         }
         if (access.none) {
-          return JSON.stringify({ query: args.text, mode: 'fts', hits: [], ...noteField });
+          return { query: args.text, mode: 'fts', hits: [], ...noteField };
         }
         // Restricted: push the restriction down so the limit counts visible
         // turns, then re-check the scope (the prefix is a LIKE) and the
@@ -382,7 +397,7 @@ export class KnowledgeGraphTool {
           access,
           history,
         );
-        return JSON.stringify({
+        return {
           query: args.text,
           mode: 'fts',
           hits: hits.map((h) => ({
@@ -393,7 +408,7 @@ export class KnowledgeGraphTool {
             userMessage: truncateForOutput(h.userMessage, 240),
             assistantAnswer: truncateForOutput(h.assistantAnswer, 480),
           })),
-        });
+        };
       }
 
       case 'search_turns_semantic': {
@@ -405,7 +420,7 @@ export class KnowledgeGraphTool {
           return 'Error: embeddings not configured — use `search_turns` for keyword-based search instead.';
         }
         if (access.none) {
-          return JSON.stringify({ query: args.text, mode: 'embedding', hits: [], ...noteField });
+          return { query: args.text, mode: 'embedding', hits: [], ...noteField };
         }
         let vector: number[];
         try {
@@ -426,7 +441,7 @@ export class KnowledgeGraphTool {
           access,
           history,
         );
-        return JSON.stringify({
+        return {
           query: args.text,
           mode: 'embedding',
           hits: hits.map((h) => ({
@@ -437,7 +452,7 @@ export class KnowledgeGraphTool {
             userMessage: truncateForOutput(h.userMessage, 240),
             assistantAnswer: truncateForOutput(h.assistantAnswer, 480),
           })),
-        });
+        };
       }
 
       case 'session_summary': {
@@ -448,10 +463,10 @@ export class KnowledgeGraphTool {
         // the reply does not confirm that it exists.
         const session = await access.readSession(args.scope);
         if (!session) {
-          return JSON.stringify({ scope: args.scope, error: 'not_found' });
+          return { scope: args.scope, error: 'not_found' };
         }
         // Compact representation — the helper doesn't need every prop.
-        return JSON.stringify({
+        return {
           scope: args.scope,
           turns: session.turns.map((t) => ({
             // The citable source for this turn's content (`[ref:<turnId>]`).
@@ -467,7 +482,7 @@ export class KnowledgeGraphTool {
               displayName: e.props['displayName'],
             })),
           })),
-        });
+        };
       }
     }
   }
@@ -477,7 +492,7 @@ export class KnowledgeGraphTool {
     model: string | undefined,
     limit: number,
     access: ToolAccess,
-  ): Promise<unknown> {
+  ): Promise<Record<string, unknown>> {
     // We don't have an index — walk the visible sessions, collect unique
     // entity nodes, then filter. Fine at the in-memory scale; a real backend
     // would push the predicate down to the store.
@@ -519,6 +534,41 @@ export class KnowledgeGraphTool {
       }));
     return { entities };
   }
+}
+
+/** The key the citation rule rides on, first in the result. */
+export const CITATION_RULE_KEY = 'citation';
+
+/**
+ * The citation rule for one result, naming one of its own ids as the example:
+ * an id copied from elsewhere would be a source this turn never returned.
+ */
+export function citationRule(exampleRef: string): string {
+  return (
+    'Every statement in your answer that rests on this result needs the marker ' +
+    '`[ref:<id>]` right after it. <id> is the exact value of the `id` (entity) or ' +
+    '`turnId` (past turn) field it rests on, copied character for character, e.g. ' +
+    `\`[ref:${exampleRef}]\`. Cite only ids a result of this turn returned; a statement ` +
+    'no result supports gets no marker. Because this result named a source, your answer ' +
+    'needs at least one marker or it fails the fact check and is withheld or rewritten: ' +
+    'if none of the results bears on the question, say that the knowledge graph had ' +
+    'nothing on it and mark that sentence with the ids you checked. The markers are ' +
+    'removed before the user sees the answer.'
+  );
+}
+
+/**
+ * Puts the citation rule in front of a result that names citable sources —
+ * exactly the ids the fact check demands a `[ref:…]` marker for
+ * (`knowledgeGraphRefsIn` reads the same keys from the text the model got).
+ * A result without one stays as it is: no marker can be demanded for it.
+ * Behind a Privacy Shield the model gets a digest instead of this object, so
+ * neither ids nor the rule reach it, and the fact check demands nothing.
+ */
+export function withCitationRule(result: Record<string, unknown>): Record<string, unknown> {
+  const [example] = knowledgeGraphRefsOfValue(result);
+  if (example === undefined) return result;
+  return { [CITATION_RULE_KEY]: citationRule(example), ...result };
 }
 
 /**

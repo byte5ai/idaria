@@ -351,6 +351,8 @@ function buildCitationMissingVerdicts(input: FactCheckInput): ClaimVerdict[] {
   // Nothing citable came back: no marker can be demanded — but a marker
   // that names a source anyway is invented, and checked below.
   if (cited.length === 0 && available !== undefined && available.length === 0) return [];
+  // Only a sub-run's model got the rule with the ids: none is demanded here.
+  if (cited.length === 0 && input.knowledgeGraphCitationRequired === false) return [];
   if (cited.length === 0) {
     return [
       {
