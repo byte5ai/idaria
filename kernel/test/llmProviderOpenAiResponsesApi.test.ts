@@ -291,7 +291,17 @@ test('strictTools sends strict: true; a tool without a schema gets an empty obje
     api: 'responses',
     strictTools: true,
   });
-  await provider.complete(agentRequest({ tools: [{ name: 'now', description: 'Time' }] }));
+  await provider.complete(
+    agentRequest({
+      tools: [
+        {
+          name: 'now',
+          description: 'Time',
+          inputSchema: undefined as unknown as Record<string, unknown>,
+        },
+      ],
+    }),
+  );
   assert.deepEqual(captured.params?.['tools'], [
     {
       type: 'function',

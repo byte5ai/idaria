@@ -15,7 +15,7 @@
  *    `strict` is always sent because the Responses API defaults it to true.
  *  - `maxTokens` → `max_output_tokens` (at least 16, the API minimum); `effort` → `reasoning.effort` on
  *    reasoning models only; `store: false` always, so OpenAI keeps no copy of
- *    the conversation (Chat Completions stores nothing by default either).
+ *    the request (Chat Completions stores nothing by default either).
  *  - Output: `output_text` parts become text, a refusal becomes text when there
  *    is no other text, `function_call` items become tool calls, reasoning items
  *    are not part of the neutral contract and are dropped.
