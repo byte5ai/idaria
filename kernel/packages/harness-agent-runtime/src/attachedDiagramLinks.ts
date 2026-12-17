@@ -126,3 +126,112 @@ export function withoutAttachedDiagramLinks(
   if (tidied.trim().length > 0) return tidied;
   return firstAlt !== undefined && firstAlt.length > 0 ? firstAlt : answer;
 }
+
+/** Where a reference can begin: a Markdown image, a Markdown link, an http(s) URL. */
+const REFERENCE_START = /!\[|\[|<?https?:\/\//;
+/** A Markdown image or link that is not complete yet but still can be. */
+const REFERENCE_PREFIX = /^!?\[[^\]\n]*(?:\](?:\(\s*<?[^\s()<>]*>?(?:\s+(?:"[^"\n]*"?\s*)?)?)?)?$/;
+/** Openings a stream chunk can end in the middle of. */
+const PARTIAL_STARTS = ['![', '<https://', '<http://', 'https://', 'http://'];
+/** Text held back for one unfinished reference at most; longer is no reference. */
+const MAX_HELD = 4096;
+
+const sticky = (pattern: RegExp): RegExp => new RegExp(pattern.source, 'y');
+const IMAGE_AT = sticky(MARKDOWN_IMAGE);
+const LINK_AT = sticky(MARKDOWN_LINK);
+const BARE_URL_AT = sticky(BARE_URL);
+/** A character no bare URL holds: the first one after its start ends it. */
+const URL_END = /[\s<>()[\]`]/;
+
+/** Length of the longest end of `text` that is the unfinished start of a reference. */
+function partialStartLength(text: string): number {
+  for (let len = Math.min(text.length, 9); len > 0; len--) {
+    const tail = text.slice(-len);
+    if (PARTIAL_STARTS.some((start) => start.length > len && start.startsWith(tail))) return len;
+  }
+  return 0;
+}
+
+/**
+ * The streamed preview of an answer, without the links to the turn's own
+ * diagrams: the same references {@link withoutAttachedDiagramLinks} takes out
+ * of the final answer leave the text deltas before they are sent. Text that
+ * may still turn into such a reference (an open `![`, `[`, or a URL not yet
+ * ended) is held back until the next chunks decide it; everything else passes
+ * at once. Only the reference itself goes, the text around it is not tidied:
+ * `done.answer` replaces the preview with the tidied answer.
+ *
+ * `diagrams` is asked only when a complete reference has to be decided, so a
+ * turn whose text holds no link never looks at its attachments.
+ */
+export class DiagramLinkStreamFilter {
+  #pending = '';
+
+  constructor(private readonly diagrams: () => readonly AttachedDiagramLink[] | undefined) {}
+
+  /** The part of the text so far that can be shown now. */
+  push(delta: string): string {
+    this.#pending += delta;
+    return this.#release(false);
+  }
+
+  /** Everything still held back, decided as it stands: the text has ended. */
+  flush(): string {
+    return this.#release(true);
+  }
+
+  #attached(url: string): boolean {
+    const key = linkKey(url);
+    if (key === undefined) return false;
+    // Asked each time: a render can land between two chunks.
+    return (this.diagrams() ?? []).some((diagram) => linkKey(diagram.url) === key);
+  }
+
+  #release(ended: boolean): string {
+    let out = '';
+    for (;;) {
+      const start = this.#pending.search(REFERENCE_START);
+      if (start < 0) {
+        const keep = ended ? 0 : partialStartLength(this.#pending);
+        out += this.#pending.slice(0, this.#pending.length - keep);
+        this.#pending = this.#pending.slice(this.#pending.length - keep);
+        return out;
+      }
+      out += this.#pending.slice(0, start);
+      this.#pending = this.#pending.slice(start);
+      const step = this.#decide(ended || this.#pending.length > MAX_HELD);
+      if (step === undefined) return out;
+      out += step.text;
+      this.#pending = this.#pending.slice(step.consumed);
+    }
+  }
+
+  /**
+   * The reference `#pending` starts with: what to show for it and how much it
+   * spans; undefined while it can still grow. Text that turns out to be no
+   * reference passes one character at a time.
+   */
+  #decide(final: boolean): { readonly text: string; readonly consumed: number } | undefined {
+    const text = this.#pending;
+    const markdown = text.startsWith('[') || text.startsWith('![');
+    if (markdown) {
+      const pattern = text.startsWith('!') ? IMAGE_AT : LINK_AT;
+      pattern.lastIndex = 0;
+      const match = pattern.exec(text);
+      if (match !== null) {
+        const [whole, label, url] = match as unknown as [string, string, string];
+        if (!this.#attached(url)) return { text: whole, consumed: whole.length };
+        return { text: pattern === IMAGE_AT ? '' : label, consumed: whole.length };
+      }
+      if (!final && REFERENCE_PREFIX.test(text)) return undefined;
+      return { text: text.charAt(0), consumed: 1 };
+    }
+    const ended = URL_END.test(text.slice(1));
+    if (!final && !ended) return undefined;
+    BARE_URL_AT.lastIndex = 0;
+    const match = BARE_URL_AT.exec(text);
+    if (match === null) return { text: text.charAt(0), consumed: 1 };
+    const whole = match[0];
+    return { text: this.#attached(whole) ? '' : whole, consumed: whole.length };
+  }
+}

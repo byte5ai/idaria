@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import { withoutAttachedDiagramLinks } from '../packages/harness-agent-runtime/src/attachedDiagramLinks.js';
+import {
+  DiagramLinkStreamFilter,
+  withoutAttachedDiagramLinks,
+} from '../packages/harness-agent-runtime/src/attachedDiagramLinks.js';
 
 const URL_A = 'https://idaria.example/diagrams/dl/default%2F58a6b0f2.png?exp=1796987492&sig=6763ab';
 const diagrams = [{ url: URL_A }];
@@ -59,5 +62,72 @@ describe('withoutAttachedDiagramLinks', () => {
     const urlB = 'https://idaria.example/diagrams/dl/default%2Fb.png?exp=2&sig=cd';
     const answer = `Erstes:\n![a](${URL_A})\nZweites:\n![b](${urlB})`;
     assert.equal(withoutAttachedDiagramLinks(answer, [...diagrams, { url: urlB }]), 'Erstes:\nZweites:');
+  });
+});
+
+/** The preview `chunks` stream to, as one string, with the filter flushed at the end. */
+function preview(chunks: readonly string[], known: readonly { url: string }[] = diagrams): string {
+  const filter = new DiagramLinkStreamFilter(() => known);
+  return chunks.map((chunk) => filter.push(chunk)).join('') + filter.flush();
+}
+
+/** `text` cut into pieces of `size` characters. */
+function pieces(text: string, size: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < text.length; i += size) out.push(text.slice(i, i + size));
+  return out;
+}
+
+describe('DiagramLinkStreamFilter', () => {
+  it('keeps an image of an attached diagram out of the preview, however the chunks fall', () => {
+    const answer = `Hier das Diagramm:\n\n![Ablauf](${URL_A})\n\nFertig.`;
+    for (const size of [1, 2, 3, 7, 50, answer.length]) {
+      assert.equal(preview(pieces(answer, size)), 'Hier das Diagramm:\n\n\n\nFertig.', `chunk size ${String(size)}`);
+    }
+  });
+
+  it('keeps the label of a link and drops a bare URL', () => {
+    const answer = `Siehe [das Diagramm](${URL_A}) oder ${URL_A} direkt, <${URL_A}>.`;
+    for (const size of [1, 4, answer.length]) {
+      assert.equal(preview(pieces(answer, size)), 'Siehe das Diagramm oder  direkt, .');
+    }
+  });
+
+  it('passes other text, images, links and brackets as written', () => {
+    const answer =
+      'Text ![logo](https://cdn.example/logo.png) und [1] eckig [Doku](https://docs.example/a) ' +
+      'h ht http: <b> ! [offen\nhttps://other.example/x.';
+    for (const size of [1, 3, answer.length]) assert.equal(preview(pieces(answer, size)), answer);
+  });
+
+  it('holds back only what may still become a reference', () => {
+    const filter = new DiagramLinkStreamFilter(() => diagrams);
+    assert.equal(filter.push('Hier: ![Abl'), 'Hier: ');
+    assert.equal(filter.push(`auf](${URL_A}`), '');
+    assert.equal(filter.push(') Ende'), ' Ende');
+    assert.equal(filter.push(' und htt'), ' und ');
+    assert.equal(filter.push('ps://docs.example/b '), 'https://docs.example/b ');
+    assert.equal(filter.flush(), '');
+  });
+
+  it('releases an unfinished reference unchanged when the text ends', () => {
+    const filter = new DiagramLinkStreamFilter(() => diagrams);
+    assert.equal(filter.push('Hier: ![Ablauf]('), 'Hier: ');
+    assert.equal(filter.flush(), '![Ablauf](');
+  });
+
+  it('asks for the diagrams only when a reference has to be decided, and each time', () => {
+    let asked = 0;
+    let known: { url: string }[] = [];
+    const filter = new DiagramLinkStreamFilter(() => {
+      asked += 1;
+      return known;
+    });
+    assert.equal(filter.push('Nur Text, kein Link. '), 'Nur Text, kein Link. ');
+    assert.equal(asked, 0);
+    assert.equal(filter.push(`![a](${URL_A}) `), `![a](${URL_A}) `);
+    known = diagrams;
+    assert.equal(filter.push(`![b](${URL_A}) `), ' ');
+    assert.equal(asked, 2);
   });
 });

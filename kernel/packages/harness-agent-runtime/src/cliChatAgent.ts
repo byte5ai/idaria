@@ -1,7 +1,7 @@
 import { admitModelCall, ModelCallRefusedError } from '@idaria/llm-provider';
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
 import { isUnattendedWork } from './unattendedWork.js';
-import { withoutAttachedDiagramLinks } from './attachedDiagramLinks.js';
+import { DiagramLinkStreamFilter, withoutAttachedDiagramLinks, type AttachedDiagramLink } from './attachedDiagramLinks.js';
 import { modelCallHaltFor } from '@idaria/usage-telemetry';
 import { replayUserLine } from './recordingTranscript.js';
 
@@ -1060,6 +1060,14 @@ export interface CliChatAgentDeps {
    */
   readonly drainTurnAttachments?: () => CliTurnAttachments;
   /**
+   * The diagrams this turn's loopback tool calls have rendered so far, so the
+   * streamed preview leaves out a link to one of them (TLS-16). Called inside
+   * the turn's captured context; what it takes from the sinks still reaches
+   * {@link drainTurnAttachments}. Wired to
+   * `agentRuntime.cliTurnDiagramsSoFar()`; unset → the preview passes as is.
+   */
+  readonly turnDiagramsSoFar?: () => readonly AttachedDiagramLink[];
+  /**
    * #1582 — the AI disclosure (AI Act Art. 50) for this turn's answer: the
    * marking line folded in on the chat's first turn, and the
    * structured carrier for every turn. Wired by `buildAgentRuntime`
@@ -1917,6 +1925,21 @@ export class CliChatAgent implements ChatAgent {
         error: error instanceof Error ? error.message : String(error),
       });
       return {};
+    }
+  }
+
+  /** {@link CliChatAgentDeps.turnDiagramsSoFar} in the turn's context; none
+   *  when unwired or when it fails (the preview then keeps the link). */
+  private turnDiagramsSoFar(turnContext: CapturedTurnContext): readonly AttachedDiagramLink[] {
+    const peek = this.deps.turnDiagramsSoFar;
+    if (peek === undefined) return [];
+    try {
+      return turnContext.runInTurnContext(() => peek());
+    } catch (error) {
+      (this.deps.logger ?? consoleSpawnLogger).warn('CLI turn diagram lookup failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
     }
   }
 
@@ -2951,6 +2974,7 @@ export class CliChatAgent implements ChatAgent {
 
       // #2342 / ADR-0316 — tool outputs wait for the answer's egress check.
       const toolOutputs = new ToolOutputHold(() => this.egressRefusesNow(turnContext));
+      const diagramLinks = new DiagramLinkStreamFilter(() => this.turnDiagramsSoFar(turnContext));
       while (true) {
         while (lineQueue.length > 0) {
           const line = lineQueue.shift();
@@ -2967,18 +2991,23 @@ export class CliChatAgent implements ChatAgent {
               continue;
             }
             toolTrace.observe(event);
-            if (streamRestorer !== undefined) {
-              // ADR-0195 — a surrogate split across chunks restores whole;
-              // held-back text goes out before any other event, in order.
-              const shown =
-                event.type === 'text_delta' ? streamRestorer.push(event.text) : streamRestorer.flush();
-              if (shown.length > 0) {
-                streamedChars += shown.length;
-                yield { type: 'text_delta', text: shown };
-              }
-              if (event.type === 'text_delta') continue;
+            // ADR-0195 — a surrogate split across chunks restores whole. A
+            // link to one of the turn's diagrams leaves the preview as it
+            // leaves the answer (TLS-16). Held-back text goes out before any
+            // other event, in order.
+            const restored =
+              event.type === 'text_delta'
+                ? (streamRestorer?.push(event.text) ?? event.text)
+                : (streamRestorer?.flush() ?? '');
+            const shown =
+              event.type === 'text_delta'
+                ? diagramLinks.push(restored)
+                : diagramLinks.push(restored) + diagramLinks.flush();
+            if (shown.length > 0) {
+              streamedChars += shown.length;
+              yield { type: 'text_delta', text: shown };
             }
-            if (event.type === 'text_delta') streamedChars += event.text.length;
+            if (event.type === 'text_delta') continue;
             yield* await toolOutputs.pass(event);
           }
           // #1581 — the CLI reports what it actually loaded before the first
@@ -3103,14 +3132,13 @@ export class CliChatAgent implements ChatAgent {
       });
 
       if (terminalDone !== undefined) {
-        // ADR-0195 — the rest of a split surrogate, then the answer the user
-        // gets: the server-rendered one if a `v4_render_answer` ran, restored.
-        if (streamRestorer !== undefined) {
-          const rest = streamRestorer.flush();
-          if (rest.length > 0) {
-            streamedChars += rest.length;
-            yield { type: 'text_delta', text: rest };
-          }
+        // ADR-0195 — the rest of a split surrogate and of a held-back link,
+        // then the answer the user gets: the server-rendered one if a
+        // `v4_render_answer` ran, restored.
+        const rest = diagramLinks.push(streamRestorer?.flush() ?? '') + diagramLinks.flush();
+        if (rest.length > 0) {
+          streamedChars += rest.length;
+          yield { type: 'text_delta', text: rest };
         }
         // Drained either way (the buffers must not wait for eviction); a
         // withheld answer carries none of them. Drained before the answer is

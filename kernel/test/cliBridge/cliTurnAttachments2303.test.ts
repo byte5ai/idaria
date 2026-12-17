@@ -13,7 +13,7 @@ import { turnContext } from '../../packages/harness-agent-runtime/src/turnContex
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
-function fakeSpawn(result: string): CliChatAgentDeps['spawnFn'] {
+function fakeSpawn(result: string, deltas: readonly string[] = []): CliChatAgentDeps['spawnFn'] {
   return ((_bin: string, _argv: string[]) => {
     const stdout = new PassThrough();
     const stdin = new PassThrough();
@@ -29,6 +29,12 @@ function fakeSpawn(result: string): CliChatAgentDeps['spawnFn'] {
     stdin.on('finish', () => {
       const lines = [
         JSON.stringify({ type: 'system', subtype: 'init', tools: [], mcp_servers: [] }),
+        ...deltas.map((text) =>
+          JSON.stringify({
+            type: 'stream_event',
+            event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+          }),
+        ),
         JSON.stringify({ type: 'result', is_error: false, result, num_turns: 1 }),
       ];
       stdout.end(lines.map((l) => `${l}\n`).join(''));
@@ -104,7 +110,7 @@ describe('CLI turn delivers generated files (#2303)', () => {
     assert.equal(drainedIn.length, 1);
   });
 
-  it('takes a link to one of the turn\'s diagrams out of the answer text', async () => {
+  it('takes a link to one of the turn\'s diagrams out of the answer and its preview', async () => {
     const diagramUrl = 'https://example.test/diagrams/dl/default%2Fabc.png?exp=1&sig=x';
     const recorded: string[] = [];
     const agent = agentWith(
@@ -113,7 +119,12 @@ describe('CLI turn delivers generated files (#2303)', () => {
           recorded.push(turn.answer);
           return {};
         },
-        spawnFn: fakeSpawn(`Hier das Diagramm:\n\n![Ablauf](${diagramUrl})`),
+        spawnFn: fakeSpawn(`Hier das Diagramm:\n\n![Ablauf](${diagramUrl})`, [
+          'Hier das Diagramm:\n\n![Abl',
+          `auf](${diagramUrl.slice(0, 30)}`,
+          `${diagramUrl.slice(30)})`,
+        ]),
+        turnDiagramsSoFar: () => [{ url: diagramUrl }],
         drainTurnAttachments: () => ({
           attachments: [
             { kind: 'image', url: diagramUrl, altText: 'Ablauf', diagramKind: 'mermaid', cacheHit: false },
@@ -129,6 +140,8 @@ describe('CLI turn delivers generated files (#2303)', () => {
     const done = events.find((e) => e.type === 'done');
     assert.ok(done && done.type === 'done');
     assert.equal(done.answer, 'Hier das Diagramm:');
+    const preview = events.flatMap((e) => (e.type === 'text_delta' ? [e.text] : [])).join('');
+    assert.equal(preview, 'Hier das Diagramm:\n\n');
     assert.deepEqual(recorded, ['Hier das Diagramm:']);
     assert.equal(done.attachments?.length, 1);
   });
