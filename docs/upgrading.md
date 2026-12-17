@@ -701,7 +701,7 @@ image is a licence risk.
 The "From earlier chats" block lists under "Open plans" an earlier plan of the same agent whose turn ended before every
 step ran, with its resume point at the first unreached step. Until now every completed turn closed such steps and the
 section stayed empty, so after the update plans already stored come back there when a message matches them. Nothing has
-to be done. `@idaria/plugin-api` 2.3.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and `isUnfinishedPlanStep`, and a
+to be done. `@idaria/plugin-api` 2.4.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and `isUnfinishedPlanStep`, and a
 graph provider's `listRecentPlans({ openOnly: true })` now also returns a plan with such a step; a plugin that ships its
 own graph provider follows that.
 
