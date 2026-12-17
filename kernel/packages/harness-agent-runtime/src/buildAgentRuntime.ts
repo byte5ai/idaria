@@ -1277,6 +1277,8 @@ export function buildAgentRuntime(
           // #1102 — `memory` from the stack this turn is bound to, served by a
           // per-turn dispatch rather than the shared registry.
           bindTurnMemory: (input) => agentRuntime.bindCliTurnMemory(input),
+          // The caller's SSO context on the calendar tools, per turn.
+          bindTurnAuth: (input) => agentRuntime.bindCliTurnAuth(input),
           // Spec 2042 §5.11 / #2194 — the in-process turn's discretion state
           // and the people-egress check of its answer, for this path too.
           discretionTurnFields: (input) => agentRuntime.cliDiscretionTurnFields(input),

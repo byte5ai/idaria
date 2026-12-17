@@ -4629,6 +4629,17 @@ export class AgentRuntime {
    * loopback tool calls produced. Called by `CliChatAgent` once, inside the
    * CLI turn's context, so each sink returns only that turn's outputs.
    */
+  /**
+   * The SSO context of a subscription-CLI turn: installs the caller's
+   * assertion on the calendar tools, as `chat` / `chatStream` do in-process,
+   * and returns the function that removes it. The CLI runs both inside the
+   * turn's context, because the tools keep the context per turn id.
+   */
+  public bindCliTurnAuth(input: ChatTurnInput): () => void {
+    this.applyTurnAuthContext(input);
+    return () => this.clearTurnAuthContext();
+  }
+
   public drainCliTurnAttachments(): CliTurnAttachments {
     const { diagrams, files } = this.drainAttachments();
     return {

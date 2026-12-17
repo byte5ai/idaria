@@ -240,10 +240,12 @@ one instance of each tool per agent build and every turn of that agent shares it
 (`TurnLocalSlot`, the kernel's `currentTurnId()`), never on an instance field: a drain returns only the finishing turn's
 card or flag, a calendar call uses only its own turn's SSO assertion (none installed: `sso_unavailable`), clearing a
 turn's context leaves other turns' alone, and the "already called in this turn" refusal of a second `ask_user_choice`
-counts only the calling turn's card. The CLI path drains in the finishing turn's context, also after a failed turn. At
-most 256 turns hold undrained state per slot; the oldest is dropped. Accepted: calls without a turn id (outside a turn)
-share one slot, as in [TLS-5](builtin-tools.md#tls-5).
-Tests: `turnLocalCards.test.ts`, `cliBridge/cliChatAgent.test.ts`.
+counts only the calling turn's card. The CLI path installs the SSO context in the turn's context before its loopback
+server starts, removes it there when the turn ends (also a failed one), and drains in the finishing turn's context. At
+most 256 turns hold state per slot; the oldest is dropped, even one still running, whose next calendar call then
+answers `sso_unavailable`. Accepted: calls without a turn id (outside a turn) share one slot, as in
+[TLS-5](builtin-tools.md#tls-5).
+Tests: `turnLocalCards.test.ts`, `agentRuntime/calendarTurnAuth.test.ts`, `cliBridge/cliChatAgent.test.ts`.
 
 ## Code names
 
