@@ -569,9 +569,10 @@ describe('web_search under the Privacy Shield', () => {
     const dataset = store.get(datasetId);
     assert.ok(dataset, 'the result is interned');
     assert.equal(dataset.rows.length, hits.length, 'one row per hit, ready for v4_render_answer');
+    const { fields } = dataset.schema;
     for (const path of ['title', 'url', 'snippet']) {
-      const field = dataset.schema.fields.find((f) => f.path === path);
-      assert.equal(field?.classification, 'sensitive-masked', `${path} is masked`);
+      const classification = fields.find((f) => f.path === path)?.classification;
+      assert.equal(classification, 'sensitive-masked', `${path} is masked`);
     }
   });
 
