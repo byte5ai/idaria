@@ -11,9 +11,12 @@
 
 <a id="chn-9"></a>**CHN-9** — Where a channel shows no cards, the kernel posts the question as text and keeps it open. One
 deterministic renderer (`renderCardAsText`) and parser (`parseCardReply`) live in the channel SDK; no model reads the
-reply. Only one-question cards go out as text (an assignment only with a fixed candidate list, or with members when a
-person can only take it over themselves); a card that cannot is refused and nothing is posted; a text card cannot be
-updated. The question is kept in `open_card_questions` (channel type, chat, posted message id, agent, card,
+reply. The text shows the question's help and, for a number or date, the expected form; a date reply is `DD.MM.YYYY`
+or `YYYY-MM-DD` and must exist in the calendar, a number reply reads a dot before groups of three digits as a thousands
+separator (`1.500` = 1500) and one comma or dot otherwise as the decimal mark. Only one-question cards go out as text
+(an assignment only with a fixed candidate list, or with members when a person can only take it over themselves); a card
+that cannot is refused and nothing is posted; a text card cannot be updated. The question is kept in
+`open_card_questions` (channel type, chat, posted message id, agent, card,
 `as_poll`, expiry = the card's close, else 24 hours, at most 7 days; expired rows deleted on the next write); native cards
 are not stored. A reply counts when it points at the question's message, or when it addresses the bot and the question is
 the only open one of the chat (never for a free-text question, never a forwarded message); with several open
