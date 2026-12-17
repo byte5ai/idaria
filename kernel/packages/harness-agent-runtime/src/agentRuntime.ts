@@ -378,6 +378,7 @@ import { chatContextKey, once, ownerContextKey, readersFromAudience } from './di
 import { withReplayedAnswerNote } from './replayedAnswerNote.js';
 import { announcesFileBuild } from './fileAnnouncement.js';
 import { redactReadableContribution } from './consultation/readableContribution.js';
+import { redactReadableHelperAnswer } from './helperReadableAnswer.js';
 import { noteReceivedContribution, shownContributionsReference } from './consultation/receivedContributions.js';
 import { isDeliberateSilence } from './factCheckDelivery.js';
 import {
@@ -11263,7 +11264,13 @@ export class AgentRuntime {
    * Shared by the in-process and the CLI loopback dispatch.
    */
   private toolKeepsSurrogates(name: string): boolean {
-    if (runsOnModelInput(name)) return true;
+    return runsOnModelInput(name) || this.runsHelperModel(name);
+  }
+
+  /** A domain tool whose answer a helper's model writes: not a top-level MCP
+   *  grant (it calls its server directly) and not the kernel's `consult`.
+   *  The CLI loopback dispatch reads it too (`ToolDispatchService`). */
+  runsHelperModel(name: string): boolean {
     const domainTool = this.domainToolsByName.get(name);
     return (
       domainTool !== undefined &&
@@ -11865,6 +11872,13 @@ export class AgentRuntime {
             noteReceivedContribution(received, contribution.header, readable);
             return `${contribution.header}\n\n${readable}`;
           }
+        }
+        // A helper's prose answer that bridged no dataset is read masked, like
+        // a team member's answer; interned whole when the shield cannot vouch
+        // for the text (`helperReadableAnswer.ts`).
+        if (helperSink.length === 0 && this.runsHelperModel(name)) {
+          const readable = await redactReadableHelperAnswer(privacy, name, result);
+          if (readable !== undefined) return readable;
         }
         const v4 = await privacy.internToolResultV4({
           toolName: name,
