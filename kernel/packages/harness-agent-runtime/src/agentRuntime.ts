@@ -2161,6 +2161,22 @@ function maskedRowView(
       };
 }
 
+/**
+ * The files and diagrams a turn that ends on a card delivers beside it. The
+ * tools already built and stored them, and every channel renders attachments
+ * apart from the card, so dropping them would leave the user without a file
+ * the agent believes it sent.
+ */
+function cardTurnAttachments(drained: {
+  diagrams: DiagramAttachment[];
+  files: OutgoingFileAttachment[];
+}): { attachments?: DiagramAttachment[]; fileAttachments?: OutgoingFileAttachment[] } {
+  return {
+    ...(drained.diagrams.length > 0 ? { attachments: drained.diagrams } : {}),
+    ...(drained.files.length > 0 ? { fileAttachments: drained.files } : {}),
+  };
+}
+
 /** What the session log records for a turn that ended on a choice card. */
 function choiceCardLogLine(answer: string, question: string): string {
   return answer.length > 0 ? `${answer}\n\n[Rückfrage] ${question}` : `[Rückfrage] ${question}`;
@@ -4335,6 +4351,16 @@ export class AgentRuntime {
    */
   private drainPendingClarifyingQuestion(): PendingClarifyingQuestion | undefined {
     return this.clarifyingQuestionTool?.takePending();
+  }
+
+  /**
+   * Discards the parked MCP tool call behind an input form the user never got:
+   * the fact check withheld the turn that carried it. Nobody holds its
+   * correlation id, so the record could only wait out its TTL.
+   */
+  discardMcpInputCard(correlationId: string): void {
+    const store = this.sharedMcpInput ? sharedMcpInputOf(this)?.store : this.pendingMcpInput;
+    store?.drop(correlationId);
   }
 
   /**
@@ -8757,7 +8783,8 @@ export class AgentRuntime {
 
         // Short-circuit after ask_user_choice. The turn ends here so the
         // channel adapter can render a Smart-Card; the button click fires a
-        // fresh turn. Any pending diagram from the same batch is dropped.
+        // fresh turn. Files and diagrams the batch built go out beside the
+        // card and are named in the turn record like a normal turn's.
         // OB-29-4 — same short-circuit applies when a plugin-tool returns
         // an in-band `_pendingClarifyingQuestion` payload (cf. extractToolEmittedClarifyingQuestion).
         // Sidecar scan: routine list smart-card may piggyback on any
@@ -8795,7 +8822,7 @@ export class AgentRuntime {
           turnId,
         );
         if (pendingClarifyingQuestion) {
-          this.drainAttachments();
+          const delivered = cardTurnAttachments(this.drainAttachments());
           // Follow-up suggestions are incompatible with a blocking choice
           // card — the user hasn't clarified the request yet, so offering
           // refinements of a non-existent answer would be confusing.
@@ -8824,7 +8851,11 @@ export class AgentRuntime {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
+                  assistantAnswer: appendToolDigest(
+                    choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
+                    delivered.attachments,
+                    delivered.fileAttachments,
+                  ),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -8833,7 +8864,11 @@ export class AgentRuntime {
                   ...maskedRowView(
                     privacyForPrompt,
                     wireUserMessage,
-                    choiceCardLogLine(answer, wireChoice?.question ?? ''),
+                    appendToolDigest(
+                      choiceCardLogLine(answer, wireChoice?.question ?? ''),
+                      delivered.attachments,
+                      delivered.fileAttachments,
+                    ),
                   ),
                 },
                 entityRefs: entityCollection?.drain() ?? [],
@@ -8846,6 +8881,7 @@ export class AgentRuntime {
             toolCalls,
             iterations,
             pendingClarifyingQuestion,
+            ...delivered,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(recalled ? { recalled } : {}),
@@ -8854,7 +8890,7 @@ export class AgentRuntime {
         // W2-1 (#544) — MCP input card. Same drain-and-terminate shape as the
         // choice card above; only reached when no choice card won.
         if (pendingMcpInputCard) {
-          this.drainAttachments();
+          const delivered = cardTurnAttachments(this.drainAttachments());
           this.drainFollowUps();
           this.drainPendingSlotCard();
           const card = toPendingMcpInputCard(pendingMcpInputCard);
@@ -8876,7 +8912,11 @@ export class AgentRuntime {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: mcpInputCardLogLine(restoredAnswer, card),
+                  assistantAnswer: appendToolDigest(
+                    mcpInputCardLogLine(restoredAnswer, card),
+                    delivered.attachments,
+                    delivered.fileAttachments,
+                  ),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -8885,7 +8925,11 @@ export class AgentRuntime {
                   ...maskedRowView(
                     privacyForPrompt,
                     wireUserMessage,
-                    mcpInputCardLogLine(answer, card),
+                    appendToolDigest(
+                      mcpInputCardLogLine(answer, card),
+                      delivered.attachments,
+                      delivered.fileAttachments,
+                    ),
                   ),
                 },
                 entityRefs: entityCollection?.drain() ?? [],
@@ -8898,6 +8942,7 @@ export class AgentRuntime {
             toolCalls,
             iterations,
             pendingMcpInput: card,
+            ...delivered,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(recalled ? { recalled } : {}),
@@ -10488,7 +10533,7 @@ export class AgentRuntime {
 
         // Short-circuit after ask_user_choice. Mirror of chatInContext: the
         // turn ends here so the channel adapter can render a Smart-Card;
-        // diagram attachments from the same batch are dropped.
+        // files and diagrams from the same batch go out beside it.
         // OB-29-4 — same short-circuit applies when a plugin-tool returns
         // an in-band `_pendingClarifyingQuestion` payload (cf. extractToolEmittedClarifyingQuestion).
         // Sidecar scan: routine list smart-card may piggyback on any
@@ -10516,7 +10561,7 @@ export class AgentRuntime {
           turnId,
         );
         if (pendingClarifyingQuestion) {
-          this.drainAttachments();
+          const delivered = cardTurnAttachments(this.drainAttachments());
           // Follow-up suggestions are incompatible with a blocking choice
           // card — the user hasn't clarified the request yet, so offering
           // refinements of a non-existent answer would be confusing.
@@ -10541,7 +10586,11 @@ export class AgentRuntime {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
+                  assistantAnswer: appendToolDigest(
+                    choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
+                    delivered.attachments,
+                    delivered.fileAttachments,
+                  ),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -10550,7 +10599,11 @@ export class AgentRuntime {
                   ...maskedRowView(
                     privacyForPrompt,
                     wireUserMessage,
-                    choiceCardLogLine(answer, wireChoice?.question ?? ''),
+                    appendToolDigest(
+                      choiceCardLogLine(answer, wireChoice?.question ?? ''),
+                      delivered.attachments,
+                      delivered.fileAttachments,
+                    ),
                   ),
                 },
                 entityRefs: entityCollection?.drain() ?? [],
@@ -10566,6 +10619,7 @@ export class AgentRuntime {
             iterations,
             model: turnExec.model,
             pendingClarifyingQuestion,
+            ...delivered,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(choiceAgentsConsulted && choiceAgentsConsulted.length > 0
@@ -10577,7 +10631,7 @@ export class AgentRuntime {
         }
         // W2-1 (#544) — MCP input card, streaming mirror.
         if (pendingMcpInputCard) {
-          this.drainAttachments();
+          const delivered = cardTurnAttachments(this.drainAttachments());
           this.drainFollowUps();
           this.drainPendingSlotCard();
           const card = toPendingMcpInputCard(pendingMcpInputCard);
@@ -10599,7 +10653,11 @@ export class AgentRuntime {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: mcpInputCardLogLine(restoredAnswer, card),
+                  assistantAnswer: appendToolDigest(
+                    mcpInputCardLogLine(restoredAnswer, card),
+                    delivered.attachments,
+                    delivered.fileAttachments,
+                  ),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -10608,7 +10666,11 @@ export class AgentRuntime {
                   ...maskedRowView(
                     privacyForPrompt,
                     wireUserMessage,
-                    mcpInputCardLogLine(answer, card),
+                    appendToolDigest(
+                      mcpInputCardLogLine(answer, card),
+                      delivered.attachments,
+                      delivered.fileAttachments,
+                    ),
                   ),
                 },
                 entityRefs: entityCollection?.drain() ?? [],
@@ -10624,6 +10686,7 @@ export class AgentRuntime {
             iterations,
             model: turnExec.model,
             pendingMcpInput: card,
+            ...delivered,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(mcpAgentsConsulted && mcpAgentsConsulted.length > 0
