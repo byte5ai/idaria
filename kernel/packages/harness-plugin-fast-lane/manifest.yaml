@@ -91,8 +91,8 @@ setup:
         en: "Fast-lane channels"
         de: "Kanäle für die Schnellspur"
       help:
-        en: "Comma-separated channels the fast lane runs on: canvas, web (browser chat), http, teams, telegram, slack, … Empty or \"all\" → every channel; \"none\" → none. On every channel but the canvas each message costs one quick model check before the agent, which then reuses its simple/complex verdict for model routing."
-        de: "Kommagetrennte Kanäle, auf denen die Schnellspur läuft: canvas, web (Browser-Chat), http, teams, telegram, slack, … Leer oder „all“ → alle Kanäle; „none“ → keiner. Auf allen Kanälen außer dem Canvas kostet jede Nachricht eine schnelle Modellprüfung vor dem Agenten, der deren Einstufung einfach/komplex dann fürs Modell-Routing übernimmt."
+        en: "Comma-separated channels the fast lane runs on: canvas, http (browser chat), teams, telegram, slack, … Empty or \"all\" → every channel; \"none\" → none. On every channel but the canvas each message costs one quick model check before the agent, which then reuses its simple/complex verdict for model routing."
+        de: "Kommagetrennte Kanäle, auf denen die Schnellspur läuft: canvas, http (Browser-Chat), teams, telegram, slack, … Leer oder „all“ → alle Kanäle; „none“ → keiner. Auf allen Kanälen außer dem Canvas kostet jede Nachricht eine schnelle Modellprüfung vor dem Agenten, der deren Einstufung einfach/komplex dann fürs Modell-Routing übernimmt."
       required: false
       default: "all"
     - key: "fast_lane_timezone"
