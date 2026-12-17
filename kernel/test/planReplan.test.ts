@@ -105,6 +105,50 @@ describe('#133 E4 — replanRemainder', () => {
     );
   });
 
+  // #3230 — a second replan in the same turn used to set every step that was
+  // not `done` to `skipped`, including the step the first replan had marked
+  // `failed`, so only the last failure stayed visible.
+  it('keeps an earlier failed step failed when a recovery step fails too', async () => {
+    const kg = new InMemoryKnowledgeGraph();
+    await kg.ingestPlan({ planId: 'p1', scope: 'sess-1', createdAt: NOW });
+    for (let i = 0; i < 3; i++) {
+      await kg.upsertPlanStep({
+        stepId: `s${String(i)}`,
+        planId: 'p1',
+        scope: 'sess-1',
+        goal: `step ${String(i)}`,
+        order: i,
+      });
+    }
+    await kg.setPlanStepStatus(planStepNodeId('s0'), 'done');
+    const replan = (failed: string, generation: number) =>
+      replanRemainder({
+        planExternalId: planNodeId('p1'),
+        planId: 'p1',
+        scope: 'sess-1',
+        userMessage: 'do the thing',
+        failedStepExternalId: failed,
+        failureReason: 'Error: renderer down',
+        generation,
+        llm: fakeLlm('[{"goal":"retry","dependsOn":[]},{"goal":"report","dependsOn":[0]}]'),
+        kg,
+      });
+
+    const first = await replan(planStepNodeId('s1'), 1);
+    await kg.setPlanStepStatus(first.newStepExternalIds[0]!, 'in_progress');
+    await replan(first.newStepExternalIds[0]!, 2);
+
+    assert.deepEqual(await statusOf(kg), [
+      'done', // s0
+      'failed', // s1, first failure
+      'skipped', // s2, old tail
+      'failed', // r1-s0, second failure
+      'skipped', // r1-s1, tail of the first recovery path
+      'pending', // r2-s0
+      'pending', // r2-s1
+    ]);
+  });
+
   // #3229 — the recovery steps join the plan card the user reads, so they
   // follow the request's language, not the English failure text.
   it('asks for the recovery steps in the language of the original request', async () => {
