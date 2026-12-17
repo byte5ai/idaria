@@ -4198,14 +4198,19 @@ export class AgentRuntime {
     const turnId = turnContext.currentTurnId();
     if (turnId === undefined) return [];
     const now = Date.now();
-    for (const [id, entry] of this.attachmentsTakenEarly) {
-      if (now - entry.takenAt > ATTACHMENTS_TAKEN_EARLY_TTL_MS) this.attachmentsTakenEarly.delete(id);
-    }
+    this.dropStaleAttachmentsTakenEarly(now);
     const taken = this.takeSinkAttachments();
     const entry = this.attachmentsTakenEarly.get(turnId);
     const payloads = [...(entry?.payloads ?? []), ...taken];
     if (payloads.length > 0) this.attachmentsTakenEarly.set(turnId, { takenAt: entry?.takenAt ?? now, payloads });
     return payloads.filter((p) => p.kind === 'diagram').map((p) => p.payload as DiagramAttachment);
+  }
+
+  /** Drops the {@link attachmentsTakenEarly} entries older than {@link ATTACHMENTS_TAKEN_EARLY_TTL_MS}. */
+  private dropStaleAttachmentsTakenEarly(now: number): void {
+    for (const [id, entry] of this.attachmentsTakenEarly) {
+      if (now - entry.takenAt > ATTACHMENTS_TAKEN_EARLY_TTL_MS) this.attachmentsTakenEarly.delete(id);
+    }
   }
 
   /** {@link diagramsRenderedSoFar} for a subscription-CLI turn, called in its context. */
@@ -4230,6 +4235,7 @@ export class AgentRuntime {
     const turnId = turnContext.currentTurnId();
     const takenEarly = turnId !== undefined ? this.attachmentsTakenEarly.get(turnId) : undefined;
     if (turnId !== undefined) this.attachmentsTakenEarly.delete(turnId);
+    this.dropStaleAttachmentsTakenEarly(Date.now());
     const collected = [...(takenEarly?.payloads ?? []), ...this.takeSinkAttachments()];
     for (const p of collected) {
       if (p.kind === 'diagram') {

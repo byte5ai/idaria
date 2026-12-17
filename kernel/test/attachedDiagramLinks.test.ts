@@ -93,6 +93,22 @@ describe('DiagramLinkStreamFilter', () => {
     }
   });
 
+  it('decides an image inside a link label first, as the final answer does', () => {
+    const answer = `Vorher [![Ablauf](${URL_A})](${URL_A}) nachher.`;
+    for (const size of [1, 2, 5, answer.length]) {
+      assert.equal(preview(pieces(answer, size)), 'Vorher  nachher.', `chunk size ${String(size)}`);
+    }
+    const other = `[![Logo](https://cdn.example/l.png)](https://docs.example/a) Ende`;
+    for (const size of [1, 4, other.length]) assert.equal(preview(pieces(other, size)), other);
+  });
+
+  it('drops the diagram URL from a label it keeps, as the final answer does', () => {
+    const answer = `Siehe [${URL_A}](${URL_A}) und [${URL_A}](https://docs.example/a) dort.`;
+    const expected = 'Siehe  und [](https://docs.example/a) dort.';
+    for (const size of [1, 6, answer.length]) assert.equal(preview(pieces(answer, size)), expected);
+    assert.equal(withoutAttachedDiagramLinks(answer, diagrams), 'Siehe und [](https://docs.example/a) dort.');
+  });
+
   it('passes other text, images, links and brackets as written', () => {
     const answer =
       'Text ![logo](https://cdn.example/logo.png) und [1] eckig [Doku](https://docs.example/a) ' +

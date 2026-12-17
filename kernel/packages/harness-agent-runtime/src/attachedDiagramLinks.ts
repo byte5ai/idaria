@@ -187,6 +187,11 @@ export class DiagramLinkStreamFilter {
     return (this.diagrams() ?? []).some((diagram) => linkKey(diagram.url) === key);
   }
 
+  /** `text` without the bare URLs that name one of the diagrams, as the final pass treats a kept reference. */
+  #withoutAttachedUrls(text: string): string {
+    return text.replace(BARE_URL, (whole) => (this.#attached(whole) ? '' : whole));
+  }
+
   #release(ended: boolean): string {
     let out = '';
     for (;;) {
@@ -215,13 +220,27 @@ export class DiagramLinkStreamFilter {
     const text = this.#pending;
     const markdown = text.startsWith('[') || text.startsWith('![');
     if (markdown) {
+      if (text.startsWith('[![')) {
+        // An image inside a link label is decided first, as in the final pass.
+        IMAGE_AT.lastIndex = 1;
+        const inner = IMAGE_AT.exec(text);
+        if (inner === null) {
+          if (!final && REFERENCE_PREFIX.test(text.slice(1))) return undefined;
+        } else if (this.#attached(inner[2]!)) {
+          this.#pending = `[${text.slice(1 + inner[0].length)}`;
+          return this.#decide(final);
+        }
+      }
       const pattern = text.startsWith('!') ? IMAGE_AT : LINK_AT;
       pattern.lastIndex = 0;
       const match = pattern.exec(text);
       if (match !== null) {
         const [whole, label, url] = match as unknown as [string, string, string];
-        if (!this.#attached(url)) return { text: whole, consumed: whole.length };
-        return { text: pattern === IMAGE_AT ? '' : label, consumed: whole.length };
+        if (!this.#attached(url)) {
+          const kept = /https?:\/\//.test(label) ? this.#withoutAttachedUrls(whole) : whole;
+          return { text: kept, consumed: whole.length };
+        }
+        return { text: pattern === IMAGE_AT ? '' : this.#withoutAttachedUrls(label), consumed: whole.length };
       }
       if (!final && REFERENCE_PREFIX.test(text)) return undefined;
       return { text: text.charAt(0), consumed: 1 };

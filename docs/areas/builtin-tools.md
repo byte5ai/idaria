@@ -124,9 +124,10 @@ URLs stay, and so does the text: only the spot of a removed reference is tidied 
 blank line beside it, a gap inside a line keeps at most one space). An answer that would be left empty becomes the
 first removed image's alt text, or stays unchanged when that is empty. The streamed preview leaves out the same
 references (in-process and CLI-backed): `DiagramLinkStreamFilter` holds back text that may still become one (an open
-`![`, `[` or a URL not yet ended) until the next chunks decide it, and only the reference goes, untidied, since
-`done.answer` replaces the preview. To know the diagrams while the model writes, the runtime takes the sinks' content
-early and keeps it under the turn id until the turn's drain delivers it (dropped after 6 h if no drain comes). The
+`![`, `[` or a URL not yet ended) until the next chunks decide it, in the order of the final pass (an image inside a link label first, then the
+link, then a diagram URL left in a kept label); only the reference goes, untidied, since `done.answer` replaces the
+preview. To know the diagrams while the model writes, the runtime takes the sinks' content
+early and keeps it under the turn id until the turn's drain delivers it (dropped after 6 h if no drain comes; every drain and early take sweeps those). The
 tool result keeps the URL for callers without attachments (the public MCP endpoint, [TLS-1](#tls-1)).
 *Source: #3210 (no ADR).*
 Tested by: `test/attachedDiagramLinks.test.ts`, `test/diagramAnswerLinks.test.ts`,
