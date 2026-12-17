@@ -126,9 +126,9 @@ export interface KnowledgeGraph {
   /**
    * Cross-session plan recall — list `Plan` nodes tenant-wide (the team
    * scope), optionally narrowed to a single `userId`, most-recent first
-   * (by `props.createdAt`). When `openOnly` is set, only plans that still
-   * have at least one `pending`/`in_progress` step are returned — i.e.
-   * unfinished work worth resuming. Powers the per-turn KG-recall probe;
+   * (by `props.createdAt`). When `openOnly` is set, only plans with at
+   * least one unfinished step ({@link isUnfinishedPlanStep}) are returned —
+   * i.e. unfinished work worth resuming. Powers the per-turn KG-recall probe;
    * `listPlansForScope` is the single-session variant. `limit` is clamped
    * to [1, 50] and defaults to 5.
    */
@@ -2778,6 +2778,23 @@ export function planStepNodeId(stepId: string): string {
 /** #1502 — evidence the plan-runner records on the step a turn's answer
  *  completed (the last step, once every step before it is done). */
 export const PLAN_STEP_ANSWER_EVIDENCE = "answer: completed by the turn's answer";
+
+/** Evidence the plan-runner records on a step its turn ended without reaching:
+ *  the step is closed `skipped`, but its work was never done. */
+export const PLAN_STEP_NOT_REACHED_EVIDENCE = 'not reached: the turn ended before this step ran';
+
+/**
+ * Whether a PlanStep is work still to do: `pending` or `in_progress` (its turn
+ * failed before closing the plan), or `skipped` with
+ * {@link PLAN_STEP_NOT_REACHED_EVIDENCE} (its turn ended first). A step a
+ * replan superseded is `skipped` without that evidence and is not open: its
+ * replacement steps carry the work.
+ */
+export function isUnfinishedPlanStep(props: Readonly<Record<string, unknown>>): boolean {
+  const status = props['status'];
+  if (status === 'pending' || status === 'in_progress') return true;
+  return status === 'skipped' && props['resultSummary'] === PLAN_STEP_NOT_REACHED_EVIDENCE;
+}
 
 /** #1502 — tools that serve the turn itself (memory directory, rendered
  *  answer, follow-up and choice cards), not a plan step. The agent runtime

@@ -128,6 +128,7 @@ import {
   isMemorableContentCorrection,
   INCONSISTENCY_MAX_LOST_VERDICTS,
   MEMORY_CORRECTED_AT_PROP,
+  isUnfinishedPlanStep,
 } from '@idaria/plugin-api';
 
 /**
@@ -4060,10 +4061,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
           .filter(
             (n): n is GraphNode => n !== undefined && n.type === 'PlanStep',
           );
-        return steps.some((s) => {
-          const st = s.props['status'];
-          return st === 'pending' || st === 'in_progress';
-        });
+        return steps.some((s) => isUnfinishedPlanStep(s.props));
       });
     }
     return plans

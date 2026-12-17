@@ -20,6 +20,7 @@ import {
   type RecalledProcess,
   type TurnSearchHit,
   isEvidencedPlanStepDone,
+  isUnfinishedPlanStep,
   MEMORY_CORRECTED_AT_PROP,
   sessionNodeId,
   type TurnColleagueContribution,
@@ -1384,7 +1385,9 @@ export class ContextRetriever {
             if (!isEvidencedPlanStepDone(s.props) && s.props['sideEffecting'] !== true) continue;
             doneCount += 1;
             if (goal.length > 0) completedStepGoals.push(goal);
-          } else if (status === 'pending' || status === 'in_progress') {
+          } else if (isUnfinishedPlanStep(s.props)) {
+            // Includes a step its turn ended before reaching: closed
+            // `skipped`, but the work is still to do.
             if (goal.length > 0) openStepGoals.push(goal);
             if (!firstOpenSeen) {
               firstOpenSeen = true;

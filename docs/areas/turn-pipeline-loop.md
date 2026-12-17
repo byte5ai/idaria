@@ -89,9 +89,15 @@ changing the live card or delaying the answer; when that pass fails, the in-turn
 `resultSummary` holds a work tool's evidence or `PLAN_STEP_ANSWER_EVIDENCE` (`isEvidencedPlanStepDone`);
 bookkeeping tools (`memory`, `v4_render_answer`, `suggest_follow_ups`, `ask_user_choice`) never prove work
 (the agent runtime flags `toolIsBookkeeping`; a helper call whose every inner call failed is
-`toolFailed`). Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
+`toolFailed`). A step is open for recall and resume (`isUnfinishedPlanStep`) when it is `pending` or `in_progress`, or
+`skipped` with `PLAN_STEP_NOT_REACHED_EVIDENCE` because its turn ended first; `failed` and a step a replan superseded are
+history. Cross-session recall lists a plan under "open plans" in a later session of the same agent only while it has an
+open step, and resumes at the first; a plan that ran to the end stays out. A failed turn leaves its plan's steps open and
+no turn id, so that plan is recalled only where no known writing turn is required (discretion and a Privacy Shield leave
+it out). Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
 minutes, at most 1,000 entries). Accepted: a plan describes and does not steer; the live card can credit the
 wrong step until the record is corrected; a planned turn costs extra small-model calls.
+Tested by: `test/openPlansRecallContract.ts` › openOnly keeps plans with work left and drops finished or superseded ones · a later session sees a completed turn's unreached steps as an open plan, resuming at the first · a failed turn's plan, left with open steps and no turn, is recalled where no known turn is required
 *Source: ADR 0076.*
 
 <a id="trn-65"></a>**TRN-65** — On both paths the agent runtime binds the turn's memory, then starts the prior-context

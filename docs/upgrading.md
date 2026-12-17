@@ -367,6 +367,15 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — earlier chats show open plans again
+
+The "From earlier chats" block lists under "Open plans" an earlier plan of the same agent whose turn ended before every
+step ran, with its resume point at the first unreached step. Until now every completed turn closed such steps and the
+section stayed empty, so after the update plans already stored come back there when a message matches them. Nothing has
+to be done. `@idaria/plugin-api` 2.2.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and `isUnfinishedPlanStep`, and a
+graph provider's `listRecentPlans({ openOnly: true })` now also returns a plan with such a step; a plugin that ships its
+own graph provider follows that.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a
