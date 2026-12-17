@@ -924,6 +924,15 @@ export function currentAgentTurnKey(): object | null | undefined {
 }
 
 /**
+ * Whether `key`, a value {@link currentAgentTurnKey} returned, names an agent
+ * turn that has ended. `false` for a running turn and for no turn at all
+ * (`undefined`, `null`): nothing says those are over.
+ */
+export function agentTurnKeyEnded(key: object | null | undefined): boolean {
+  return key !== undefined && key !== null && (key as AgentTurnState).active === false;
+}
+
+/**
  * {@link turnContext.runGenerator} for an agent turn: every advance of the
  * generator runs inside `agentTurn` and inside the turn scope `value`.
  */

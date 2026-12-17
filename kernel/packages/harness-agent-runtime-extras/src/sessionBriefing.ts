@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { renderUserLine } from './recordingTranscriptRender.js';
 import { formatRecallTime } from './recallTime.js';
+import { writtenSince } from './contextRetriever.js';
 
 import type {
   KnowledgeGraph,
@@ -100,6 +101,8 @@ export function createSessionBriefingService(
       }
 
       // 2. Split turns into marker (summaries) + non-marker (real chat).
+      //    After a reset only what was written since counts: a summary of
+      //    the earlier turns would bring them back.
       const turns = session.turns.map((t) => ({
         externalId: String(t.turn.id),
         time: String(t.turn.props['time'] ?? ''),
@@ -107,7 +110,7 @@ export function createSessionBriefingService(
         assistantAnswer: String(t.turn.props['assistantAnswer'] ?? ''),
         unprotected: t.turn.props['unprotected'] === true,
         tailOnly: t.turn.props['tailOnly'] === true,
-      }));
+      })).filter((t) => writtenSince(t.time, input.historyStartsAt));
       const summaryTurns = turns
         .filter((t) => t.userMessage === SESSION_SUMMARY_MARKER)
         .sort((a, b) => a.time.localeCompare(b.time));
@@ -209,12 +212,9 @@ export function createSessionBriefingService(
       }
 
       // 5. Open-Tasks lookup (optional, scope-filtered).
-      const openTasks = await loadOpenTasks(
-        opts.pool,
-        opts.tenantId,
-        input.scope,
-        log,
-      );
+      const openTasks = (
+        await loadOpenTasks(opts.pool, opts.tenantId, input.scope, input.historyStartsAt, log)
+      ).filter((t) => writtenSince(t.time, input.historyStartsAt));
 
       // 6. Render briefing block.
       if (summaryText.length === 0 && openTasks.length === 0) {
@@ -264,9 +264,14 @@ async function loadOpenTasks(
   pool: Pool | undefined,
   tenantId: string | undefined,
   scope: string,
+  historyStartsAt: number | undefined,
   log: (msg: string) => void,
 ): Promise<OpenTaskRow[]> {
   if (!pool || !tenantId) return [];
+  // Turn times are written by `toISOString`, so they order as text; the
+  // caller still checks each row, this bound only keeps older tasks from
+  // filling the limit.
+  const since = historyStartsAt !== undefined ? new Date(historyStartsAt).toISOString() : null;
   try {
     const result = await pool.query<OpenTaskRow>(
       `
@@ -282,10 +287,11 @@ async function loadOpenTasks(
         AND entry_type = 'task'
         AND task_status = 'open'
         AND scope = $2
+        AND ($3::text IS NULL OR (properties->>'time') >= $3::text)
       ORDER BY (properties->>'time') DESC
       LIMIT 10
       `,
-      [tenantId, scope],
+      [tenantId, scope, since],
     );
     return result.rows;
   } catch (err) {

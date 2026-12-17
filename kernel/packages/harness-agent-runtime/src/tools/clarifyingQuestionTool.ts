@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TurnLocalSlot } from './turnLocalSlot.js';
 
 export const CLARIFYING_QUESTION_TOOL_NAME = 'ask_user_choice';
 
@@ -105,9 +106,10 @@ export const clarifyingQuestionToolSpec = {
 
 /**
  * Agent-runtime-side handler for `ask_user_choice`. Stores the validated
- * request on an instance field; the agent runtime drains it after the current
- * tool batch finishes and terminates the turn early without issuing a new
- * Anthropic request. Mirrors the `DiagramTool.takeRenders()` drain pattern.
+ * request under the id of the turn that called it (every turn of the agent
+ * shares this instance, and each turn sees only its own card); the agent
+ * runtime drains it after the current tool batch finishes and terminates the
+ * turn early without issuing a new Anthropic request. Mirrors the `DiagramTool.takeRenders()` drain pattern.
  *
  * The tool's string return is fed back to the model only for the current
  * batch iteration's sake — since the agent runtime short-circuits afterwards,
@@ -115,7 +117,7 @@ export const clarifyingQuestionToolSpec = {
  * session log + dev-UI trace.
  */
 export class ClarifyingQuestionTool {
-  private pending: PendingClarifyingQuestion | undefined;
+  readonly #pending = new TurnLocalSlot<PendingClarifyingQuestion>();
 
   async handle(input: unknown): Promise<string> {
     // First-call-wins guard. With parallel tool dispatch in the agent runtime,
@@ -124,7 +126,7 @@ export class ClarifyingQuestionTool {
     // Spec is "max 1× per turn" anyway; the second call gets a no-op signal
     // so the model sees the rejection in the message log without disturbing
     // the choice card already queued by the first call.
-    if (this.pending !== undefined) {
+    if (this.#pending.has()) {
       return JSON.stringify({
         status: 'choice_card_already_scheduled',
         note:
@@ -138,7 +140,7 @@ export class ClarifyingQuestionTool {
         .join('; ')}`;
     }
     const { question, options, rationale } = parsed.data;
-    this.pending = {
+    const pending: PendingClarifyingQuestion = {
       question,
       ...(rationale ? { rationale } : {}),
       options: options.map((o) => ({
@@ -146,25 +148,26 @@ export class ClarifyingQuestionTool {
         value: (o.value ?? o.label).slice(0, VALUE_MAX),
       })),
     };
+    this.#pending.set(pending);
     return JSON.stringify({
       status: 'choice_card_scheduled',
-      optionCount: this.pending.options.length,
+      optionCount: pending.options.length,
       note:
         'Die Rückfrage wird als Smart Card an den User gerendert. Der Turn endet hier; du bekommst die Auswahl im nächsten Turn als User-Nachricht.',
     });
   }
 
   /**
-   * Returns and clears the pending clarifying question, if any. Idempotent: a second
-   * call in the same turn (or one without a prior `handle()`) returns undefined.
+   * Returns and clears the active turn's pending clarifying question, if any.
+   * Idempotent: a second call in the same turn (or one without a prior
+   * `handle()`) returns undefined. Another turn's card is never returned.
    */
   takePending(): PendingClarifyingQuestion | undefined {
-    const p = this.pending;
-    this.pending = undefined;
-    return p;
+    return this.#pending.take();
   }
 
+  /** Whether the active turn has scheduled a choice card. */
   hasPending(): boolean {
-    return this.pending !== undefined;
+    return this.#pending.has();
   }
 }

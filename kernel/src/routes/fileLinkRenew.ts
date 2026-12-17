@@ -15,7 +15,9 @@ import { sessionOf } from '../auth/requestIdentity.js';
  * Rule (generated files are bound to no chat, ADR-0178):
  *   1. a signed-in session (mounted behind `requireAuth`, re-checked here),
  *   2. the producer's renewer accepts the signature with the expiry ignored,
- *   3. the original expiry is at most `maxAgeSec` in the past.
+ *   3. the original expiry is at most `maxAgeSec` in the past,
+ *   4. the administrator has granted the link's public path; a fresh link under
+ *      an ungranted path would only answer `public_path.not_granted`.
  *
  * Refusals are logged with a hashed key id only, never the URL or signature.
  */
@@ -31,7 +33,8 @@ export type FileLinkRenewRefusal =
   | 'session_required'
   | 'unknown_route'
   | 'invalid_signature'
-  | 'too_old';
+  | 'too_old'
+  | 'not_granted';
 
 const REFUSAL_STATUS: Record<FileLinkRenewRefusal, number> = {
   bad_request: 400,
@@ -39,6 +42,7 @@ const REFUSAL_STATUS: Record<FileLinkRenewRefusal, number> = {
   unknown_route: 404,
   invalid_signature: 403,
   too_old: 410,
+  not_granted: 409,
 };
 
 const REFUSAL_MESSAGE: Record<FileLinkRenewRefusal, string> = {
@@ -47,12 +51,18 @@ const REFUSAL_MESSAGE: Record<FileLinkRenewRefusal, string> = {
   unknown_route: 'no installed plugin renews links of this kind',
   invalid_signature: 'the link was not signed by this installation',
   too_old: 'the link is too old to renew; ask for the file again',
+  not_granted: "the plugin's download path has not been granted; an administrator can grant it under the plugin's Grants",
 };
 
 export interface FileLinkRenewDeps {
   readonly registry: FileLinkRenewalRegistry;
   /** Defaults to {@link FILE_LINK_RENEW_MAX_AGE_SEC}. */
   readonly maxAgeSec?: number;
+  /**
+   * The declared public prefix a path falls under when the administrator has
+   * not granted it, else `null`. Absent: every path counts as granted.
+   */
+  readonly ungrantedPublicPrefix?: (path: string) => string | null;
   /** Clock override for tests (unix seconds). */
   readonly nowSec?: () => number;
   readonly log?: (line: string) => void;
@@ -141,6 +151,10 @@ export function createFileLinkRenewRouter(deps: FileLinkRenewDeps): Router {
     }
     if (link.exp < now() - maxAgeSec) {
       refuse('too_old', context);
+      return;
+    }
+    if (deps.ungrantedPublicPrefix?.(link.pathname)) {
+      refuse('not_granted', context);
       return;
     }
     try {

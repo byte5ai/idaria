@@ -7,6 +7,7 @@ import {
   type SlotCacheAccessor,
 } from '../microsoft365-shim.js';
 import type { TurnAuthContext } from './findFreeSlotsTool.js';
+import { TurnLocalSlot } from './turnLocalSlot.js';
 
 export const BOOK_MEETING_TOOL_NAME = 'book_meeting';
 
@@ -68,9 +69,13 @@ export const bookMeetingToolSpec = {
   },
 };
 
+/**
+ * Every turn of the agent shares this instance, so the SSO context and the
+ * consent flag are kept per turn, like in `FindFreeSlotsTool`.
+ */
 export class BookMeetingTool {
-  private turnCtx: TurnAuthContext | undefined;
-  private consentRequired = false;
+  readonly #turnCtx = new TurnLocalSlot<TurnAuthContext>();
+  readonly #consentRequired = new TurnLocalSlot<true>();
 
   constructor(
     private readonly oboClient: GraphOboClient,
@@ -78,20 +83,20 @@ export class BookMeetingTool {
     private readonly slotCache: SlotCacheAccessor,
   ) {}
 
+  /** Called by the agent runtime at the start of each turn, inside that turn. */
   setTurnContext(ctx: TurnAuthContext): void {
-    this.turnCtx = ctx;
+    this.#turnCtx.set(ctx);
   }
 
+  /** Forget the active turn's SSO context and consent flag. */
   clearTurnContext(): void {
-    this.turnCtx = undefined;
-    this.consentRequired = false;
+    this.#turnCtx.take();
+    this.#consentRequired.take();
   }
 
   /** See `FindFreeSlotsTool.takeConsentRequired`. */
   takeConsentRequired(): boolean {
-    const c = this.consentRequired;
-    this.consentRequired = false;
-    return c;
+    return this.#consentRequired.take() === true;
   }
 
   async handle(input: unknown): Promise<string> {
@@ -102,11 +107,12 @@ export class BookMeetingTool {
         parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
       );
     }
+    const turnCtx = this.#turnCtx.get();
     console.error(
-      `[calendar] book_meeting called slotId=${parsed.data.slotId} sso=${this.turnCtx ? 'yes' : 'no'}`,
+      `[calendar] book_meeting called slotId=${parsed.data.slotId} sso=${turnCtx ? 'yes' : 'no'}`,
     );
-    if (!this.turnCtx) {
-      this.consentRequired = true;
+    if (!turnCtx) {
+      this.#consentRequired.set(true);
       return errorJson('sso_unavailable', 'Kein SSO-Token verfügbar. OAuthCard wird angezeigt.');
     }
 
@@ -125,15 +131,15 @@ export class BookMeetingTool {
 
     let accessToken: string;
     try {
-      accessToken = await this.oboClient.acquireTokenForUser(this.turnCtx.ssoAssertion);
+      accessToken = await this.oboClient.acquireTokenForUser(turnCtx.ssoAssertion);
     } catch (err) {
       if (isConsentRequiredError(err)) {
         console.error('[calendar] book_meeting consent_required');
-        this.consentRequired = true;
+        this.#consentRequired.set(true);
         return errorJson('consent_required', 'Der User muss erst den Kalender-Zugriff autorisieren.');
       }
       if (isSsoUnavailableError(err)) {
-        this.consentRequired = true;
+        this.#consentRequired.set(true);
         return errorJson('sso_unavailable', 'Kein SSO-Token verfügbar. OAuthCard wird angezeigt.');
       }
       console.error('[calendar] book_meeting auth_failed:', toErrMsg(err));

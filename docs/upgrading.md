@@ -367,23 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — turns without a reported zone use `PROACTIVE_TIMEZONE`
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-A turn whose channel reports no time zone (Slack, Discord, WhatsApp, Telegram, Teams when the client sends no
-`localTimezone`, API clients, the web chat without its `idaria-tz` cookie) used to read its date and clock time in the fixed zone `Europe/Berlin` until now, while the routines and
-triggers it created used `PROACTIVE_TIMEZONE`. The default fallback zone of such a turn is now `PROACTIVE_TIMEZONE`,
-so the answer and the routine name the same clock. An invalid `PROACTIVE_TIMEZONE` now means UTC for these turns too
-(as it already did for routines and triggers), and the kernel logs a warning at boot.
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
-The Teams and Telegram plugins stated `Europe/Berlin` for such turns themselves; their next releases leave the zone
-out, so update them as well to get the instance zone there.
-
-Earlier turns recalled into the context (the chat's recent turns, related turns, the session briefing) and the times
-in `query_knowledge_graph` results now show their time in the turn's zone with its name, for example `2026-12-11 09:28 (Europe/Berlin)`, instead of a bare UTC
-timestamp. Nothing is migrated: the stored times stay UTC.
-
-Nothing has to be done when `PROACTIVE_TIMEZONE` is unset or `Europe/Berlin`. With any other value, answers to
-turns without a reported zone now give the time in that zone; check that it is the zone your users are in.
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -444,6 +437,24 @@ is different: it replaces the stack's `development` default, and the password po
 strict unless `AUTH_PASSWORD_POLICY` says otherwise. Remove such a line. An update through
 Admin → Update keeps the container's current environment; the new values apply at the next
 `docker compose up -d` with the updated compose file.
+
+## Next release — turns without a reported zone use `PROACTIVE_TIMEZONE`
+
+A turn whose channel reports no time zone (Slack, Discord, WhatsApp, Telegram, Teams when the client sends no
+`localTimezone`, API clients, the web chat without its `idaria-tz` cookie) used to read its date and clock time in the fixed zone `Europe/Berlin` until now, while the routines and
+triggers it created used `PROACTIVE_TIMEZONE`. The default fallback zone of such a turn is now `PROACTIVE_TIMEZONE`,
+so the answer and the routine name the same clock. An invalid `PROACTIVE_TIMEZONE` now means UTC for these turns too
+(as it already did for routines and triggers), and the kernel logs a warning at boot.
+
+The Teams and Telegram plugins stated `Europe/Berlin` for such turns themselves; their next releases leave the zone
+out, so update them as well to get the instance zone there.
+
+Earlier turns recalled into the context (the chat's recent turns, related turns, the session briefing) and the times
+in `query_knowledge_graph` results now show their time in the turn's zone with its name, for example `2026-12-11 09:28 (Europe/Berlin)`, instead of a bare UTC
+timestamp. Nothing is migrated: the stored times stay UTC.
+
+Nothing has to be done when `PROACTIVE_TIMEZONE` is unset or `Europe/Berlin`. With any other value, answers to
+turns without a reported zone now give the time in that zone; check that it is the zone your users are in.
 
 ## Next release — `IDARIA_VERSION` in `kernel/.env` no longer changes the reported version
 
