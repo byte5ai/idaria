@@ -2631,6 +2631,21 @@ function withUnscreenedMarker(input: ChatTurnInput): ChatTurnInput {
 // #2056 — an agent is a virtual colleague, not a delegating assistant.
 const DEFAULT_ASSISTANT_IDENTITY = withIdentityRules(DEFAULT_AGENT_IDENTITY);
 
+/** The fast lane's executed call, replayed as a turn's first tool round:
+ *  the messages for the model and the call as the turn reports it. */
+interface FastLaneRound {
+  readonly messages: Array<{ role: 'user' | 'assistant'; content: ContentBlock[] }>;
+  readonly call: {
+    readonly id: string;
+    readonly name: string;
+    /** The input as the model sees it (masked). */
+    readonly input: unknown;
+    readonly output: string;
+    readonly isError: boolean;
+    readonly durationMs: number;
+  };
+}
+
 /**
  * W5 memory-ACL — one turn's resolved memory binding.
  *
@@ -8012,10 +8027,26 @@ export class AgentRuntime {
     // Phase-1 Kemia hook — resolved ONCE at turn start. Empty when no
     // `responseGuard@1` provider is installed; identical cache shape then.
     const prependRules = await this.resolvePrependRules(messages);
-    // #2300 / ADR-0265 — the fast lane's executed call, as the first tool round.
+    // ADR-0265 — the fast lane's executed call, as the first tool round.
     const fastLaneRound = await this.fastLaneToolRound(input, turnMemory, traceCollector);
-    messages.push(...fastLaneRound);
-    if (fastLaneRound.length > 0) toolCalls += 1;
+    if (fastLaneRound !== undefined) {
+      messages.push(...fastLaneRound.messages);
+      toolCalls += 1;
+      const replayed = fastLaneRound.call;
+      if (!replayed.isError) committedToolNames.push(replayed.name);
+      await this.fireTurnHook(
+        'onAfterToolCall',
+        turnId,
+        input,
+        afterToolCallPayload({
+          toolName: replayed.name,
+          toolResult: replayed.output,
+          isError: replayed.isError,
+          innerCallsAllFailed: false,
+        }),
+        2000,
+      );
+    }
 
     // Round-loop guard + optional wall-clock budget. `forceFinalize` latches
     // once the guard (or the time budget) decides the turn must wrap up; the
@@ -9556,10 +9587,23 @@ export class AgentRuntime {
 
     // Phase-1 Kemia hook — see chatInContextInner for rationale.
     const prependRules = await this.resolvePrependRules(messages);
-    // #2300 / ADR-0265 — see chatInContextInner.
+    // ADR-0265 — see chatInContextInner. The round's events let the tool
+    // trace list the call and the outer loop fire `onAfterToolCall`.
     const fastLaneRound = await this.fastLaneToolRound(input, turnMemory, traceCollector);
-    messages.push(...fastLaneRound);
-    if (fastLaneRound.length > 0) toolCalls += 1;
+    if (fastLaneRound !== undefined) {
+      messages.push(...fastLaneRound.messages);
+      toolCalls += 1;
+      const replayed = fastLaneRound.call;
+      if (!replayed.isError) committedToolNames.push(replayed.name);
+      yield { type: 'tool_use', id: replayed.id, name: replayed.name, input: replayed.input };
+      yield {
+        type: 'tool_result',
+        id: replayed.id,
+        output: replayed.output,
+        durationMs: replayed.durationMs,
+        isError: replayed.isError,
+      };
+    }
 
     // Round-loop guard + optional wall-clock budget — see chatInContextInner.
     const loopGuard = this.newLoopGuard();
@@ -12089,14 +12133,20 @@ export class AgentRuntime {
    * labels treat it like a fresh result of that tool, and the run trace lists
    * the call (the fact check's evidence). The input is masked through the
    * turn's prompt map first — the model only ever sees surrogates.
+   *
+   * The round is a tool call of this turn like any other: the caller fires
+   * `onAfterToolCall` for it (the plan runner counts it as a step), records a
+   * successful one in `committedToolNames`, and a streaming turn emits its
+   * `tool_use` / `tool_result` events, so the tool trace lists the call the
+   * tool count includes.
    */
   private async fastLaneToolRound(
     input: ChatTurnInput,
     turnMemory: TurnMemoryBinding | undefined,
     traceCollector: RunTraceCollector | undefined,
-  ): Promise<Array<{ role: 'user' | 'assistant'; content: ContentBlock[] }>> {
+  ): Promise<FastLaneRound | undefined> {
     const call = input.fastLaneCall;
-    if (call === undefined) return [];
+    if (call === undefined) return undefined;
     const privacy = turnContext.current()?.privacyHandle;
     const wireInput = await maskToolInputForWire(privacy, call.input);
     const id = `toolu_fastlane_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
@@ -12104,27 +12154,31 @@ export class AgentRuntime {
     const startedAt = Date.now();
     const output = await this.dispatchTool(call.tool, wireInput, undefined, turnMemory, meta);
     const isError = output.startsWith('Error:');
+    const durationMs = Date.now() - startedAt;
     traceCollector?.recordAgentToolCall(
       {
         callId: id,
         toolName: call.tool,
-        durationMs: Date.now() - startedAt,
+        durationMs,
         isError,
         ...(meta.replayed ? { replayed: true } : {}),
         ...(meta.postcondition ? { postcondition: meta.postcondition } : {}),
       },
       output,
     );
-    return [
-      { role: 'assistant', content: [{ type: 'tool_use', id, name: call.tool, input: wireInput }] },
-      {
-        role: 'user',
-        content: [
-          { type: 'tool_result', tool_use_id: id, content: output, ...(isError ? { is_error: true } : {}) },
-          { type: 'text', text: fastLaneToolResultNote(call) },
-        ],
-      },
-    ];
+    return {
+      call: { id, name: call.tool, input: wireInput, output, isError, durationMs },
+      messages: [
+        { role: 'assistant', content: [{ type: 'tool_use', id, name: call.tool, input: wireInput }] },
+        {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: id, content: output, ...(isError ? { is_error: true } : {}) },
+            { type: 'text', text: fastLaneToolResultNote(call) },
+          ],
+        },
+      ],
+    };
   }
 
   /** Opens a run-trace invocation for a domain tool; a helper's run
