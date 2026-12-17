@@ -32,6 +32,11 @@ export interface LoadSessionBriefingInput {
   /** Token budget for the rendered briefing. Default: ContextRetriever-Default. */
   budgetTokens?: number;
   /**
+   * The IANA zone of the requesting turn's clock. Turn times in the briefing
+   * are shown in it and name it; absent or invalid: shown as UTC.
+   */
+  timeZone?: string;
+  /**
    * Epoch ms where the chat's history starts (the user reset it). A provider
    * MUST leave out every turn, summary and open task written before it: the
    * reset promises the agent a chat without the earlier turns, while the

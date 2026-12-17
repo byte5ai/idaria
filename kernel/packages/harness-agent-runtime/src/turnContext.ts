@@ -32,7 +32,7 @@ import type { ConsultationTurnState } from './consultation/consultTool.js';
  *                  The date header names its clock time and zone, so every
  *                  model call of the turn sees the same "now".
  *   - `turnTimeZone` — #2379 / ADR-0350: the zone `turnDate` and the clock
- *                  time are read in (the speaker's, else `TURN_TIME_ZONE`),
+ *                  time are read in (the speaker's, else the instance zone),
  *                  frozen by the same `turnClock` reading.
  *   - `chatParticipants` (optional) — lazy accessor for the active chat's
  *                  roster. Set by the Teams adapter (via TeamsRosterProvider)
@@ -89,10 +89,10 @@ export interface TurnContextValue {
   /**
    * #2379 / ADR-0350 — the IANA zone the turn's date and clock time are read
    * in: the speaker's zone when the channel reported a valid one
-   * (`ChatTurnInput.userTimeZone`), else {@link TURN_TIME_ZONE}. Frozen with
+   * (`ChatTurnInput.userTimeZone`), else {@link instanceTimeZone}. Frozen with
    * `turnDate` / `turnStartedAt` by `turnClock()` and carried into every
    * sub-scope, so every model call of the turn names the same zone. Absent ⇒
-   * {@link TURN_TIME_ZONE}.
+   * {@link instanceTimeZone}.
    */
   turnTimeZone?: string;
   /**
@@ -1085,7 +1085,7 @@ export const turnContext = {
   },
   /**
    * #2379 / ADR-0350 — the zone the active turn's date and clock time are read
-   * in. {@link TURN_TIME_ZONE} outside a turn, or for a scope that froze none
+   * in. {@link instanceTimeZone} outside a turn, or for a scope that froze none
    * (or an invalid one).
    */
   currentTurnTimeZone(): string {
@@ -1269,11 +1269,33 @@ function reportTurnTeardownError(turnId: string, err: unknown): void {
 }
 
 /**
- * The instance-wide zone a turn's date and clock time are read in when the
- * speaker's zone is not known (ADR-0340, ADR-0350). The date header names the
- * zone it used, so the model never has to assume one.
+ * The built-in instance zone: what {@link instanceTimeZone} returns until the
+ * host sets the configured one with {@link setInstanceTimeZone}.
  */
 export const TURN_TIME_ZONE = 'Europe/Berlin';
+
+let configuredInstanceTimeZone: string = TURN_TIME_ZONE;
+
+/**
+ * The instance-wide zone a turn's date and clock time are read in when the
+ * speaker's zone is not known (ADR-0340, ADR-0350). The kernel sets it at boot
+ * to the zone its triggers and routines fall back to, so a turn without a
+ * reported zone and the routine it creates read the same clock. The date
+ * header names the zone it used, so the model never has to assume one.
+ */
+export function instanceTimeZone(): string {
+  return configuredInstanceTimeZone;
+}
+
+/**
+ * Sets the instance zone {@link instanceTimeZone} returns. An invalid zone is
+ * refused (`false`) and the current one stays.
+ */
+export function setInstanceTimeZone(zone: string): boolean {
+  if (!isTurnTimeZone(zone)) return false;
+  configuredInstanceTimeZone = zone;
+  return true;
+}
 
 /** Longer than any IANA identifier; keeps pathological values away from `Intl`. */
 const MAX_ZONE_LENGTH = 64;
@@ -1294,15 +1316,15 @@ export function isTurnTimeZone(zone: unknown): zone is string {
 
 /**
  * #2379 / ADR-0350 — the zone a turn runs in: `candidate` (the speaker's zone)
- * when it is a valid IANA zone, else {@link TURN_TIME_ZONE}. An unknown or
+ * when it is a valid IANA zone, else {@link instanceTimeZone}. An unknown or
  * malformed zone falls back, it is never guessed at or thrown on.
  */
 export function resolveTurnTimeZone(candidate?: string | null): string {
-  return isTurnTimeZone(candidate) ? candidate : TURN_TIME_ZONE;
+  return isTurnTimeZone(candidate) ? candidate : configuredInstanceTimeZone;
 }
 
 /**
- * `YYYY-MM-DD` of `at` in `zone` ({@link TURN_TIME_ZONE} by default; an
+ * `YYYY-MM-DD` of `at` in `zone` ({@link instanceTimeZone} by default; an
  * invalid zone falls back to it). Single place this computation lives.
  */
 export function today(at: Date = new Date(), zone?: string): string {
@@ -1323,7 +1345,7 @@ export interface TurnClock {
   readonly turnDate: string;
   /** ISO 8601, UTC. */
   readonly turnStartedAt: string;
-  /** A valid IANA zone: the speaker's, else {@link TURN_TIME_ZONE}. */
+  /** A valid IANA zone: the speaker's, else {@link instanceTimeZone}. */
   readonly turnTimeZone: string;
 }
 
@@ -1334,7 +1356,7 @@ export interface TurnClock {
  *
  * #2379 / ADR-0350 — `zone` is the speaker's zone when the channel reported
  * one (`ChatTurnInput.userTimeZone`); an absent or invalid zone falls back to
- * {@link TURN_TIME_ZONE}. The date is read in the zone that is frozen with it.
+ * {@link instanceTimeZone}. The date is read in the zone that is frozen with it.
  */
 export function turnClock(at: Date = new Date(), zone?: string | null): TurnClock {
   const turnTimeZone = resolveTurnTimeZone(zone);
@@ -1368,7 +1390,7 @@ function clockIn(at: Date, zone: string): { readonly time: string; readonly offs
  * user through the kernel's answer-language rule, not this block.
  *
  * #2379 / ADR-0350 — `zone` is the turn's frozen zone (the speaker's, else
- * {@link TURN_TIME_ZONE}); an invalid one falls back to the instance zone.
+ * {@link instanceTimeZone}); an invalid one falls back to the instance zone.
  *
  * Packaged as a dedicated system block that is never cached (ADR-0077): the
  * stable prompt next to it stays cache-eligible across turns, and no cached

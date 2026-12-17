@@ -84,7 +84,7 @@ describe('query_knowledge_graph after a reset', () => {
       (s) => s.scope === OWN,
     );
     assert.equal(own?.turnCount, 1);
-    assert.equal(own?.firstAt, '2026-05-04T08:00:00.000Z');
+    assert.equal(own?.firstAt, '2026-05-04 10:00 (Europe/Berlin)');
     const stats = parse(await tool.handle({ query: 'stats' }, undefined, history));
     assert.equal(stats['turns'], 2);
   });
