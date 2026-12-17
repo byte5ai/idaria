@@ -1140,9 +1140,10 @@ export function createChatRouter(
    * Mid-turn steering — inject a user message into a turn that is currently
    * streaming. The agent runtime's iteration loop drains it at the next
    * iteration boundary and folds it into the chat (see
-   * `steeringBus`). Returns 202 when buffered for a live turn, or 409 when no
-   * turn is in flight for the session (the caller should then send the message
-   * as a normal new turn via `/chat/stream`).
+   * `steeringBus`). Returns 202 when buffered for the session's turn, or 409
+   * when no turn of the session takes steers: none is in flight, or it is
+   * already answering for good (the caller should then send the message as a
+   * normal new turn via `/chat/stream`).
    */
   router.post('/chat/steer', async (req: Request, res: Response) => {
     const parsed = SteerRequestSchema.safeParse(req.body);

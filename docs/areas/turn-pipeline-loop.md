@@ -153,10 +153,21 @@ none); the outer bound must be strictly looser than the MCP worst case with retr
 `assertTimeoutHierarchy()` throws at boot otherwise (such an instance does not boot). A malformed or
 negative value (for the two MCP values also `0`) is replaced by the default with a warning that names the variable
 and the value (the MCP values warn once per value). A call past its deadline answers the model with an `Error:` result; its late result and
-late helper events are discarded. `POST /chat/steer` buffers up to 8 messages of at most 4,000
-characters (longer ones cut, the ninth drops the oldest) for a live streaming turn, drained at the top of
-each iteration; the bus is per process (multi-instance needs sticky sessions).
+late helper events are discarded.
 *Source: ADR 0079.*
+
+<a id="trn-75"></a>**TRN-75** — `POST /chat/steer` buffers up to 8 messages of at most 4,000 characters (longer
+ones cut, the ninth drops the oldest) for the session's newest streaming turn, drained at the top of each
+iteration. Steering belongs to that turn: an older turn of the same session that still runs (a turn stopped in
+the browser keeps running) neither drains nor ends it. Before the turn answers for good (a round without tool
+use, or the forced last round before its model call) it stops taking steers, and the route answers 409 from
+then on; a steer buffered while the model wrote that answer is applied instead, in one more round whose answer
+replaces the draft (`text_retract`). A 202 sent while the model streams therefore reaches the model. Gaps
+the code still has: a turn that ends another way (a choice or MCP input card, an abandoned fact-check re-entry,
+an error or abort) drops what is buffered, and a steer sent after a new turn starts but before it registers
+lands in the older turn. The bus is per process (multi-instance needs sticky sessions).
+*Source: ADR 0079.*
+Tested by: `test/agentRuntime/steering.test.ts` › a steer sent while the model writes its final answer is applied in another round · an older turn that ends does not drop or close the newer turn of the same session
 
 ## Long-running tools
 

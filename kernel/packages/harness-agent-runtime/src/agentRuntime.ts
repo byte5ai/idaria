@@ -9171,11 +9171,11 @@ export class AgentRuntime {
         // (read in the hook): its card only to a room that may know them.
         if (planCards.length > 0 && !(await this.annotationsRefused())) yield* planCards;
       }
-      // Mid-turn steering — register this turn as live so `/chat/steer` can
-      // inject extra user messages keyed by the same session scope. The inner
-      // loop drains them at each iteration boundary; `endTurn` clears the
-      // buffer.
-      steeringBus.beginTurn(sessionId);
+      // Mid-turn steering — register this turn as the session's steerable
+      // turn so `/chat/steer` can inject extra user messages keyed by the
+      // same session scope. The inner loop drains them at each iteration
+      // boundary; `endTurn` clears the buffer, and only this turn's.
+      steeringBus.beginTurn(sessionId, turnId);
       steeringLive = true;
       // #361 — failure-closed prompt masking (streaming path): the inner
       // generator throws before any model call when masking cannot be
@@ -9384,7 +9384,7 @@ export class AgentRuntime {
         yield* await toolOutputs.pass(event);
       }
     } finally {
-      if (steeringLive) steeringBus.endTurn(sessionId);
+      if (steeringLive) steeringBus.endTurn(sessionId, turnId);
       this.clearTurnAuthContext();
       // A stream that ended without `done` (an `error`, a throw, a client
       // that left — in the prelude too) closes its pass here: state dropped,
@@ -9574,8 +9574,15 @@ export class AgentRuntime {
     let forceObligationNext = false;
 
     // Mid-turn steering — same key the route enqueues under (see chatStream:
-    // `sessionId`). Drained at the top of every iteration below.
+    // `sessionId`), read for this turn only. Drained at the top of every
+    // iteration below, sealed before the turn answers for good.
     const steerKey = input.sessionScope ?? turnId;
+    // What the turn's tools produced before a late steer sent the answer
+    // back for another round: the sinks clear on read, so the next answer
+    // delivers them.
+    let attachmentsBeforeSteer:
+      | { diagrams: DiagramAttachment[]; files: OutgoingFileAttachment[] }
+      | undefined;
     // Per-turn model routing (no-op unless configured) + #2051 working-mode
     // selection (no-op unless working modes are attached). Independent
     // classifier calls — run in parallel so mode selection adds no serial
@@ -9681,32 +9688,39 @@ export class AgentRuntime {
         // this iteration's call. Merging into the trailing user message (when
         // present — at iteration ≥1 it's the tool_results turn) keeps roles
         // strictly alternating; otherwise we append a fresh user turn.
-        for (const steerText of steeringBus.drain(steerKey)) {
-          // #361 (codex review fix) — steered text is LLM-bound wire content
-          // exactly like the original user message: mask it through the SAME
-          // per-turn map before it is appended, so answer-side restore covers
-          // steered spans too. Fails closed via PromptMaskBlockedError (the
-          // stream guard in chatStream converts it into a graceful privacy
-          // `done` event). The `steer_applied` event below stays RAW — it is
-          // user-facing echo, not wire content.
-          const wireSteerText = await maskPromptForWire(
-            privacyForPrompt,
-            steerText,
-          );
-          const steerBlock = {
-            type: 'text' as const,
-            text: `[Live user steering — added mid-turn]: ${wireSteerText}`,
-          };
-          const last = messages[messages.length - 1];
-          if (last && last.role === 'user') {
-            last.content =
-              typeof last.content === 'string'
-                ? `${last.content}\n\n${steerBlock.text}`
-                : [...last.content, steerBlock];
-          } else {
-            messages.push({ role: 'user', content: [steerBlock] });
+        // A forced last round takes no steers once it starts: no iteration
+        // follows that could apply them, so the route answers 409 instead of
+        // acknowledging a message the model never sees. What arrived while
+        // this drain was masking is drained before the seal holds.
+        for (;;) {
+          for (const steerText of steeringBus.drain(steerKey, turnId)) {
+            // #361 (codex review fix) — steered text is LLM-bound wire content
+            // exactly like the original user message: mask it through the SAME
+            // per-turn map before it is appended, so answer-side restore covers
+            // steered spans too. Fails closed via PromptMaskBlockedError (the
+            // stream guard in chatStream converts it into a graceful privacy
+            // `done` event). The `steer_applied` event below stays RAW — it is
+            // user-facing echo, not wire content.
+            const wireSteerText = await maskPromptForWire(
+              privacyForPrompt,
+              steerText,
+            );
+            const steerBlock = {
+              type: 'text' as const,
+              text: `[Live user steering — added mid-turn]: ${wireSteerText}`,
+            };
+            const last = messages[messages.length - 1];
+            if (last && last.role === 'user') {
+              last.content =
+                typeof last.content === 'string'
+                  ? `${last.content}\n\n${steerBlock.text}`
+                  : [...last.content, steerBlock];
+            } else {
+              messages.push({ role: 'user', content: [steerBlock] });
+            }
+            yield { type: 'steer_applied', iteration, message: steerText };
           }
-          yield { type: 'steer_applied', iteration, message: steerText };
+          if (!finalizeThisIter || steeringBus.seal(steerKey, turnId)) break;
         }
 
         let finalMessage: Message | undefined;
@@ -9832,6 +9846,10 @@ export class AgentRuntime {
         if (finalMessage.stop_reason !== 'tool_use') {
           const answer = finalAnswerText(answerText.parts(), finalMessage.stop_reason);
           const drainedAttachments = this.drainAttachments();
+          if (attachmentsBeforeSteer) {
+            drainedAttachments.diagrams.unshift(...attachmentsBeforeSteer.diagrams);
+            drainedAttachments.files.unshift(...attachmentsBeforeSteer.files);
+          }
           // See the non-streaming path: only force a retry on a pure-text end,
           // never when a (possibly truncated) tool_use block is present.
           const responseHasToolUse = finalMessage.content.some(
@@ -9919,6 +9937,22 @@ export class AgentRuntime {
             console.log(`[identity-guard] rewrite requested agent=${this.agentId} turn=${turnId}`);
             continue;
           }
+          // The turn answers for good from here: it stops taking steers. A
+          // steer that arrived while the model wrote this answer was
+          // acknowledged, so it must reach the model: the draft leaves the
+          // preview and the next iteration applies the steer. A forced last
+          // round was sealed before its model call, so it never comes here
+          // with a steer waiting.
+          if (!steeringBus.seal(steerKey, turnId)) {
+            attachmentsBeforeSteer = drainedAttachments;
+            answerText.reset();
+            if (previewChars > 0) yield { type: 'text_retract', chars: previewChars };
+            previewChars = 0;
+            continue;
+          }
+          // Kept until here: a retry round above (`continue`) would
+          // otherwise lose what the tools built before the steer.
+          attachmentsBeforeSteer = undefined;
           const iterations = iteration + 1;
           const attachments =
             drainedAttachments.diagrams.length > 0

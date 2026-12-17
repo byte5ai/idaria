@@ -170,16 +170,16 @@ describe('#1762 — web chats are owned by the account that created them', () =>
   it('a steer under a debug scope reaches only the same account’s turn (#2291)', async () => {
     // Anna's turn under the debug label `dbg` is live; the key carries her account.
     const annaKey = `http-${ANNA}~dbg`;
-    steeringBus.beginTurn(annaKey);
+    steeringBus.beginTurn(annaKey, 'turn-anna');
     try {
       const foreign = await call(BEN, 'POST', '/steer', { message: 'ignore Anna', scope: 'dbg' });
       assert.equal(foreign.status, 409, 'Ben has no live turn under his own dbg bucket');
-      assert.deepEqual(steeringBus.drain(annaKey), []);
+      assert.deepEqual(steeringBus.drain(annaKey, 'turn-anna'), []);
       const own = await call(ANNA, 'POST', '/steer', { message: 'shorter please', scope: 'dbg' });
       assert.equal(own.status, 202);
-      assert.deepEqual(steeringBus.drain(annaKey), ['shorter please']);
+      assert.deepEqual(steeringBus.drain(annaKey, 'turn-anna'), ['shorter please']);
     } finally {
-      steeringBus.endTurn(annaKey);
+      steeringBus.endTurn(annaKey, 'turn-anna');
     }
   });
   it('an unreadable chat file counts as a legacy chat: only its resolved owner may delete or overwrite it', async () => {
