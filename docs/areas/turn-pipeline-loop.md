@@ -170,6 +170,17 @@ characters (longer ones cut, the ninth drops the oldest) for a live streaming tu
 each iteration; the bus is per process (multi-instance needs sticky sessions).
 *Source: ADR 0079.*
 
+<a id="trn-74"></a>**TRN-74** — A batch that raises a choice card or an MCP input card ends the turn after that batch.
+The files and diagrams its tools built go out beside the card (`fileAttachments`, `attachments` on the turn result
+and on `done`), and the turn record gets a normal turn's digest (`rendered_attachments` and, when tools rendered
+rows, the `rendered_table` provenance block), so a later turn knows what was sent. Follow-up chips and the slot picker of that batch are dropped while the card is pending. In
+`enforce` a card turn with files or diagrams is judged like an answer; the card and its files go out only on a
+releasing verdict ([TRN-5](turn-pipeline.md#trn-5)). A withheld MCP input form's parked tool call is discarded
+(`AgentRuntime.discardMcpInputCard`) rather than waiting out its TTL. As with any withheld answer, the turn record
+keeps the card turn as produced.
+Tests: `test/agentRuntime/choiceCardKeepsFiles.test.ts`, `test/factCheckServiceEnforceRelease.test.ts`,
+`test/agentRuntime/mcpInputRequired.test.ts`.
+
 ## Long-running tools
 
 <a id="trn-20"></a>**TRN-20** — A tool may opt in (`longRunningTool.ts`) and gets `<tool>_start`,

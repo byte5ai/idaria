@@ -150,4 +150,5 @@ from an area spec, and that every redirect resolves.
 | 0481 | [idaria ships as a server only; the desktop app is discontinued](0481-idaria-ships-as-a-server-only.md) | 2026-12-11 | [deployment](../areas/deployment.md) |
 | 0482 | [A business step commits its rows and its audit row together, or none of them](0482-a-business-step-commits-its-rows-and-its-audit-row-together.md) | 2026-12-14 | [auth](../areas/auth.md), [conductor](../areas/conductor.md), [mcp](../areas/mcp.md), [plugin-platform](../areas/plugin-platform.md), [memory](../areas/memory.md) |
 | 0483 | [A session ends when its sign-in method is disabled](0483-a-session-ends-when-its-sign-in-method-is-disabled.md) | 2026-12-15 | [auth](../areas/auth.md) |
+| 0486 | [Native OpenAI speaks the Responses API; OpenAI-compatible providers stay on Chat Completions](0486-native-openai-speaks-the-responses-api.md) | 2026-12-17 | [models](../areas/models.md) |
 | 0487 | [The citation rule rides on the knowledge-graph result that carries the ids](0487-the-citation-rule-rides-on-the-graph-result-that-carries-the-ids.md) | 2026-12-17 | [turn-pipeline](../areas/turn-pipeline.md) |

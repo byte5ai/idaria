@@ -30,6 +30,15 @@ degrades to "no capability published" instead of failing activation — see
 | `cache_ttl_search_sec` | integer | `600` | Identical queries are served from an in-memory cache to protect the provider quota. |
 | `cache_max_entries` | integer | `200` | LRU bound on the cache map. |
 
+## Privacy mode
+
+The plugin installs in the default privacy mode `shielded`. A hit is free text,
+so the Privacy Shield masks title, URL, snippet and content: the model cannot
+state a fact from a hit or cite its source, and shows the hit list instead. The
+manifest therefore recommends `bypass` (`privacy.recommendation`), which the
+install form shows above the privacy mode; the administrator decides. Rule
+[TLS-17](../../../docs/areas/builtin-tools.md#tls-17).
+
 ## Permissions
 
 Outbound network is an exact-hostname allow-list (`api.tavily.com`,

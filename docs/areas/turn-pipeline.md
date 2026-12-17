@@ -69,7 +69,9 @@ on unless `false`).
 
 <a id="trn-5"></a>**TRN-5** — Released without a verdict: choice card, MCP input form, slot picker, OAuth
 consent, a degraded turn (not one with `answerSource: 'privacy-render'`), a bare `NO_REPLY`, system
-notices, the privacy refusal and the screening quarantine. A privacy-rendered answer is judged by the prose
+notices, the privacy refusal and the screening quarantine. A card turn that carries files or diagrams
+is judged like an answer: the card and its files go out only when the verdict releases it, and are
+withheld with it otherwise ([TRN-74](turn-pipeline-loop.md#trn-74)). A privacy-rendered answer is judged by the prose
 its model wrote; one with no prose is released as system data. An answer the fact check may not see behind a
 Privacy Shield is never sent to it and is withheld. The plugin always registers and publishes `factCheck@1`
 only with `fact_check_enabled=true`, a key for its provider, a provider other than `claude-cli`,
