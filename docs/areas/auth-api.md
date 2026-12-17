@@ -106,7 +106,7 @@ Consent: every change of a plugin's public paths, SQL ledger, TLS trust, kernel 
 grants writes one `plugin.grants_change` with the granted sets re-read from the stores (`before: "unknown"` when the
 prior state could not be read; the change still goes through). `plugin.install` when the install wizard ends `active`
 or `errored`, `plugin.uninstall` with the grants that left (omitted when they could not be read); `plugin.package_upload` with version, replaced version and
-source (`upload`, `builder`) after an ingest. `plugin_source.create|update|delete` (target `plugin_source:<name>`) carry
+source (`upload`, `builder`, `plugin_source` and its parents) after an ingest. `plugin_source.create|update|delete` (target `plugin_source:<name>`) carry
 `url` and `has_token`, never the token. `plugin.config_change` carries counts and only boolean and integer values of
 typed fields (privacy settings apart); `plugin.secret_change` only the operation and count or presence. Routine rows
 name the acting administrator and the routine owner (`owner_id`) separately; a delete keeps name, cron and channel (`before: "unknown"` when the routine could not be read). MCP
@@ -118,7 +118,8 @@ Tested by: `test/runtimeGrantsRoute.test.ts` › grant then revoke a public path
 Tested by: `test/pluginSourceConfig.test.ts` › POST, PATCH and DELETE each write an audit row without the token
 Tested by: `test/runtimePrivacyPostureRoute.test.ts` › records privacy and other config changes separately, with no arbitrary config values
 Tested by: `test/installRouteKeptData.test.ts` › creates the job on adopt_kept_data: true and records the adoption in the install audit row
-Tested by: none for `plugin.uninstall`, `plugin.package_upload`, `plugin.secret_change` and the routine rows
+Tested by: `test/pluginSourceInstallAudit.test.ts` › records each ingested package
+Tested by: none for `plugin.uninstall`, `plugin.package_upload` (`upload`, `builder`), `plugin.secret_change` and the routine rows
 
 ## Error shape
 

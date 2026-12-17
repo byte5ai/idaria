@@ -23,7 +23,7 @@ import type { InstalledRegistry } from './installedRegistry.js';
 import type { PluginSourceClient } from './pluginSourceClient.js';
 import { PluginSourceError } from './pluginSourceClient.js';
 import { uploadedBySource } from './pluginSourceStoredNames.js';
-import type { PackageUploadService } from './packageUploadService.js';
+import type { IngestSuccess, PackageUploadService } from './packageUploadService.js';
 import type {
   InstallChainResolution,
   UnresolvedCapabilityEntry,
@@ -35,6 +35,10 @@ export interface DependencyChainDeps {
   client: PluginSourceClient;
   packageUpload: PackageUploadService;
   log?: (msg: string) => void;
+  /** Called once for every parent this walk put into the package store, after
+   *  its ingest succeeded, with the source it came from. The route records the
+   *  administrator audit row here; a parent already present gets no call. */
+  onParentIngested?: (ingest: IngestSuccess, source: string) => Promise<void>;
 }
 
 export interface DependencyChainResult {
@@ -116,6 +120,7 @@ export async function resolveDependencyParents(
       });
     }
     log(`[plugin-source] ingested dependency ${id}@${ver.version} from '${r.source}'`);
+    await deps.onParentIngested?.(res, r.source);
     // #1452 — reachable when the chain parent is installed and running but its
     // package file is gone (the case `onPackageReady` exists for): the ingest
     // re-activates it and that can throw. The registry entry is already
