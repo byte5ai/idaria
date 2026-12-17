@@ -88,12 +88,17 @@ header. It sits in the agent runtime's uncached date block, the uncached second 
 helper, or a leading CLI `System Hint:` line, never a cached block or `--system-prompt`; every model call
 of a turn sees the same header. The zone is `ChatTurnInput.userTimeZone` (web chat: the `idaria-tz` cookie
 when valid), kept by `resolveTurnTimeZone` only when it is at most 64 IANA-shaped characters `Intl` can use,
-else `TURN_TIME_ZONE` (`Europe/Berlin`); one zone per turn, the triggering person's; the value is the sender's own
+else the instance zone: `PROACTIVE_TIMEZONE` (default `Europe/Berlin`, an invalid value means UTC), which the kernel
+sets at boot (`setInstanceTimeZone`) so a turn without a reported zone and the trigger or routine it creates read one
+clock ([AGT-34](agent-model.md#agt-34), [AGT-36](agent-model.md#agt-36)); before boot the built-in `TURN_TIME_ZONE`
+(`Europe/Berlin`) applies; one zone per turn, the triggering person's; the value is the sender's own
 clock and grants nothing; turn-less fallbacks use
-`today()` in `TURN_TIME_ZONE`; routine and trigger turns name no zone. Accepted: a long turn names its start
+`today()` in the instance zone; routine and trigger turns name no zone. Recalled turns name their time in the same
+zone ([MEM-61](memory-recall.md#mem-61)). Accepted: a long turn names its start
 time; group members read an answer grounded in the speaker's clock; the zone is coarse location data in the
 uncached block.
 *Source: ADR 0340; ADR 0350.*
+Tested by: `test/agentRuntime/instanceTimeZone.test.ts` › a set zone is the fallback of the clock, the date and the header · a turn without a zone and the routine it creates read one clock · an invalid PROACTIVE_TIMEZONE means UTC for both, with a warning · the kernel applies it at boot
 
 <a id="trn-29"></a>**TRN-29** — Every notice the agent runtime writes into a turn instead of or next to the
 answer (model refusal, withheld answer, degraded turn, turn failed, the CLI refusal under

@@ -464,6 +464,7 @@ import { MEMORY_TOOL_NAME } from './registry/helperMemoryTool.js';
 import {
   installAgentTurns,
   runGeneratorInAgentTurn,
+  resolveTurnTimeZone,
   turnClock,
   turnContext,
   type TurnContextValue,
@@ -5198,6 +5199,8 @@ export class AgentRuntime {
       // boot), so agent_priorities entries apply under that id (#1820).
       const result = await this.contextRetriever.assembleForBudget({
         userMessage: input.userMessage,
+        // ADR-0350 — recalled turns name their time in this turn's clock zone.
+        timeZone: resolveTurnTimeZone(input.userTimeZone),
         ...(wireUserMessage !== undefined && wireUserMessage !== input.userMessage
           ? { judgeMessage: wireUserMessage }
           : {}),
@@ -5293,6 +5296,7 @@ export class AgentRuntime {
             scope: graphScopeFor(this.agentId, input.sessionScope),
             agentId: this.agentId,
             ...(input.userId ? { userId: input.userId } : {}),
+            timeZone: resolveTurnTimeZone(input.userTimeZone),
           });
           if (briefing.mode === 'briefing' && briefing.text.length > 0) {
             briefingText = briefing.text;

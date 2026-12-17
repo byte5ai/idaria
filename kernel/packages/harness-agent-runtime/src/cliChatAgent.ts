@@ -1453,7 +1453,7 @@ export const CLI_PRIVACY_SHIELD_ACTIVE_LOG =
  * #2376 — the clock a scope froze (`turnClock`), or a fresh one-reading clock
  * when it froze none: a date-only outer scope (a channel's) is not a clock.
  * #2379 / ADR-0350 — a fresh clock is read in the speaker's zone
- * (`userTimeZone`, else `TURN_TIME_ZONE`); a frozen one keeps its own zone.
+ * (`userTimeZone`, else the instance zone); a frozen one keeps its own zone.
  */
 function frozenClockOf(value: TurnContextValue | undefined, userTimeZone?: string): TurnClock {
   return value?.turnStartedAt !== undefined

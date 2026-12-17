@@ -211,7 +211,7 @@ export const WEB_TIME_ZONE_COOKIE = 'idaria-tz';
 /**
  * #2379 / ADR-0350 — the speaker's zone for a web chat turn: the browser's
  * zone from {@link WEB_TIME_ZONE_COOKIE} when it is a valid IANA zone, else
- * nothing (the turn then runs in `TURN_TIME_ZONE`). Only the sender's own
+ * nothing (the turn then runs in the instance zone, `PROACTIVE_TIMEZONE`). Only the sender's own
  * clock; it grants nothing.
  */
 export function webTurnTimeZone(req: Request): { userTimeZone?: string } {

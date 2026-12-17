@@ -4233,6 +4233,7 @@ scope: string;
 userId?: string;
 agentId: string;
 budgetTokens?: number;
+timeZone?: string;
 }
 export type BriefingMode = 'resume' | 'briefing' | 'empty';
 export interface SessionBriefingResult {

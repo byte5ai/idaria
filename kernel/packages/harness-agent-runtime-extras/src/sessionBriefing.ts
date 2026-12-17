@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { renderUserLine } from './recordingTranscriptRender.js';
+import { formatRecallTime } from './recallTime.js';
 
 import type {
   KnowledgeGraph,
@@ -131,7 +132,7 @@ export function createSessionBriefingService(
       //    use the tail-stream as a recap.
       if (ageMinutes < cfg.resumeWindowMinutes) {
         const tail = realTurns.slice(-cfg.tailSize);
-        const text = renderResumeTail(tail, budgetChars);
+        const text = renderResumeTail(tail, budgetChars, input.timeZone);
         return {
           text,
           mode: 'resume',
@@ -164,6 +165,7 @@ export function createSessionBriefingService(
           const summarised = realTurns.slice(-cfg.tailSize);
           const generated = await opts.summaryGenerator.generate({
             scope: input.scope,
+            ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
             turns: summarised.map((t) => ({
               time: t.time,
               userMessage: t.userMessage,
@@ -228,7 +230,7 @@ export function createSessionBriefingService(
           },
         };
       }
-      const text = renderBriefing(summaryText, openTasks, budgetChars);
+      const text = renderBriefing(summaryText, openTasks, budgetChars, input.timeZone);
       return {
         text,
         mode: 'briefing',
@@ -312,11 +314,12 @@ function renderResumeTail(
     assistantAnswer: string;
   }>,
   budgetChars: number,
+  timeZone?: string,
 ): string {
   const parts: string[] = ['## Resume — letzte Turns dieser Session'];
   let used = parts[0]?.length ?? 0;
   for (const t of tail) {
-    const chunk = `- [${t.time}]\n  ${renderUserLine(t.userMessage, 400, 'Nutzer')}\n  Assistent: ${truncate(t.assistantAnswer, 800)}`;
+    const chunk = `- [${formatRecallTime(t.time, timeZone)}]\n  ${renderUserLine(t.userMessage, 400, 'Nutzer')}\n  Assistent: ${truncate(t.assistantAnswer, 800)}`;
     if (used + chunk.length + 1 > budgetChars) break;
     parts.push(chunk);
     used += chunk.length + 1;
@@ -328,6 +331,7 @@ function renderBriefing(
   summaryText: string,
   openTasks: ReadonlyArray<OpenTaskRow>,
   budgetChars: number,
+  timeZone?: string,
 ): string {
   const parts: string[] = [];
   let used = 0;
@@ -349,7 +353,7 @@ function renderBriefing(
       for (const task of openTasks) {
         const u = (task.user_message ?? '').trim();
         const a = (task.assistant_answer ?? '').trim();
-        const line = `- [${task.time}] ${truncate(u || '(ohne Frage)', 200)}${a.length > 0 ? ` → ${truncate(a, 200)}` : ''}`;
+        const line = `- [${formatRecallTime(task.time, timeZone)}] ${truncate(u || '(ohne Frage)', 200)}${a.length > 0 ? ` → ${truncate(a, 200)}` : ''}`;
         if (used + line.length + 1 > budgetChars) break;
         parts.push(line);
         used += line.length + 1;

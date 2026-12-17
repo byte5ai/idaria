@@ -31,6 +31,11 @@ export interface LoadSessionBriefingInput {
   agentId: string;
   /** Token budget for the rendered briefing. Default: ContextRetriever-Default. */
   budgetTokens?: number;
+  /**
+   * The IANA zone of the requesting turn's clock. Turn times in the briefing
+   * are shown in it and name it; absent or invalid: shown as UTC.
+   */
+  timeZone?: string;
 }
 
 export type BriefingMode = 'resume' | 'briefing' | 'empty';

@@ -367,6 +367,21 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — turns without a reported zone use `PROACTIVE_TIMEZONE`
+
+A turn whose channel reports no time zone (Slack, Discord, WhatsApp, API clients, the web chat without its
+`idaria-tz` cookie) used to read its date and clock time in the fixed zone `Europe/Berlin` until now, while the routines and
+triggers it created used `PROACTIVE_TIMEZONE`. The default fallback zone of such a turn is now `PROACTIVE_TIMEZONE`,
+so the answer and the routine name the same clock. An invalid `PROACTIVE_TIMEZONE` now means UTC for these turns too
+(as it already did for routines and triggers), and the kernel logs a warning at boot.
+
+Earlier turns recalled into the context (the chat's recent turns, related turns, the session briefing) now show their
+time in the turn's zone with its name, for example `2026-12-11 09:28 (Europe/Berlin)`, instead of a bare UTC
+timestamp. Nothing is migrated: the stored times stay UTC.
+
+Nothing has to be done when `PROACTIVE_TIMEZONE` is unset or `Europe/Berlin`. With any other value, answers to
+turns without a reported zone now give the time in that zone; check that it is the zone your users are in.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

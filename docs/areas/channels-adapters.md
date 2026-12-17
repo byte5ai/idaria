@@ -35,7 +35,7 @@ check before repeating" notice. Accepted: the kernel cannot force a third-party 
 <a id="chn-21"></a>**CHN-21** — Channel adapters state: the platform's reply reference as `TurnOrigin.replyToMessageId`
 (Teams quoted reply / `replyToId`, Slack `thread_ts`, Discord `message_reference`, Telegram `reply_to_message`); the
 person's zone as `ChatTurnInput.userTimeZone` (Teams the client's `localTimezone`, else `Europe/Berlin`; Telegram
-`Europe/Berlin`; Discord, Slack and WhatsApp none, so the kernel uses `TURN_TIME_ZONE`); their origin (Teams, Telegram,
+`Europe/Berlin`; Discord, Slack and WhatsApp none, so the kernel uses the instance zone `PROACTIVE_TIMEZONE`); their origin (Teams, Telegram,
 Discord, Slack, WhatsApp); every upload they persist as `storedAttachments` (`{ fileName, contentType, storageKey,
 signedUrl?, sizeBytes? }`) with the carrying message's id and reply id, never an upload they could not fetch (an
 `[attachments-info]` block may stay in the message for the model; the kernel never parses it). The kernel states the
