@@ -225,8 +225,9 @@ export interface TurnContextValue {
    * whose routine was paused or deleted while it ran. Installed by the caller
    * in an OUTER scope; the turn scope copies it, and both tool loops stop at
    * the next iteration (throwing the signal's reason) instead of running to
-   * the end and paying for an answer nobody will receive. Undefined for chat
-   * turns: they are cancelled by their client.
+   * the end and paying for an answer nobody will receive. The web chat's
+   * stream route sets it too: aborted with a `TurnStoppedError`
+   * (`turnStop.ts`), the turn ends with its partial answer, marked as stopped.
    */
   abortSignal?: AbortSignal;
   /**

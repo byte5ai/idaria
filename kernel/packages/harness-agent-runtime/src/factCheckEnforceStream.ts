@@ -103,7 +103,8 @@ export async function* enforcedFactCheckStream(
             host.fireFactCheckBlocked(input, verdict);
           });
         }
-        const retry = ledger
+        // A stopped turn is released before any verdict; defensive all the same.
+        const retry = ledger && done.stopped !== true
           ? await streamRetry(host, runId, input, observer, ledger, verdict, first, passes)
           : undefined;
         if (retry) retryPass = retry.pass;

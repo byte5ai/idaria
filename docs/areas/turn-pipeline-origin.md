@@ -3,11 +3,12 @@
 <!-- Part 3 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
 **Code:** `…/harness-agent-runtime/src` (`toolCallContext.ts`, `chatPrincipal.ts`, `toolsOffTurn.ts`,
-`turnContext.ts`, `liveTurns.ts`, `turnFailure.ts`, `kernelTurnIdentity.ts`, `unattendedWork.ts`,
+`turnContext.ts`, `turnStop.ts`, `liveTurns.ts`, `turnFailure.ts`, `kernelTurnIdentity.ts`, `unattendedWork.ts`,
 `fastLaneAgent.ts`, `factCheckJudge.ts`, `factCheckScope.ts`), `kernel/packages/harness-channel-sdk/src/chatTurnError.ts`,
 `kernel/src/routes/adminTurns.ts`
 **Decisions:** [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
-[ADR-0409](../adr/0409-a-turns-identity-is-the-kernels.md) a turn's identity is the kernel's
+[ADR-0409](../adr/0409-a-turns-identity-is-the-kernels.md) a turn's identity is the kernel's,
+[ADR-0484](../adr/0484-a-person-can-stop-a-web-chat-turn-and-it-keeps-its-partial-answer.md) stopping a turn
 
 ## Who is calling
 
@@ -164,6 +165,22 @@ as service `runTraceStats`, is shared by every session logger of the agent runti
 zero on a restart or a reactivation of the agent runtime; `/health` does not carry them.
 *Source: #684, #1082 (no ADR).*
 Tested by: `test/adminRunTraceRoute.test.ts` › requires the admin token · answers 503 while no agent runtime has published the tally
+
+<a id="trn-77"></a>**TRN-77** — A person stops a turn by aborting its turn-context `abortSignal` with a
+`TurnStoppedError`. From then on no model call and no tool call starts: the running model request is cancelled
+(no retry, no fallback model), a call not yet started answers `Error: the person stopped this turn; this tool did
+not run.`, and a call still running is signalled, its late result discarded, and it counts as possibly run. The turn
+ends with `done` marked `stopped: true` (channel SDK 0.6.0), not `error` and not degraded; its `answer` is the text
+shown until the stop, or empty with `keepText: false`. The turn row and the chat mirror keep that text; the memory
+text appends `[The person stopped this turn before the answer was finished. Tools that ran or may have run: …]`, and
+a stopped chat message replayed to the subscription CLI carries the same note, naming the tools its message shows as
+run. The subscription-CLI runtime starts no child after a stop, ends a running one and refuses later loopback calls;
+the fast lane runs no triage for a turn stopped before it began. The identity guard still checks the stopped text
+(its judge may call a model; it starts no turn step) and, when it withholds it, its notice stays `stopped`. The run
+trace records the stop as `error` "stopped by the person", as for a degraded turn. Any other abort reason (a routine
+timeout) still fails the turn. Accepted: a tool already running at the stop may still complete its side effect; a
+fast-lane triage already running finishes, and its answer goes out unmarked.
+*Source: ADR 0484.*
 
 ## Failed and degraded turns
 

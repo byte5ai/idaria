@@ -5,6 +5,7 @@ import { withSessionLock } from './chatSessionLock.js';
 import { writeFileAndDropFile } from './memoryWriteAndDrop.js';
 import { mcpInputReplyLabel, parseMcpInputReply } from './mcp/pendingMcpInput.js';
 import { mergeServerProactiveMessages } from './chatSessionProactive.js';
+import { TOOL_RUNNING_AT_STOP, stoppedTurnMemoryText } from './turnStop.js';
 
 /**
  * Persisted chat sessions for the dev-UI chat tab. Each session is a
@@ -92,6 +93,8 @@ export interface ChatMessage {
   /** #1896 — a deliberate NO_REPLY turn: empty content, the chat shows no
    *  bubble for it. */
   silent?: true;
+  /** The person stopped the turn; `content` is the text shown until then. */
+  stopped?: true;
   /**
    * #1775 — the Privacy Shield receipt of the turn that produced this
    * message. Written by the server only for a routine delivery whose run
@@ -329,6 +332,18 @@ export class ServerMirroredSessionError extends Error {
  *    cannot poison the next prompt. When two user messages arrive back to back
  *    the later one owns the answer.
  */
+/**
+ * The tools a stopped turn's message shows as run or possibly run: every call
+ * that did not fail, and one still running at the stop (its outcome unknown),
+ * as the agent's memory names them.
+ */
+function toolsRanOf(message: ChatMessage): string[] {
+  const names = (message.tools ?? [])
+    .filter((tool) => tool.isError !== true || tool.output === TOOL_RUNNING_AT_STOP)
+    .map((tool) => tool.name);
+  return [...new Set(names)];
+}
+
 export function chatSessionTailTurns(
   messages: readonly ChatMessage[],
   limit: number,
@@ -349,7 +364,10 @@ export function chatSessionTailTurns(
       continue;
     }
     if (pendingUser === undefined) continue;
-    if (
+    if (message.stopped === true && message.error !== true && pendingUser.trim().length > 0) {
+      // As in the transcript: the shown text with the stop marker.
+      turns.push({ userMessage: pendingUser, assistantAnswer: stoppedTurnMemoryText(message.content, toolsRanOf(message)) });
+    } else if (
       message.error !== true &&
       pendingUser.trim().length > 0 &&
       message.content.trim().length > 0
@@ -371,6 +389,8 @@ interface ServerTurn {
   finishedAt: number;
   /** #1896 — the agent answered NO_REPLY; `assistantMessage` is empty. */
   silent?: true;
+  /** The person stopped the turn; `assistantMessage` is the text shown until then. */
+  stopped?: true;
 }
 
 export class ChatSessionStore {
@@ -812,6 +832,11 @@ export class ChatSessionStore {
    *   `appendProactiveMessage`.
    * - If the last two messages already match this turn (user + assistant,
    *   identical content), skip — the client's own PUT has already landed.
+   * - A stopped turn whose question the client already saved with a failed
+   *   answer (its connection was cut after the stop) replaces that answer
+   *   instead of adding the question again. A stopped turn that lands in a
+   *   chat cleared since and still empty of the person's messages (a reset
+   *   that outlasted its wait) is dropped: the person cleared it.
    * - Otherwise append the user+assistant pair and bump updatedAt.
    */
   async appendTurnFromServer(
@@ -844,6 +869,7 @@ export class ChatSessionStore {
       finishedAt: turn.finishedAt,
       ...(turn.telemetry ? { telemetry: turn.telemetry } : {}),
       ...(turn.silent ? { silent: true as const } : {}),
+      ...(turn.stopped ? { stopped: true as const } : {}),
     };
 
     if (!existing) return;
@@ -859,6 +885,25 @@ export class ChatSessionStore {
       tail[1]?.role === 'assistant' &&
       tail[1]?.content === turn.assistantMessage;
     if (alreadyPersisted) return;
+
+    if (turn.stopped) {
+      const [question, answer] = tail;
+      if (
+        tail.length === 2 &&
+        question?.role === 'user' &&
+        question.content === turn.userMessage &&
+        answer?.role === 'assistant' &&
+        answer.error === true
+      ) {
+        await this.save({
+          ...existing,
+          updatedAt: now,
+          messages: existing.messages.map((m) => (m === answer ? { ...assistantMsg, id: answer.id } : m)),
+        });
+        return;
+      }
+      if (existing.resetAt !== undefined && existing.messages.every((m) => m.proactive)) return;
+    }
 
     const updated: ChatSession = {
       ...existing,

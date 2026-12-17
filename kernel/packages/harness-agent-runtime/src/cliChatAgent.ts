@@ -48,6 +48,14 @@ import type {
 } from './toolDispatchService.js';
 import type { PendingSlotCard } from './tools/findFreeSlotsTool.js';
 import { noteLiveTurnEvent } from './liveTurns.js';
+import {
+  TOOL_NOT_RUN_AFTER_STOP,
+  isTurnStoppedError,
+  onTurnStop,
+  stopOf,
+  stoppedTurnMemoryText,
+  type TurnStoppedError,
+} from './turnStop.js';
 import { LoopbackMcpServer } from './loopbackMcpServer.js';
 import {
   turnMemoryDispatch,
@@ -1137,6 +1145,7 @@ export interface CliChatAgentDeps {
    * else (no facts, excerpt, promotion or hooks: there is no answer). Wired
    * by `buildAgentRuntime` to `agentRuntime.recordCliDegradedTurn()`.
    * Must not reject; a rejection is logged and the notice still goes out.
+   * A stopped turn is persisted the same way (`CliCompletedTurn.stopped`).
    */
   readonly recordDegradedTurn?: (
     input: ChatTurnInput,
@@ -1378,6 +1387,17 @@ interface CapturedTurnContext {
    * loopback dispatch). Non-empty when the turn fails → it ends degraded.
    */
   readonly committedTools: CommittedToolLog;
+}
+
+/** After the person stopped the turn, a loopback call is refused instead of run. */
+function stoppableDispatch(base: LoopbackDispatch, signal: AbortSignal | undefined): LoopbackDispatch {
+  if (signal === undefined) return base;
+  return {
+    dispatch: (name, input, options) =>
+      stopOf(signal) !== undefined
+        ? Promise.resolve({ content: TOOL_NOT_RUN_AFTER_STOP, isError: true })
+        : base.dispatch(name, input, options),
+  };
 }
 
 /** #1535 — the answer of a CLI turn refused by the org policy, in German. */
@@ -2032,6 +2052,67 @@ export class CliChatAgent implements ChatAgent {
     );
   }
 
+  /**
+   * The `done` of a CLI turn the person stopped: the text the client was
+   * shown (none when the turn's text was held, `keepText`), marked
+   * `stopped`, recorded through {@link CliChatAgentDeps.recordDegradedTurn}
+   * with the stop marker for the agent's memory and the shown text for the
+   * chat, as in-process.
+   */
+  private async stoppedTurnDone(
+    input: ChatTurnInput,
+    turnContext: CapturedTurnContext,
+    stopped: {
+      readonly stop: TurnStoppedError;
+      readonly shownText: string;
+      readonly committed: readonly string[];
+      readonly parser: StreamJsonParser;
+      readonly toolTrace: CliToolTrace;
+      readonly wireUserMessage?: string;
+    },
+  ): Promise<Extract<ChatStreamEvent, { type: 'done' }>> {
+    const { parser, committed } = stopped;
+    const correlationId = turnContext.cliTurnId;
+    (this.deps.logger ?? consoleSpawnLogger).info('claude CLI turn stopped by the person', {
+      correlationId,
+      committedTools: [...committed],
+    });
+    const shown = stopped.stop.keepText ? stopped.shownText : '';
+    const wireShown = stopped.stop.keepText ? parser.finalAnswer() : '';
+    const traced = stopped.toolTrace.finish({
+      scope: input.sessionScope ?? correlationId,
+      ...(input.userId !== undefined ? { userId: input.userId } : {}),
+      iterations: parser.iterations(),
+      model: this.deps.model ?? DEFAULT_MODEL,
+    });
+    const record = await this.recordDegradedTurn(input, turnContext, {
+      turnId: correlationId,
+      answer: stoppedTurnMemoryText(shown, committed),
+      shownAnswer: shown,
+      stopped: true,
+      toolCalls: parser.toolCalls(),
+      iterations: parser.iterations(),
+      runTrace: { ...traced, status: 'error', error: 'stopped by the person' },
+      ...(turnContext.privacy !== undefined && stopped.wireUserMessage !== undefined
+        ? {
+            wireView: {
+              userMessage: stopped.wireUserMessage,
+              answer: stoppedTurnMemoryText(wireShown, committed),
+            },
+          }
+        : {}),
+    });
+    return {
+      type: 'done',
+      answer: shown,
+      toolCalls: parser.toolCalls(),
+      iterations: parser.iterations(),
+      model: this.deps.model ?? DEFAULT_MODEL,
+      stopped: true,
+      ...(record.turnId !== undefined ? { turnId: record.turnId } : {}),
+    };
+  }
+
   /** The answer a `v4_render_answer` call of this turn rendered, if any. */
   private async renderedAnswer(
     turnContext: CapturedTurnContext,
@@ -2196,7 +2277,9 @@ export class CliChatAgent implements ChatAgent {
           const cards = drainCards ? turnContext.runInTurnContext(() => drainCards()) : {};
           yield {
             ...step.value,
-            ...(this.withheldDones.has(step.value) || step.value.degraded === true ? {} : cards),
+            ...(this.withheldDones.has(step.value) || step.value.degraded === true || step.value.stopped === true
+              ? {}
+              : cards),
             answer: disclosed.answer,
             ...(disclosed.aiDisclosure ? { aiDisclosure: disclosed.aiDisclosure } : {}),
           };
@@ -2630,6 +2713,12 @@ export class CliChatAgent implements ChatAgent {
     const toolTrace = new CliToolTrace();
     // ADR-0404 — the message as the child got it, for a degraded turn's row.
     let wireUserMessage: string | undefined;
+    /** The text the client was shown, for a stopped turn's answer. */
+    let shownText = '';
+    // The person's stop (the web chat's "Stop", a chat reset), set by the
+    // caller on the outer turn scope.
+    const stopSignal = turnContext.runInTurnContext(() => turnContextStore.current()?.abortSignal);
+    let removeStopListener: (() => void) | undefined;
 
     const wakeReader = (): void => {
       if (lineWaiter === undefined) {
@@ -2688,6 +2777,9 @@ export class CliChatAgent implements ChatAgent {
     };
 
     try {
+      // A stop ends the child like a failure; the catch below turns it into
+      // the stopped `done`.
+      removeStopListener = onTurnStop(stopSignal, (stop) => failRuntime(stop));
       await this.turnSemaphore.acquire();
       permitAcquired = true;
 
@@ -2733,7 +2825,8 @@ export class CliChatAgent implements ChatAgent {
               : memoryDispatch;
         // ADR-0404 — outermost: a call counts as committed once it returned
         // to the child without an error, whatever the CLI prints afterwards.
-        const dispatch = committingDispatch(shieldedDispatch, turnContext.committedTools);
+        // Inside it: after a stop no further call runs.
+        const dispatch = committingDispatch(stoppableDispatch(shieldedDispatch, stopSignal), turnContext.committedTools);
 
         server = createLoopbackServer({
           dispatch,
@@ -2855,6 +2948,9 @@ export class CliChatAgent implements ChatAgent {
         toolNames: tools.map((tool) => tool.name),
       });
 
+      // A stop (or another failure) that came while the turn was waiting or
+      // setting up: no CLI child is started, so no model request goes out.
+      if (pendingFailure !== undefined) throw pendingFailure;
       // Spec 2042 §5.10 — the CLI runs in the kernel's profile, which holds
       // only the login; an instruction file in it refuses the spawn.
       assertCliProfileClean();
@@ -2973,11 +3069,15 @@ export class CliChatAgent implements ChatAgent {
                 event.type === 'text_delta' ? streamRestorer.push(event.text) : streamRestorer.flush();
               if (shown.length > 0) {
                 streamedChars += shown.length;
+                shownText += shown;
                 yield { type: 'text_delta', text: shown };
               }
               if (event.type === 'text_delta') continue;
             }
-            if (event.type === 'text_delta') streamedChars += event.text.length;
+            if (event.type === 'text_delta') {
+              streamedChars += event.text.length;
+              shownText += event.text;
+            }
             yield* await toolOutputs.pass(event);
           }
           // #1581 — the CLI reports what it actually loaded before the first
@@ -3201,6 +3301,17 @@ export class CliChatAgent implements ChatAgent {
       // then counts as committed, its outcome unknown (ADR-0078), so the
       // person is never told that nothing ran.
       const committed = await turnContext.committedTools.settle(FORCE_KILL_DELAY_MS);
+      if (isTurnStoppedError(error)) {
+        yield await this.stoppedTurnDone(input, turnContext, {
+          stop: error,
+          shownText,
+          committed,
+          parser,
+          toolTrace,
+          ...(wireUserMessage !== undefined ? { wireUserMessage } : {}),
+        });
+        return parser;
+      }
       if (committed.length === 0) throw error;
       yield await this.degradedTurnDone(input, turnContext, {
         error,
@@ -3211,6 +3322,7 @@ export class CliChatAgent implements ChatAgent {
       });
       return parser;
     } finally {
+      removeStopListener?.();
       // ADR-0195 — a failed or refused turn still drops its privacy state.
       if (!privacyFinalized && privacy !== undefined) {
         await turnContext.runInTurnContext(() => privacy.finalize(input.userMessage));

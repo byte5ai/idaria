@@ -1294,6 +1294,13 @@ export type ChatStreamEvent =
        */
       silent?: true;
       /**
+       * The person stopped the turn before it finished. `answer` is the text
+       * the agent had written until then (empty when none was shown); no
+       * further model or tool call ran. Additive and optional: a client that
+       * ignores it shows the partial text as the answer.
+       */
+      stopped?: true;
+      /**
        * #1094 — the tools that committed before the throw. DISTINCT names in
        * first-commit order, NOT a call count: two calls to the same tool
        * appear once (the agent runtime deduplicates while collecting them).

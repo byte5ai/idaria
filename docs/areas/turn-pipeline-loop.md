@@ -155,7 +155,8 @@ negative value (for the two MCP values also `0`) is replaced by the default with
 and the value (the MCP values warn once per value). A call past its deadline answers the model with an `Error:` result; its late result and
 late helper events are discarded. `POST /chat/steer` buffers up to 8 messages of at most 4,000
 characters (longer ones cut, the ninth drops the oldest) for a live streaming turn, drained at the top of
-each iteration; the bus is per process (multi-instance needs sticky sessions).
+each iteration; the bus is per process, as are the turns `POST /api/chat/stop` reaches (multi-instance needs sticky
+sessions).
 *Source: ADR 0079.*
 
 ## Long-running tools

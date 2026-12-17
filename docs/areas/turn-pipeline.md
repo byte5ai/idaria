@@ -67,8 +67,8 @@ on unless `false`).
 *Source: ADR 0070.*
 
 <a id="trn-5"></a>**TRN-5** — Released without a verdict: choice card, MCP input form, slot picker, OAuth
-consent, a degraded turn (not one with `answerSource: 'privacy-render'`), a bare `NO_REPLY`, system
-notices, the privacy refusal and the screening quarantine. A privacy-rendered answer is judged by the prose
+consent, a degraded turn (not one with `answerSource: 'privacy-render'`), a bare `NO_REPLY`, a stopped turn
+([TRN-77](turn-pipeline-origin.md#trn-77); empty under `enforce`, no retry), system notices, the privacy refusal and the screening quarantine. A privacy-rendered answer is judged by the prose
 its model wrote; one with no prose is released as system data. An answer the fact check may not see behind a
 Privacy Shield is never sent to it and is withheld. The plugin always registers and publishes `factCheck@1`
 only with `fact_check_enabled=true`, a key for its provider, a provider other than `claude-cli`,
@@ -94,7 +94,7 @@ closed allowlist. Helper traffic is `sub_iteration`, `sub_tool_use`, `sub_tool_r
 `parentId`; `tool_use` and `tool_result` carry `foreign` for a CLI built-in tool that slipped through.
 Accepted: a client that only concatenates deltas or ignores `degraded` shows wrong text; `done` is wide and
 documented only in its type.
-*Source: ADR 0072; ADR 0404.*
+*Source: ADR 0072; ADR 0404; ADR 0484.*
 
 <a id="trn-56"></a>**TRN-56** — With `factCheck@1` active exactly one `fact-check { summary }` event follows `done`;
 none follows a turn released without a verdict or a degraded first pass. In `shadow` deltas stream live; behind a

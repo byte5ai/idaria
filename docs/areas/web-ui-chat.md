@@ -5,6 +5,7 @@ pinned commit, kernel paths to `kernel/`. -->
 
 **Code:** idaria-admin `src/lib/core/{stream-store.tsx,chat-sessions.ts,chat-cache-key.ts}`,
 `src/features/workbench/`, `src/components/shell/session-provider.tsx`; kernel `kernel/src/routes/chatSessions.ts`
+**Decisions:** [ADR-0484](../adr/0484-a-person-can-stop-a-web-chat-turn-and-it-keeps-its-partial-answer.md) stopping a web chat turn
 
 ## Background streams
 
@@ -23,6 +24,15 @@ screen-reader text; an `aborted` record shows no marker. Accepted by the maintai
 visible only on the chat page (the floating chat bubble shows only the active session's running state); stopping a
 background stream takes an extra click (open the tab, then stop).
 *Source: ADR 0006.*
+
+<a id="wui-38"></a>**WUI-38** — Stop asks the kernel to stop the turn (`POST /bot-api/chat/stop`,
+[CHN-46](channels-turns.md#chn-46)) and keeps reading the stream: the `done` marked `stopped` keeps the text written so
+far, with a note that the person stopped it and that an action already running may still have finished, and offers
+no resize. Only when the kernel does not answer `stopped` (an older kernel, another instance, the turn did not end in
+time, a network error), or the stream has not ended 5 s after a confirmed stop, does the browser close its connection
+as before ("Aborted."; the turn may run on); that late close reaches only the stopped turn's stream, never a later one. Reset closes the
+stream; the kernel's reset stops the turn.
+*Source: ADR 0484.*
 
 ## The browser chat cache
 

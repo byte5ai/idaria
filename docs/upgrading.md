@@ -367,6 +367,20 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — Stop in the web chat stops the turn on the server (#3172, #3173)
+
+The web chat's Stop button now calls the new route `POST /api/chat/stop`: no further model or tool call runs, and
+the turn ends with its partial answer marked as stopped, in the chat and in the agent's memory. A closed connection
+(reload, closed tab) still lets the turn finish. Resetting a chat now stops a turn still running in it first. The
+Stop button needs an idaria Admin build that calls the route; an older UI keeps closing only its connection.
+
+Nothing has to be done on a single instance. With several kernel instances behind a load balancer, a stop reaches
+only the instance running the turn: route a chat's requests to one instance (sticky sessions), as steering already
+needs.
+
+Plugin authors: `@idaria/channel-sdk` 0.6.0 adds the optional `stopped: true` on the `done` stream event. A
+consumer that ignores it renders the partial answer as an ordinary one.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

@@ -47,7 +47,7 @@ Tested by: none for the refusal of a flow of another plugin
 (local: lower-cased e-mail; Entra: IdP subject), stamped by the server on the first PUT; a body cannot set or change it
 and no answer returns it. The list shows own chats only; GET, PUT, DELETE, reset and re-snapshot of another account's
 chat answer `404 not_found`; a request without an account saves and lists nothing (`401 no_account`). `POST /api/chat`,
-`/api/chat/stream`, `/api/chat/steer` and uploads with another account's `sessionId` answer 404 before any agent
+`/api/chat/stream`, `/api/chat/steer`, `/api/chat/stop` and uploads with another account's `sessionId` answer 404 before any agent
 resolves (`chatSessionUse`); an unstored lower-case id is allowed, others `400 non_canonical_id`. Routine deliveries
 reach only the owner's chat; kernel callers keep the unfiltered list. Legacy chats without owner belong to the
 instance's only active account (cached 30 s), resolved to that account's `providerUserId` so it matches its sessions'
