@@ -105,6 +105,33 @@ describe('#133 E4 — replanRemainder', () => {
     );
   });
 
+  // #3229 — the recovery steps join the plan card the user reads, so they
+  // follow the request's language, not the English failure text.
+  it('asks for the recovery steps in the language of the original request', async () => {
+    const kg = new InMemoryKnowledgeGraph();
+    await kg.ingestPlan({ planId: 'p1', scope: 'sess-1', createdAt: NOW });
+    await kg.upsertPlanStep({ stepId: 's0', planId: 'p1', scope: 'sess-1', goal: 'Diagramm zeichnen', order: 0 });
+    const systems: string[] = [];
+    await replanRemainder({
+      planExternalId: planNodeId('p1'),
+      planId: 'p1',
+      scope: 'sess-1',
+      userMessage: 'Zeichne ein Balkendiagramm.',
+      failedStepExternalId: planStepNodeId('s0'),
+      failureReason: 'Error: upstream renderer failed',
+      generation: 1,
+      llm: {
+        complete: async (req: { system?: string }): Promise<LlmCompleteResult> => {
+          systems.push(req.system ?? '');
+          return fakeLlm('[]').complete();
+        },
+      },
+      kg,
+    });
+    assert.equal(systems.length, 1);
+    assert.match(systems[0]!, /`goal` and `exitCondition` in the language of the original request/);
+  });
+
   it('returns no new steps when the model offers no recovery path', async () => {
     const kg = new InMemoryKnowledgeGraph();
     await kg.ingestPlan({ planId: 'p1', scope: 'sess-1', createdAt: NOW });

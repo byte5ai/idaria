@@ -66,6 +66,7 @@ const REPLAN_SYSTEM = [
   'fences) of objects:',
   '  {"goal": string, "exitCondition": string, "dependsOn": number[]}',
   'where dependsOn indices refer to earlier entries IN THIS new array.',
+  'Write `goal` and `exitCondition` in the language of the original request.',
 ].join('\n');
 
 function buildReplanPrompt(
