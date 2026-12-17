@@ -634,7 +634,9 @@ export class ToolDispatchService {
     // #2511 — the plugin whose registration served the call, as in
     // `dispatchInner` (a native handler wins over a domain tool).
     const served = this.deps.nativeTools.get(name);
-    if (isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined)) {
+    if (
+      isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined, served?.handler)
+    ) {
       if (isGuardedControlFlowResult(result, authPromptMint)) {
         return fromToolError(
           await guardControlFlowResult({

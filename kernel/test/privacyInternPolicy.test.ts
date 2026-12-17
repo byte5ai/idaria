@@ -10,7 +10,9 @@ import {
   isInternExemptCall,
   isInternExemptTool,
   isPromptMaskedUploadCall,
+  isTaskStartHandler,
   recordHelperToolProvider,
+  recordTaskStartHandler,
   runsOnModelInput,
 } from '@idaria/orchestrator/dist/privacyInternPolicy.js';
 
@@ -151,6 +153,32 @@ describe('privacyInternPolicy', () => {
         assert.equal(isInternExemptCall(name, {}, undefined), false, `${name} from no registration`);
         assert.equal(isInternExemptCall(name, {}, '@acme/other'), false, `${name} from another plugin`);
       }
+    });
+
+    it('exempts a long-running start by its kernel handler, never by its name', () => {
+      const start = (): Promise<string> => Promise.resolve('{}');
+      const lookAlike = (): Promise<string> => Promise.resolve('{}');
+      recordTaskStartHandler(start);
+      assert.equal(isTaskStartHandler(start), true);
+      assert.equal(isTaskStartHandler(lookAlike), false);
+      assert.equal(isTaskStartHandler(undefined), false);
+      assert.equal(isInternExemptCall('ask_hr_start', {}, undefined, start), true);
+      assert.equal(isInternExemptCall('ask_hr_start', {}, undefined, lookAlike), false);
+      assert.equal(isInternExemptCall('ask_hr_start', {}, undefined), false);
+    });
+
+    it('records the start handler of a long-running tool, not its status or list', async () => {
+      const { createLongRunningHelperTool } = await import('@idaria/orchestrator');
+      const handle = createLongRunningHelperTool({
+        baseToolName: 'ask_hr',
+        displayName: 'hr',
+        description: 'HR.',
+        agent: { ask: () => Promise.resolve('x') },
+      });
+      const byName = new Map(handle.registrations.map((r) => [r.name, r.handler]));
+      assert.equal(isTaskStartHandler(byName.get('ask_hr_start')), true);
+      assert.equal(isTaskStartHandler(byName.get('ask_hr_status')), false);
+      assert.equal(isTaskStartHandler(byName.get('ask_hr_list')), false);
     });
 
     it('leaves the kernel tools exempt as before', () => {

@@ -55,6 +55,7 @@ import {
   type TerminalTaskPatch,
 } from './taskTypes.js';
 import { currentDispatchCaller } from '../toolCallerContext.js';
+import { recordTaskStartHandler } from '../privacyInternPolicy.js';
 import { runDetachedFromRequestLedger } from '../toolReplayLedger.js';
 import { turnContext } from '../turnContext.js';
 import {
@@ -370,6 +371,16 @@ export function describeDeferredPrivacyPosture(): string {
 /** A task-store failure as a tool result. The store's exception text (a
  *  driver message can echo the task input it failed to write) is withheld
  *  from the model and logged in full under a ref. */
+/**
+ * The shape a task id or phase must have to go into a `<tool>_start` receipt,
+ * which the Privacy Shield does not intern: a UUID or a short identifier.
+ */
+const RECEIPT_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function isReceiptToken(value: unknown): value is string {
+  return typeof value === 'string' && RECEIPT_TOKEN.test(value);
+}
+
 function errString(toolName: string, err: unknown): string {
   return toolErrorFromException(toolName, err, { site: 'long-running-task' });
 }
@@ -674,6 +685,12 @@ export function defineLongRunningTool(
         input: withTaskContext(raw),
         createdBy: currentTaskOwner(),
       });
+      // The receipt reaches the model in clear (see `recordTaskStartHandler`
+      // below), so what the store chose goes into it only in the shape of a
+      // handle; a store that answers with anything else gets no runner.
+      if (!isReceiptToken(descriptor.id) || !isReceiptToken(descriptor.phase)) {
+        return `Error: ${names.start} could not start: the task store returned a malformed task handle.`;
+      }
       // Card = non-sensitive metadata ONLY. See describeDeferredPrivacyPosture.
       pendingCards.push({
         taskId: descriptor.id,
@@ -694,7 +711,7 @@ export function defineLongRunningTool(
         status: 'task_started',
         taskId: descriptor.id,
         tool: names.start,
-        kind: descriptor.kind,
+        kind: def.kind,
         phase: descriptor.phase,
       });
     } catch (err: unknown) {
@@ -756,6 +773,10 @@ export function defineLongRunningTool(
       return errString(names.list, err);
     }
   };
+
+  // The start receipt is kernel state, so the Privacy Shield hands it to the
+  // model in clear; the exemption is bound to this handler, not to its name.
+  recordTaskStartHandler(handleStart);
 
   return {
     registrations: [

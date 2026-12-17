@@ -35,7 +35,7 @@ Chosen option: **A**, because it is deterministic: no detector decides what cros
 joins and sums do not depend on masking.
 
 The Privacy Shield plugin provides `privacy.redact@1`, and the kernel hands it every tool result of
-a turn, except the fixed list of the agent's own infrastructure tools. The raw rows stay in a
+a turn, except the agent's own infrastructure tools. The raw rows stay in a
 store that lives for one turn. The model gets a digest: only fields of a few value types (number,
 boolean, date, enum, id, label) may be clear, free text and unknown types are masked, and identity
 patterns such as e-mail, IBAN or phone can only add masking. Filtering, sorting, grouping,
@@ -56,8 +56,8 @@ results; masking what the user types is a separate, opt-in mechanism (ADR 0095).
 - 🔴 **Bad (accepted residual):** The model cannot read free text in a result; document-shaped
   sources need the administrator bypass ([ADR-0092](0092-privacy-postures-bypass-and-org-clamp.md)).
 - 🔴 **Bad (accepted residual):** The agent's own infrastructure tools (memory, stored processes,
-  follow-up suggestions, choice prompts, attachment reading, file producers) are exempt by a fixed
-  list; each is a place where a result reaches the model as returned.
+  follow-up suggestions, choice prompts, attachment reading, file producers, long-running start
+  receipts) are exempt; each lets a result reach the model as returned.
 - 🔴 **Bad (accepted residual):** The boundary covers a turn's own model requests. A plugin's
   `ctx.llm` request outside a turn goes out as built; inside a guarded turn it is masked through
   the turn's privacy handle. A subscription-CLI turn on a guarded instance runs only with a
@@ -70,3 +70,5 @@ The rules that implement this decision: [PRV-5](../areas/privacy-shield.md#prv-5
 [PRV-6](../areas/privacy-shield.md#prv-6).
 
 ## Changes
+
+- 2026-12-17, #3219: long-running start receipts exempt by the kernel's handler.

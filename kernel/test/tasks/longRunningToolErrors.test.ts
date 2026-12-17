@@ -92,3 +92,41 @@ describe('tasks/defineLongRunningTool — a failing task store', () => {
     });
   }
 });
+
+/** A store whose task handle carries user text instead of an identifier. */
+class LeakyHandleTaskStore extends InMemoryTaskStore {
+  override async create(
+    ...args: Parameters<InMemoryTaskStore['create']>
+  ): ReturnType<InMemoryTaskStore['create']> {
+    const descriptor = await super.create(...args);
+    return { ...descriptor, phase: `queued for ${EMAIL}` };
+  }
+}
+
+describe('tasks/defineLongRunningTool — the start receipt', () => {
+  it('refuses to start when the store returns a malformed task handle', async () => {
+    let ran = false;
+    const handle = defineLongRunningTool({
+      toolName: 'slow_thing',
+      longRunning: true,
+      kind: 'slow',
+      cardLabel: 'Slow Thing',
+      startDescription: 'Start the slow thing.',
+      inputProperties: { question: { type: 'string' } },
+      requiredInput: ['question'],
+      store: new LeakyHandleTaskStore(),
+      execute: async () => {
+        ran = true;
+        return 'done';
+      },
+      onRunnerError: () => undefined,
+    });
+    const { handler: start } = handler(handle, 'start');
+    const out = String(await start({ question: 'q' }));
+    await handle.drainForTest();
+    assert.match(out, /^Error: slow_thing_start could not start/);
+    assert.equal(out.includes(EMAIL), false, `the store's text reached the model: ${out}`);
+    assert.equal(ran, false, 'the runner started on a malformed handle');
+    assert.deepEqual(handle.takePendingCards(), []);
+  });
+});

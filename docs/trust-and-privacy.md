@@ -133,7 +133,10 @@ answer:
   some operations of a tool (ADR-0197): `query_dataset` lists the user's
   datasets (`list_datasets`) and their columns (`get_schema`, names and types,
   no sample value) in clear, so the model finds a dataset by the name the
-  user gave it, while `query_rows` stays interned. A transcript that
+  user gave it, while `query_rows` stays interned. The receipt that a
+  background helper's `<helper>_start` returns (status, task id, tool, kind
+  and phase, all written by the kernel) reaches the model in clear as well;
+  the helper's answer, which `<helper>_status` returns later, stays interned. A transcript that
   `transcribe_recording` makes of a recording the user uploaded in the same
   turn is masked like text inlined from an upload instead of being interned
   (ADR-0198): the model reads it, and while prompt masking is on its PII

@@ -196,14 +196,45 @@ export function fieldExemptModelCopy(toolName: string, result: string): string |
 }
 
 /**
+ * The `<tool>_start` handlers of long-running tools (`longRunningTool.ts`).
+ * Such a handler answers with a receipt the kernel writes from the task
+ * record (`status`, `taskId`, `tool`, `kind`, `phase`), never with the
+ * tool's output or its input. Its name differs for every tool, so it cannot
+ * sit in {@link INTERN_EXEMPT_TOOLS}; the exemption follows the handler
+ * object instead, so a same-named tool from any other registration stays
+ * interned. `<tool>_status` and `<tool>_list` are not recorded: they return
+ * a finished task's result.
+ */
+const taskStartHandlers = new WeakSet<object>();
+
+export function recordTaskStartHandler(handler: object): void {
+  taskStartHandlers.add(handler);
+}
+
+/** True when `handler` is a long-running tool's kernel-written `_start` handler. */
+export function isTaskStartHandler(handler: unknown): boolean {
+  return (typeof handler === 'function' || (typeof handler === 'object' && handler !== null))
+    && taskStartHandlers.has(handler);
+}
+
+/**
  * True when this call's result reaches the model in clear: the tool is
  * exempt as a whole, or the operation its input names is exempt
- * ({@link INTERN_EXEMPT_OPERATIONS}). `servedBy` is the plugin whose
- * registration served the call (`NativeToolRegistration.agentId`), `undefined`
- * for a kernel tool or any other source; a plugin-provided exempt tool is
- * exempt only when its provider served it ({@link PLUGIN_PROVIDED_EXEMPT_TOOLS}).
+ * ({@link INTERN_EXEMPT_OPERATIONS}), or the handler that served it is a
+ * long-running tool's `_start` ({@link isTaskStartHandler}). `servedBy` is the
+ * plugin whose registration served the call (`NativeToolRegistration.agentId`),
+ * `undefined` for a kernel tool or any other source; a plugin-provided exempt
+ * tool is exempt only when its provider served it
+ * ({@link PLUGIN_PROVIDED_EXEMPT_TOOLS}). `servedHandler` is the handler the
+ * native tool registry stored for the call, `undefined` when none served it.
  */
-export function isInternExemptCall(toolName: string, input: unknown, servedBy: string | undefined): boolean {
+export function isInternExemptCall(
+  toolName: string,
+  input: unknown,
+  servedBy: string | undefined,
+  servedHandler?: unknown,
+): boolean {
+  if (servedHandler !== undefined && isTaskStartHandler(servedHandler)) return true;
   const provider = PLUGIN_PROVIDED_EXEMPT_TOOLS.get(toolName);
   if (provider !== undefined) return servedBy === provider;
   if (INTERN_EXEMPT_TOOLS.has(toolName)) return true;

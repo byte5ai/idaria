@@ -11235,7 +11235,12 @@ export class AgentRuntime {
       // #2511 — the plugin whose registration served the call: a native
       // handler wins over a domain tool of the same name (`dispatchToolInner`).
       const served = this.nativeTools.get(name);
-      const exempt = isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined);
+      const exempt = isInternExemptCall(
+        name,
+        input,
+        served?.handler !== undefined ? served.agentId : undefined,
+        served?.handler,
+      );
       const ownUpload =
         !exempt && isPromptMaskedUploadCall(name, input, turnContext.current()?.turnUploadKeys);
       if (exempt || ownUpload) {
