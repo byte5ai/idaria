@@ -1,6 +1,7 @@
 import { providerApiKeyVaultKey } from '@idaria/llm-provider';
 import type { Request, RequestHandler, Response } from 'express';
 
+import type { UserChatsPort } from '../auth/accountChats.js';
 import { credentialEpoch } from '../auth/loginDevices.js';
 import type { LoginRateLimiter } from '../auth/loginRateLimiter.js';
 import { hashPassword } from '../auth/passwordHasher.js';
@@ -101,6 +102,8 @@ export interface SetupRouteDeps extends SetupStateDeps {
    *  owns session minting), and its device cookie under `epoch`: the
    *  credential epoch of the row and hash this request wrote (§10m). */
   signIn: (req: Request, res: Response, user: UserRecord, epoch: string) => Promise<void>;
+  /** The deleted accounts' web chats (AUT-43). Absent: nothing to hide. */
+  chats?: UserChatsPort;
   log?: (msg: string) => void;
 }
 
@@ -318,13 +321,31 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
       release();
     }
 
+    // Chats still keyed to this address belong to a deleted account: hide
+    // them before the admin exists (AUT-43). A failure creates nothing.
+    const providerUserId = body.email.toLowerCase();
+    if (deps.chats) {
+      try {
+        await deps.chats.retireChatsOf(providerUserId);
+      } catch (err) {
+        console.error(
+          `[auth] /setup: hiding the chats of a deleted account with this address failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        res.status(500).json({
+          code: 'auth.setup_chats_not_hidden',
+          message: 'the chats of a deleted account with this address could not be hidden — try again',
+        });
+        return;
+      }
+    }
+
     // 3. The atomic create.
     let result: FirstAdminResult;
     try {
       result = await deps.userStore.createFirstAdmin({
         email: body.email,
         provider: LOCAL_PROVIDER_ID,
-        providerUserId: body.email.toLowerCase(),
+        providerUserId,
         passwordHash,
         displayName: body.displayName.length > 0 ? body.displayName : body.email,
         via: 'setup_wizard',

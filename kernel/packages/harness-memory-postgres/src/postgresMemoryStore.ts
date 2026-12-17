@@ -163,6 +163,26 @@ export class PostgresMemoryStore implements MemoryStore {
   }
 
   /**
+   * TRN-13 — overwrite the FILE `virtualPath` only while it still holds
+   * `expected`, in one statement: the row lock makes a concurrent append
+   * (`appendFile`, any kernel instance) either land before, so the content no
+   * longer matches and nothing is written, or wait and grow the new content.
+   * Resolves `false` when nothing was written. Outside the `MemoryStore`
+   * contract; callers detect it structurally.
+   */
+  async writeFileIfUnchanged(virtualPath: string, expected: string, content: string): Promise<boolean> {
+    const p = this.normalize(virtualPath);
+    const size = Buffer.byteLength(content, 'utf8');
+    const r = await this.pool.query(
+      `UPDATE memory_files
+          SET content = $3, size_bytes = $4, updated_at = now()
+        WHERE virtual_path = $1 AND content = $2`,
+      [p, expected, content, size],
+    );
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  /**
    * ADR 0482 — overwrite `virtualPath` and delete the FILE `dropVirtualPath`
    * in one transaction: a chat document and its dropped delivery journal
    * (`ChatSessionStore.save`) commit together or not at all. Resolves `true`

@@ -97,6 +97,12 @@ listed in `agentsConsulted`. No per-turn spend cap across helpers exists.
 *Source: ADR 0016; ADR 0462.*
 Tested by: `test/helperEnvelope.test.ts` › a native grant the agent lacks is not materialised, and a call to it does not run · revoking the agent grant after materialisation refuses the next helper call · an MCP grant held only by the helper is not materialised and never called
 
+<a id="agt-186"></a>**AGT-186** — Only a call to a registered domain tool opens a run-trace invocation, on the streamed
+and the non-streamed path. Any other tool the kernel does not run natively — the Privacy Shield's `v4_*` tools from
+the turn's privacy handle, an unknown name — is the agent's own work: it is recorded as a plain tool call, shows no
+helper row in the run graph and is never listed in `agentsConsulted`.
+*Source: ADR 0016.*
+Tested by: `test/agentRuntime/consultedOwnTools.test.ts` › runTurn: no invocation, a flat tool call, no agentsConsulted · chatStream: no invocation, a flat tool call, no agentsConsulted · a registered domain tool still opens an invocation
 <a id="agt-187"></a>**AGT-187** — Under a Privacy Shield the agent's model reads a helper's prose answer masked, as
 the lead reads a member's ([AGT-89](agent-model-teams.md#agt-89)): the answer as the helper's model wrote it behind the
 same turn's shield, with the shield's free-text detectors replacing every hit irreversibly (`[masked:<type>]`). It is

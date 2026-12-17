@@ -367,20 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — under the Privacy Shield an agent reads its helpers' prose answers masked
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-A helper that answers in prose, without interning a dataset or running a bypassed tool, used to reach
-the agent's model only as a `[privacy-shield-v4]` digest, so the agent could not read what the
-helper said or could not do. The agent's model now reads that answer as the helper's model wrote it,
-with the shield's free-text detectors (identity patterns, the administrator's deny-list, the name
-detector when it is wired) replacing every hit with `[masked:<type>]`, the same way a lead reads a
-team member's answer. This holds for agents on the `claude-cli` provider too, where every helper
-answer is read this way. The answer is still interned whole when it is longer than 12,000 characters
-or the shield cannot redact it; a long-running helper's deferred `_start`/`_status` tools are
-unchanged. The masking cannot be undone, so an answer that quotes such a value, for example an
-e-mail address the helper repeated, shows `[masked:email]` to the person. Nothing has to be done; a
-name the detectors miss can now reach the agent's model, so keep the deny-list current if helpers
-handle names you must keep out.
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
+
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -554,6 +550,21 @@ ran with it. A setting the kernel reads outside the schema is unchanged: a blank
 - Existing accounts are untouched: an account with a dotless address keeps
   signing in and keeps everything it owns. No schema change, no migration and
   no new environment variable.
+
+## Next release — under the Privacy Shield an agent reads its helpers' prose answers masked
+
+A helper that answers in prose, without interning a dataset or running a bypassed tool, used to reach
+the agent's model only as a `[privacy-shield-v4]` digest, so the agent could not read what the
+helper said or could not do. The agent's model now reads that answer as the helper's model wrote it,
+with the shield's free-text detectors (identity patterns, the administrator's deny-list, the name
+detector when it is wired) replacing every hit with `[masked:<type>]`, the same way a lead reads a
+team member's answer. This holds for agents on the `claude-cli` provider too, where every helper
+answer is read this way. The answer is still interned whole when it is longer than 12,000 characters
+or the shield cannot redact it; a long-running helper's deferred `_start`/`_status` tools are
+unchanged. The masking cannot be undone, so an answer that quotes such a value, for example an
+e-mail address the helper repeated, shows `[masked:email]` to the person. Nothing has to be done; a
+name the detectors miss can now reach the agent's model, so keep the deny-list current if helpers
+handle names you must keep out.
 
 ## Next release — the Claude CLI profile is always isolated (#2835)
 

@@ -103,6 +103,8 @@ export interface LiveTurnStart {
 export interface LiveTurnHandle {
   /** The turn's id in the list. */
   readonly id: string;
+  /** When the turn entered the list (epoch ms). */
+  readonly startedAt: number;
   toolStarted(callId: string, name: string): void;
   toolEnded(callId: string): void;
   end(): void;
@@ -149,6 +151,7 @@ export class LiveTurnRegistry {
     this.running.set(entry.id, entry);
     return {
       id: entry.id,
+      startedAt: entry.startedAt,
       toolStarted: (callId, name) => {
         if (entry.endedAt !== undefined) return;
         entry.open.set(callId, { name, startedAt: this.now() });
@@ -208,7 +211,13 @@ export function liveTurns(): LiveTurnRegistry {
  * the running code belongs to. Module-private (#2662), like the list.
  */
 const statedOrigins = new AsyncLocalStorage<LiveTurnOrigin | undefined>();
-const currentTurnIds = new AsyncLocalStorage<string | undefined>();
+const currentTurns = new AsyncLocalStorage<CurrentTurn | undefined>();
+
+/** The listed turn the running code belongs to. */
+interface CurrentTurn {
+  readonly id: string;
+  readonly startedAt: number;
+}
 
 /**
  * Run `fn` stating what starts the turn it runs (ADR 0376). The first turn
@@ -222,13 +231,25 @@ export function runWithLiveTurnOrigin<T>(origin: LiveTurnOrigin, fn: () => T): T
 
 /** The listed turn the running code belongs to, tool calls included. */
 export function currentLiveTurnId(): string | undefined {
-  return currentTurnIds.getStore();
+  return currentTurns.getStore()?.id;
 }
 
-/** Run `fn` as part of turn `id`: it is the current turn, and an origin
- *  stated around the turn does not reach the turns it starts. */
-function insideTurn<T>(id: string, fn: () => T): T {
-  return currentTurnIds.run(id, () => statedOrigins.run(undefined, fn));
+/**
+ * When the listed turn the running code belongs to started (epoch ms): the
+ * first step of the call or stream, before any pass of the loop. Read by the
+ * web chat mirror, so a turn that began before the chat was reset is not
+ * written back into it. Held for the whole turn, also after the turn has
+ * left the list.
+ */
+export function currentLiveTurnStartedAt(): number | undefined {
+  return currentTurns.getStore()?.startedAt;
+}
+
+/** Run `fn` as part of `turn`: it is the current turn, and an origin stated
+ *  around the turn does not reach the turns it starts. */
+function insideTurn<T>(turn: LiveTurnHandle, fn: () => T): T {
+  const current: CurrentTurn = { id: turn.id, startedAt: turn.startedAt };
+  return currentTurns.run(current, () => statedOrigins.run(undefined, fn));
 }
 
 /** The origin a channel's turn has without any statement: the web chat, or
@@ -275,7 +296,7 @@ const ownTurn = new AsyncLocalStorage<LiveTurnHandle | undefined>();
 export async function trackLiveTurn<T>(start: LiveTurnStart, work: () => Promise<T>): Promise<T> {
   const handle = liveTurns().begin(start);
   try {
-    return await ownTurn.run(handle, () => insideTurn(handle.id, work));
+    return await ownTurn.run(handle, () => insideTurn(handle, work));
   } finally {
     handle.end();
   }
@@ -313,7 +334,7 @@ export async function* trackLiveTurnStream(
   const handle = liveTurns().begin(start);
   // Stepped by hand: a stream inside a non-streamed turn reports to its own
   // entry, never to the turn around it.
-  const inTurn = <T>(fn: () => T): T => ownTurn.run(undefined, () => insideTurn(handle.id, fn));
+  const inTurn = <T>(fn: () => T): T => ownTurn.run(undefined, () => insideTurn(handle, fn));
   const stream = inTurn(make);
   try {
     for (;;) {

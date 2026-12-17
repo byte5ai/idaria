@@ -148,9 +148,18 @@ export interface ClaimExtraction {
  */
 export type UnverifiedCause = 'not_checked' | 'check_failed' | 'contradiction_unconfirmed';
 
+/**
+ * What confirmed a verified claim: the source system it names, or
+ * `user_message` — the claim only repeats a value the user wrote in the
+ * message the answer replies to, in a turn that read no record for it, so
+ * that message is its evidence. Never an extraction choice: the extractor
+ * picks from {@link ClaimSource} only.
+ */
+export type EvidenceSource = ClaimSource | 'user_message';
+
 /** Outcome for a single claim after checking. */
 export type ClaimVerdict =
-  | { status: 'verified'; claim: Claim; source: ClaimSource }
+  | { status: 'verified'; claim: Claim; source: EvidenceSource }
   | {
       status: 'contradicted';
       claim: Claim;
