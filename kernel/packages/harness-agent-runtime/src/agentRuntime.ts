@@ -9010,6 +9010,7 @@ export class AgentRuntime {
           input: turnInput,
           turnId,
           sessionId,
+          ...(parent?.steeringTicket ? { steeringTicket: parent.steeringTicket } : {}),
           mcpInputReply,
           callerInput,
           holdPrivacyFinalize,
@@ -9036,6 +9037,8 @@ export class AgentRuntime {
     readonly input: ChatTurnInput;
     readonly turnId: string;
     readonly sessionId: string;
+    /** The steering registration the caller opened for this turn. */
+    readonly steeringTicket?: string;
     readonly mcpInputReply: McpInputReply | undefined;
     /** The object the caller passed — the fact check hand-over key. */
     readonly callerInput: ChatTurnInput;
@@ -9085,9 +9088,11 @@ export class AgentRuntime {
     const toolNameById = new Map<string, string>();
     // #1502 — inner helper results per top-level call, for the hook payload.
     const subToolTally = new SubToolOutcomeTally();
-    // Set once this turn registered with the steering bus: `finally` ends
-    // only a registration this turn made.
-    let steeringLive = false;
+    // The turn's steering registration, once it has one. `finally` closes it
+    // only when this turn opened it; a registration the caller opened is
+    // the caller's to close.
+    let steerTicket: string | undefined;
+    let steerTicketOwned = false;
     // The recall started before `onBeforeTurn` (see below); the `finally`
     // waits for it on a stream that ends early, so its mask cannot re-create
     // the turn's prompt map after `closeUndeliveredPass` dropped it.
@@ -9171,12 +9176,16 @@ export class AgentRuntime {
         // (read in the hook): its card only to a room that may know them.
         if (planCards.length > 0 && !(await this.annotationsRefused())) yield* planCards;
       }
-      // Mid-turn steering — register this turn as the session's steerable
-      // turn so `/chat/steer` can inject extra user messages keyed by the
-      // same session scope. The inner loop drains them at each iteration
-      // boundary; `endTurn` clears the buffer, and only this turn's.
-      steeringBus.beginTurn(sessionId, turnId);
-      steeringLive = true;
+      // Mid-turn steering — the registration `/chat/steer` buffers into for
+      // this session. The chat route opens it before the turn starts, so a
+      // steer sent during the prelude already waits for this turn; a direct
+      // caller gets one opened here. The inner loop drains it at each
+      // iteration boundary.
+      steerTicket = steeringBus.attach(sessionId, args.steeringTicket);
+      if (steerTicket === undefined) {
+        steerTicket = steeringBus.open(sessionId);
+        steerTicketOwned = true;
+      }
       // #361 — failure-closed prompt masking (streaming path): the inner
       // generator throws before any model call when masking cannot be
       // guaranteed; convert that into a graceful privacy-error `done` event
@@ -9184,7 +9193,7 @@ export class AgentRuntime {
       // A blocked screening mask takes the same exit before the model runs.
       const inner = screeningBlocked
         ? undefined
-        : this.chatStreamInner(input, turnId, observer, turnMemory, startedRecall);
+        : this.chatStreamInner(input, turnId, observer, turnMemory, steerTicket, startedRecall);
       const guardedInner = (async function* () {
         try {
           if (inner === undefined) throw screeningBlocked;
@@ -9384,7 +9393,9 @@ export class AgentRuntime {
         yield* await toolOutputs.pass(event);
       }
     } finally {
-      if (steeringLive) steeringBus.endTurn(sessionId, turnId);
+      // Whatever is still buffered is settled as not applied, so its sender
+      // hears that the turn ended without it.
+      if (steerTicket !== undefined && steerTicketOwned) steeringBus.close(steerTicket);
       this.clearTurnAuthContext();
       // A stream that ended without `done` (an `error`, a throw, a client
       // that left — in the prelude too) closes its pass here: state dropped,
@@ -9404,6 +9415,8 @@ export class AgentRuntime {
     turnId: string,
     observer: AskObserver | undefined,
     turnMemory: TurnMemoryBinding | undefined,
+    /** The turn's steering registration (`steeringBus`). */
+    steerTicket: string,
     /** The recall `chatStream` started before `onBeforeTurn`; absent when
      *  the caller did not start one (see `startPriorContextRecall`). */
     startedRecall?: Promise<PriorContextRecall>,
@@ -9573,10 +9586,8 @@ export class AgentRuntime {
     let obligationEscalationsUsed = 0;
     let forceObligationNext = false;
 
-    // Mid-turn steering — same key the route enqueues under (see chatStream:
-    // `sessionId`), read for this turn only. Drained at the top of every
-    // iteration below, sealed before the turn answers for good.
-    const steerKey = input.sessionScope ?? turnId;
+    // Mid-turn steering — this turn's registration, drained at the top of
+    // every iteration below and sealed before the turn answers for good.
     // What the turn's tools produced before a late steer sent the answer
     // back for another round: the sinks clear on read, so the next answer
     // delivers them.
@@ -9693,7 +9704,8 @@ export class AgentRuntime {
         // acknowledging a message the model never sees. What arrived while
         // this drain was masking is drained before the seal holds.
         for (;;) {
-          for (const steerText of steeringBus.drain(steerKey, turnId)) {
+          for (const steer of steeringBus.drain(steerTicket)) {
+            const steerText = steer.text;
             // #361 (codex review fix) — steered text is LLM-bound wire content
             // exactly like the original user message: mask it through the SAME
             // per-turn map before it is appended, so answer-side restore covers
@@ -9718,9 +9730,10 @@ export class AgentRuntime {
             } else {
               messages.push({ role: 'user', content: [steerBlock] });
             }
+            steer.applied();
             yield { type: 'steer_applied', iteration, message: steerText };
           }
-          if (!finalizeThisIter || steeringBus.seal(steerKey, turnId)) break;
+          if (!finalizeThisIter || steeringBus.seal(steerTicket)) break;
         }
 
         let finalMessage: Message | undefined;
@@ -9943,7 +9956,7 @@ export class AgentRuntime {
           // preview and the next iteration applies the steer. A forced last
           // round was sealed before its model call, so it never comes here
           // with a steer waiting.
-          if (!steeringBus.seal(steerKey, turnId)) {
+          if (!steeringBus.seal(steerTicket)) {
             attachmentsBeforeSteer = drainedAttachments;
             answerText.reset();
             if (previewChars > 0) yield { type: 'text_retract', chars: previewChars };

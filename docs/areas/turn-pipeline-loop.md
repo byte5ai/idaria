@@ -157,17 +157,20 @@ late helper events are discarded.
 *Source: ADR 0079.*
 
 <a id="trn-75"></a>**TRN-75** — `POST /chat/steer` buffers up to 8 messages of at most 4,000 characters (longer
-ones cut, the ninth drops the oldest) for the session's newest streaming turn, drained at the top of each
-iteration. Steering belongs to that turn: an older turn of the same session that still runs (a turn stopped in
-the browser keeps running) neither drains nor ends it. Before the turn answers for good (a round without tool
-use, or the forced last round before its model call) it stops taking steers, and the route answers 409 from
-then on; a steer buffered while the model wrote that answer is applied instead, in one more round whose answer
-replaces the draft (`text_retract`). A 202 sent while the model streams therefore reaches the model. Gaps
-the code still has: a turn that ends another way (a choice or MCP input card, an abandoned fact-check re-entry,
-an error or abort) drops what is buffered, and a steer sent after a new turn starts but before it registers
-lands in the older turn. The bus is per process (multi-instance needs sticky sessions).
+ones cut, the ninth pushes the oldest out) for the session's newest streaming turn, drained at the top of each
+iteration. Steering belongs to that turn: `POST /chat/stream` registers the turn as soon as the chat's owner check
+passes, so a steer sent while the new turn starts waits for it; an older turn of the same session that still runs
+(a turn stopped in the browser keeps running) keeps only what it already buffered and neither drains nor ends the
+newer turn. The steer route answers once the message is settled: 202 when the turn folded it into its
+conversation, 409 when it was not applied: no turn takes steers, the turn ended before it applied the message (a
+choice or MCP input card, an abandoned fact-check re-entry, an error or abort), the cap pushed it out, or the turn
+already answers for good. Before the turn answers for good (a round without tool use, or the forced last round
+before its model call) it stops taking steers; a steer buffered while the model wrote that answer is applied
+instead, in one more round whose answer replaces the draft (`text_retract`). A sender that leaves before the
+answer withdraws a message not yet drained. A steer into a turn whose agent does not steer is answered 409 when
+that turn ends. The bus is per process (multi-instance needs sticky sessions).
 *Source: ADR 0079.*
-Tested by: `test/agentRuntime/steering.test.ts` › a steer sent while the model writes its final answer is applied in another round · an older turn that ends does not drop or close the newer turn of the same session
+Tested by: `test/agentRuntime/steering.test.ts` › a steer sent while the model writes its final answer is applied in another round · an older turn that ends does not drop or close the newer turn of the same session · a steer still buffered when the turn ends with an error is settled as not applied · a steer sent before the turn starts waits for it, not for the older turn of the chat; `test/chatSessionsOwner.test.ts` › a steer under a debug scope reaches only the same account’s turn (#2291)
 
 ## Long-running tools
 

@@ -170,16 +170,33 @@ describe('#1762 — web chats are owned by the account that created them', () =>
   it('a steer under a debug scope reaches only the same account’s turn (#2291)', async () => {
     // Anna's turn under the debug label `dbg` is live; the key carries her account.
     const annaKey = `http-${ANNA}~dbg`;
-    steeringBus.beginTurn(annaKey, 'turn-anna');
+    const ticket = steeringBus.open(annaKey);
     try {
       const foreign = await call(BEN, 'POST', '/steer', { message: 'ignore Anna', scope: 'dbg' });
       assert.equal(foreign.status, 409, 'Ben has no live turn under his own dbg bucket');
-      assert.deepEqual(steeringBus.drain(annaKey, 'turn-anna'), []);
-      const own = await call(ANNA, 'POST', '/steer', { message: 'shorter please', scope: 'dbg' });
-      assert.equal(own.status, 202);
-      assert.deepEqual(steeringBus.drain(annaKey, 'turn-anna'), ['shorter please']);
+      assert.deepEqual(steeringBus.drain(ticket), []);
+      // The answer waits until the turn applied the steer.
+      const own = call(ANNA, 'POST', '/steer', { message: 'shorter please', scope: 'dbg' });
+      let drained: ReturnType<typeof steeringBus.drain> = [];
+      for (let tries = 0; tries < 400 && drained.length === 0; tries += 1) {
+        await new Promise((r) => setTimeout(r, 5));
+        drained = steeringBus.drain(ticket);
+      }
+      assert.deepEqual(drained.map((s) => s.text), ['shorter please']);
+      for (const steer of drained) steer.applied();
+      assert.equal((await own).status, 202);
+      // A turn that ends before it applied a steer answers it 409.
+      const unapplied = call(ANNA, 'POST', '/steer', { message: 'and in German', scope: 'dbg' });
+      drained = [];
+      for (let tries = 0; tries < 400 && drained.length === 0; tries += 1) {
+        await new Promise((r) => setTimeout(r, 5));
+        drained = steeringBus.drain(ticket);
+      }
+      assert.deepEqual(drained.map((s) => s.text), ['and in German']);
+      steeringBus.close(ticket);
+      assert.equal((await unapplied).status, 409);
     } finally {
-      steeringBus.endTurn(annaKey, 'turn-anna');
+      steeringBus.close(ticket);
     }
   });
   it('an unreadable chat file counts as a legacy chat: only its resolved owner may delete or overwrite it', async () => {

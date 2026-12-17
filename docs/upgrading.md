@@ -367,6 +367,17 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — `POST /chat/steer` answers once the steer is applied
+
+`POST /api/chat/steer` used to answer 202 as soon as it buffered the message, and a turn that then ended with a
+card, an error or an abort dropped it without a word. The route now waits until the turn folded the message into
+its conversation (202, same body as before) or can no longer apply it (409 `no_active_turn`, as when no turn runs).
+The wait lasts until the turn's next iteration starts, usually the running model call and its tool calls
+([TRN-75](areas/turn-pipeline-loop.md#trn-75)).
+
+Nothing has to be done for the admin UI. A script or integration that calls the route directly should allow for
+that wait and treat 409 as "send it as a new turn"; a caller that gives up before the answer withdraws the message.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

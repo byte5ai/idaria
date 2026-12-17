@@ -3,26 +3,35 @@
  * HTTP request (`POST /chat/steer`) inject an extra user message into a chat
  * turn that is *already running* its server-side iteration loop.
  *
- * Steering belongs to one turn. The route only knows the session, so each
- * session key holds the newest turn that began under it; an older turn of the
- * same session that is still running (a turn the user stopped in the browser
- * keeps running in the kernel) can neither drain nor end the newer turn's
- * registration.
+ * Steering belongs to one turn. A turn holds a registration (a ticket); the
+ * route only knows the session, so each session key points at the newest
+ * registration made under it. An older turn of the same session that is still
+ * running (a turn the user stopped in the browser keeps running in the
+ * kernel) keeps draining its own registration but takes no new steers.
+ *
+ * Every steer is settled exactly once: `applied` when the turn folded it into
+ * its conversation, `not_applied` when the registration closed first (the turn
+ * ended with a card, an error, an abort or a quarantine), when the buffer cap
+ * pushed it out, or when its sender withdrew it. The route answers only then,
+ * so an acknowledged steer has reached the model and every other one is
+ * reported as not applied.
  *
  * Lifecycle:
- *   1. `AgentRuntime.chatStream` calls {@link SteeringBus.beginTurn} when a turn
- *      starts and {@link SteeringBus.endTurn} from its `finally` block.
- *   2. The `/chat/steer` route calls {@link SteeringBus.enqueue}. While the
- *      session's turn takes steers the message is buffered; otherwise the
- *      caller is told no turn is live (HTTP 409) so it can fall back to
- *      sending a normal new turn.
- *   3. At the top of every iteration the loop calls {@link SteeringBus.drain}
- *      and folds any buffered messages into the chat before the next
- *      model call.
+ *   1. `POST /chat/stream` calls {@link SteeringBus.open} as soon as the
+ *      chat's owner check passed and hands the ticket to the agent runtime
+ *      through the turn context, so steers sent while the turn's prelude runs
+ *      already wait for this turn. A turn that starts without a ticket (a
+ *      direct caller) opens its own. Whoever opened the registration calls
+ *      {@link SteeringBus.close} when it is done.
+ *   2. `POST /chat/steer` calls {@link SteeringBus.enqueue}. While the
+ *      session's registration takes steers the message is buffered and the
+ *      route waits for its outcome; otherwise the caller is told no turn is
+ *      live (HTTP 409) so it can fall back to sending a normal new turn.
+ *   3. At the top of every iteration the loop calls {@link SteeringBus.drain},
+ *      folds the messages into the chat and marks each one applied.
  *   4. Before the turn answers for good (a model round without tool use, or
  *      the forced last round) the loop calls {@link SteeringBus.seal}. From
- *      then on `enqueue` answers "not live", so a message that can no longer
- *      reach the model is never acknowledged. A message buffered while the
+ *      then on `enqueue` answers "not live". A message buffered while the
  *      model wrote its answer keeps the turn open for one more iteration.
  *
  * Single-process by design: the agent runtime loop and the HTTP route share one
@@ -32,93 +41,171 @@
  * LISTEN-NOTIFY) — out of scope for this slice.
  *
  * The bus deliberately holds no message history and no PII beyond the transient
- * in-flight buffer, which is cleared on `endTurn` and on each `drain`.
+ * in-flight buffer, which is cleared on `close` and on each `drain`.
  */
 
 /**
  * Max buffered steer messages per live turn. A hammering client can't grow the
- * buffer without bound — the oldest entries are dropped beyond this cap.
+ * buffer without bound — the oldest entries are dropped (not applied) beyond
+ * this cap.
  */
 const MAX_QUEUED_PER_TURN = 8;
 
 /** Max accepted length (chars) of a single steer message. */
 export const MAX_STEER_LENGTH = 4000;
 
+/** How a buffered steer ended. */
+export type SteerOutcome = 'applied' | 'not_applied';
+
 export interface SteerEnqueueResult {
   /** True when a turn was live and the message was buffered. */
   live: boolean;
   /** Number of messages now buffered for this turn (0 when not live). */
   queued: number;
+  /** Settles once the turn applied the message or can no longer apply it.
+   *  Absent when not live. */
+  outcome?: Promise<SteerOutcome>;
+  /** The sender gave up waiting: drop the message unless it was already
+   *  drained. Absent when not live. */
+  withdraw?: () => void;
 }
 
-interface SteeredTurn {
-  readonly turnId: string;
+/** A buffered steer handed to the turn. */
+export interface DrainedSteer {
+  readonly text: string;
+  /** The turn folded the message into its conversation. */
+  applied(): void;
+}
+
+interface PendingSteer {
+  readonly text: string;
+  settled: boolean;
+  readonly resolve: (outcome: SteerOutcome) => void;
+}
+
+interface Registration {
+  readonly key: string;
   /** False once the turn was sealed: it takes no further steers. */
   open: boolean;
-  queue: string[];
+  queue: PendingSteer[];
+  /** Drained but not yet marked applied. */
+  readonly inFlight: Set<PendingSteer>;
+}
+
+function settle(steer: PendingSteer, outcome: SteerOutcome): void {
+  if (steer.settled) return;
+  steer.settled = true;
+  steer.resolve(outcome);
 }
 
 export class SteeringBus {
-  /** Session key → the newest turn that began under it. */
-  private readonly turns = new Map<string, SteeredTurn>();
+  /** Ticket → registration, for every registration not yet closed. */
+  private readonly registrations = new Map<string, Registration>();
+  /** Session key → the newest registration made under it. */
+  private readonly newest = new Map<string, Registration>();
+  private nextTicket = 0;
 
-  /** Register `turnId` as the steerable turn of session `key`. It replaces an
-   *  older turn of the same session, whose unread buffer is dropped so it
-   *  cannot leak forward. */
-  beginTurn(key: string, turnId: string): void {
-    this.turns.set(key, { turnId, open: true, queue: [] });
+  /** Open a registration for a turn of session `key` and make it the one
+   *  that takes the session's steers. An older registration of the session
+   *  keeps what it buffered; it only takes no new steers. */
+  open(key: string): string {
+    this.nextTicket += 1;
+    const ticket = `steer-${this.nextTicket}`;
+    const registration: Registration = { key, open: true, queue: [], inFlight: new Set() };
+    this.registrations.set(ticket, registration);
+    this.newest.set(key, registration);
+    return ticket;
   }
 
-  /** Drop the registration of `turnId`. A no-op when a newer turn of the same
-   *  session has replaced it. Idempotent. */
-  endTurn(key: string, turnId: string): void {
-    if (this.turns.get(key)?.turnId === turnId) this.turns.delete(key);
+  /** `ticket` when it names a registration of session `key` that is not
+   *  closed, else undefined (the caller then opens its own). */
+  attach(key: string, ticket: string | undefined): string | undefined {
+    if (ticket === undefined) return undefined;
+    return this.registrations.get(ticket)?.key === key ? ticket : undefined;
+  }
+
+  /** Close the registration: every steer it still holds is settled as not
+   *  applied. Idempotent. */
+  close(ticket: string): void {
+    const registration = this.registrations.get(ticket);
+    if (!registration) return;
+    this.registrations.delete(ticket);
+    if (this.newest.get(registration.key) === registration) this.newest.delete(registration.key);
+    registration.open = false;
+    for (const steer of registration.queue) settle(steer, 'not_applied');
+    for (const steer of registration.inFlight) settle(steer, 'not_applied');
+    registration.queue = [];
+    registration.inFlight.clear();
   }
 
   /** Whether the session's turn takes steers now. */
   isLive(key: string): boolean {
-    return this.turns.get(key)?.open === true;
+    return this.newest.get(key)?.open === true;
   }
 
   /**
-   * Buffer a steer message for the session's turn under `key`. Returns whether
-   * that turn takes steers (so the caller can 409 + fall back) and the
-   * resulting queue depth. No-op for an empty message or when no turn takes
-   * steers.
+   * Buffer a steer message for the session's newest registration under `key`.
+   * Returns whether that turn takes steers (so the caller can 409 + fall back),
+   * the resulting queue depth, and the message's outcome. No-op for an empty
+   * message or when no turn takes steers.
    */
   enqueue(key: string, text: string): SteerEnqueueResult {
     const trimmed = text.trim();
-    const turn = this.turns.get(key);
-    const live = turn?.open === true;
-    if (!turn || !live || trimmed.length === 0) {
+    const registration = this.newest.get(key);
+    const live = registration?.open === true;
+    if (!registration || !live || trimmed.length === 0) {
       return { live, queued: 0 };
     }
-    turn.queue.push(trimmed.slice(0, MAX_STEER_LENGTH));
-    while (turn.queue.length > MAX_QUEUED_PER_TURN) turn.queue.shift();
-    return { live: true, queued: turn.queue.length };
+    let resolve: (outcome: SteerOutcome) => void = () => undefined;
+    const outcome = new Promise<SteerOutcome>((r) => {
+      resolve = r;
+    });
+    const steer: PendingSteer = { text: trimmed.slice(0, MAX_STEER_LENGTH), settled: false, resolve };
+    registration.queue.push(steer);
+    while (registration.queue.length > MAX_QUEUED_PER_TURN) {
+      const dropped = registration.queue.shift();
+      if (dropped) settle(dropped, 'not_applied');
+    }
+    const withdraw = (): void => {
+      const at = registration.queue.indexOf(steer);
+      if (at < 0) return;
+      registration.queue.splice(at, 1);
+      settle(steer, 'not_applied');
+    };
+    return { live: true, queued: registration.queue.length, outcome, withdraw };
   }
 
-  /** Return and clear all messages buffered for `turnId` (FIFO order). Empty
-   *  for a turn a newer one of the same session has replaced. */
-  drain(key: string, turnId: string): string[] {
-    const turn = this.turns.get(key);
-    if (!turn || turn.turnId !== turnId || turn.queue.length === 0) return [];
-    const queue = turn.queue;
-    turn.queue = [];
-    return queue;
+  /** Return and clear all messages buffered for `ticket` (FIFO order). Each
+   *  is settled as applied when the turn calls its `applied()`, or as not
+   *  applied when the registration closes first. */
+  drain(ticket: string): DrainedSteer[] {
+    const registration = this.registrations.get(ticket);
+    if (!registration || registration.queue.length === 0) return [];
+    const queue = registration.queue;
+    registration.queue = [];
+    return queue.map((steer) => {
+      registration.inFlight.add(steer);
+      return {
+        text: steer.text,
+        applied: () => {
+          registration.inFlight.delete(steer);
+          settle(steer, 'applied');
+        },
+      };
+    });
   }
 
   /**
-   * Stop taking steers for `turnId` when nothing is buffered for it. Returns
+   * Stop taking steers for `ticket` when nothing is buffered for it. Returns
    * false when messages are waiting: the turn stays open and the caller must
    * run another iteration that drains them. True once the turn takes no
    * steers (also when it was sealed before or is no longer registered).
    */
-  seal(key: string, turnId: string): boolean {
-    const turn = this.turns.get(key);
-    if (!turn || turn.turnId !== turnId || !turn.open) return true;
-    if (turn.queue.length > 0) return false;
-    turn.open = false;
+  seal(ticket: string): boolean {
+    const registration = this.registrations.get(ticket);
+    if (!registration || !registration.open) return true;
+    if (registration.queue.length > 0) return false;
+    registration.open = false;
     return true;
   }
 }

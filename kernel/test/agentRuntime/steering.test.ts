@@ -1,9 +1,11 @@
 /**
  * Mid-turn steering (`POST /chat/steer`) belongs to one turn: an older turn of
  * the same session that is still running cannot drain or end the newer turn's
- * registration, and a steer the route acknowledged reaches the model even when
- * it arrives while the model writes its final answer. Once nothing can apply a
- * steer any more, the bus answers "not live" so the route says 409.
+ * registration, and a steer reaches the model even when it arrives while the
+ * model writes its final answer. Every steer is settled: applied, or not
+ * applied when the turn ends without it (a card, an error, an abort), so the
+ * route can answer 409 instead of dropping it. Once nothing can apply a steer
+ * any more, the bus answers "not live" so the route says 409 at once.
  */
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
@@ -14,7 +16,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry, SteeringBus, steeringBus } from '@idaria/orchestrator';
+import { NativeToolRegistry, SteeringBus, steeringBus, turnContext } from '@idaria/orchestrator';
 import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
@@ -99,38 +101,68 @@ async function drainAll(stream: AsyncGenerator<unknown>): Promise<StreamEvent[]>
 }
 
 describe('SteeringBus', () => {
-  it('an older turn of the same session neither drains nor ends the newer turn', () => {
+  it('an older registration keeps its own steers; new steers go to the newest', async () => {
     const bus = new SteeringBus();
-    bus.beginTurn('s', 'old');
-    bus.beginTurn('s', 'new');
-    assert.equal(bus.enqueue('s', 'leave out Denmark').live, true);
-    assert.deepEqual(bus.drain('s', 'old'), []);
-    bus.endTurn('s', 'old');
+    const old = bus.open('s');
+    const early = bus.enqueue('s', 'for the old turn');
+    const fresh = bus.open('s');
+    const first = bus.enqueue('s', 'leave out Denmark');
+    assert.equal(first.live, true);
+    assert.deepEqual(bus.drain(old).map((m) => m.text), ['for the old turn']);
+    bus.close(old);
+    assert.equal(await early.outcome, 'not_applied', 'drained but never applied');
     assert.equal(bus.isLive('s'), true);
-    assert.equal(bus.enqueue('s', 'and Poland').queued, 2);
-    assert.deepEqual(bus.drain('s', 'new'), ['leave out Denmark', 'and Poland']);
-    bus.endTurn('s', 'new');
+    const second = bus.enqueue('s', 'and Poland');
+    assert.equal(second.queued, 2);
+    const drained = bus.drain(fresh);
+    assert.deepEqual(drained.map((m) => m.text), ['leave out Denmark', 'and Poland']);
+    for (const m of drained) m.applied();
+    assert.equal(await first.outcome, 'applied');
+    assert.equal(await second.outcome, 'applied');
+    bus.close(fresh);
     assert.equal(bus.enqueue('s', 'too late').live, false);
   });
 
   it('a sealed turn takes no steers; a waiting steer keeps it open', () => {
     const bus = new SteeringBus();
-    bus.beginTurn('s', 't');
+    const t = bus.open('s');
     bus.enqueue('s', 'only five points');
-    assert.equal(bus.seal('s', 't'), false, 'a buffered steer must keep the turn open');
+    assert.equal(bus.seal(t), false, 'a buffered steer must keep the turn open');
     assert.equal(bus.isLive('s'), true);
-    assert.deepEqual(bus.drain('s', 't'), ['only five points']);
-    assert.equal(bus.seal('s', 't'), true);
+    assert.deepEqual(bus.drain(t).map((m) => m.text), ['only five points']);
+    assert.equal(bus.seal(t), true);
     assert.deepEqual(bus.enqueue('s', 'too late'), { live: false, queued: 0 });
-    assert.equal(bus.seal('s', 't'), true, 'sealing twice stays sealed');
-    assert.equal(bus.seal('s', 'unknown'), true);
+    assert.equal(bus.seal(t), true, 'sealing twice stays sealed');
+    assert.equal(bus.seal('unknown'), true);
+  });
+
+  it('closing, the cap and a withdrawn sender settle a steer as not applied', async () => {
+    const bus = new SteeringBus();
+    const t = bus.open('s');
+    const results = Array.from({ length: 9 }, (_, i) => bus.enqueue('s', `steer ${i}`));
+    assert.equal(await results[0]!.outcome, 'not_applied', 'the ninth pushes the oldest out');
+    results[1]!.withdraw!();
+    assert.equal(await results[1]!.outcome, 'not_applied');
+    bus.close(t);
+    for (const r of results.slice(2)) assert.equal(await r.outcome, 'not_applied');
+    bus.close(t);
+  });
+
+  it('attaches only to an open registration of the same session', () => {
+    const bus = new SteeringBus();
+    const t = bus.open('s');
+    assert.equal(bus.attach('s', t), t);
+    assert.equal(bus.attach('other', t), undefined);
+    assert.equal(bus.attach('s', undefined), undefined);
+    bus.close(t);
+    assert.equal(bus.attach('s', t), undefined);
   });
 });
 
 describe('AgentRuntime steering', () => {
   it('a steer sent while the model writes its final answer is applied in another round', async () => {
     const session = 'sess-steer-late';
-    let enqueued: { live: boolean; queued: number } | undefined;
+    let enqueued: ReturnType<typeof steeringBus.enqueue> | undefined;
     const { provider, requests } = textProvider((req, call) => {
       if (call === 1) {
         // The steer lands while the model streams what would be its answer.
@@ -146,7 +178,9 @@ describe('AgentRuntime steering', () => {
       userId: 'u1',
     });
     const events = await pullUntil(stream, 'done');
-    assert.deepEqual(enqueued, { live: true, queued: 1 });
+    assert.equal(enqueued?.live, true);
+    assert.equal(enqueued?.queued, 1);
+    assert.equal(await enqueued?.outcome, 'applied');
     assert.equal(requests.length, 2);
     const applied = events.filter((e) => e.type === 'steer_applied');
     assert.equal(applied.length, 1);
@@ -185,12 +219,14 @@ describe('AgentRuntime steering', () => {
     const newTurn = runtime.chatStream({ userMessage: 'new question', sessionScope: session, userId: 'u1' });
     await pullUntil(newTurn, 'iteration_start');
 
-    assert.equal(steeringBus.enqueue(session, 'Leave out Denmark.').live, true);
+    const denmark = steeringBus.enqueue(session, 'Leave out Denmark.');
+    assert.equal(denmark.live, true);
     // The stopped turn runs to its end while the new one is still running.
     const oldEvents = await drainAll(oldTurn);
     assert.equal(oldEvents.filter((e) => e.type === 'steer_applied').length, 0);
     const accepted = steeringBus.enqueue(session, 'Leave out Poland.');
-    assert.deepEqual(accepted, { live: true, queued: 2 }, 'the old turn must not drop the new turn’s steers');
+    assert.equal(accepted.live, true);
+    assert.equal(accepted.queued, 2, 'the old turn must not drop the new turn’s steers');
 
     const newEvents = await drainAll(newTurn);
     assert.deepEqual(
@@ -199,6 +235,59 @@ describe('AgentRuntime steering', () => {
     );
     const oldRequest = requests.find((r) => r.includes('old question'));
     assert.ok(oldRequest && !oldRequest.includes('Leave out'), 'no steer reaches the old turn');
+    assert.equal(steeringBus.enqueue(session, 'after both').live, false);
+    assert.equal(await denmark.outcome, 'applied');
+    assert.equal(await accepted.outcome, 'applied');
+  });
+
+  it('a steer still buffered when the turn ends with an error is settled as not applied', async () => {
+    const session = 'sess-steer-error';
+    let enqueued: ReturnType<typeof steeringBus.enqueue> | undefined;
+    const { provider } = textProvider(() => {
+      enqueued = steeringBus.enqueue(session, 'Also add Austria.');
+      throw new Error('provider down');
+    });
+    const events = await drainAll(
+      runtimeWith(provider).chatStream({ userMessage: 'Countries?', sessionScope: session, userId: 'u1' }),
+    );
+    assert.ok(events.some((e) => e.type === 'error' || e.type === 'done'));
+    assert.equal(enqueued?.live, true);
+    assert.equal(await enqueued?.outcome, 'not_applied');
+    assert.equal(events.filter((e) => e.type === 'steer_applied').length, 0);
+  });
+
+  it('a steer sent before the turn starts waits for it, not for the older turn of the chat', async () => {
+    const session = 'sess-steer-window';
+    const { provider, requests } = textProvider((req) =>
+      req.includes('new question') ? 'New answer.' : 'Old answer.',
+    );
+    const runtime = runtimeWith(provider);
+    const runWithTicket = (userMessage: string, ticket: string): AsyncGenerator<unknown> =>
+      turnContext.runGenerator(
+        { turnId: 'http-chat-test', turnDate: '2026-01-01', turnIdIsPlaceholder: true, steeringTicket: ticket },
+        () => runtime.chatStream({ userMessage, sessionScope: session, userId: 'u1' }),
+      );
+    const oldTicket = steeringBus.open(session);
+    const oldTurn = runWithTicket('old question', oldTicket);
+    await pullUntil(oldTurn, 'iteration_start');
+    // The route opened the new turn's registration; the runtime has not started yet.
+    const newTicket = steeringBus.open(session);
+    const steer = steeringBus.enqueue(session, 'Leave out Denmark.');
+    assert.equal(steer.live, true);
+    const oldEvents = await drainAll(oldTurn);
+    steeringBus.close(oldTicket);
+    assert.equal(oldEvents.filter((e) => e.type === 'steer_applied').length, 0);
+
+    const newEvents = await drainAll(runWithTicket('new question', newTicket));
+    assert.deepEqual(
+      newEvents.filter((e) => e.type === 'steer_applied').map((e) => e['message']),
+      ['Leave out Denmark.'],
+    );
+    assert.equal(await steer.outcome, 'applied');
+    const newRequest = requests.find((r) => r.includes('new question'));
+    assert.ok(newRequest?.includes('Leave out Denmark.'), 'the steer reaches the new turn');
+    // The registration stays the route's to close.
+    steeringBus.close(newTicket);
     assert.equal(steeringBus.enqueue(session, 'after both').live, false);
   });
 });
