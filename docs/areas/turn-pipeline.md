@@ -75,7 +75,8 @@ only with `fact_check_enabled=true`, a key for its provider, a provider other th
 `knowledgeGraph`, and a valid model config. `enforce` does not apply to agents on the subscription-CLI
 runtime or to routines. Accepted: `enforce` removes live streaming; an answer whose claims could not be
 confirmed still goes out with its badge (#1367); a turn without a strong signal is `skipped`; a claim the
-model omits from a list below the request limit is beyond any check.
+model omits from a list below the request limit is beyond any check. Files and diagrams built in a
+turn that ends on a choice card or MCP input form go out beside the card, unchecked ([TRN-74](turn-pipeline-loop.md#trn-74)).
 *Source: ADR 0070.*
 
 ## Stream events

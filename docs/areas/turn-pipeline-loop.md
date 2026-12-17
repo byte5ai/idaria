@@ -158,6 +158,14 @@ characters (longer ones cut, the ninth drops the oldest) for a live streaming tu
 each iteration; the bus is per process (multi-instance needs sticky sessions).
 *Source: ADR 0079.*
 
+<a id="trn-74"></a>**TRN-74** — A batch that raises a choice card or an MCP input card ends the turn after that batch.
+The files and diagrams its tools built go out beside the card (`fileAttachments`, `attachments` on the turn result
+and on `done`), and the turn record goes through the same digest as a normal turn's: the `rendered_attachments` list
+of what was sent and, when the turn's tools rendered rows, the `rendered_table` provenance block, so a later turn
+knows what was sent. Follow-up chips and the slot picker of that batch are dropped while the card is pending. A card
+turn gets no fact-check verdict, so in `enforce` these files go out unchecked (accepted, [TRN-5](turn-pipeline.md#trn-5)).
+Tests: `test/agentRuntime/choiceCardKeepsFiles.test.ts`.
+
 ## Long-running tools
 
 <a id="trn-20"></a>**TRN-20** — A tool may opt in (`longRunningTool.ts`) and gets `<tool>_start`,

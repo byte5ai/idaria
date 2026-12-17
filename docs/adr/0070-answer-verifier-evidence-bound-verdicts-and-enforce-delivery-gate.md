@@ -59,6 +59,8 @@ withheld. The fact-check capability is published only when enabled and configure
 - 🔴 **Bad (accepted residual):** Agents on the subscription-CLI runtime and routines are not gated.
 - 🔴 **Bad (accepted residual):** A claim the model leaves out of a list below the request limit is
   beyond any check.
+- 🔴 **Bad (accepted residual):** Files and diagrams a turn built before its choice card or input
+  form go out beside the card, unchecked; withholding them would lose a file the agent believes sent.
 
 ## Rules
 
@@ -66,3 +68,5 @@ The rules that implement this decision: [TRN-3](../areas/turn-pipeline.md#trn-3)
 [TRN-4](../areas/turn-pipeline.md#trn-4), [TRN-5](../areas/turn-pipeline.md#trn-5).
 
 ## Changes
+
+- 2026-12-17, #3208: a card turn's files go out with the card, unchecked.
