@@ -78,6 +78,7 @@ import {
   type WebRouteRequest,
   type WebRouteResult,
 } from './routes/chat.js';
+import { CHAT_RESET_STOP_WAIT_MS, RunningChatTurns } from './routes/chatTurnStop.js';
 import { createAdminAgentBotsRouter } from './routes/adminAgentBots.js';
 import { createAgentBotStore } from './platform/agentBotStore.js';
 import {
@@ -5401,11 +5402,15 @@ async function main(): Promise<void> {
       legacyChatOwner,
     }),
   );
+  // The web chat's running streamed turns, shared by the stop route and the reset.
+  const webChatTurns = new RunningChatTurns();
   app.use(
     '/api',
     requireAuth,
     createChatRouter({
       markKernelBuilt,
+      // The running turns `POST /api/chat/stop` and the chat reset stop.
+      runningTurns: webChatTurns,
       // #2336 — checks the uploads a turn names against their chat binding.
       attachmentBindings,
       // #1756 — routine delivery times in the instance zone (ADR 0240).
@@ -5481,6 +5486,8 @@ async function main(): Promise<void> {
     createChatSessionsRouter({
       getStore: getChatSessionStore,
       legacyOwner: legacyChatOwner,
+      // A reset stops the chat's running turn first.
+      stopRunningTurn: (id) => webChatTurns.stop(id, CHAT_RESET_STOP_WAIT_MS),
       releaseGenerated: (scope, ownerIdariaUserId) =>
         generatedObjects.release({ scope, ...(ownerIdariaUserId ? { ownerIdariaUserId } : {}) }),
       // #1753 — and removes its markdown transcripts and the deleting

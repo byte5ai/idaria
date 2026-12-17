@@ -117,6 +117,12 @@ export interface SessionLogEntry {
    */
   transcriptAnswer?: string;
   /**
+   * The person stopped the turn: `transcriptAnswer` is the text shown until
+   * the stop, `assistantAnswer` the same text with the stop marker
+   * (`stoppedTurnMemoryText`). The chat mirror marks its message stopped.
+   */
+  stopped?: true;
+  /**
    * ADR-0390 — see `TurnIngest.colleagueContributions`. Handed to the graph
    * only: the markdown transcript and the chat mirror keep what the agent
    * itself said.
@@ -303,6 +309,7 @@ export class SessionLogger {
           userMessage: entry.userMessage,
           assistantMessage: silent ? '' : shown,
           ...(silent ? { silent: true as const } : {}),
+          ...(entry.stopped === true ? { stopped: true as const } : {}),
           ...(entry.toolCalls !== undefined && entry.iterations !== undefined
             ? {
                 telemetry: {

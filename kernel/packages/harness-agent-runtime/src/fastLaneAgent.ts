@@ -22,6 +22,7 @@ import { carriedScopedData, currentCallAudience } from './toolAccessScope.js';
 import { carriesAccessScopeLabel } from './turnRecordWriter.js';
 import { isValidSessionId } from './chatSessionStore.js';
 import { fastLaneCallOf } from './fastLaneHandoff.js';
+import { currentTurnStop } from './turnStop.js';
 import type { SessionLogEntry } from './sessionLogger.js';
 import type { SummaryBoundaryGuard } from './summaryBoundaryGuard.js';
 
@@ -283,6 +284,9 @@ export function wrapChatAgentWithFastLane(inner: ChatAgent, deps: FastLaneAgentD
 
   async function decide(input: ChatTurnInput): Promise<Decision> {
     if (passThroughReason(input) !== undefined) return { kind: 'agent', input };
+    // A turn the person stopped before it began runs no triage (a model call):
+    // the agent ends it as stopped at once.
+    if (currentTurnStop() !== undefined) return { kind: 'agent', input };
     const fp = deps.fastLaneService();
     const channel = channelOfTurn(input);
     if (!fp || !fp.channelEnabled(channel)) return { kind: 'agent', input };

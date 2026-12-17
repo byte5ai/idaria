@@ -107,6 +107,8 @@ export interface ControlFlowTurn {
   readonly pendingSlotCard?: unknown;
   readonly pendingOAuthConsent?: boolean;
   readonly degraded?: true;
+  /** The person stopped the turn: no further model call, so no verdict. */
+  readonly stopped?: true;
   /** #1877 — the turn did not run; a `system` notice is the answer. */
   readonly systemNotice?: unknown;
   /** The turn's AI disclosure; a streamed `done` folds its block into
@@ -171,6 +173,10 @@ export function isDeliberateSilence(answer: string): boolean {
  * prompt or a choice card the card-router pass attached, a complete answer —
  * which then goes out unchecked, without a verdict.
  *
+ * A stopped turn is judged by nobody: no model call runs after a stop. Its
+ * answer is empty here — the route keeps no text of a turn whose text a
+ * holding fact check never showed (`TurnStoppedError.keepText`).
+ *
  * A card turn that carries files or diagrams its tools built is not released
  * this way ({@link carriesBuiltOutput}): it is judged like any answer, and a
  * verdict that withholds the answer withholds the card and its files with it.
@@ -185,6 +191,7 @@ export function releasesWithoutVerification(turn: ControlFlowTurn): boolean {
     isBareCardTurn(turn) ||
     turn.systemNotice !== undefined ||
     (turn.degraded === true && turn.answerSource !== 'privacy-render') ||
+    turn.stopped === true ||
     isServerNotice(turn) ||
     isDeliberateSilence(turn.answer)
   );
@@ -339,6 +346,7 @@ export function withheldDone(
       // INV-5 / ADR-0379: a colleague's message is its own, not A's answer.
       ...(done.contributions ? { contributions: done.contributions } : {}),
       ...(done.correlationId ? { correlationId: done.correlationId } : {}),
+      ...(done.stopped === true ? { stopped: true as const } : {}),
       ...(done.degraded === true
         ? {
             degraded: true,
@@ -468,7 +476,7 @@ export interface ShadowStreamHooks {
 /**
  * `shadow`: every event passes as produced; after the stream the last `done`
  * is verified and the summary follows as one `fact-check` event. A turn that
- * ended in a choice card or degraded gets no verdict (nothing to check, and a
+ * ended in a choice card, degraded or stopped gets no verdict (nothing to check, and a
  * badge would sit on a failed turn). Behind a Privacy Shield the terminal
  * `done` is held: the inner stream is drained, the answer verified through
  * the turn's privacy view, the turn finalized, and `done` goes out with its
@@ -487,7 +495,8 @@ export async function* shadowVerifiedStream(
       terminal = event;
       if (
         (event.pendingClarifyingQuestion && !carriesBuiltOutput(event)) ||
-        event.degraded
+        event.degraded ||
+        event.stopped
       ) {
         skipVerification = true;
       }

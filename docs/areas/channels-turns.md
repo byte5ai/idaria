@@ -3,9 +3,10 @@
 <!-- Part 2 of the channels spec; see channels.md for the parts. -->
 
 **Code:** `src/channels/{openCardQuestions,channelDispatcher,turnOriginGuard,attachmentByteReader}.ts`,
-`src/routes/{chat,chatSessions,chatDeliveryEvents,chatUploads,chatUploadContent}.ts`, `…/harness-channel-sdk/src/{scopeId,turnOrigin,questionCardText}.ts`,
+`src/routes/{chat,chatTurnStop,chatSessions,chatDeliveryEvents,chatUploads,chatUploadContent}.ts`, `…/harness-channel-sdk/src/{scopeId,turnOrigin,questionCardText}.ts`,
 `src/services/teamsTargetDirectoryCache.ts`, `src/platform/{teamsDelegatedChatActor,teamsProvisionerService}.ts`
-**Decisions:** [ADR-0477](../adr/0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) chat in code
+**Decisions:** [ADR-0477](../adr/0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) chat in code,
+[ADR-0484](../adr/0484-a-person-can-stop-a-web-chat-turn-and-it-keeps-its-partial-answer.md) stopping a web chat turn
 
 ## Questions as text
 
@@ -68,12 +69,27 @@ never `x-user-id`; unset without a substitute). Its channel type is `web`, backe
 created in a chat delivers into that chat. Session documents are server-held and merged: a `PUT` keeps server-written
 proactive messages the body lacks and keeps their stored text and privacy evidence (a client can neither drop nor rewrite a
 delivery; `resetAt` and the pin are server-owned); an empty `messages` array is not a clear; the explicit clear is
-`POST …/reset`, which also drops deliveries and stamps `resetAt`. Only web
+`POST …/reset`, which first stops a running turn of the chat ([CHN-46](#chn-46)), also drops deliveries and stamps `resetAt`. Only web
 chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`) is purged on list, never
 created, and a client pushing one back gets `409 server_mirrored_session`. `scope` and `sessionId` stay transcript labels
 (a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43). Accepted: the web
 chat does not pass through `handleTurnStream`, so behaviour added there must be produced again here; NDJSON has no resume.
 *Source: ADR 0146; ADR 0182; ADR 0244.*
+
+<a id="chn-46"></a>**CHN-46** — `POST /api/chat/stop` `{ sessionId }` (or a debug `scope`) stops the chat's running
+`/api/chat/stream` turn ([TRN-77](turn-pipeline-origin.md#trn-77)), with the owner check of `/api/chat/steer`. A turn is
+listed from the moment its request arrives, so a stop sent during agent resolution starts it already stopped. It waits up
+to 5 s for the turn to end and answers `{ status: 'stopped' | 'stopping' | 'not_running' }`. A closed connection
+(reload, closed tab) does not stop a turn: it runs on and is mirrored as before. Where the agent holds text until the
+fact check's verdict (`enforce`) the stopped answer is empty. Reset waits up to 10 s for a stopped turn to end before it
+clears. A stopped turn is mirrored once, as the assistant message after its question with `stopped: true` (no second
+copy of the question): it replaces a failed answer the client saved after its question, and lands in no chat reset
+since and empty of the person's messages. A `PUT` keeps the flag; it counts as neither success nor failure for the
+agent's health. Accepted: running turns are known per process, so with several instances a stop or reset reaches only
+the instance running the turn (sticky sessions, as for steering); the buffered `POST /api/chat` cannot be stopped; a
+turn that outlasts the reset's wait still records into memory; when the browser fell back to "Aborted." and saves
+after the mirror, the chat shows "Aborted." while memory keeps the stopped text.
+*Source: ADR 0484.*
 
 <a id="chn-44"></a>**CHN-44** — The session logger mirrors a finished turn into a web chat session only for a web session scope
 the client created (not `http-*`, `teams-*`, `routine:<id>` or a canvas scope; nothing without a chat store). The mirrored

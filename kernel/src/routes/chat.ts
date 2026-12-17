@@ -62,6 +62,7 @@ import {
 import { installWebSessionAccounts } from '@idaria/orchestrator/dist/toolAccessScope.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import { CHAT_STOP_WAIT_MS, RunningChatTurns } from './chatTurnStop.js';
 
 /** #2716 / ADR 0442 — the web chat routes' slot of the session-account opener, taken when this module loads. */
 const webSessionAccountsFor = installWebSessionAccounts('chatRoutes');
@@ -180,6 +181,15 @@ const ACCOUNT_BUCKET_SEPARATOR = '~';
  */
 const SteerRequestSchema = z.object({
   message: z.string().min(1, 'message must be a non-empty string').max(MAX_STEER_LENGTH),
+  scope: z.string().min(1).max(120).optional(),
+  sessionId: z
+    .string()
+    .regex(SESSION_ID_RE, 'sessionId must match [A-Za-z0-9_-]{1,80}')
+    .optional(),
+});
+
+/** Stop request: the same correlation fields as a turn, so it names the same session scope. */
+const StopRequestSchema = z.object({
   scope: z.string().min(1).max(120).optional(),
   sessionId: z
     .string()
@@ -310,10 +320,14 @@ function chatTurnContext(
   req: Request,
   sessionScope: string,
   uploads: readonly StoredTurnAttachment[] = [],
+  abortSignal?: AbortSignal,
   steeringTicket?: string,
 ): TurnContextValue {
   const identity = sessionIdentity(req);
   return {
+    // The person's stop (`POST /chat/stop`, a chat reset); both runtimes
+    // carry it into their own turn scope.
+    ...(abortSignal ? { abortSignal } : {}),
     ...(steeringTicket !== undefined ? { steeringTicket } : {}),
     // #2336 — the turn's own uploads, so `read_attachment` and
     // `transcribe_recording` are offered on this web turn (both runtimes read
@@ -459,6 +473,12 @@ export interface CreateChatRouterOptions {
   readonly markKernelBuilt?: KernelBuiltMarker;
   /** #1756 — the zone routine delivery times are named in (`PROACTIVE_TIMEZONE`). */
   timeZone?: string;
+  /**
+   * The running streamed turns `POST /chat/stop` and the chat reset stop.
+   * Absent: the router keeps its own list (tests), and only its stop route
+   * reaches the turns.
+   */
+  runningTurns?: RunningChatTurns;
   /** Resolves tool names to installed-agent metadata so `tool_use` events
    *  carry agent pills for the UI. Optional — when absent (e.g. in tests),
    *  events are forwarded unchanged. */
@@ -694,6 +714,7 @@ export function createChatRouter(
 ): Router {
   const router = Router();
   const { agentResolver } = options;
+  const runningTurns = options.runningTurns ?? new RunningChatTurns();
   // ADR 0447 rules 2–3 — the session account is stated only for a router the
   // kernel built (`options.markKernelBuilt`, handed by `src/index.ts`).
   options.markKernelBuilt?.(router);
@@ -856,6 +877,12 @@ export function createChatRouter(
       return;
     }
 
+    const sessionScope = resolveScope(parsed.data, req);
+    // Listed for `POST /chat/stop` and the chat reset until the turn ends,
+    // from the start: a stop sent while the agent is still being resolved
+    // reaches the turn too.
+    const running = runningTurns.begin(sessionScope);
+
     // Resolve BEFORE setting NDJSON headers — error responses on the
     // routing path want JSON status codes, not a streamed event.
     let steeringTicket: string | undefined;
@@ -869,13 +896,25 @@ export function createChatRouter(
       // Steers sent from here on wait for this turn, not for an older one of
       // the same chat that still runs.
       () => {
-        steeringTicket = openSteering(resolveScope(parsed.data, req));
+        steeringTicket = openSteering(sessionScope);
       },
-    );
-    if (!resolved) return;
+    ).catch((err: unknown) => {
+      running.end();
+      throw err;
+    });
+    if (!resolved) {
+      running.end();
+      return;
+    }
     // #2336 — refused uploads answer 400 before the stream starts.
-    const uploads = await turnUploadsFor(res, parsed.data, options);
-    if (!uploads) return;
+    const uploads = await turnUploadsFor(res, parsed.data, options).catch((err: unknown) => {
+      running.end();
+      throw err;
+    });
+    if (!uploads) {
+      running.end();
+      return;
+    }
 
     // NDJSON streaming. `X-Accel-Buffering: no` disables nginx response
     // buffering if the kernel ever sits behind one; harmless locally.
@@ -896,10 +935,14 @@ export function createChatRouter(
         speaker: SYSTEM_SPEAKER,
         systemNotice: resolved.notice,
       });
+      running.end();
       res.end();
       return;
     }
     const { chatAgent: chat, effectiveSlug, speaker } = resolved;
+    // A turn whose text a fact check holds until its verdict keeps none of
+    // it when stopped: none of it was shown or checked.
+    if (chat.holdsContentUntilVerdict === true) running.holdText();
 
     // Detect premature client disconnect via the response's 'close' event.
     // We intentionally *don't* listen on req.on('close') — on Node 22 / Express 5
@@ -1037,6 +1080,7 @@ export function createChatRouter(
       // The original failure (server-side only: the event's `message` is the
       // public sentence, ADR-0404), else the public message as a last resort.
       let streamFailure: unknown;
+      let stoppedByPerson = false;
       // #1756 — routine output delivered into this chat is part of it.
       const deliveriesHint = await routineDeliveriesFor(options, parsed.data.sessionId);
       await withRoutinePrincipal(routinePrincipal, async () => {
@@ -1047,13 +1091,13 @@ export function createChatRouter(
       // event, which is before any tool (and therefore any MCP call) runs. See
       // the warning on `turnContext.enter`.
       const iterator = turnContext.runGenerator(
-        chatTurnContext(req, resolveScope(parsed.data, req), uploads.stored, steeringTicket),
+        chatTurnContext(req, sessionScope, uploads.stored, running.signal, steeringTicket),
         () =>
           webSessionAccountsFor(router).runGenerator(webSessionAccountOf(req), () => chat.chatStream(
             {
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
-              sessionScope: resolveScope(parsed.data, req),
+              sessionScope,
               ...(userId ? { userId } : {}),
               ...webTurnOrigin(req),
               ...webTurnTimeZone(req),
@@ -1068,6 +1112,7 @@ export function createChatRouter(
       // Keep draining the generator even after the client disconnects so the
       // agent runtime's 'done' path fires — that's where sessionLogger.log()
       // persists the turn. Otherwise a reload mid-stream loses the answer.
+      // Only `POST /chat/stop` (or a reset) ends the turn early.
       // #1896 — a bare NO_REPLY ends as a silent `done`, never as text.
       for await (const event of suppressNoReplyStream(iterator)) {
         // Track activity + counters from the events the agent runtime yields
@@ -1118,6 +1163,7 @@ export function createChatRouter(
           // bare "turn incomplete" where an error turn shows the provider text.
           streamFailure = new Error(degradedTurnStatus(event, turnFailureCauseOf(event)));
         }
+        if (event.type === 'done' && event.stopped === true) stoppedByPerson = true;
         safeWrite(event);
       }
       });
@@ -1126,7 +1172,10 @@ export function createChatRouter(
       // then completing, so a bare drain would have recorded every dead turn
       // in the round-5 beta as a success — the exact false green this signal
       // exists to remove.
-      if (streamFailure === undefined) {
+      // A turn the person stopped says nothing about the runtime's health.
+      if (stoppedByPerson) {
+        // Neither a success nor a failure.
+      } else if (streamFailure === undefined) {
         recordTurnSuccess();
       } else {
         recordTurnFailure(streamFailure);
@@ -1149,6 +1198,7 @@ export function createChatRouter(
       }
     } finally {
       clearInterval(heartbeatTimer);
+      running.end();
       res.end();
     }
   };
@@ -1165,6 +1215,37 @@ export function createChatRouter(
       // with a card, an error or an abort, or never started.
       if (steeringTicket !== undefined) steeringBus.close(steeringTicket);
     }
+  });
+
+  /**
+   * Stop the session's running streamed turn: it makes no further model or
+   * tool call and ends with a `done` marked `stopped` that carries the text
+   * written so far (on the turn's own stream, when the client still reads
+   * it). Waits up to {@link CHAT_STOP_WAIT_MS} for the turn to end. 200
+   * `{ status: 'stopped' | 'stopping' | 'not_running' }`. A closed
+   * connection never stops a turn; only this route and the chat reset do.
+   */
+  router.post('/chat/stop', async (req: Request, res: Response) => {
+    const parsed = StopRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'invalid_request',
+        issues: parsed.error.issues,
+      });
+      return;
+    }
+    // As for steering: no stopping a turn in another account's chat.
+    if (
+      !parsed.data.scope &&
+      parsed.data.sessionId &&
+      refuseChatUse(res, await ownChatUse(req, parsed.data.sessionId, options), parsed.data.sessionId)
+    ) {
+      return;
+    }
+    const sessionScope = resolveScope(parsed.data, req);
+    const status = await runningTurns.stop(sessionScope, CHAT_STOP_WAIT_MS);
+    if (status !== 'not_running') console.log(`[chat/stop] ${status} session=${sessionScope}`);
+    res.json({ status });
   });
 
   /**

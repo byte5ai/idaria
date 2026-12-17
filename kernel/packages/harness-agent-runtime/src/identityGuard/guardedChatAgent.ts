@@ -386,6 +386,8 @@ export function withIdentityGuard<A extends ChatAgent>(
         ...(event.contributions ? { contributions: event.contributions } : {}),
         ...(system ? { speaker: SYSTEM_SPEAKER } : {}),
         systemNotice: notice,
+        // A stopped turn stays marked stopped when its text is withheld.
+        ...(event.stopped === true ? { stopped: true as const } : {}),
       };
     }
     yield* flush();

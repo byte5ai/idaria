@@ -594,6 +594,20 @@ A blank on any other numeric setting of the config schema stopped the boot befor
 ran with it. A setting the kernel reads outside the schema is unchanged: a blank
 `MCP_RESCAN_INTERVAL_MS` is still 0 and turns the periodic MCP re-scan off.
 
+## Next release — Stop in the web chat stops the turn on the server (#3172, #3173)
+
+The web chat's Stop button now calls the new route `POST /api/chat/stop`: no further model or tool call runs, and
+the turn ends with its partial answer marked as stopped, in the chat and in the agent's memory. A closed connection
+(reload, closed tab) still lets the turn finish. Resetting a chat now stops a turn still running in it first. The
+Stop button needs an idaria Admin build that calls the route; an older UI keeps closing only its connection.
+
+Nothing has to be done on a single instance. With several kernel instances behind a load balancer, a stop reaches
+only the instance running the turn: route a chat's requests to one instance (sticky sessions), as steering already
+needs.
+
+Plugin authors: `@idaria/channel-sdk` 0.6.1 adds the optional `stopped: true` on the `done` stream event. A
+consumer that ignores it renders the partial answer as an ordinary one.
+
 ## Next release — a sign-in method without its settings is listed as not configured
 
 - `GET /api/v1/admin/auth/providers` now also returns a method that

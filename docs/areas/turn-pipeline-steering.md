@@ -21,6 +21,7 @@ answer follows every acknowledged steer whichever pass it comes from. Before the
 before its model call) it stops taking steers; a steer buffered while the model wrote that answer is applied
 instead, in one more round whose answer replaces the draft (`text_retract`). A sender that leaves before the
 answer withdraws a message not yet drained. A steer into a turn whose agent does not steer is answered 409 when
-that turn ends. The bus is per process (multi-instance needs sticky sessions).
+that turn ends. The bus is per process, as are the turns `POST /api/chat/stop` reaches (multi-instance needs sticky
+sessions).
 *Source: ADR 0079.*
 Tested by: `test/agentRuntime/steering.test.ts` › a steer sent while the model writes its final answer is applied in another round · an older turn that ends does not drop or close the newer turn of the same session · a steer still buffered when the turn ends with an error is settled as not applied · a steer sent before the turn starts waits for it, not for the older turn of the chat · a fact check re-entry starts with the steers the first pass applied and takes no new ones · `SteeringBus` › a reservation no turn attached to hands the session back when it closes; `test/chatSessionsOwner.test.ts` › a steer under a debug scope reaches only the same account’s turn (#2291)

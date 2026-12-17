@@ -158,6 +158,8 @@ const MessageSchema = z.object({
     .catch(undefined),
   // #1896 — a deliberate NO_REPLY turn; the chat shows no bubble for it.
   silent: z.literal(true).optional(),
+  // The person stopped this turn; the content is what was shown until then.
+  stopped: z.literal(true).optional().catch(undefined),
   startedAt: z.number(),
   finishedAt: z.number().optional(),
   // #1071 — marker of a server-written routine delivery. Accepted so a
@@ -281,6 +283,13 @@ interface ChatSessionDeps {
   ) => Promise<{ readonly pending: number } | undefined>;
   /** #1753 — remove the markdown transcripts of the chat's scope when it is deleted. */
   purgeTranscripts?: (sessionScope: string, ownerIdariaUserId: string | undefined) => Promise<void>;
+  /**
+   * Stops the chat's running streamed turn (`RunningChatTurns.stop`) and
+   * waits a bounded time for it to end. The reset calls it before it clears
+   * the chat, so the stopped turn's record lands before the reset. Absent = a
+   * running turn keeps running.
+   */
+  stopRunningTurn?: (sessionId: string) => Promise<unknown>;
   /** #1757 — the routines that deliver into a chat; absent = no routines feature. */
   routines?: () => ChatRoutinesPort | undefined;
   /**
@@ -612,6 +621,11 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         res.status(404).json({ error: 'not_found' });
         return;
       }
+      // A turn still running in this chat is stopped first: it makes no
+      // further model or tool call, and its record lands before the clear.
+      await deps.stopRunningTurn?.(id).catch((err: unknown) => {
+        console.error(`[chat-sessions] stopping the running turn of chat ${id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
       const updated = await store.resetMessages(id);
       if (!updated) {
         res.status(404).json({ error: 'not_found' });

@@ -72,6 +72,8 @@ channel ─▶ dispatcher ─▶ management layer ─▶ agent runtime ─▶ to
 5. The answer streams back (`done` is authoritative). The fact check, when on, judges it before release under
    `enforce`. The transcript is the primary record (a failed write is logged and the turn still answers); the knowledge-graph trace is best-effort telemetry, and a
    missing trace means "not recorded", never "no such turn".
+   A person can stop a web chat turn on the server: no model or tool call follows, and the turn keeps its partial
+   answer, marked as stopped ([TRN-77](areas/turn-pipeline-origin.md#trn-77), [CHN-46](areas/channels-turns.md#chn-46)).
 
 ## Commands
 

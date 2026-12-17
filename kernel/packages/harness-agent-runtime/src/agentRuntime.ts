@@ -260,6 +260,16 @@ import {
   turnIncompleteMarker,
   withTurnFailureCause,
 } from './turnFailure.js';
+import {
+  TOOL_NOT_RUN_AFTER_STOP,
+  TOOL_RUNNING_AT_STOP,
+  currentTurnStop,
+  isTurnStoppedError,
+  onTurnStop,
+  stopOnlySignal,
+  stoppedTurnMemoryText,
+  type TurnStoppedError,
+} from './turnStop.js';
 import { LoopGuard } from './loopGuard.js';
 import { fastLaneToolResultNote } from './fastLaneHandoff.js';
 import {
@@ -3486,7 +3496,8 @@ function throwIfTurnAborted(): void {
   const reason: unknown = signal.reason;
   const err = reason instanceof Error ? reason : new Error('turn aborted by its caller');
   // ADR-0404 — the caller's deadline or cancellation is a bound of the turn.
-  markTurnLimitFailure(err);
+  // The person's stop is no failure: the turn ends with its stopped `done`.
+  if (!isTurnStoppedError(err)) markTurnLimitFailure(err);
   throw err;
 }
 
@@ -5062,6 +5073,7 @@ export class AgentRuntime {
           scope: input.sessionScope,
           userMessage: input.userMessage,
           assistantAnswer: turn.answer,
+          ...(turn.stopped === true ? { stopped: true as const, transcriptAnswer: turn.shownAnswer ?? '' } : {}),
           toolCalls: turn.toolCalls,
           iterations: turn.iterations,
           ...(input.userId ? { userId: input.userId } : {}),
@@ -5073,7 +5085,7 @@ export class AgentRuntime {
         },
         entityRefs: [],
       },
-      'cli emergency done',
+      turn.stopped === true ? 'cli stopped' : 'cli emergency done',
     );
     return turnId !== undefined ? { turnId } : {};
   }
@@ -8058,6 +8070,73 @@ export class AgentRuntime {
     };
   }
 
+  /**
+   * The `done` of a turn the person stopped: the text written until the stop
+   * (none when the turn's text was held from the person, `keepText`),
+   * restored like any answer, marked `stopped`. Its row keeps the same text
+   * for the chat and the text with the stop marker for the agent's memory,
+   * so the chat and the transcript agree. Not fact-checked: no further model
+   * call runs after a stop.
+   */
+  private async stoppedTurnDone(args: {
+    readonly stop: TurnStoppedError;
+    readonly input: ChatTurnInput;
+    readonly wirePartial: string;
+    readonly toolsRan: readonly string[];
+    readonly iterations: number;
+    readonly toolCalls: number;
+    readonly privacyForPrompt: PrivacyTurnHandle | undefined;
+    readonly wireUserMessage: string;
+    readonly turnMemory: TurnMemoryBinding | undefined;
+    readonly traceCollector: RunTraceCollector | undefined;
+    readonly entityCollection: ReturnType<typeof shareEntityRefs>;
+    readonly model: string;
+  }): Promise<Extract<ChatStreamEvent, { type: 'done' }>> {
+    const { input, iterations, toolCalls, privacyForPrompt } = args;
+    const wireShown = args.stop.keepText ? args.wirePartial : '';
+    const shown = wireShown.length > 0 ? await restoreTurnAnswer(privacyForPrompt, wireShown) : '';
+    console.log(
+      `[agent-runtime] turn stopped by the person (turn=${turnContext.currentTurnId() ?? 'unknown'} iterations=${String(iterations)} toolsRan=${args.toolsRan.join(',') || 'none'})`,
+    );
+    const runTrace = args.traceCollector?.finish({
+      iterations,
+      status: 'error',
+      error: 'stopped by the person',
+    });
+    let persistedTurnId: string | undefined;
+    if (this.sessionLogger && input.sessionScope) {
+      persistedTurnId = await this.turnRecords.recordRow(
+        {
+          entry: {
+            scope: input.sessionScope,
+            userMessage: input.userMessage,
+            assistantAnswer: stoppedTurnMemoryText(shown, args.toolsRan),
+            transcriptAnswer: shown,
+            stopped: true,
+            toolCalls,
+            iterations,
+            ...(input.userId ? { userId: input.userId } : {}),
+            ...turnOwnersField(args.turnMemory),
+            ...(runTrace ? { runTrace } : {}),
+            ...maskedRowView(privacyForPrompt, args.wireUserMessage, stoppedTurnMemoryText(wireShown, args.toolsRan)),
+          },
+          entityRefs: args.entityCollection?.drain() ?? [],
+        },
+        'stopped',
+      );
+    }
+    return {
+      type: 'done',
+      answer: shown,
+      toolCalls,
+      iterations,
+      stopped: true,
+      model: args.model,
+      ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
+      ...(runTrace ? { runTrace: withoutFailureText(runTrace) } : {}),
+    };
+  }
+
   private async chatInContextInner(
     input: ChatTurnInput,
     turnId: string,
@@ -9244,6 +9323,8 @@ export class AgentRuntime {
       ...(parent?.captureRawToolResult
         ? { captureRawToolResult: parent.captureRawToolResult }
         : {}),
+      // The caller's cancellation: the web chat's stop, a routine's timeout.
+      ...(parent?.abortSignal ? { abortSignal: parent.abortSignal } : {}),
       // #1743 / #2379 — the user's zone for `manage_routine` and the trigger
       // tools (ADR-0240, ADR-0297). The streaming path, which channel adapters
       // and the web chat call, never carried it.
@@ -9808,6 +9889,11 @@ export class AgentRuntime {
     let identityRewritten = false;
     /** Net preview characters of the turn's answer so far (ADR-0391 retract). */
     let previewChars = 0;
+    /** The text the running model call has streamed so far: part of a stopped turn's answer. */
+    let streamingText = '';
+    // The person's stop cancels the running model call; a routine's timeout
+    // lets it finish, as before.
+    const stopSignal = stopOnlySignal(turnContext.current()?.abortSignal);
     // Issue #506 — generic, tool-agnostic record of which tool(s) already
     // committed a successful side effect THIS turn (a `tool_result` yielded
     // with `isError` falsy). If a LATER exception (a subsequent model call,
@@ -9974,6 +10060,7 @@ export class AgentRuntime {
         }
 
         throwIfTurnAborted();
+        streamingText = '';
         // Final pass: loop guard stopped, wall-clock budget spent, or last
         // allowed iteration → answer with tool use suppressed (#1211, see
         // `toolParamsFor`) — best-effort finalize.
@@ -10115,12 +10202,14 @@ export class AgentRuntime {
           iteration,
           streamLabel: 'agent-runtime',
           betas: [MEMORY_BETA_HEADER],
+          ...(stopSignal ? { signal: stopSignal } : {}),
         }))) {
           if (ev.type === 'text_delta') {
             const shown = diagramLinks.push(ev.text);
             if (shown.length === 0) continue;
             streamedChars += shown.length;
             previewChars += shown.length;
+            streamingText += shown;
             yield { type: 'text_delta', text: shown };
           } else if (ev.type === 'fallback') {
             // The hop happened before any output: the rest of this turn —
@@ -10147,6 +10236,7 @@ export class AgentRuntime {
         if (heldPreview.length > 0) {
           streamedChars += heldPreview.length;
           previewChars += heldPreview.length;
+          streamingText += heldPreview;
           yield { type: 'text_delta', text: heldPreview };
         }
         if (!finalMessage) {
@@ -10159,6 +10249,7 @@ export class AgentRuntime {
           collectTextBlocks(finalMessage.content),
           toolNamesOf(finalMessage.content),
         );
+        streamingText = '';
         // #1500 — the preview already showed this iteration's preamble; take
         // it back now. `done.answer` restores it if nothing follows.
         if (heldBack && streamedChars > 0) {
@@ -10530,7 +10621,9 @@ export class AgentRuntime {
             this.finishSlotInvocation(s, traceCollector);
             // Issue #506 — record the committed side effect before yielding,
             // generically (name only, no tool-specific payload inspection).
-            if (!s.isError) {
+            // A call still running when the person stopped the turn may have
+            // committed: its outcome is unknown, so it counts.
+            if (!s.isError || s.output === TOOL_RUNNING_AT_STOP) {
               const name = s.use.name;
               if (typeof name === 'string' && !committedToolNames.includes(name)) {
                 committedToolNames.push(name);
@@ -10806,6 +10899,26 @@ export class AgentRuntime {
         `The agent exceeded maxToolIterations (${String(this.maxIterations)}) without reaching a final answer.`,
       );
     } catch (err) {
+      // The person stopped the turn: it ends with what was written so far,
+      // marked as stopped, in the chat and in the agent's memory alike.
+      const stop = currentTurnStop();
+      if (stop !== undefined) {
+        yield await this.stoppedTurnDone({
+          stop,
+          input,
+          wirePartial: [...answerText.parts(), streamingText].filter((t) => t.trim().length > 0).join('\n\n'),
+          toolsRan: committedToolNames,
+          iterations: lastIterationIndex + 1,
+          toolCalls,
+          privacyForPrompt,
+          wireUserMessage,
+          turnMemory,
+          traceCollector,
+          entityCollection,
+          model: turnExec.model,
+        });
+        return;
+      }
       // Both branches below log the technical detail (a transient provider
       // error, e.g. Anthropic `overloaded_error` / HTTP 529, was once
       // invisible in the server logs).
@@ -11160,8 +11273,13 @@ export class AgentRuntime {
     const policyRefusal = await guardToolCommands(name, input);
     if (policyRefusal !== undefined) return policyRefusal;
 
+    // The person stopped the turn: no further tool runs, and a running one is
+    // no longer waited for (its late result is discarded like a timed-out one).
+    const turnSignal = turnContext.current()?.abortSignal;
+    if (currentTurnStop() !== undefined) return TOOL_NOT_RUN_AFTER_STOP;
+
     const timeoutMs = resolveToolDispatchTimeoutMs();
-    if (timeoutMs === 0) {
+    if (timeoutMs === 0 && turnSignal === undefined) {
       // Deadline explicitly disabled by the administrator — legacy behaviour.
       // `return await`, not a bare `return`: a rejection must surface inside
       // this frame so `dispatchTool`'s catch withholds its message.
@@ -11185,6 +11303,7 @@ export class AgentRuntime {
     work.catch(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<string>((resolve) => {
+      if (timeoutMs === 0) return;
       timer = setTimeout(() => {
         controller.abort();
         console.warn(
@@ -11195,10 +11314,18 @@ export class AgentRuntime {
       // Never hold the event loop open just to police a deadline.
       timer.unref?.();
     });
+    let stopListener: (() => void) | undefined;
+    const stopped = new Promise<string>((resolve) => {
+      stopListener = onTurnStop(turnSignal, () => {
+        controller.abort();
+        resolve(TOOL_RUNNING_AT_STOP);
+      });
+    });
     try {
-      return await Promise.race([work, deadline]);
+      return await Promise.race([work, deadline, stopped]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      stopListener?.();
     }
   }
 
@@ -13371,6 +13498,7 @@ export class AgentRuntime {
       ...(done.privacyReceipt !== undefined ? { privacyReceipt: done.privacyReceipt } : {}),
       ...(done.receiptId !== undefined ? { receiptId: done.receiptId } : {}),
       ...failedContributionsField(done.contributions),
+      ...(done.stopped === true ? { stopped: true as const } : {}),
     };
     return { done: refused, withheld: true };
   }
