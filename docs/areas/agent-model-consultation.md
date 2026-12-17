@@ -285,9 +285,10 @@ Tested by: `test/discretion/answerEgress.test.ts` › a web-chat turn (no origin
 `internal`|`restricted`, `readers` everyone or a set, accepted systems and classifications), managed by `GET
 /api/v1/admin/discretion/readerships` and `PUT|DELETE …/:integration`, audited `discretion.readership_change`. The
 admin UI shows, declares and removes it in the pane "Readership" on an installed plugin's page; it explains that only
-an empty reader set lets a person's own chats through ([AGT-75](#agt-75)) and asks first before a change that lets more
-reach the system (a first declaration, fewer readers, a newly accepted system or classification, `restricted` made
-`internal`). Until the
+an empty reader set lets every person's own chats through ([AGT-75](#agt-75)). Checked against a fresh read of the row,
+it asks first before a change that lets more reach the system or its results reach other systems (a first
+declaration, fewer readers, a newly accepted system or classification, `restricted` made `internal`) and before
+removing a `restricted` declaration, since an undeclared system counts as internal. Until the
 declarations were read once (no pool, first read failed) every integration counts as `restricted` with unknown readers;
 a failed refresh keeps the last snapshot. Switches and grants are managed by `GET|PUT
 /api/v1/admin/agents/:slug/consultation` (`consultable`, `mayConsult`, grants both ways) and `PUT|DELETE
