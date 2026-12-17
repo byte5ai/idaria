@@ -804,6 +804,18 @@ export {
   type LiveTurnSnapshot,
   type LiveTurnTool,
 } from './liveTurns.js';
+// MOD-48 — the last top-level turn's outcome, for `GET /api/v1/admin/last-turn`.
+export {
+  classifyTurnError,
+  degradedTurnStatus,
+  getLastTurnOutcome,
+  recordTurnFailure,
+  recordTurnOutcome,
+  recordTurnSuccess,
+  resetLastTurnOutcome,
+  type TurnErrorCode,
+  type TurnOutcome,
+} from './lastTurnOutcome.js';
 // Spec 2042 §5.10 — the isolated profile of every CLI spawn. #2696 — the
 // setter is a boot handle (`installCliProfile`), imported from the module.
 export {

@@ -367,21 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — a replayed answer can name its speaker (`@idaria/channel-sdk` 0.6.0)
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-`ChatTurnInput.priorTurns` entries are typed as the new `PriorTurn` and take an optional `speaker`
-(the `Speaker` the channel received with that answer). The agent runtime replays an answer whose
-speaker is another agent, or `system`, as that speaker's message instead of the answering agent's own
-turn ([CHN-47](areas/channels-adapters.md#chn-47)). The change is additive: an entry without a
-speaker is replayed as before, and an older kernel ignores the field. `ChatHistoryTurn` (both SDK
-history types) takes the same optional `speaker`. A new symbol makes this a minor release
-([PLG-35](areas/plugin-platform-services.md#plg-35)): a plugin that peers on `@idaria/channel-sdk`
-`^0.5.0` keeps working, but has to widen its range (for example `^0.5.0 || ^0.6.0`) to build
-against 0.6.0.
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
-Nothing has to be done on the server. A channel plugin that keeps one history per chat while the
-person switches agents (`/agent`) should store the speaker with each answer and pass it on; the
-Telegram plugin does from its next release.
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -566,6 +561,22 @@ ran with it. A setting the kernel reads outside the schema is unchanged: a blank
   still parse and mean the same. Server images set `CLAUDE_CONFIG_DIR` and
   are unaffected.
 - No schema change and no new environment variable.
+
+## Next release — a replayed answer can name its speaker (`@idaria/channel-sdk` 0.6.0)
+
+`ChatTurnInput.priorTurns` entries are typed as the new `PriorTurn` and take an optional `speaker`
+(the `Speaker` the channel received with that answer). The agent runtime replays an answer whose
+speaker is another agent, or `system`, as that speaker's message instead of the answering agent's own
+turn ([CHN-47](areas/channels-adapters.md#chn-47)). The change is additive: an entry without a
+speaker is replayed as before, and an older kernel ignores the field. `ChatHistoryTurn` (both SDK
+history types) takes the same optional `speaker`. A new symbol makes this a minor release
+([PLG-35](areas/plugin-platform-services.md#plg-35)): a plugin that peers on `@idaria/channel-sdk`
+`^0.5.0` keeps working, but has to widen its range (for example `^0.5.0 || ^0.6.0`) to build
+against 0.6.0.
+
+Nothing has to be done on the server. A channel plugin that keeps one history per chat while the
+person switches agents (`/agent`) should store the speaker with each answer and pass it on; the
+Telegram plugin does from its next release.
 
 ## Next release — the published image no longer bundles the Claude CLI (#2944)
 

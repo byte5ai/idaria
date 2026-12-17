@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
-import { getLastTurnOutcome } from '../platform/lastTurnOutcome.js';
+import { getLastTurnOutcome } from '@idaria/orchestrator';
 
 /**
  * OM-100b — `GET /api/v1/admin/last-turn`.

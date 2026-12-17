@@ -20,8 +20,11 @@ button, card, details) is declared once in the registry with a written justifica
 `next_action`) and the channels that render it; `admitDecorations` drops and reports an undeclared or removed id or an
 unlisted channel; a test fails on an undeclared id in SDK or kernel source. Every agent capability (choosing an agent,
 consent, voting, a choice) works in plain text in every channel: `/agent <name>` is stored as the selection with a
-`system` notice; a choice, topic or slot element shows as numbered text and a typed number resolves deterministically to
-what the button would have sent; a message fitting no option stays a message. Every consumer of a turn stream renders
+`system` notice; a choice, topic or slot element shows as numbered text and a typed number or label resolves
+deterministically to what the button would have sent, through the SDK's typed-reply helpers (Slack, WhatsApp, Telegram),
+for up to 24 hours after it was shown (`PENDING_INTERACTIVE_TTL_MS`; the store is in memory, so a restart drops it); the
+next text message spends it, and a message fitting no option, or coming later, stays a message. Known gap: Discord keeps
+its own store, resolves numbers only and has no lifetime. Every consumer of a turn stream renders
 `done.answer` when it differs from the deltas and honours `text_retract` and `degraded`. For a `ChatTurnError` an adapter
 may say that no action of the request was completed, never that nothing changed; a failed turn's notice is `system`, a
 degraded turn's notice is the agent's answer; the `turn_error_details` element holds only the localized stage, the

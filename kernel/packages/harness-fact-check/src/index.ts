@@ -54,6 +54,7 @@ export type {
   Claim,
   ClaimExtraction,
   ClaimSource,
+  EvidenceSource,
   ClaimType,
   ClaimVerdict,
   ContradictionBasis,

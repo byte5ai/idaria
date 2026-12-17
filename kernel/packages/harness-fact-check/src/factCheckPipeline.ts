@@ -17,6 +17,7 @@ import type { EvidenceJudge } from './evidenceJudge.js';
 import { coverageVerdicts, readExtraction, skipReason } from './extractionCoverage.js';
 import { detectFailureReplay } from './failureReplayDetector.js';
 import { shouldTriggerFactCheck } from './triggerRouter.js';
+import { userMessageStates } from './userMessageValues.js';
 import { citedRefs, stripCitationMarkers } from './citationMarkers.js';
 
 // Re-exported: callers and tests read the marker ids from here.
@@ -198,15 +199,21 @@ export class FactCheckPipeline {
     // Pre-check: any hard claim that needs Odoo re-query but whose turn
     // never called a `query_odoo_*` tool is a **replay / hallucination**.
     // We fail it directly as `contradicted` — no need to even ask the
-    // deterministic checker; the missing tool call IS the proof.
+    // deterministic checker; the missing tool call IS the proof. A claim
+    // that only repeats a value from the user's own message recalls
+    // nothing: it is re-read against the record like any hard claim, and
+    // the message is its evidence where the record cannot settle it.
     const traceVerdicts: ClaimVerdict[] = [];
     const hardToActuallyCheck: HardClaim[] = [];
+    const givenByUser: HardClaim[] = [];
     for (const claim of hard) {
       const replayVerdict = traceMissingCallVerdict(
         claim,
         input.domainToolsCalled,
       );
-      if (replayVerdict) {
+      if (replayVerdict && userMessageStates(claim, input.userMessage)) {
+        givenByUser.push(claim);
+      } else if (replayVerdict) {
         traceVerdicts.push(replayVerdict);
       } else {
         hardToActuallyCheck.push(claim);
@@ -221,14 +228,26 @@ export class FactCheckPipeline {
       ...(input.turnRecords ? { turnRecords: input.turnRecords } : {}),
       ...(input.hrReader ? { hrReader: input.hrReader } : {}),
     };
-    const [hardVerdicts, softVerdicts] = await Promise.all([
-      this.deterministic.checkAll(hardToActuallyCheck, checkContext),
-      this.checkSoftClaims(soft, hard, privacy, checkContext),
+    // A claim checked against the user message settles nothing about its
+    // record, so a soft claim on the same record keeps its existence check.
+    const givenSet = new Set(givenByUser);
+    const [recordVerdicts, softVerdicts] = await Promise.all([
+      this.deterministic.checkAll([...hardToActuallyCheck, ...givenByUser], checkContext),
+      this.checkSoftClaims(soft, hard.filter((c) => !givenSet.has(c)), privacy, checkContext),
     ]);
+    const hardVerdicts = recordVerdicts.slice(0, hardToActuallyCheck.length);
+    const givenSettled = recordVerdicts.slice(hardToActuallyCheck.length).map(againstUserMessage);
+    const byMessage = givenSettled.filter((v) => v.status === 'verified' && v.source === 'user_message').length;
+    if (givenByUser.length > 0) {
+      this.log(
+        `[fact-check/pipeline] ${String(givenByUser.length)} claim(s) repeat the user message; ${String(byMessage)} verified against it, the rest against the record`,
+      );
+    }
 
     const checked: ClaimVerdict[] = [
       ...synthetic,
       ...traceVerdicts,
+      ...givenSettled,
       ...hardVerdicts,
       ...softVerdicts,
     ];
@@ -445,6 +464,22 @@ function traceMissingCallVerdict(
     detail:
       'Claim ohne Fach-Werkzeug-Aufruf im Turn — Antwort hat keine Live-Daten aus Odoo abgerufen (Kontext-Replay).',
   };
+}
+
+/**
+ * The verdict of a claim that repeats a value from the user message, after
+ * the record re-read. The record decides where it can: `verified` against
+ * it, or `contradicted` when it carries another value. Where it cannot — no
+ * anchor, no reader, a model without the field, a failed read, or a record
+ * that is not in Odoo (the user may name a bill not yet booked) — the claim
+ * is verified against the message, with `user_message` as its source.
+ */
+function againstUserMessage(verdict: ClaimVerdict): ClaimVerdict {
+  if (verdict.status === 'verified') return verdict;
+  if (verdict.status === 'contradicted' && verdict.truth !== null && verdict.truth !== undefined) {
+    return verdict;
+  }
+  return { status: 'verified', claim: verdict.claim, source: 'user_message' };
 }
 
 /** `model#id` / `model@ref` identity of a claim's Odoo anchor; '' when none. */
