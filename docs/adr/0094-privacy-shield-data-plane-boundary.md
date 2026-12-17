@@ -71,5 +71,5 @@ The rules that implement this decision: [PRV-5](../areas/privacy-shield.md#prv-5
 
 ## Changes
 
-- 2026-12-17, #PR (#3190): a helper's prose answer is read masked
+- 2026-12-17, #3276 (#3190): a helper's prose answer is read masked
   ([ADR-0485](0485-a-helpers-prose-answer-is-read-masked.md)).
