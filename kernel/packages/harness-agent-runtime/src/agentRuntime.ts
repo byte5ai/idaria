@@ -4604,8 +4604,9 @@ export class AgentRuntime {
 
   /**
    * Collect a pending slot-picker card scheduled by `find_free_slots` during
-   * the current turn and clear the tool's buffer. Sidecar pattern — does
-   * NOT terminate the turn. Mirrors `drainFollowUps`.
+   * the current turn and clear the tool's buffer (only the active turn's; the
+   * tool keeps it per turn). Sidecar pattern — does NOT terminate the turn.
+   * Mirrors `drainFollowUps`.
    */
   private drainPendingSlotCard(): PendingSlotCard | undefined {
     return this.findFreeSlotsTool?.takePendingCard();
@@ -4614,7 +4615,8 @@ export class AgentRuntime {
 
   /**
    * Return `true` when either calendar tool hit `consent_required` during
-   * the current turn. Drains both tools so a subsequent turn starts clean.
+   * the current turn. Both tools keep the flag per turn, so this drains only
+   * the active turn's flag, never a concurrent turn's.
    */
   private drainConsentRequired(): boolean {
     const a = this.findFreeSlotsTool?.takeConsentRequired() ?? false;
@@ -4643,9 +4645,9 @@ export class AgentRuntime {
    * On the in-process path the same four drains run inline at every turn-loop
    * exit (see the `done` assembly). The CLI owns its own loop, so it calls this
    * ONCE after its subprocess terminates. Draining clears what the finishing
-   * turn left — same contract as the in-process drains. The choice card and
-   * the follow-ups are kept per turn, so the caller runs this inside the
-   * finishing turn's context; the other drains clear the shared instances.
+   * turn left — same contract as the in-process drains. The choice card, the
+   * follow-ups, the slot-picker card and the consent flag are kept per turn,
+   * so the caller runs this inside the finishing turn's context.
    *
    * Privacy restore (`restorePendingClarifyingQuestionForUser` / `restoreFollowUpsForUser`)
    * is intentionally NOT applied: the CLI path does not run the agent runtime's
@@ -5013,7 +5015,9 @@ export class AgentRuntime {
   /**
    * Install the per-turn SSO context on the calendar tools before the tool
    * loop, and remove it after — so a tool invocation on a subsequent turn
-   * without an assertion can't accidentally reuse a stale token.
+   * without an assertion can't accidentally reuse a stale token. The tools
+   * keep it per turn id, so this must run inside the turn's context, and a
+   * concurrent turn never sees another user's assertion.
    */
   private applyTurnAuthContext(input: ChatTurnInput): void {
     if (!input.ssoAssertion) {

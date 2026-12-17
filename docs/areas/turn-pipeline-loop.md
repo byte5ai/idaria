@@ -233,13 +233,16 @@ the fast lane are not in the turn's collection, so record-level fact checks stil
 
 ## Cards of a turn
 
-<a id="trn-73"></a>**TRN-73** — A choice card (`ask_user_choice`) and follow-up buttons (`suggest_follow_ups`) belong to
-the turn whose tool call scheduled them. The kernel builds one instance of each tool per agent build and every turn of
-that agent shares it, so the pending card is kept per turn id (`TurnLocalSlot`, the kernel's `currentTurnId()`), never
-on an instance field: a drain returns only the finishing turn's card, and the "already called in this turn" refusal of
-a second `ask_user_choice` counts only the calling turn's card. The CLI path drains in the finishing turn's context,
-also after a failed turn. At most 256 turns hold an undrained card; the oldest is dropped. Accepted: calls without a
-turn id (outside a turn) share one slot, as in [TLS-5](builtin-tools.md#tls-5).
+<a id="trn-73"></a>**TRN-73** — A choice card (`ask_user_choice`), follow-up buttons (`suggest_follow_ups`), a
+slot-picker card and the `consent_required` flag (`find_free_slots`, `book_meeting`) belong to the turn whose tool call
+scheduled them; the caller's SSO context on both calendar tools belongs to the turn that installed it. The kernel builds
+one instance of each tool per agent build and every turn of that agent shares it, so this state is kept per turn id
+(`TurnLocalSlot`, the kernel's `currentTurnId()`), never on an instance field: a drain returns only the finishing turn's
+card or flag, a calendar call uses only its own turn's SSO assertion (none installed: `sso_unavailable`), clearing a
+turn's context leaves other turns' alone, and the "already called in this turn" refusal of a second `ask_user_choice`
+counts only the calling turn's card. The CLI path drains in the finishing turn's context, also after a failed turn. At
+most 256 turns hold undrained state per slot; the oldest is dropped. Accepted: calls without a turn id (outside a turn)
+share one slot, as in [TLS-5](builtin-tools.md#tls-5).
 Tests: `turnLocalCards.test.ts`, `cliBridge/cliChatAgent.test.ts`.
 
 ## Code names

@@ -7,12 +7,14 @@ const NO_TURN = '';
 export const MAX_PENDING_TURNS = 256;
 
 /**
- * One pending value per turn, for a kernel-native tool whose result belongs
- * to the turn that called it (a choice card, follow-up buttons).
+ * One value per turn, for a kernel-native tool whose state belongs to the
+ * turn that set it (a choice card, follow-up buttons, a slot-picker card, a
+ * consent flag, the caller's SSO context).
  *
  * The kernel builds one tool instance per agent and every turn of that agent
  * shares it, whoever sends it and on whichever channel. A single instance
- * field would hand one turn's card to whichever concurrent turn drains first.
+ * field would hand one turn's card (or SSO context) to whichever concurrent
+ * turn reads it first.
  * The value is filed under the active turn id (`turnContext.currentTurnId()`)
  * and only that turn reads or takes it back.
  *
