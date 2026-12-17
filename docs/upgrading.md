@@ -468,6 +468,18 @@ go; pin a release in the project-root `.env` or the shell. If you build your own
 pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
 container starts no longer works, and the image reports `unknown`.
 
+## Next release — generated files of a deleted chat are deleted later when they could not be at once
+
+When a chat or a person is deleted while the plugin that made a generated file (Office, Diagrams) is
+inactive, or its bucket refuses the delete, the file stays as before, but its row in
+`generated_objects` is now marked (new column `released_at`, core migration 0163, applied on boot).
+The kernel retries such files when the plugin is active again, at boot and every 15 minutes, and logs a line
+for each producer that could not delete. `DELETE /api/chat/sessions/:id` answers with
+`warnings: [{ code: "generated_files_pending", params: { count } }]` when files are left pending.
+
+Nothing has to be done. Files left pending by a chat deleted before this release carry no mark;
+they go with a memory purge of the person, a second `DELETE` of the chat, or the bucket lifecycle rule.
+
 ## Next release — disabling a sign-in method signs out the sessions signed in with it (#2975)
 
 A session now stands only while the sign-in method it was signed in with is active. Before, switching a method
