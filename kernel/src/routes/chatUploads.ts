@@ -415,14 +415,30 @@ async function storeUpload(
     // Without its binding the file is unreadable, without its record it is
     // never deleted: do not keep it. The object store is outside the
     // transaction, so the file written before the step is removed here.
-    await store.delete?.(storageKey).catch(() => undefined);
+    await discardStored(store, storageKey);
     throw err;
   }
   if (refusal) {
-    await store.delete?.(storageKey).catch(() => undefined);
+    await discardStored(store, storageKey);
     return refusal;
   }
   return { storageKey, fileName, contentType, sizeBytes: file.size };
+}
+
+/**
+ * Removes the bytes of an upload that got no binding and ledger row. Nothing
+ * else will ever find them, so a failed delete is logged with its key for the
+ * operator; the bucket lifecycle rule is the remaining cleanup.
+ */
+async function discardStored(store: { delete?: (key: string) => Promise<unknown> }, storageKey: string): Promise<void> {
+  try {
+    await store.delete?.(storageKey);
+  } catch (err) {
+    console.error(
+      `[chat-uploads] could not delete the unrecorded upload ${storageKey}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
 }
 
 /** A turn's reference to an earlier upload, as the client sends it. */
