@@ -16,7 +16,10 @@ import {
   type TurnMaskedView,
 } from '@idaria/plugin-api';
 import { isValidSessionId, type ChatSessionStore } from './chatSessionStore.js';
+import { canWriteIfUnchanged } from './memoryWriteIfUnchanged.js';
+import { currentAnswerRecordGate } from './identityGuard/answerRecordGate.js';
 import { stripRuntimeNotes } from './userFacingAnswer.js';
+import { currentLiveTurnStartedAt } from './liveTurns.js';
 import type { RunTracePayload } from './runTraceCollector.js';
 import {
   recordRunTraceOutcome,
@@ -229,7 +232,7 @@ export class SessionLogger {
 
     try {
       const virtualPath = `/memories/sessions/${scope}/${day}.md`;
-      const turn = renderTurn({
+      const turnArgs: TurnBlockArgs = {
         time,
         userMessage: truncate(entry.userMessage, USER_MSG_MAX),
         assistantAnswer: truncate(entry.assistantAnswer, ASSISTANT_MSG_MAX),
@@ -242,15 +245,29 @@ export class SessionLogger {
         // or a scoped tool read, ADR 0424 §10): the transcript says so, so the
         // startup backfill does not turn it into recallable knowledge.
         tailOnly: entry.tailOnly === true || entry.accessScoped === true,
-      });
+      };
+      const turn = renderTurn(turnArgs);
 
       // #1753 (ADR-0322) — append, never read the day's file back: a routine
       // that runs every few minutes made every turn re-read and re-write the
       // whole growing file.
-      const block = (await this.store.fileExists(virtualPath))
-        ? turn
-        : renderHeader(scope, day) + turn;
-      await appendToMemoryFile(this.store, virtualPath, block);
+      await serialisedTranscriptWrite(virtualPath, async () => {
+        const block = (await this.store.fileExists(virtualPath))
+          ? turn
+          : renderHeader(scope, day) + turn;
+        await appendToMemoryFile(this.store, virtualPath, block);
+      });
+      // Only a turn with a record gate gets a verdict that may withdraw its
+      // answer (a routine or a recording has none); a kept answer is
+      // forgotten once its verdict comes.
+      const gate = currentAnswerRecordGate();
+      if (gate !== undefined && turnArgs.assistantAnswer.length > 0) {
+        this.noteWithdrawable(earlyTurnId, virtualPath, turnArgs);
+        gate.recorded((verdict) => {
+          if (verdict.kept && verdict.factCheckWithheld !== true) this.withdrawable.delete(earlyTurnId);
+          return Promise.resolve();
+        });
+      }
     } catch (err) {
       console.error(
         '[session-log] markdown write failed:',
@@ -279,6 +296,9 @@ export class SessionLogger {
         // as silent and empty, like the stream's `done`.
         const shown = stripRuntimeNotes(entry.transcriptAnswer ?? entry.assistantAnswer);
         const silent = isNoReply({ text: shown });
+        // When the turn began, not when it is logged: a turn running while
+        // the chat was reset is not written back into it.
+        const beganAt = currentLiveTurnStartedAt();
         await this.chatSessionStore.appendTurnFromServer(entry.scope, {
           userMessage: entry.userMessage,
           assistantMessage: silent ? '' : shown,
@@ -292,6 +312,7 @@ export class SessionLogger {
               }
             : {}),
           startedAt,
+          ...(beganAt !== undefined ? { beganAt } : {}),
           // Never before `startedAt`, which may be a stamp moved past the clock.
           finishedAt: Math.max(Date.now(), startedAt),
         });
@@ -365,17 +386,117 @@ export class SessionLogger {
 
   /**
    * Spec 2042 — patches a turn {@link log} wrote (`KnowledgeGraph.amendTurn`):
-   * the identity guard's verdict, and a withheld answer's removal. No new
-   * classification; the markdown transcript and the chat mirror are not
-   * touched. Best-effort: a graph without `amendTurn` keeps the turn as written.
+   * the identity guard's verdict, and a withheld answer's removal. A withheld
+   * answer also leaves the markdown transcript ({@link withdrawTranscriptAnswer});
+   * the chat mirror is not touched. No new classification. Best-effort: a
+   * graph without `amendTurn` keeps the turn as written.
    */
   async amendTurn(turnExternalId: string, amend: TurnAmend): Promise<void> {
+    if (amend.withholdAnswer === true) await this.withdrawTranscriptAnswer(turnExternalId);
     if (!this.graph?.amendTurn) return;
     try {
       await this.graph.amendTurn(turnExternalId, amend);
     } catch (err) {
       console.error('[session-log] turn amend failed:', err instanceof Error ? err.message : err);
     }
+  }
+
+  /**
+   * TRN-13 — the answer of a turn {@link log} wrote leaves its markdown
+   * transcript block, which keeps the user's message (the same as the graph
+   * turn of a withheld answer): the `memory` tool reads these transcripts, so
+   * a later turn would otherwise repeat a draft the user never saw. The block
+   * is rewritten in place; a turn this logger no longer remembers, or a block
+   * the file no longer holds as written, is left alone and logged. Where the
+   * store can swap a file's content only while it is unchanged (Postgres), the
+   * rewrite is such a swap and is retried on a fresh read when another writer,
+   * in this process or another kernel instance, changed the file in between;
+   * a store without it lives in one process, where the rewrite is serialised
+   * with this process's writes to the file. Best-effort: never throws.
+   */
+  async withdrawTranscriptAnswer(turnExternalId: string): Promise<void> {
+    const written = this.withdrawable.get(turnExternalId);
+    if (written === undefined) return;
+    this.withdrawable.delete(turnExternalId);
+    const { virtualPath, args } = written;
+    const block = renderTurn(args);
+    const withdrawn = renderTurn({ ...args, assistantAnswer: '' });
+    const store = this.store;
+    try {
+      const outcome = await serialisedTranscriptWrite(virtualPath, async () => {
+        for (let attempt = 0; attempt < TRANSCRIPT_SWAP_ATTEMPTS; attempt += 1) {
+          const content = await store.readFile(virtualPath);
+          const at = content.lastIndexOf(block);
+          if (at < 0) return 'not-found';
+          const next = content.slice(0, at) + withdrawn + content.slice(at + block.length);
+          if (!canWriteIfUnchanged(store)) {
+            await store.writeFile(virtualPath, next);
+            return 'withdrawn';
+          }
+          if (await store.writeFileIfUnchanged(virtualPath, content, next)) return 'withdrawn';
+        }
+        return 'contended';
+      });
+      if (outcome === 'not-found') {
+        console.warn(`[session-log] withheld answer not found in ${virtualPath}; the transcript is left as it is`);
+      } else if (outcome === 'contended') {
+        console.error(
+          `[session-log] ${virtualPath} kept changing while a withheld answer was removed; the transcript is left as it is`,
+        );
+      }
+    } catch (err) {
+      console.error(
+        '[session-log] removing a withheld answer from the transcript failed:',
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  /** Turns whose answer may still be withdrawn, oldest first. */
+  private readonly withdrawable = new Map<string, { virtualPath: string; args: TurnBlockArgs }>();
+
+  private noteWithdrawable(turnExternalId: string, virtualPath: string, args: TurnBlockArgs): void {
+    if (this.withdrawable.size >= WITHDRAWABLE_TURNS_CAP) {
+      const oldest = this.withdrawable.keys().next().value;
+      if (oldest !== undefined) this.withdrawable.delete(oldest);
+    }
+    this.withdrawable.set(turnExternalId, { virtualPath, args });
+  }
+}
+
+/**
+ * How many written turns one logger remembers for {@link SessionLogger.withdrawTranscriptAnswer}.
+ * A verdict comes within its own turn, so only the latest turns of the agent are needed.
+ */
+const WITHDRAWABLE_TURNS_CAP = 256;
+
+/**
+ * How often {@link SessionLogger.withdrawTranscriptAnswer} reads the file again
+ * after another writer changed it between the read and the swap.
+ */
+const TRANSCRIPT_SWAP_ATTEMPTS = 5;
+
+/** Transcript writes in flight, by path: the last one's settled tail. */
+const transcriptWrites = new Map<string, Promise<void>>();
+
+/**
+ * Runs one write of a transcript file after the writes before it in this
+ * process: every agent's logger appends to the chat's shared file, and the
+ * in-place rewrite of a withheld answer must not drop a turn appended while
+ * it read the file.
+ */
+async function serialisedTranscriptWrite<T>(virtualPath: string, work: () => Promise<T>): Promise<T> {
+  const before = transcriptWrites.get(virtualPath) ?? Promise.resolve();
+  const run = before.then(work);
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  transcriptWrites.set(virtualPath, tail);
+  try {
+    return await run;
+  } finally {
+    if (transcriptWrites.get(virtualPath) === tail) transcriptWrites.delete(virtualPath);
   }
 }
 
@@ -509,7 +630,8 @@ function speakerLabel(speaker: string | undefined, source: 'recording' | undefin
  */
 export const TAIL_ONLY_MARK = '<!-- tail-only -->';
 
-function renderTurn(args: {
+/** What one turn's transcript block is rendered from. */
+interface TurnBlockArgs {
   time: string;
   userMessage: string;
   assistantAnswer: string;
@@ -519,7 +641,9 @@ function renderTurn(args: {
   speaker?: string;
   source?: 'recording';
   tailOnly?: boolean;
-}): string {
+}
+
+function renderTurn(args: TurnBlockArgs): string {
   const telemetry =
     args.toolCalls !== undefined || args.iterations !== undefined
       ? `\n*Telemetrie: tools=${args.toolCalls ?? '?'}, iterations=${args.iterations ?? '?'}*\n`

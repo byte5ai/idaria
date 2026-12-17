@@ -9,14 +9,15 @@
  * resets, so a resample followed by a correction retry replays the first run
  * twice. A call the first run did not make runs on a re-entry only when it is
  * read-only; any other miss is refused and marks the re-entry abandoned.
- * Independently of re-entries, a call whose outcome is unknown (it threw) is
- * never repeated identically within the request unless it is read-only.
+ * Independently of re-entries, a call whose outcome is unknown (it threw
+ * anything but a refusal) is never repeated identically within the request
+ * unless it is read-only.
  */
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { PrivacyReceipt } from '@idaria/plugin-api';
+import { ToolRefusalError, type PrivacyReceipt } from '@idaria/plugin-api';
 
 import {
   REENTRY_ABANDONED,
@@ -151,6 +152,45 @@ describe('ToolReplayLedger — a call whose outcome is unknown is not repeated',
     assert.equal(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE).action, 'replay');
     assert.deepEqual(ledger.decide('agent-runtime', 'create_invoice', INPUT, WRITE), { action: 'refuse-repeat' });
     assert.equal(ledger.abortedTool, undefined);
+  });
+
+  it('a refusal is not an unknown outcome: an identical repeat runs', () => {
+    const ledger = new ToolReplayLedger({ retainResults: false });
+    ledger.record('helper:seo', 'audit_site', INPUT, {
+      kind: 'rejection',
+      error: new ToolRefusalError('the host could not be reached, so nothing was analysed.'),
+    });
+    assert.deepEqual(ledger.decide('helper:seo', 'audit_site', INPUT, WRITE), { action: 'execute' });
+    // Recognised by name, as a plugin bundling its own plugin-api throws it.
+    const byName = Object.assign(new Error('nothing was sent'), { name: 'ToolRefusalError' });
+    ledger.record('agent-runtime', 'send_mail', INPUT, { kind: 'rejection', error: byName });
+    assert.deepEqual(ledger.decide('agent-runtime', 'send_mail', INPUT, WRITE), { action: 'execute' });
+  });
+
+  it('a refusal the model is told is unknown stays unknown, and so does a kernel block', () => {
+    const ledger = new ToolReplayLedger({ retainResults: false });
+    // A message with line breaks is withheld: the model reads "outcome unknown".
+    ledger.record('agent-runtime', 'audit_site', INPUT, {
+      kind: 'rejection',
+      error: new ToolRefusalError('line one\nline two'),
+    });
+    assert.deepEqual(ledger.decide('agent-runtime', 'audit_site', INPUT, WRITE), { action: 'refuse-repeat' });
+    const blocked = Object.assign(new Error("plugin 'p' is not permitted to reach 'h' — blocked"), {
+      name: 'HttpForbiddenError',
+    });
+    ledger.record('agent-runtime', 'notify', INPUT, { kind: 'rejection', error: blocked });
+    assert.deepEqual(ledger.decide('agent-runtime', 'notify', INPUT, WRITE), { action: 'refuse-repeat' });
+  });
+
+  it('a re-entry still replays a recorded refusal', () => {
+    const ledger = new ToolReplayLedger();
+    const refusal = new ToolRefusalError('nothing was analysed.');
+    ledger.record('agent-runtime', 'audit_site', INPUT, { kind: 'rejection', error: refusal });
+    ledger.beginReentry();
+    assert.deepEqual(ledger.decide('agent-runtime', 'audit_site', INPUT, WRITE), {
+      action: 'replay',
+      record: { kind: 'rejection', error: refusal },
+    });
   });
 
   it('without retained results a re-entry has nothing to replay', () => {

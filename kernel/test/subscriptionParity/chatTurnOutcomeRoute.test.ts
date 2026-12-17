@@ -23,13 +23,10 @@ import type {
 } from '@idaria/orchestrator';
 
 import { ChatTurnError } from '@idaria/channel-sdk';
+import { getLastTurnOutcome, resetLastTurnOutcome } from '@idaria/orchestrator';
 
 import { withTurnFailureCause } from '../../packages/harness-agent-runtime/src/turnFailure.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
-import {
-  getLastTurnOutcome,
-  resetLastTurnOutcome,
-} from '../../src/platform/lastTurnOutcome.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
 

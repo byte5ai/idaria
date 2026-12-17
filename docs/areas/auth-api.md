@@ -90,8 +90,8 @@ cookies and sign-in backoff cleared after the commit), and `POST /api/v1/admin/a
 (stored set and row first, the in-memory registry after the commit). A failed audit write answers 500 and leaves the
 account, password, sessions and provider set as they were (#2998). `DELETE /api/v1/admin/users/:id` counts the
 account's routines before the step (`after: { routines_owned }`, `null` when the count failed) and deletes them after
-the commit, since that stops schedules and purges transcripts; a failure there is logged and the account stays
-deleted.
+the commit, since that stops schedules and purges transcripts, then hides its web chats ([AUT-43](auth-ownership.md#aut-43));
+a failure there is logged and the account stays deleted.
 *Source: ADR 0482.*
 Tested by: `test/platform/transaction.test.ts` › runs every statement on one client between BEGIN and COMMIT, then the effects · rolls back, skips the effects and rethrows the original error · a COMMIT that fails on a step without a transaction id is a rollback: nothing was written · destroys the client when the ROLLBACK fails, and still reports the first error · a failing effect does not undo the commit or stop the later effects · reports a COMMIT that Postgres turned into a ROLLBACK as a failure, and runs no effect · an unanswered COMMIT that Postgres did commit is a success and runs the effects · an unanswered COMMIT that Postgres rolled back rethrows the original error · an unanswered COMMIT whose outcome cannot be read is reported as unknown, never as a rollback · an unknown outcome can be asked for again until the transaction has ended
 Tested by: `test/auth/adminAuditTransaction.pg.test.ts` › a lost answer to COMMIT is settled in a pool of one client · a transaction left open by its lost connection is ended, and reported as rolled back · commits the account and its row together, then tells the listeners · a blocked audit insert leaves no account and tells no listener · a blocked audit insert leaves the password and the session version unchanged · a blocked audit insert leaves the account undeleted · a failed statement caught inside the step does not pass as a commit · a blocked audit insert leaves the stored provider set as it was
@@ -106,7 +106,7 @@ Consent: every change of a plugin's public paths, SQL ledger, TLS trust, kernel 
 grants writes one `plugin.grants_change` with the granted sets re-read from the stores (`before: "unknown"` when the
 prior state could not be read; the change still goes through). `plugin.install` when the install wizard ends `active`
 or `errored`, `plugin.uninstall` with the grants that left (omitted when they could not be read); `plugin.package_upload` with version, replaced version and
-source (`upload`, `builder`) after an ingest. `plugin_source.create|update|delete` (target `plugin_source:<name>`) carry
+source (`upload`, `builder`, `plugin_source` and its parents) after an ingest. `plugin_source.create|update|delete` (target `plugin_source:<name>`) carry
 `url` and `has_token`, never the token. `plugin.config_change` carries counts and only boolean and integer values of
 typed fields (privacy settings apart); `plugin.secret_change` only the operation and count or presence. Routine rows
 name the acting administrator and the routine owner (`owner_id`) separately; a delete keeps name, cron and channel (`before: "unknown"` when the routine could not be read). MCP
@@ -118,7 +118,8 @@ Tested by: `test/runtimeGrantsRoute.test.ts` › grant then revoke a public path
 Tested by: `test/pluginSourceConfig.test.ts` › POST, PATCH and DELETE each write an audit row without the token
 Tested by: `test/runtimePrivacyPostureRoute.test.ts` › records privacy and other config changes separately, with no arbitrary config values
 Tested by: `test/installRouteKeptData.test.ts` › creates the job on adopt_kept_data: true and records the adoption in the install audit row
-Tested by: none for `plugin.uninstall`, `plugin.package_upload`, `plugin.secret_change` and the routine rows
+Tested by: `test/pluginSourceInstallAudit.test.ts` › records each ingested package
+Tested by: none for `plugin.uninstall`, `plugin.package_upload` (`upload`, `builder`), `plugin.secret_change` and the routine rows
 
 ## Error shape
 

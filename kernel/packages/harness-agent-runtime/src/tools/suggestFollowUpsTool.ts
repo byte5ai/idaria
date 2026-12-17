@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TurnLocalSlot } from './turnLocalSlot.js';
 
 export const SUGGEST_FOLLOW_UPS_TOOL_NAME = 'suggest_follow_ups';
 
@@ -101,9 +102,12 @@ export const suggestFollowUpsToolSpec = {
  *
  * Last-call-wins semantics if invoked multiple times, to keep the final
  * button set consistent with whichever call the LLM "settled on".
+ *
+ * The suggestions are kept per turn: every turn of the agent shares this
+ * instance, and each turn reads back only the buttons it scheduled itself.
  */
 export class SuggestFollowUpsTool {
-  private pending: FollowUpOption[] | undefined;
+  readonly #pending = new TurnLocalSlot<FollowUpOption[]>();
 
   async handle(input: unknown): Promise<string> {
     const parsed = SuggestFollowUpsInputSchema.safeParse(input);
@@ -112,29 +116,30 @@ export class SuggestFollowUpsTool {
         .map((i) => `${i.path.join('.')}: ${i.message}`)
         .join('; ')}`;
     }
-    this.pending = parsed.data.options.map((o) => ({
+    const options = parsed.data.options.map((o) => ({
       label: o.label,
       prompt: o.prompt,
     }));
+    this.#pending.set(options);
     return JSON.stringify({
       status: 'follow_ups_scheduled',
-      optionCount: this.pending.length,
+      optionCount: options.length,
       note:
         'Buttons werden unter deine Antwort gehängt. Schreib deine normale Antwort zu Ende.',
     });
   }
 
   /**
-   * Return and clear the pending follow-ups. Idempotent: a second call in
-   * the same turn (or a turn without any prior `handle()`) returns undefined.
+   * Return and clear the active turn's pending follow-ups. Idempotent: a
+   * second call in the same turn (or a turn without any prior `handle()`)
+   * returns undefined. Another turn's suggestions are never returned.
    */
   takePending(): FollowUpOption[] | undefined {
-    const p = this.pending;
-    this.pending = undefined;
-    return p;
+    return this.#pending.take();
   }
 
+  /** Whether the active turn has scheduled follow-ups. */
   hasPending(): boolean {
-    return this.pending !== undefined;
+    return this.#pending.has();
   }
 }

@@ -22,6 +22,7 @@ import {
 import { isTruthyFlag } from '../http/requestFlags.js';
 import { checkCoreCompat } from '../plugins/coreCompat.js';
 import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
+import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 
 export interface PluginSourceInstallDeps {
   client: PluginSourceClient;
@@ -36,6 +37,10 @@ export interface PluginSourceInstallDeps {
    *  fetched (same version, same sha256). Optional: without it every call
    *  fetches and ingests, as before. */
   store?: Pick<UploadedPackageStore, 'get'>;
+  /** Writes `plugin.package_upload` for every package this route puts into the
+   *  store, the target and each `depends_on` parent, like the ZIP upload and
+   *  the builder publish. Absent (tests, no database), nothing is recorded. */
+  audit?: Pick<AdminAuditLog, 'record'>;
   log?: (msg: string) => void;
 }
 
@@ -82,6 +87,25 @@ export interface PluginSourceInstallDeps {
 export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): Router {
   const router = Router();
   const log = deps.log ?? (() => {});
+
+  // An `already_present` answer changed nothing and records nothing.
+  const recordPackageUpload = (
+    req: Request,
+    ingest: IngestSuccess,
+    source: string,
+    dependencyOf?: string,
+  ): Promise<void> =>
+    recordAdminAudit(deps.audit, req, {
+      action: 'plugin.package_upload',
+      target: 'plugin:' + ingest.plugin_id,
+      before: ingest.replaced_version ? { version: ingest.replaced_version } : null,
+      after: {
+        version: ingest.version,
+        source: 'plugin_source',
+        plugin_source: source,
+        ...(dependencyOf !== undefined ? { dependency_of: dependencyOf } : {}),
+      },
+    });
 
   router.post('/:id', async (req: Request, res: Response) => {
     const id = readParam(req, 'id');
@@ -224,6 +248,7 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
           return;
         }
         ingested = result;
+        await recordPackageUpload(req, result, resolved.source);
 
         // #1092 — "ingested", not "installed": the package is fetched,
         // verified and registered, but it still has to go through the install
@@ -243,6 +268,8 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
         client: deps.client,
         packageUpload: deps.packageUpload,
         log,
+        onParentIngested: (parent, source) =>
+          recordPackageUpload(req, parent, source, ingested.plugin_id),
       });
 
       res.status(alreadyPresent ? 200 : 201).json({
