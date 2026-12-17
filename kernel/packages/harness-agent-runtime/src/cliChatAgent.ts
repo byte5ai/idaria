@@ -1488,8 +1488,10 @@ function turnContributions(
   return contributions !== undefined && contributions.length > 0 ? { contributions: [...contributions] } : {};
 }
 
-/** The stream of a refused turn: one `done`, after clearing any card state a
- *  previous turn left behind (as `streamTurn` does). */
+/** The stream of a refused turn: one `done`, after the card drain `streamTurn`
+ *  also runs. It clears what a previous turn left on the shared tool instances
+ *  (slot picker, consent flag); the choice card and follow-ups are kept per
+ *  turn, and a refused turn has scheduled none. */
 async function* refusedTurnStream(
   answer: string,
   drainTurnCards: (() => CliTurnCards) | undefined,
@@ -2209,8 +2211,10 @@ export class CliChatAgent implements ChatAgent {
     } finally {
       if (!cardsDrained) {
         // Clear any card state a failed turn left behind; the result is
-        // discarded (there is no `done` event to carry it).
-        this.deps.drainTurnCards?.();
+        // discarded (there is no `done` event to carry it). In the turn's
+        // context: the choice card and follow-ups are kept per turn.
+        const drainCards = this.deps.drainTurnCards;
+        if (drainCards) turnContext.runInTurnContext(() => drainCards());
       }
       if (!finished) {
         await lifecycle.return(undefined);

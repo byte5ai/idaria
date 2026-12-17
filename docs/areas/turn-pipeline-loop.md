@@ -3,8 +3,8 @@
 <!-- Part 2 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
 **Code:** `…/harness-agent-runtime/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
-`toolOrdering.ts`, `loopGuard.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`, `fastLaneHandoff.ts`),
-`kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
+`toolOrdering.ts`, `loopGuard.ts`, `tools/turnLocalSlot.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`,
+`fastLaneHandoff.ts`), `kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
 the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
 [ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
@@ -230,6 +230,17 @@ or ask. The subscription CLI gets only a data-free hint and may call the tool it
 pass the very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during
 the fast lane are not in the turn's collection, so record-level fact checks still re-query; the CLI duplicate call remains.
 *Source: ADR 0265; ADR 0221.*
+
+## Cards of a turn
+
+<a id="trn-73"></a>**TRN-73** — A choice card (`ask_user_choice`) and follow-up buttons (`suggest_follow_ups`) belong to
+the turn whose tool call scheduled them. The kernel builds one instance of each tool per agent build and every turn of
+that agent shares it, so the pending card is kept per turn id (`TurnLocalSlot`, the kernel's `currentTurnId()`), never
+on an instance field: a drain returns only the finishing turn's card, and the "already called in this turn" refusal of
+a second `ask_user_choice` counts only the calling turn's card. The CLI path drains in the finishing turn's context,
+also after a failed turn. At most 256 turns hold an undrained card; the oldest is dropped. Accepted: calls without a
+turn id (outside a turn) share one slot, as in [TLS-5](builtin-tools.md#tls-5).
+Tests: `turnLocalCards.test.ts`, `cliBridge/cliChatAgent.test.ts`.
 
 ## Code names
 

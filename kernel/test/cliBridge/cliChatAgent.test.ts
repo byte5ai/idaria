@@ -908,6 +908,30 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
     assert.ok(events.some((e) => e.type === 'error'));
     assert.equal(calls.n, 1, 'failed turn must still clear card state exactly once');
   });
+
+  it("drains a failed turn inside that turn's context, not the iterator's", async () => {
+    // TRN-73: the choice card and follow-ups are kept per turn id, so the
+    // clearing drain must see the failed turn's id or it clears nothing.
+    const seen: (string | undefined)[] = [];
+    const agent = agentWithDrain(
+      () => {
+        seen.push(turnContext.currentTurnId());
+        return {};
+      },
+      { n: 0 },
+      { emitResult: false },
+    );
+    // The stream captures the caller's context at creation; it is iterated
+    // outside any turn.
+    const stream = turnContext.run({ turnId: 'turn-failed', turnDate: '2026-12-17' }, () =>
+      agent.chatStream({ userMessage: 'hi' }),
+    );
+    const events: ChatStreamEvent[] = [];
+    for await (const event of stream) events.push(event);
+
+    assert.ok(events.some((e) => e.type === 'error'));
+    assert.deepEqual(seen, ['turn-failed']);
+  });
 });
 
 /**
