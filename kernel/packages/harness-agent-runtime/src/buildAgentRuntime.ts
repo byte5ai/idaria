@@ -1054,6 +1054,12 @@ export function buildAgentRuntime(
         knowledgeGraph: deps.knowledgeGraph,
         ...(deps.contextRetriever ? { contextRetriever: deps.contextRetriever } : {}),
         ...(deps.sessionBriefing ? { sessionBriefing: deps.sessionBriefing } : {}),
+        // A reset web chat starts its recall at the reset; the store holds
+        // the stamp, the graph keeps the earlier turns.
+        chatHistoryStartsAt: async (sessionScope: string) =>
+          isChatSessionScope(sessionScope)
+            ? (await chatSessionStore.get(sessionScope))?.resetAt
+            : undefined,
         ...(deps.factExtractor ? { factExtractor: deps.factExtractor } : {}),
         ...(deps.excerptExtractor ? { excerptExtractor: deps.excerptExtractor } : {}),
         ...(deps.embeddingClient ? { embeddingClient: deps.embeddingClient } : {}),

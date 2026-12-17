@@ -164,6 +164,7 @@ export interface ChatSession {
    * delivered" apart from "this browser's turn never reached the server".
    * Written only by `resetMessages`; a client PUT can neither set nor drop
    * it (`mergeServerProactiveMessages` carries the stored value over).
+   * The agent runtime's recall starts this chat's history at it.
    */
   resetAt?: number;
   /**
@@ -672,9 +673,10 @@ export class ChatSessionStore {
 
   /**
    * Reset a session: keep id / title / createdAt, drop all messages, bump
-   * updatedAt. Returns the updated session, or null when the session was
-   * not found. KG / Memory are NOT touched — the agent simply enters its
-   * next turn with an empty context window.
+   * updatedAt and stamp `resetAt`. Returns the updated session, or null when
+   * the session was not found. KG / Memory are NOT touched: the graph keeps
+   * the chat's earlier turns, and the agent runtime reads `resetAt` to leave
+   * them out of this chat's session tail and briefing.
    */
   async resetMessages(id: string): Promise<ChatSession | null> {
     if (!ID_RE.test(id)) throw new InvalidSessionIdError(id);

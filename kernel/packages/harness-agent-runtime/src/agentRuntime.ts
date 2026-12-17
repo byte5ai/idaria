@@ -103,6 +103,7 @@ import {
   KnowledgeGraphTool,
   KNOWLEDGE_GRAPH_TOOL_NAME,
   knowledgeGraphToolSpec,
+  type OwnChatHistoryStart,
 } from './knowledgeGraphTool.js';
 import { boundKgWalk, currentGraphNodeViewer, graphNodeFilter } from './graphNodeAccess.js';
 import type { MemoryToolHandler } from '@idaria/memory';
@@ -1028,6 +1029,15 @@ export interface AgentRuntimeOptions {
    * tail that priorContext already carries; mode='empty' is ignored.
    */
   sessionBriefing?: SessionBriefingService;
+  /**
+   * Where the history of a web chat starts for the agent: the epoch ms of its
+   * last reset, `undefined` for a chat never reset or a scope that is no web
+   * chat. The session tail, the briefing and the agent's own
+   * `query_knowledge_graph` read of that chat leave out the turns before it;
+   * memory and the cross-session legs are unaffected. Absent ⇒ no chat is
+   * ever cut.
+   */
+  chatHistoryStartsAt?: (sessionScope: string) => Promise<number | undefined>;
   /**
    * Optional. When set, the `query_knowledge_graph` tool's
    * `search_turns_semantic` operation is available (embedding-based turn
@@ -3536,6 +3546,7 @@ export class AgentRuntime {
   /** Spec 2042 §5.11 — see `AgentRuntimeOptions.discretion`. */
   private readonly discretion: DiscretionPort | undefined;
   private readonly sessionBriefing: SessionBriefingService | undefined;
+  private readonly chatHistoryStartsAt: AgentRuntimeOptions['chatHistoryStartsAt'];
   private readonly factExtractor: FactExtractor | undefined;
   /** #2582 / ADR-0428 — see `AgentRuntimeOptions.memoryExtractionAllowed`. */
   private readonly memoryExtractionAllowed: MemoryExtractionAllowed;
@@ -3797,6 +3808,7 @@ export class AgentRuntime {
       this.domainToolsByName.set(CONSULT_TOOL_NAME, this.consultTool);
     }
     this.sessionBriefing = options.sessionBriefing;
+    this.chatHistoryStartsAt = options.chatHistoryStartsAt;
     this.turnHookRegistry = options.turnHookRegistry;
 
     this.nativeTools = options.nativeToolRegistry;
@@ -5172,6 +5184,36 @@ export class AgentRuntime {
   }
 
   /**
+   * Where this chat's history starts for the recall: its last reset, or
+   * `undefined` (never reset, not a web chat, nothing wired). A failed read
+   * is logged and costs only the bound, never the turn.
+   */
+  private async historyStartOf(sessionScope: string | undefined): Promise<number | undefined> {
+    if (sessionScope === undefined || this.chatHistoryStartsAt === undefined) return undefined;
+    try {
+      return await this.chatHistoryStartsAt(sessionScope);
+    } catch (err) {
+      console.error(
+        '[context] chat reset lookup failed — recalling the whole session:',
+        err instanceof Error ? err.message : err,
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * The turn's own chat as the graph tool reads it from its last reset, or
+   * `undefined` when the chat was never reset (or no chat, nothing wired).
+   */
+  private async ownChatHistoryStart(
+    sessionScope: string | undefined,
+  ): Promise<OwnChatHistoryStart | undefined> {
+    const startsAt = await this.historyStartOf(sessionScope);
+    if (sessionScope === undefined || startsAt === undefined) return undefined;
+    return { scope: graphScopeFor(this.agentId, sessionScope), startsAt };
+  }
+
+  /**
    * Retrieve conversational context for the current turn. Returns undefined
    * on any retriever failure so a transient graph hiccup never blocks the
    * user-facing answer. Called exactly once per turn; the result is passed
@@ -5291,6 +5333,7 @@ export class AgentRuntime {
         `[context] recall restricted to knowledge all ${String(audienceOwners.length)} present own (context-memory members)`,
       );
     }
+    const historyStartsAt = await this.historyStartOf(input.sessionScope);
     try {
       // OB-74 (Palaia Phase 5) — switch to the token-budget assembler. The
       // recall legs are unchanged (tail + entity + hybrid-FTS); the
@@ -5338,6 +5381,8 @@ export class AgentRuntime {
         ...(input.canvasSessionId !== undefined
           ? { tailLimit: CANVAS_RECALL_TAIL_TURNS }
           : {}),
+        // A reset chat starts over: no turn from before the reset in the tail.
+        ...(historyStartsAt !== undefined ? { historyStartsAt } : {}),
         // ADR-0387 item 9 — what a member of this agent's team read for it is
         // not reused once nobody in the team holds that system.
         ...(this.discretion ? { leaveOut: (subjects: RecallSubjects) => this.recallWithoutTeamBasis(subjects) } : {}),
@@ -5396,6 +5441,7 @@ export class AgentRuntime {
             scope: graphScopeFor(this.agentId, input.sessionScope),
             agentId: this.agentId,
             ...(input.userId ? { userId: input.userId } : {}),
+            ...(historyStartsAt !== undefined ? { historyStartsAt } : {}),
           });
           if (briefing.mode === 'briefing' && briefing.text.length > 0) {
             briefingText = briefing.text;
@@ -11774,6 +11820,18 @@ export class AgentRuntime {
     // binding carried no context) sees nothing; in `off` / `enforce` a turn
     // sees its user's own chats with this agent (`graphReadScopeFor`).
     if (name === KNOWLEDGE_GRAPH_TOOL_NAME && this.knowledgeGraphTool) {
+      // The boundary and the chat from the kernel's record of this turn, not
+      // the scope's box, which a plugin handler earlier in the turn can
+      // rewrite.
+      const graphRead = kernelGraphReadView();
+      // A reset chat starts over for the tool as for the recall. Without the
+      // kernel's record an isolated turn still reads its chat (the isolation
+      // decides what it sees), so the bound falls back to the scope's chat:
+      // the bound only ever narrows a read, so a rewritten box can cost it,
+      // never widen one.
+      const history = await this.ownChatHistoryStart(
+        graphRead?.sessionScope ?? (turnMemory?.isolation ? turnContext.current()?.sessionScope : undefined),
+      );
       const isolation = turnMemory?.isolation;
       if (isolation) {
         return this.knowledgeGraphTool.handle(
@@ -11781,16 +11839,16 @@ export class AgentRuntime {
           isolation.kind === 'chat'
             ? { restrictToScope: isolation.scope }
             : { audienceOwners: isolation.audience, agentScopePrefix: agentScopePrefix(this.agentId) },
+          history,
         );
       }
-      // #2551 — the boundary from the kernel's record of this turn, not the
-      // scope's box, which a plugin handler earlier in the turn can rewrite.
-      const bound = kernelGraphReadView()?.boundary;
+      const bound = graphRead?.boundary;
       return this.knowledgeGraphTool.handle(
         input,
         bound?.kind === 'user'
           ? { userId: bound.userId, agentScopePrefix: bound.agentScopePrefix, ownScope: bound.ownScope }
           : NOTHING_VISIBLE,
+        history,
       );
     }
     // Plugin-contributed handlers win first. Kernel branches below are the
