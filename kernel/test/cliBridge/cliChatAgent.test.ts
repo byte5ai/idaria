@@ -777,22 +777,31 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
   function agentWithDrain(
     drain: () => CliTurnCards,
     calls: { n: number },
-    opts: { readonly emitResult?: boolean } = {},
+    opts: {
+      readonly emitResult?: boolean;
+      readonly bindTurnAuth?: CliChatAgentDeps['bindTurnAuth'];
+      /** Runs once the child is spawned, inside the loopback server's turn context. */
+      readonly asLoopbackCall?: () => void;
+    } = {},
   ): CliChatAgent {
     const emitResult = opts.emitResult ?? true;
+    let loopbackContext: (<T>(fn: () => T) => T) | undefined;
     return new CliChatAgent({
       dispatch: {
         listDispatchableToolSpecs: () => [],
       } as unknown as CliChatAgentDeps['dispatch'],
-      createLoopbackServer: () =>
-        ({
+      ...(opts.bindTurnAuth ? { bindTurnAuth: opts.bindTurnAuth } : {}),
+      createLoopbackServer: (serverDeps: { readonly runInTurnContext?: <T>(fn: () => T) => T }) => {
+        loopbackContext = serverDeps.runInTurnContext;
+        return {
           start: async () => ({
             url: 'http://127.0.0.1:1/mcp',
             port: 1,
             bearer: 'bearer',
           }),
           stop: async () => {},
-        }) as never,
+        } as never;
+      },
       resolveCliVersion: async () => '2.1.259',
       drainTurnCards: () => {
         calls.n += 1;
@@ -811,6 +820,8 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
           kill: () => true,
         });
         stdin.on('finish', () => {
+          const call = opts.asLoopbackCall;
+          if (call && loopbackContext) loopbackContext(call);
           if (emitResult) {
             stdout.end(
               JSON.stringify({
@@ -907,6 +918,70 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
     assert.ok(!events.some((e) => e.type === 'done'));
     assert.ok(events.some((e) => e.type === 'error'));
     assert.equal(calls.n, 1, 'failed turn must still clear card state exactly once');
+  });
+
+  it("drains a failed turn inside that turn's context, not the iterator's", async () => {
+    // TRN-73: the choice card and follow-ups are kept per turn id, so the
+    // clearing drain must see the failed turn's id or it clears nothing.
+    const seen: (string | undefined)[] = [];
+    const agent = agentWithDrain(
+      () => {
+        seen.push(turnContext.currentTurnId());
+        return {};
+      },
+      { n: 0 },
+      { emitResult: false },
+    );
+    // The stream captures the caller's context at creation; it is iterated
+    // outside any turn.
+    const stream = await turnContext.run({ turnId: 'turn-failed', turnDate: '2026-12-17' }, async () =>
+      agent.chatStream({ userMessage: 'hi' }),
+    );
+    const events: ChatStreamEvent[] = [];
+    for await (const event of stream) events.push(event);
+
+    assert.ok(events.some((e) => e.type === 'error'));
+    assert.deepEqual(seen, ['turn-failed']);
+  });
+
+  it("installs the caller's SSO context in the turn its tool calls run in, and removes it there", async () => {
+    // TRN-73: the calendar tools keep the SSO context per turn id; installed
+    // under any other id, every calendar call answers `sso_unavailable`.
+    const seen: Array<[string, string | undefined]> = [];
+    const assertions: (string | undefined)[] = [];
+    const agent = agentWithDrain(() => ({}), { n: 0 }, {
+      bindTurnAuth: (input) => {
+        assertions.push(input.ssoAssertion);
+        seen.push(['bind', turnContext.currentTurnId()]);
+        return () => seen.push(['clear', turnContext.currentTurnId()]);
+      },
+      asLoopbackCall: () => seen.push(['tool', turnContext.currentTurnId()]),
+    });
+    const stream = await turnContext.run({ turnId: 'turn-cli', turnDate: '2026-12-17' }, async () =>
+      agent.chatStream({ userMessage: 'hi', ssoAssertion: 'assertion-cli' }),
+    );
+    for await (const _event of stream) void _event;
+
+    assert.deepEqual(assertions, ['assertion-cli']);
+    assert.deepEqual(seen, [
+      ['bind', 'turn-cli'],
+      ['tool', 'turn-cli'],
+      ['clear', 'turn-cli'],
+    ]);
+  });
+
+  it('removes the SSO context of a failed turn too', async () => {
+    const seen: string[] = [];
+    const agent = agentWithDrain(() => ({}), { n: 0 }, {
+      emitResult: false,
+      bindTurnAuth: () => {
+        seen.push('bind');
+        return () => seen.push('clear');
+      },
+    });
+    const events = await collect(agent);
+    assert.ok(events.some((e) => e.type === 'error'));
+    assert.deepEqual(seen, ['bind', 'clear']);
   });
 });
 

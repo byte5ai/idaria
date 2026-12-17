@@ -40,6 +40,7 @@ import { currentAnswerRecordGate } from '../identityGuard/answerRecordGate.js';
 import { hasTeamSource, teamBasisGone, TeamKnowledgeUnavailableError } from './teamKnowledge.js';
 import { mergeSubjectLabels } from './toolFlow.js';
 import { canWriteAndDrop } from '../memoryWriteAndDrop.js';
+import { canWriteIfUnchanged } from '../memoryWriteIfUnchanged.js';
 import { addTurnLabels, currentDiscretion, labelsToKeep } from './turnLabels.js';
 
 const SUBJECT = 'memory_file' as const;
@@ -133,6 +134,20 @@ export class LabelledMemoryStore implements MemoryStore {
   async appendFile(virtualPath: string, content: string): Promise<void> {
     await this.recordBeforeWrite(virtualPath);
     await appendToMemoryFile(this.inner, virtualPath, content);
+  }
+
+  /**
+   * TRN-13 — labelled like a write; the inner store swaps atomically where it
+   * can, else this compares and writes (a store without the swap lives in one
+   * process).
+   */
+  async writeFileIfUnchanged(virtualPath: string, expected: string, content: string): Promise<boolean> {
+    await this.recordBeforeWrite(virtualPath);
+    if (canWriteIfUnchanged(this.inner)) return this.inner.writeFileIfUnchanged(virtualPath, expected, content);
+    if (!(await this.inner.fileExists(virtualPath))) return false;
+    if ((await this.inner.readFile(virtualPath)) !== expected) return false;
+    await this.inner.writeFile(virtualPath, content);
+    return true;
   }
 
   /**

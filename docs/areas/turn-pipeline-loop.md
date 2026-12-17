@@ -3,8 +3,8 @@
 <!-- Part 2 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
 **Code:** `…/harness-agent-runtime/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
-`toolOrdering.ts`, `loopGuard.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`, `fastLaneHandoff.ts`),
-`kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
+`toolOrdering.ts`, `loopGuard.ts`, `tools/turnLocalSlot.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`,
+`fastLaneHandoff.ts`), `kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
 the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
 [ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code,
@@ -18,9 +18,12 @@ the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.
 tool name, stable-JSON input fingerprint), matched exactly. After `beginReentry` a recorded call returns its
 recorded outcome, a recorded exception included, without running the handler. A miss on re-entry runs only
 when the seam knows the tool is read-only (the agent runtime's own kernel reads); any other miss abandons the
-re-entry (`ToolReplayAbortError`) and the first answer stands. A call whose handler threw, or whose wrapper
-returned the withheld-exception notice, is not run again with identical input in the same request unless
-read-only (`refuse-repeat`), by a turn-local ledger every turn carries. The transport does not re-send a
+re-entry (`ToolReplayAbortError`) and the first answer stands. A call whose handler threw, whose wrapper
+returned the withheld-exception notice, or that the agent runtime's dispatch deadline abandoned (the tool
+keeps running; its notice says the outcome is unknown) is not run again with identical input in the same
+request unless read-only (`refuse-repeat`), by a turn-local ledger every turn carries. A refusal the model
+reads as one (`ToolRefusalError`, [PRV-27](privacy-tools.md#prv-27)) is not unknown: an identical repeat
+runs; a re-entry still replays it. The transport does not re-send a
 call (`runHandlerAtMostOnce`); uploads are ingested once per request. A long-running task's runner uses a
 ledger of its own. Turn hooks do not fire on a re-entry pass.
 *Source: ADR 0075.*
@@ -32,9 +35,17 @@ entities of every pass and one merged privacy evidence row. The session log stor
 AI disclosure is not part of the stored row. A withheld answer does not enter memory: the identity guard
 decides last, outside the turn; rows written inside the turn are reported to its gate
 (`identityGuard/answerRecordGate.ts`); a withheld answer's row loses its text while the user's message
-stays, and fact extraction runs only for a kept answer. Accepted by the maintainers: the ledger lives in one process for
-one request (a new message, retried HTTP call or another instance runs tools again); every plugin, MCP,
-domain and helper tool counts as a write on a re-entry miss; the first run's effects stand.
+stays, and fact extraction runs only for a kept answer. Accepted by the maintainers: the ledger lives in one
+process for one request (a new message, retried HTTP call or another instance runs tools again); every plugin,
+MCP, domain and helper tool counts as a write on a re-entry miss; the first run's effects stand.
+The markdown session transcript, which the `memory` tool reads, loses the text too: the logger rewrites that
+turn's block in place with an empty answer, for an answer the identity guard withheld and for one the fact check
+withheld in `enforce` (the guard sees its notice, `answerSource: 'fact-check-blocked'`). Only turns written inside
+a record gate are remembered for this, until their verdict. A block the file no longer holds as written is left
+alone and logged. The rewrite loses no turn appended meanwhile: on Postgres it is a compare-and-swap
+(`writeFileIfUnchanged`, MEM-30) retried on a fresh read up to five times, so another kernel instance's append
+lands before it or on top of it; the in-memory store lives in one process, where transcript writes are serialised
+per file. A file still changing after five tries keeps the answer, logged as an error.
 *Source: ADR 0075.*
 
 <a id="trn-63"></a>**TRN-63** — `FactCheckService` binds one ledger to the request's input object before the first run
@@ -93,15 +104,13 @@ bookkeeping tools (`memory`, `v4_render_answer`, `suggest_follow_ups`, `ask_user
 `toolFailed`). A step is open for recall and resume (`isUnfinishedPlanStep`) when it is `pending` or `in_progress`, or
 `skipped` with `PLAN_STEP_NOT_REACHED_EVIDENCE` because its turn ended first; `failed` and a step a replan superseded are
 history. Cross-session recall lists a plan under "open plans" in a later session of the same agent only while it has an
-open step, and resumes at the first; a plan that ran to the end stays out. A turn that ends without `onAfterTurn` (it
-threw, a mask blocked it, the client left), or reaches it without a written Turn, leaves its plan's steps open and no Turn; the agent runtime then keeps the
-turn's label set under subject kind `turn` with the run id and stamps the plan (`PlanIngest.failedTurn`:
-`failedTurnId`, `unprotected`, owner). Recall takes `failedTurnId` as the writing turn under discretion; a plan with
-neither id is still not recalled where a known writing turn is required. Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
+open step, and resumes at the first. A turn that ends without `onAfterTurn` (it threw, a mask blocked it, the client
+left) or without a written Turn keeps its label set under subject kind `turn` with the run id and stamps the plan
+(`PlanIngest.failedTurn`: `failedTurnId`, `unprotected`, owner). Recall takes `failedTurnId` as the writing turn under
+discretion; a plan with neither id is not recalled where a known writing turn is required. Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
 minutes, at most 1,000 entries). Accepted: a plan describes and does not steer; the live card can credit the
 wrong step until the record is corrected; a planned turn costs extra small-model calls.
-Tested by: `test/openPlansRecallContract.ts` › openOnly keeps plans with work left and drops finished or superseded ones · a later session sees a completed turn's unreached steps as an open plan, resuming at the first · a failed turn's unstamped plan, left with open steps and no turn, is recalled only where no known turn is required · a failed turn's plan stamped with its readers is recalled under discretion and, when shielded, under a shield
-Tested by: `test/discretion/failedTurnPlanReaders.test.ts` › the streaming path stamps the plan and keeps the turn's labels under its run id · the buffered path does the same · keeps the readers of the turn's chat in the labels · a shielded turn stamps its plan protected · a stream the client leaves stamps the plan · a turn that completes but cannot write its Turn stamps the plan · a turn that completes leaves its plan unstamped
+Tested by: `test/openPlansRecallContract.ts`, `test/discretion/failedTurnPlanReaders.test.ts`
 *Source: ADR 0076; ADR 0489.*
 
 <a id="trn-65"></a>**TRN-65** — On both paths the agent runtime binds the turn's memory, then starts the prior-context
@@ -163,7 +172,8 @@ none); the outer bound must be strictly looser than the MCP worst case with retr
 `assertTimeoutHierarchy()` throws at boot otherwise (such an instance does not boot). A malformed or
 negative value (for the two MCP values also `0`) is replaced by the default with a warning that names the variable
 and the value (the MCP values warn once per value). A call past its deadline answers the model with an `Error:` result; its late result and
-late helper events are discarded. `POST /chat/steer` buffers up to 8 messages of at most 4,000
+late helper events are discarded. The tool is not stopped, so for a write ([TRN-63](#trn-63)) the result says
+the outcome is unknown and invites no retry, and an identical repeat is refused ([TRN-12](#trn-12)). `POST /chat/steer` buffers up to 8 messages of at most 4,000
 characters (longer ones cut, the ninth drops the oldest) for a live streaming turn, drained at the top of
 each iteration; the bus is per process (multi-instance needs sticky sessions).
 *Source: ADR 0079.*
@@ -172,7 +182,9 @@ each iteration; the bus is per process (multi-instance needs sticky sessions).
 
 <a id="trn-20"></a>**TRN-20** — A tool may opt in (`longRunningTool.ts`) and gets `<tool>_start`,
 `<tool>_status`, `<tool>_list`; the blocking `ask_<name>` helper stays beside it. `_start` returns `{
-"status":"task_started","taskId","tool","kind","phase":"queued" }` far inside the dispatch timeout, its doc
+"status":"task_started","taskId","tool","kind","phase":"queued" }` far inside the dispatch timeout (under the shield
+as a copy the kernel rebuilds from its own values, [PRV-6](privacy-shield.md#prv-6); a task id that is not a UUID
+fails the start and the task, so no resume sweep runs it), its doc
 says it does not answer the question, and the work runs in a detached runner on its own ledger; `_status`
 returns status, phase, result or error and recent events; `_list` returns tasks owner-scoped (callers without
 identity share the owner `unidentified`). Exactly four statuses: `working`, `input_required`, `completed`,
@@ -234,12 +246,35 @@ omission marker), never from channel input; no raw output goes into a system hin
 runs in buffered and streaming turns after the user message and before the first model call: the input is
 masked leaf by leaf through the turn's prompt map, the output goes through `dispatchTool` with
 `prefetchedOutput` (guards, shield interning or bypass, error redaction, echo re-masking, ledger, labels
-apply; the handler does not run), and the call is traced as an agent-runtime tool call. A data-free kernel
-note follows: do not repeat the call; after `tool-error` a corrected retry is allowed; with zero rows say so
-or ask. The subscription CLI gets only a data-free hint and may call the tool itself. Misses before any call
-pass the very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during
-the fast lane are not in the turn's collection, so record-level fact checks still re-query; the CLI duplicate call remains.
+apply; the handler does not run), and the call is traced as an agent-runtime tool call. It counts like a
+call the agent made: `onAfterToolCall` fires for it (a plan step completes or fails, see [TRN-14](#trn-14)),
+a successful replay counts as committed when a later step throws, and a streaming turn emits its `tool_use`
+and `tool_result` events, so the tool trace lists every counted call. A data-free kernel note follows: do not
+repeat the call; after `tool-error` a corrected retry is allowed; with zero rows say so or ask. The
+subscription CLI gets only a data-free hint and may call the tool itself. Misses before any call pass the
+very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during the fast
+lane are not in the turn's collection, so record-level fact checks still re-query; the CLI duplicate call
+remains.
 *Source: ADR 0265; ADR 0221.*
+Tested by: `test/agentRuntime/fastLaneToolRound2300.test.ts` › streaming: the replayed call is a tool_use/tool_result pair and fires onAfterToolCall
+
+## Cards of a turn
+
+<a id="trn-73"></a>**TRN-73** — A choice card (`ask_user_choice`), follow-up buttons (`suggest_follow_ups`), a
+slot-picker card and the `consent_required` flag (`find_free_slots`, `book_meeting`) belong to the turn whose tool call
+scheduled them; the caller's SSO context on both calendar tools belongs to the turn that installed it. The kernel builds
+one instance of each tool per agent build and every turn of that agent shares it, so this state is kept per turn id
+(`TurnLocalSlot`, the kernel's `currentTurnId()`), never on an instance field: a drain returns only the finishing turn's
+card or flag, a calendar call uses only its own turn's SSO assertion (none installed: `sso_unavailable`), clearing a
+turn's context leaves other turns' alone, and the "already called in this turn" refusal of a second `ask_user_choice`
+counts only the calling turn's card. The CLI path installs the SSO context in the turn's context before its loopback
+server starts, removes it there when the turn ends (also a failed one), and drains in the finishing turn's context. A
+turn drains its state when it ends; once 256 turns hold state in a slot, the entries of turns that have ended (a turn
+that failed before its drain) are dropped first. A running turn's entry is never dropped, nor one stored outside every
+agent turn: with only such entries left the slot grows past 256 and logs the overflow. No new residual risk. Calls
+without a turn id (outside a turn) share one slot; that is the pre-existing behaviour of
+[TLS-5](builtin-tools.md#tls-5), unchanged.
+Tests: `turnLocalCards.test.ts`, `agentRuntime/calendarTurnAuth.test.ts`, `cliBridge/cliChatAgent.test.ts`.
 
 ## Code names
 

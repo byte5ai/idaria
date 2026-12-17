@@ -292,6 +292,33 @@ export async function guardToolEgress(name: string): Promise<string | undefined>
 }
 
 /**
+ * The tools of `names` a dispatch under `provider` would refuse, with the
+ * floor resolved once for all of them. For callers that pick a tool before
+ * any turn runs it (the fast lane): a refused tool is not offered at all, so
+ * the turn reaches the agent, whose own dispatch refuses it the usual way.
+ * A provider that throws refuses every tool, as {@link guardToolEgress} does.
+ */
+export async function toolsRefusedByFloor(
+  provider: AudienceFloorProvider,
+  names: Iterable<string>,
+): Promise<ReadonlySet<string>> {
+  let floor: AudienceFloor | undefined;
+  try {
+    floor = await provider();
+  } catch (err) {
+    console.warn(
+      `[audience-floor] refused every tool: the audience could not be resolved (${err instanceof Error ? err.message : String(err)})`,
+    );
+  }
+  const refused = new Set<string>();
+  for (const name of names) {
+    if (floor !== undefined && floorPermits(floor, toolCapability(name))) continue;
+    refused.add(name);
+  }
+  return refused;
+}
+
+/**
  * The refusal text. Names the tool and the reason, and tells the model what to
  * do next — an unexplained denial produces a retry loop against a wall.
  */

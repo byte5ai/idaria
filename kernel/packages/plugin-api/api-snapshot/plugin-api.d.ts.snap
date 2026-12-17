@@ -4240,6 +4240,7 @@ scope: string;
 userId?: string;
 agentId: string;
 budgetTokens?: number;
+historyStartsAt?: number;
 }
 export type BriefingMode = 'resume' | 'briefing' | 'empty';
 export interface SessionBriefingResult {

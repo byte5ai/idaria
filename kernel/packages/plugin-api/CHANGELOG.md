@@ -12,7 +12,11 @@ implements, is a major.
 
 ## 2.2.0 — 2026-12-17
 
-**Minor.** Adds `PLAN_STEP_NOT_REACHED_EVIDENCE`, the evidence on a step its turn ended without
+**Minor.** `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms): where a reset web
+chat's history starts. A `sessionBriefing@1` provider leaves out every turn, summary and open task written
+before it. Existing callers and providers compile unchanged.
+
+Adds `PLAN_STEP_NOT_REACHED_EVIDENCE`, the evidence on a step its turn ended without
 reaching, and `isUnfinishedPlanStep`, which counts such a step as open next to `pending` and
 `in_progress`. `KnowledgeGraph.listRecentPlans({ openOnly })` now returns a plan with any such
 step, so cross-session recall lists plans whose turn ended before every step ran. Adds the

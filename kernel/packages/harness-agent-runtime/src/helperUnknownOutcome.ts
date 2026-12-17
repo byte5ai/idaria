@@ -66,7 +66,8 @@ export function repeatRefusedNotice(toolName: string): string {
   const name = toolName.replace(UNSAFE_TOKEN_CHARS, '') || 'unknown';
   return (
     `${TOOL_ERROR_PREFIX} tool \`${name}\` was not called: an identical call ` +
-    '(same tool, same input) ended in an exception earlier in this run, so ' +
+    '(same tool, same input) earlier in this run ended in an exception or ran ' +
+    'past its dispatch deadline, so ' +
     'whether it took effect is unknown. Do not repeat a call that changes ' +
     'data; continue without this tool or tell the user it is unavailable.'
   );

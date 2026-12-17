@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { assertKernelBuilt } from './kernelBuilt.js';
+import { DiagramLinkStreamFilter, withoutAttachedDiagramLinks } from './attachedDiagramLinks.js';
 import { retiredClarifyingQuestionKeyMessage, usesRetiredClarifyingQuestionKey } from './retiredClarifyingQuestionKey.js';
 import { uploadsWithheldFromModel, withoutUploadBlockRules, withUploadNamesMasked } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
@@ -102,6 +103,7 @@ import {
   KnowledgeGraphTool,
   KNOWLEDGE_GRAPH_TOOL_NAME,
   knowledgeGraphToolSpec,
+  type OwnChatHistoryStart,
 } from './knowledgeGraphTool.js';
 import { boundKgWalk, currentGraphNodeViewer, graphNodeFilter } from './graphNodeAccess.js';
 import type { MemoryToolHandler } from '@idaria/memory';
@@ -300,10 +302,11 @@ import type {
 } from './cliTurnRecord.js';
 import { settledGate, type MemoryExtractionAllowed } from './autoMemoryGate.js';
 import {
-  fieldExemptModelCopy,
   internFailedNotice,
   isInternExemptCall,
   isPromptMaskedUploadCall,
+  isTaskStartHandler,
+  kernelStateModelCopy,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
 import {
@@ -500,6 +503,7 @@ import {
   crossScopeRecallRefused,
   guardContextRecall,
   guardToolEgress,
+  toolsRefusedByFloor,
   type AudienceFloorProvider,
 } from './audienceFloorGuard.js';
 import {
@@ -538,6 +542,15 @@ function runTraceUserSpread(
     : runTraceOwnerId(input, ctx?.resolvedIdariaUserId);
   return userId ? { userId } : {};
 }
+
+/** One payload a native tool's attachment sink handed over. */
+interface TakenAttachment {
+  readonly kind: string;
+  readonly payload: unknown;
+}
+
+/** How long attachments taken before their turn ended wait for its drain. */
+const ATTACHMENTS_TAKEN_EARLY_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** A graph-tool view under which nothing is visible (members, unknown room). */
 const NOTHING_VISIBLE = { audienceOwners: null, agentScopePrefix: '' } as const;
@@ -1017,6 +1030,15 @@ export interface AgentRuntimeOptions {
    * tail that priorContext already carries; mode='empty' is ignored.
    */
   sessionBriefing?: SessionBriefingService;
+  /**
+   * Where the history of a web chat starts for the agent: the epoch ms of its
+   * last reset, `undefined` for a chat never reset or a scope that is no web
+   * chat. The session tail, the briefing and the agent's own
+   * `query_knowledge_graph` read of that chat leave out the turns before it;
+   * memory and the cross-session legs are unaffected. Absent ⇒ no chat is
+   * ever cut.
+   */
+  chatHistoryStartsAt?: (sessionScope: string) => Promise<number | undefined>;
   /**
    * Optional. When set, the `query_knowledge_graph` tool's
    * `search_turns_semantic` operation is available (embedding-based turn
@@ -2632,6 +2654,21 @@ function withUnscreenedMarker(input: ChatTurnInput): ChatTurnInput {
 // #2056 — an agent is a virtual colleague, not a delegating assistant.
 const DEFAULT_ASSISTANT_IDENTITY = withIdentityRules(DEFAULT_AGENT_IDENTITY);
 
+/** The fast lane's executed call, replayed as a turn's first tool round:
+ *  the messages for the model and the call as the turn reports it. */
+interface FastLaneRound {
+  readonly messages: Array<{ role: 'user' | 'assistant'; content: ContentBlock[] }>;
+  readonly call: {
+    readonly id: string;
+    readonly name: string;
+    /** The input as the model sees it (masked). */
+    readonly input: unknown;
+    readonly output: string;
+    readonly isError: boolean;
+    readonly durationMs: number;
+  };
+}
+
 /**
  * W5 memory-ACL — one turn's resolved memory binding.
  *
@@ -3366,11 +3403,27 @@ export function assertTimeoutHierarchy(): void {
   }
 }
 
-/** Model-facing result for a tool that blew its deadline. `Error:`-prefixed so
- *  both dispatch loops key `is_error` off it exactly like any other failure. */
-function toolDeadlineError(name: string, timeoutMs: number): string {
+/**
+ * Model-facing result for a tool that blew its deadline. `Error:`-prefixed so
+ * both dispatch loops key `is_error` off it exactly like any other failure.
+ *
+ * The deadline does not stop the tool: it keeps running and whatever it does
+ * still happens. So for a call that may change data (`outcomeUnknown`) the
+ * notice says the outcome is unknown and invites no retry, like the withheld
+ * exception notice; the replay ledger refuses an identical repeat. Only a
+ * read or turn-local call is told it may retry.
+ */
+function toolDeadlineError(name: string, timeoutMs: number, outcomeUnknown: boolean): string {
   const seconds = (timeoutMs / 1000).toFixed(timeoutMs % 1000 === 0 ? 0 : 1);
-  return `Error: tool \`${name}\` was aborted after exceeding its ${seconds}s dispatch deadline. Its result (if it ever arrives) is discarded. Continue without it or retry with a narrower request.`;
+  const head = `Error: tool \`${name}\` was aborted after exceeding its ${seconds}s dispatch deadline.`;
+  if (!outcomeUnknown) {
+    return `${head} Its result (if it ever arrives) is discarded. Continue without it or retry with a narrower request.`;
+  }
+  return (
+    `${head} The tool may still be running and its result (if it ever arrives) is discarded, ` +
+    'so whether it took effect is unknown. Do not repeat a call that changes data; continue ' +
+    'without this tool or tell the user it is unavailable.'
+  );
 }
 
 /** Returned by the abandoned dispatch when it finally settles. Never reaches
@@ -3509,6 +3562,7 @@ export class AgentRuntime {
   /** Spec 2042 §5.11 — see `AgentRuntimeOptions.discretion`. */
   private readonly discretion: DiscretionPort | undefined;
   private readonly sessionBriefing: SessionBriefingService | undefined;
+  private readonly chatHistoryStartsAt: AgentRuntimeOptions['chatHistoryStartsAt'];
   private readonly factExtractor: FactExtractor | undefined;
   /** #2582 / ADR-0428 — see `AgentRuntimeOptions.memoryExtractionAllowed`. */
   private readonly memoryExtractionAllowed: MemoryExtractionAllowed;
@@ -3770,6 +3824,7 @@ export class AgentRuntime {
       this.domainToolsByName.set(CONSULT_TOOL_NAME, this.consultTool);
     }
     this.sessionBriefing = options.sessionBriefing;
+    this.chatHistoryStartsAt = options.chatHistoryStartsAt;
     this.turnHookRegistry = options.turnHookRegistry;
 
     this.nativeTools = options.nativeToolRegistry;
@@ -4141,29 +4196,21 @@ export class AgentRuntime {
   }
 
   /**
-   * Collect the files and diagrams the current turn produced. Runs inside the
-   * turn's context: each sink returns only what this turn's tool calls filed
-   * under its turn id (#1961, ADR-0177), never a concurrent turn's output.
+   * What the plugin sinks hold for the current turn, taken out of them.
+   * Each native tool returns its pending attachments (if any) and resets its
+   * internal buffer; an empty or undefined return is the common case and
+   * cheap. A sink clears on read, so whatever is taken here must reach the
+   * turn's drain: {@link drainAttachments} directly, or through
+   * {@link attachmentsTakenEarly}.
+   *
+   * A fact check re-entry replays the first run's calls without running
+   * them, so their sinks stay empty: the ledger keeps what each tool
+   * attached in the first run and hands it back for the tools this pass
+   * replayed (`toolReplayLedger.ts`) — the same file, built once.
    */
-  private drainAttachments(): {
-    diagrams: DiagramAttachment[];
-    files: OutgoingFileAttachment[];
-  } {
-    const diagrams: DiagramAttachment[] = [];
-    const files: OutgoingFileAttachment[] = [];
-    // Plugin-contributed sinks. Each native tool returns its pending
-    // attachments (if any) and resets its internal buffer; an empty or
-    // undefined return is the common case and cheap. The sink can only be
-    // drained ONCE per turn (it clears on read), so we partition by kind in
-    // this single pass: `diagram` → inline image (render_diagram), `file` →
-    // downloadable document (@idaria/plugin-office).
-    //
-    // A fact check re-entry replays the first run's calls without running
-    // them, so their sinks stay empty: the ledger keeps what each tool
-    // attached in the first run and hands it back for the tools this pass
-    // replayed (`toolReplayLedger.ts`) — the same file, built once.
+  private takeSinkAttachments(): TakenAttachment[] {
     const ledger = turnContext.current()?.toolReplayLedger;
-    const collected: Array<{ readonly kind: string; readonly payload: unknown }> = [];
+    const collected: TakenAttachment[] = [];
     for (const entry of this.nativeTools.listWithHandler()) {
       if (!entry.attachmentSink) continue;
       const payloads = entry.attachmentSink();
@@ -4172,6 +4219,70 @@ export class AgentRuntime {
       collected.push(...payloads);
     }
     collected.push(...(ledger?.takeReplayedAttachments() ?? []));
+    return collected;
+  }
+
+  /**
+   * Attachments taken from the sinks before their turn ended, by turn id:
+   * the streamed preview has to know the turn's diagrams while the model
+   * still writes (TLS-16). {@link drainAttachments} hands them out with the
+   * rest and removes the entry; an entry no drain collected (a turn that
+   * threw past every drain) is dropped after {@link ATTACHMENTS_TAKEN_EARLY_TTL_MS}.
+   */
+  private readonly attachmentsTakenEarly = new Map<
+    string,
+    { readonly takenAt: number; readonly payloads: TakenAttachment[] }
+  >();
+
+  /**
+   * The diagrams the current turn has rendered so far, for the streamed
+   * preview. Moves what the sinks hold into {@link attachmentsTakenEarly}, so
+   * the turn's drain still delivers every one of them. Outside a turn it
+   * takes nothing (there is no turn to file them under) and returns none.
+   */
+  private diagramsRenderedSoFar(): DiagramAttachment[] {
+    const turnId = turnContext.currentTurnId();
+    if (turnId === undefined) return [];
+    const now = Date.now();
+    this.dropStaleAttachmentsTakenEarly(now);
+    const taken = this.takeSinkAttachments();
+    const entry = this.attachmentsTakenEarly.get(turnId);
+    const payloads = [...(entry?.payloads ?? []), ...taken];
+    if (payloads.length > 0) this.attachmentsTakenEarly.set(turnId, { takenAt: entry?.takenAt ?? now, payloads });
+    return payloads.filter((p) => p.kind === 'diagram').map((p) => p.payload as DiagramAttachment);
+  }
+
+  /** Drops the {@link attachmentsTakenEarly} entries older than {@link ATTACHMENTS_TAKEN_EARLY_TTL_MS}. */
+  private dropStaleAttachmentsTakenEarly(now: number): void {
+    for (const [id, entry] of this.attachmentsTakenEarly) {
+      if (now - entry.takenAt > ATTACHMENTS_TAKEN_EARLY_TTL_MS) this.attachmentsTakenEarly.delete(id);
+    }
+  }
+
+  /** {@link diagramsRenderedSoFar} for a subscription-CLI turn, called in its context. */
+  public cliTurnDiagramsSoFar(): readonly DiagramAttachment[] {
+    return this.diagramsRenderedSoFar();
+  }
+
+  /**
+   * Collect the files and diagrams the current turn produced. Runs inside the
+   * turn's context: each sink returns only what this turn's tool calls filed
+   * under its turn id (#1961, ADR-0177), never a concurrent turn's output.
+   * A sink can only be drained once per turn (it clears on read), so this
+   * single pass partitions by kind: `diagram` → inline image
+   * (render_diagram), `file` → downloadable document (@idaria/plugin-office).
+   */
+  private drainAttachments(): {
+    diagrams: DiagramAttachment[];
+    files: OutgoingFileAttachment[];
+  } {
+    const diagrams: DiagramAttachment[] = [];
+    const files: OutgoingFileAttachment[] = [];
+    const turnId = turnContext.currentTurnId();
+    const takenEarly = turnId !== undefined ? this.attachmentsTakenEarly.get(turnId) : undefined;
+    if (turnId !== undefined) this.attachmentsTakenEarly.delete(turnId);
+    this.dropStaleAttachmentsTakenEarly(Date.now());
+    const collected = [...(takenEarly?.payloads ?? []), ...this.takeSinkAttachments()];
     for (const p of collected) {
       if (p.kind === 'diagram') {
         diagrams.push(p.payload as DiagramAttachment);
@@ -4216,10 +4327,11 @@ export class AgentRuntime {
 
   /**
    * Collect a pending `ask_user_choice` request scheduled during the current
-   * tool batch and clear the tool's buffer. Called once per iteration after
-   * the tool loop; a non-undefined return terminates the turn early so the
-   * channel adapter can render a Smart-Card instead of issuing another
-   * Anthropic request. Mirrors `drainAttachments`.
+   * tool batch and clear the tool's buffer. The tool keeps it per turn, so
+   * this returns only the active turn's card, never a concurrent turn's.
+   * Called once per iteration after the tool loop; a non-undefined return
+   * terminates the turn early so the channel adapter can render a Smart-Card
+   * instead of issuing another Anthropic request. Mirrors `drainAttachments`.
    */
   private drainPendingClarifyingQuestion(): PendingClarifyingQuestion | undefined {
     return this.clarifyingQuestionTool?.takePending();
@@ -4233,10 +4345,10 @@ export class AgentRuntime {
    * code path: a non-undefined return terminates the turn so the channel can
    * render an input card, and the answer arrives as a fresh turn.
    *
-   * Unlike `clarifyingQuestionTool`, the pending state cannot live on an instance
-   * field. The store is shared with the kernel's single `McpManager` across
-   * every concurrent turn, so the drain is keyed on the turn id — see
-   * `takePending(turnId)`.
+   * Like `clarifyingQuestionTool`, the pending state is kept per turn, never on
+   * an instance field. The store is shared with the kernel's single
+   * `McpManager` across every concurrent turn, so the drain is keyed on the
+   * turn id — see `takePending(turnId)`.
    */
   private drainPendingMcpInput(
     toolResults: ContentBlock[],
@@ -4506,7 +4618,8 @@ export class AgentRuntime {
 
   /**
    * Collect follow-up suggestions scheduled during the current turn and
-   * clear the tool's buffer. Called once per turn alongside
+   * clear the tool's buffer (only the active turn's; the tool keeps them per
+   * turn). Called once per turn alongside
    * `drainAttachments`. Unlike `drainPendingClarifyingQuestion`, this does NOT
    * short-circuit the turn — follow-ups are a sidecar on a normal answer.
    */
@@ -4603,8 +4716,9 @@ export class AgentRuntime {
 
   /**
    * Collect a pending slot-picker card scheduled by `find_free_slots` during
-   * the current turn and clear the tool's buffer. Sidecar pattern — does
-   * NOT terminate the turn. Mirrors `drainFollowUps`.
+   * the current turn and clear the tool's buffer (only the active turn's; the
+   * tool keeps it per turn). Sidecar pattern — does NOT terminate the turn.
+   * Mirrors `drainFollowUps`.
    */
   private drainPendingSlotCard(): PendingSlotCard | undefined {
     return this.findFreeSlotsTool?.takePendingCard();
@@ -4613,7 +4727,8 @@ export class AgentRuntime {
 
   /**
    * Return `true` when either calendar tool hit `consent_required` during
-   * the current turn. Drains both tools so a subsequent turn starts clean.
+   * the current turn. Both tools keep the flag per turn, so this drains only
+   * the active turn's flag, never a concurrent turn's.
    */
   private drainConsentRequired(): boolean {
     const a = this.findFreeSlotsTool?.takeConsentRequired() ?? false;
@@ -4626,6 +4741,17 @@ export class AgentRuntime {
    * loopback tool calls produced. Called by `CliChatAgent` once, inside the
    * CLI turn's context, so each sink returns only that turn's outputs.
    */
+  /**
+   * The SSO context of a subscription-CLI turn: installs the caller's
+   * assertion on the calendar tools, as `chat` / `chatStream` do in-process,
+   * and returns the function that removes it. The CLI runs both inside the
+   * turn's context, because the tools keep the context per turn id.
+   */
+  public bindCliTurnAuth(input: ChatTurnInput): () => void {
+    this.applyTurnAuthContext(input);
+    return () => this.clearTurnAuthContext();
+  }
+
   public drainCliTurnAttachments(): CliTurnAttachments {
     const { diagrams, files } = this.drainAttachments();
     return {
@@ -4641,8 +4767,10 @@ export class AgentRuntime {
    *
    * On the in-process path the same four drains run inline at every turn-loop
    * exit (see the `done` assembly). The CLI owns its own loop, so it calls this
-   * ONCE after its subprocess terminates. Draining also clears the instances,
-   * so the next CLI turn starts clean — same contract as the in-process drains.
+   * ONCE after its subprocess terminates. Draining clears what the finishing
+   * turn left — same contract as the in-process drains. The choice card, the
+   * follow-ups, the slot-picker card and the consent flag are kept per turn,
+   * so the caller runs this inside the finishing turn's context.
    *
    * Privacy restore (`restorePendingClarifyingQuestionForUser` / `restoreFollowUpsForUser`)
    * is intentionally NOT applied: the CLI path does not run the agent runtime's
@@ -5010,7 +5138,9 @@ export class AgentRuntime {
   /**
    * Install the per-turn SSO context on the calendar tools before the tool
    * loop, and remove it after — so a tool invocation on a subsequent turn
-   * without an assertion can't accidentally reuse a stale token.
+   * without an assertion can't accidentally reuse a stale token. The tools
+   * keep it per turn id, so this must run inside the turn's context, and a
+   * concurrent turn never sees another user's assertion.
    */
   private applyTurnAuthContext(input: ChatTurnInput): void {
     if (!input.ssoAssertion) {
@@ -5067,6 +5197,36 @@ export class AgentRuntime {
     })();
     recall.catch(() => undefined);
     return recall;
+  }
+
+  /**
+   * Where this chat's history starts for the recall: its last reset, or
+   * `undefined` (never reset, not a web chat, nothing wired). A failed read
+   * is logged and costs only the bound, never the turn.
+   */
+  private async historyStartOf(sessionScope: string | undefined): Promise<number | undefined> {
+    if (sessionScope === undefined || this.chatHistoryStartsAt === undefined) return undefined;
+    try {
+      return await this.chatHistoryStartsAt(sessionScope);
+    } catch (err) {
+      console.error(
+        '[context] chat reset lookup failed — recalling the whole session:',
+        err instanceof Error ? err.message : err,
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * The turn's own chat as the graph tool reads it from its last reset, or
+   * `undefined` when the chat was never reset (or no chat, nothing wired).
+   */
+  private async ownChatHistoryStart(
+    sessionScope: string | undefined,
+  ): Promise<OwnChatHistoryStart | undefined> {
+    const startsAt = await this.historyStartOf(sessionScope);
+    if (sessionScope === undefined || startsAt === undefined) return undefined;
+    return { scope: graphScopeFor(this.agentId, sessionScope), startsAt };
   }
 
   /**
@@ -5189,6 +5349,7 @@ export class AgentRuntime {
         `[context] recall restricted to knowledge all ${String(audienceOwners.length)} present own (context-memory members)`,
       );
     }
+    const historyStartsAt = await this.historyStartOf(input.sessionScope);
     try {
       // OB-74 (Palaia Phase 5) — switch to the token-budget assembler. The
       // recall legs are unchanged (tail + entity + hybrid-FTS); the
@@ -5236,6 +5397,8 @@ export class AgentRuntime {
         ...(input.canvasSessionId !== undefined
           ? { tailLimit: CANVAS_RECALL_TAIL_TURNS }
           : {}),
+        // A reset chat starts over: no turn from before the reset in the tail.
+        ...(historyStartsAt !== undefined ? { historyStartsAt } : {}),
         // ADR-0387 item 9 — what a member of this agent's team read for it is
         // not reused once nobody in the team holds that system.
         ...(this.discretion ? { leaveOut: (subjects: RecallSubjects) => this.recallWithoutTeamBasis(subjects) } : {}),
@@ -5294,6 +5457,7 @@ export class AgentRuntime {
             scope: graphScopeFor(this.agentId, input.sessionScope),
             agentId: this.agentId,
             ...(input.userId ? { userId: input.userId } : {}),
+            ...(historyStartsAt !== undefined ? { historyStartsAt } : {}),
           });
           if (briefing.mode === 'briefing' && briefing.text.length > 0) {
             briefingText = briefing.text;
@@ -8077,10 +8241,26 @@ export class AgentRuntime {
     // Phase-1 Kemia hook — resolved ONCE at turn start. Empty when no
     // `responseGuard@1` provider is installed; identical cache shape then.
     const prependRules = await this.resolvePrependRules(messages);
-    // #2300 / ADR-0265 — the fast lane's executed call, as the first tool round.
+    // ADR-0265 — the fast lane's executed call, as the first tool round.
     const fastLaneRound = await this.fastLaneToolRound(input, turnMemory, traceCollector);
-    messages.push(...fastLaneRound);
-    if (fastLaneRound.length > 0) toolCalls += 1;
+    if (fastLaneRound !== undefined) {
+      messages.push(...fastLaneRound.messages);
+      toolCalls += 1;
+      const replayed = fastLaneRound.call;
+      if (!replayed.isError) committedToolNames.push(replayed.name);
+      await this.fireTurnHook(
+        'onAfterToolCall',
+        turnId,
+        input,
+        afterToolCallPayload({
+          toolName: replayed.name,
+          toolResult: replayed.output,
+          isError: replayed.isError,
+          innerCallsAllFailed: false,
+        }),
+        2000,
+      );
+    }
 
     // Round-loop guard + optional wall-clock budget. `forceFinalize` latches
     // once the guard (or the time budget) decides the turn must wrap up; the
@@ -8246,8 +8426,13 @@ export class AgentRuntime {
         answerText.addIteration(collectTextBlocks(response.content), toolNamesOf(response.content));
 
         if (response.stop_reason !== 'tool_use') {
-          const answer = finalAnswerText(answerText.parts(), response.stop_reason);
           const drainedAttachments = this.drainAttachments();
+          // The diagram reaches the user as the attachment; a copy of its link
+          // in the text would show it twice (TLS-16).
+          const answer = withoutAttachedDiagramLinks(
+            finalAnswerText(answerText.parts(), response.stop_reason),
+            drainedAttachments.diagrams,
+          );
           // Only force a retry on a PURE-TEXT end (no tool_use block). A
           // tool_use present with a non-'tool_use' stop_reason means the model
           // was mid-call (e.g. max_tokens truncation) — injecting a user
@@ -9629,10 +9814,23 @@ export class AgentRuntime {
 
     // Phase-1 Kemia hook — see chatInContextInner for rationale.
     const prependRules = await this.resolvePrependRules(messages);
-    // #2300 / ADR-0265 — see chatInContextInner.
+    // ADR-0265 — see chatInContextInner. The round's events let the tool
+    // trace list the call and the outer loop fire `onAfterToolCall`.
     const fastLaneRound = await this.fastLaneToolRound(input, turnMemory, traceCollector);
-    messages.push(...fastLaneRound);
-    if (fastLaneRound.length > 0) toolCalls += 1;
+    if (fastLaneRound !== undefined) {
+      messages.push(...fastLaneRound.messages);
+      toolCalls += 1;
+      const replayed = fastLaneRound.call;
+      if (!replayed.isError) committedToolNames.push(replayed.name);
+      yield { type: 'tool_use', id: replayed.id, name: replayed.name, input: replayed.input };
+      yield {
+        type: 'tool_result',
+        id: replayed.id,
+        output: replayed.output,
+        durationMs: replayed.durationMs,
+        isError: replayed.isError,
+      };
+    }
 
     // Round-loop guard + optional wall-clock budget — see chatInContextInner.
     const loopGuard = this.newLoopGuard();
@@ -9834,6 +10032,9 @@ export class AgentRuntime {
             : undefined;
         // #1500 — preview characters this iteration streamed, for `text_retract`.
         let streamedChars = 0;
+        // A link to one of the turn's diagrams stays out of the preview as it
+        // stays out of `done.answer`: the attachment shows the image (TLS-16).
+        const diagramLinks = new DiagramLinkStreamFilter(() => this.diagramsRenderedSoFar());
         // ADR-0404 — what the stream throws is the turn's own model call failing.
         for await (const ev of markingModelFailures(streamMessageEvents({
           provider: turnExec.provider,
@@ -9861,9 +10062,11 @@ export class AgentRuntime {
           betas: [MEMORY_BETA_HEADER],
         }))) {
           if (ev.type === 'text_delta') {
-            streamedChars += ev.text.length;
-            previewChars += ev.text.length;
-            yield { type: 'text_delta', text: ev.text };
+            const shown = diagramLinks.push(ev.text);
+            if (shown.length === 0) continue;
+            streamedChars += shown.length;
+            previewChars += shown.length;
+            yield { type: 'text_delta', text: shown };
           } else if (ev.type === 'fallback') {
             // The hop happened before any output: the rest of this turn —
             // every further iteration — runs on the fallback, the receipt
@@ -9885,6 +10088,12 @@ export class AgentRuntime {
             finalMessage = ev.message;
           }
         }
+        const heldPreview = diagramLinks.flush();
+        if (heldPreview.length > 0) {
+          streamedChars += heldPreview.length;
+          previewChars += heldPreview.length;
+          yield { type: 'text_delta', text: heldPreview };
+        }
         if (!finalMessage) {
           throw new Error(
             '[agent-runtime] streamMessageEvents ended without a final message',
@@ -9903,8 +10112,12 @@ export class AgentRuntime {
         }
 
         if (finalMessage.stop_reason !== 'tool_use') {
-          const answer = finalAnswerText(answerText.parts(), finalMessage.stop_reason);
           const drainedAttachments = this.drainAttachments();
+          // See the non-streaming path (TLS-16).
+          const answer = withoutAttachedDiagramLinks(
+            finalAnswerText(answerText.parts(), finalMessage.stop_reason),
+            drainedAttachments.diagrams,
+          );
           // See the non-streaming path: only force a retry on a pure-text end,
           // never when a (possibly truncated) tool_use block is present.
           const responseHasToolUse = finalMessage.content.some(
@@ -10595,8 +10808,8 @@ export class AgentRuntime {
   /**
    * Build a {@link ParallelSlot} for one tool_use block: starts the dispatch
    * promise, sets up the per-slot sub-event queue and observer, opens an
-   * invocation timer if the tool is non-native (i.e. delegated to a
-   * helper that emits its own iterations + tool calls).
+   * invocation timer if the tool is a registered domain tool (delegated to
+   * an agent or helper that emits its own iterations + tool calls).
    */
   private prepareStreamSlot(
     use: ContentBlock,
@@ -10861,6 +11074,10 @@ export class AgentRuntime {
       // this frame so `dispatchTool`'s catch withholds its message.
       return await this.dispatchToolDeadlined(name, input, observer, undefined, turnMemory, meta);
     }
+    // A write keeps running past the deadline, so its outcome is unknown and
+    // the ledger refuses a repeat (marked in `dispatchToolDeadlined`). Reads
+    // and turn-local tools stay outside that refusal and may be retried.
+    const outcomeUnknownOnDeadline = this.replayClassOf(name, input, turnMemory) === 'write';
     const controller = new AbortController();
     const work = this.dispatchToolDeadlined(
       name,
@@ -10880,7 +11097,7 @@ export class AgentRuntime {
         console.warn(
           `[agentRuntime.dispatchTool:${name}] exceeded the ${String(timeoutMs)}ms dispatch deadline — aborting this slot; siblings are unaffected.`,
         );
-        resolve(toolDeadlineError(name, timeoutMs));
+        resolve(toolDeadlineError(name, timeoutMs, outcomeUnknownOnDeadline));
       }, timeoutMs);
       // Never hold the event loop open just to police a deadline.
       timer.unref?.();
@@ -11026,7 +11243,7 @@ export class AgentRuntime {
     });
     if (decision?.action === 'refuse-repeat') {
       console.warn(
-        `[agentRuntime.dispatchTool:${name}] refused an identical repeat: an earlier call with this input ended in an exception, its outcome is unknown`,
+        `[agentRuntime.dispatchTool:${name}] refused an identical repeat: an earlier call with this input ended in an exception or ran past its dispatch deadline, its outcome is unknown`,
       );
       return repeatRefusedNotice(name);
     }
@@ -11037,6 +11254,17 @@ export class AgentRuntime {
       return replayMissNotice(name);
     }
     const replay = decision?.action === 'replay' ? decision.record : undefined;
+    // The deadline abandons the slot but does not stop the handler: whatever
+    // it does afterwards still happens, while neither its late result nor a
+    // late exception is recorded below. So the moment the deadline fires, a
+    // write counts as one whose outcome is unknown, and
+    // an identical repeat in the same request is refused. The abort event
+    // fires before the deadline notice resolves the slot.
+    if (tracked && replay === undefined && replayClass === 'write' && deadlineSignal) {
+      deadlineSignal.addEventListener('abort', () => tracked.noteUnknownOutcome(name, input), {
+        once: true,
+      });
+    }
     // Privacy Shield v4 — helper data-plane bridge. A domain tool wraps a
     // LocalHelper that runs its own LLM loop behind the SAME v4 boundary:
     // every result it fetches is interned, so its LLM only ever sees
@@ -11340,14 +11568,18 @@ export class AgentRuntime {
             : remaskEchoedValues(privacy, result),
         );
       }
-      // #1768 / ADR 0241 — a field-exempt tool's operational state in clear,
-      // its user-entered free text withheld. Its `Error:` text took the
-      // control-flow guard above like any tool's (not exempt there).
+      // ADR 0241 — a field-exempt tool's operational state in clear,
+      // its user-entered free text withheld; a long-running start receipt as
+      // the copy the kernel rebuilds from its own values. Its `Error:` text
+      // took the control-flow guard above like any tool's (not exempt there).
       const fieldExempt = isGuardedControlFlowResult(result, mcpAuthPromptMint)
         ? undefined
-        : fieldExemptModelCopy(name, result);
+        : kernelStateModelCopy(name, result, served?.handler);
       if (fieldExempt !== undefined) {
-        return capToolResultText(remaskEchoedValues(privacy, fieldExempt), { keepDirectives: true });
+        // The rebuilt receipt holds only kernel values; remasking could
+        // rewrite its tool or kind after it was checked.
+        const copy = isTaskStartHandler(served?.handler) ? fieldExempt : remaskEchoedValues(privacy, fieldExempt);
+        return capToolResultText(copy, { keepDirectives: true });
       }
       // MCP → Knowledge-Graph ingestion (epic #459, opt-in per server). Runs
       // before masking so it sees the raw result; fire-and-forget so it never
@@ -11705,6 +11937,18 @@ export class AgentRuntime {
     // binding carried no context) sees nothing; in `off` / `enforce` a turn
     // sees its user's own chats with this agent (`graphReadScopeFor`).
     if (name === KNOWLEDGE_GRAPH_TOOL_NAME && this.knowledgeGraphTool) {
+      // The boundary and the chat from the kernel's record of this turn, not
+      // the scope's box, which a plugin handler earlier in the turn can
+      // rewrite.
+      const graphRead = kernelGraphReadView();
+      // A reset chat starts over for the tool as for the recall. Without the
+      // kernel's record an isolated turn still reads its chat (the isolation
+      // decides what it sees), so the bound falls back to the scope's chat:
+      // the bound only ever narrows a read, so a rewritten box can cost it,
+      // never widen one.
+      const history = await this.ownChatHistoryStart(
+        graphRead?.sessionScope ?? (turnMemory?.isolation ? turnContext.current()?.sessionScope : undefined),
+      );
       const isolation = turnMemory?.isolation;
       if (isolation) {
         return this.knowledgeGraphTool.handle(
@@ -11712,16 +11956,16 @@ export class AgentRuntime {
           isolation.kind === 'chat'
             ? { restrictToScope: isolation.scope }
             : { audienceOwners: isolation.audience, agentScopePrefix: agentScopePrefix(this.agentId) },
+          history,
         );
       }
-      // #2551 — the boundary from the kernel's record of this turn, not the
-      // scope's box, which a plugin handler earlier in the turn can rewrite.
-      const bound = kernelGraphReadView()?.boundary;
+      const bound = graphRead?.boundary;
       return this.knowledgeGraphTool.handle(
         input,
         bound?.kind === 'user'
           ? { userId: bound.userId, agentScopePrefix: bound.agentScopePrefix, ownScope: bound.ownScope }
           : NOTHING_VISIBLE,
+        history,
       );
     }
     // Plugin-contributed handlers win first. Kernel branches below are the
@@ -12162,14 +12406,20 @@ export class AgentRuntime {
    * labels treat it like a fresh result of that tool, and the run trace lists
    * the call (the fact check's evidence). The input is masked through the
    * turn's prompt map first — the model only ever sees surrogates.
+   *
+   * The round is a tool call of this turn like any other: the caller fires
+   * `onAfterToolCall` for it (the plan runner counts it as a step), records a
+   * successful one in `committedToolNames`, and a streaming turn emits its
+   * `tool_use` / `tool_result` events, so the tool trace lists the call the
+   * tool count includes.
    */
   private async fastLaneToolRound(
     input: ChatTurnInput,
     turnMemory: TurnMemoryBinding | undefined,
     traceCollector: RunTraceCollector | undefined,
-  ): Promise<Array<{ role: 'user' | 'assistant'; content: ContentBlock[] }>> {
+  ): Promise<FastLaneRound | undefined> {
     const call = input.fastLaneCall;
-    if (call === undefined) return [];
+    if (call === undefined) return undefined;
     const privacy = turnContext.current()?.privacyHandle;
     const wireInput = await maskToolInputForWire(privacy, call.input);
     const id = `toolu_fastlane_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
@@ -12177,40 +12427,48 @@ export class AgentRuntime {
     const startedAt = Date.now();
     const output = await this.dispatchTool(call.tool, wireInput, undefined, turnMemory, meta);
     const isError = output.startsWith('Error:');
+    const durationMs = Date.now() - startedAt;
     traceCollector?.recordAgentToolCall(
       {
         callId: id,
         toolName: call.tool,
-        durationMs: Date.now() - startedAt,
+        durationMs,
         isError,
         ...(meta.replayed ? { replayed: true } : {}),
         ...(meta.postcondition ? { postcondition: meta.postcondition } : {}),
       },
       output,
     );
-    return [
-      { role: 'assistant', content: [{ type: 'tool_use', id, name: call.tool, input: wireInput }] },
-      {
-        role: 'user',
-        content: [
-          { type: 'tool_result', tool_use_id: id, content: output, ...(isError ? { is_error: true } : {}) },
-          { type: 'text', text: fastLaneToolResultNote(call) },
-        ],
-      },
-    ];
+    return {
+      call: { id, name: call.tool, input: wireInput, output, isError, durationMs },
+      messages: [
+        { role: 'assistant', content: [{ type: 'tool_use', id, name: call.tool, input: wireInput }] },
+        {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: id, content: output, ...(isError ? { is_error: true } : {}) },
+            { type: 'text', text: fastLaneToolResultNote(call) },
+          ],
+        },
+      ],
+    };
   }
 
-  /** Opens a run-trace invocation for a domain tool; a helper's run
-   *  is flagged so it is never listed as a consulted agent (#2050). */
+  /** Opens a run-trace invocation for a registered domain tool; a helper's
+   *  run is flagged so it is never listed as a consulted agent. Any other
+   *  non-native tool (the Privacy Shield's `v4_*` tools, an unknown name)
+   *  is the agent's own work: no invocation, so the caller records a flat
+   *  tool call and the tool never shows up as a consulted agent. */
   private beginDomainInvocation(
     collector: RunTraceCollector,
     toolName: string,
-  ): InvocationHandle {
+  ): InvocationHandle | undefined {
     const tool = this.domainToolsByName.get(toolName);
+    if (tool === undefined) return undefined;
     return collector.beginInvocation(
       toolName,
-      tool?.agentId,
-      tool?.helper ? { helper: true } : undefined,
+      tool.agentId,
+      tool.helper ? { helper: true } : undefined,
     );
   }
 
@@ -13173,6 +13431,35 @@ export class AgentRuntime {
         .map((t: { name?: unknown }) => t.name)
         .filter((n): n is string => typeof n === 'string'),
     );
+  }
+
+  /**
+   * The tools of `names` this agent's dispatch would refuse on a turn for
+   * `input`, asked before that turn starts: the audience floor the turn
+   * would install, built the same way and resolved now. The fast lane runs a
+   * tool outside the tool loop, so it drops these from what it may run. The
+   * other dispatch guards are covered elsewhere on its path (the
+   * consultation envelope by `isToolGranted`, scope labels by
+   * `ctx.tools.invoke`; the command guard has no provider and the fast lane
+   * runs only reads). Empty without a floor. Must run in the scope the turn
+   * will be called in, so the room's participants are the turn's.
+   */
+  public async toolsRefusedForTurn(
+    input: ChatTurnInput,
+    names: ReadonlySet<string>,
+  ): Promise<ReadonlySet<string>> {
+    if (names.size === 0) return new Set();
+    const parent = turnContext.current();
+    const turnOwner = await resolveTurnOwnerIdentity(this.identityGraph, input, this.identityDirectory?.());
+    const runTraceUserId = await resolveRunTraceOwner(
+      this.knowledgeGraph,
+      input,
+      turnOwner.idariaUserId,
+      turnOwner.originClusterUserId,
+    );
+    const { audienceFloor } = this.audienceFloorFor(input, parent, runTraceUserId);
+    if (audienceFloor === undefined) return new Set();
+    return toolsRefusedByFloor(audienceFloor, names);
   }
 
   /**

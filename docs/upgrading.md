@@ -367,21 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — earlier chats show open plans again
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-The "From earlier chats" block lists under "Open plans" an earlier plan of the same agent whose turn ended before every
-step ran, with its resume point at the first unreached step. Until now every completed turn closed such steps and the
-section stayed empty, so after the update plans already stored come back there when a message matches them. Nothing has
-to be done. `@idaria/plugin-api` 2.2.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and `isUnfinishedPlanStep`, and a
-graph provider's `listRecentPlans({ openOnly: true })` now also returns a plan with such a step; a plugin that ships its
-own graph provider follows that.
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
-A turn that fails before writing its Turn (a model error, a blocked mask, a client that leaves), or whose Turn write fails, now keeps its discretion
-labels under its run id and stamps its plan with that id and whether it ran unshielded (ADR 0489). Such a plan comes
-back under "Open plans" with discretion and under a Privacy Shield when the checks allow it; plans of turns that failed
-before the update carry no stamp and stay out there. No schema change and nothing to configure. A plugin that ships
-its own graph provider stores `PlanIngest.failedTurn`, applies `isPlanProtectedByFailedTurn` under a shield and leaves
-out a plan stamped `unprotected`, or such plans stay out as before.
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -582,6 +577,22 @@ image is a licence risk.
 - **The sign-in stays.** It lives in `/data/claude-cli`, not in the image, so you
   do not sign in again.
 - API-key agents are not affected. No schema change and no new environment variable.
+
+## Next release — earlier chats show open plans again
+
+The "From earlier chats" block lists under "Open plans" an earlier plan of the same agent whose turn ended before every
+step ran, with its resume point at the first unreached step. Until now every completed turn closed such steps and the
+section stayed empty, so after the update plans already stored come back there when a message matches them. Nothing has
+to be done. `@idaria/plugin-api` 2.2.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and `isUnfinishedPlanStep`, and a
+graph provider's `listRecentPlans({ openOnly: true })` now also returns a plan with such a step; a plugin that ships its
+own graph provider follows that.
+
+A turn that fails before writing its Turn (a model error, a blocked mask, a client that leaves), or whose Turn write fails, now keeps its discretion
+labels under its run id and stamps its plan with that id and whether it ran unshielded (ADR 0489). Such a plan comes
+back under "Open plans" with discretion and under a Privacy Shield when the checks allow it; plans of turns that failed
+before the update carry no stamp and stay out there. No schema change and nothing to configure. A plugin that ships
+its own graph provider stores `PlanIngest.failedTurn`, applies `isPlanProtectedByFailedTurn` under a shield and leaves
+out a plan stamped `unprotected`, or such plans stay out as before.
 
 ## Next release — the desktop app is gone (ADR 0481)
 
