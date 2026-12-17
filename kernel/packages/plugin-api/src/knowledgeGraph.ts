@@ -145,8 +145,9 @@ export interface KnowledgeGraph {
     /**
      * #1536 — leave out plans that cannot be shown under a Privacy Shield:
      * one linked (`PLAN_OF`, or its `turnId` property) to a Turn stored
-     * `unprotected`, and one linked to no Turn at all, whose provenance is
-     * unknown. Set by a recall that runs under a shield.
+     * `unprotected`, and one linked to no Turn at all unless its failed turn
+     * stamped it protected ({@link isPlanProtectedByFailedTurn}); any other
+     * has unknown provenance. Set by a recall that runs under a shield.
      */
     excludeUnprotected?: boolean;
   }): Promise<GraphNode[]>;
@@ -1130,9 +1131,11 @@ export interface RecalledPlan {
   /** External id `plan:<planId>`. */
   planId: string;
   scope: string;
-  /** External id of the turn that wrote the plan (`plan.props.turnId`), when
-   *  it is known. A recall brings that turn's discretion labels into the
-   *  recalling turn (spec 2042 §5.11, #2194). */
+  /** The id the writing turn's discretion labels are kept under, when it is
+   *  known: the Turn's external id (`plan.props.turnId`), or for a turn that
+   *  failed before writing its Turn, that turn's run id
+   *  (`plan.props.failedTurnId`, see {@link PlanIngest.failedTurn}). A recall
+   *  brings those labels into the recalling turn (spec 2042 §5.11, #2194). */
   turnId?: string;
   strategy?: string;
   createdAt?: string;
@@ -2392,6 +2395,15 @@ export interface PlanIngest {
    * semantic GC comparison.
    */
   requestSummary?: string;
+  /**
+   * What a turn that failed before writing its Turn knew of the plan's
+   * readers, written by the kernel's agent runtime (a plugin's bounded graph
+   * refuses it). `turnId` is the failed turn's run id: its discretion labels
+   * are kept under the subject kind `turn` with that id. `unprotected` says
+   * whether the turn ran without a Privacy Shield or a tool bypassed it.
+   * Stored as `props.failedTurnId` and `props.unprotected`.
+   */
+  failedTurn?: { turnId: string; unprotected: boolean };
 }
 
 export interface PlanIngestResult {
@@ -2794,6 +2806,16 @@ export function isUnfinishedPlanStep(props: Readonly<Record<string, unknown>>): 
   const status = props['status'];
   if (status === 'pending' || status === 'in_progress') return true;
   return status === 'skipped' && props['resultSummary'] === PLAN_STEP_NOT_REACHED_EVIDENCE;
+}
+
+/**
+ * Whether a plan linked to no Turn may be shown under a Privacy Shield: the
+ * turn that wrote it failed before writing its Turn, stamped the plan with
+ * its run id ({@link PlanIngest.failedTurn}) and ran shielded throughout. A
+ * plan linked to a Turn is judged by that Turn instead.
+ */
+export function isPlanProtectedByFailedTurn(props: Readonly<Record<string, unknown>>): boolean {
+  return typeof props['failedTurnId'] === 'string' && props['unprotected'] === false;
 }
 
 /** #1502 — tools that serve the turn itself (memory directory, rendered

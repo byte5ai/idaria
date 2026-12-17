@@ -128,6 +128,7 @@ import {
   isMemorableContentCorrection,
   INCONSISTENCY_MAX_LOST_VERDICTS,
   MEMORY_CORRECTED_AT_PROP,
+  isPlanProtectedByFailedTurn,
   isUnfinishedPlanStep,
 } from '@idaria/plugin-api';
 
@@ -3896,6 +3897,9 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
         ...(input.requestSummary
           ? { requestSummary: input.requestSummary }
           : {}),
+        ...(input.failedTurn
+          ? { failedTurnId: input.failedTurn.turnId, unprotected: input.failedTurn.unprotected }
+          : {}),
         createdAt: input.createdAt,
       },
     });
@@ -4086,7 +4090,8 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
   }
 
   /** #1536 — mirror of the Neon plan predicate: the plan's Turns (PLAN_OF,
-   *  or the `turnId` property) exist, and none is stored `unprotected`. */
+   *  or the `turnId` property) exist, and none is stored `unprotected`; with
+   *  no Turn, its failed turn stamped it protected. */
   private isProtectedPlan(plan: GraphNode): boolean {
     const turnIds = new Set<string>();
     const propTurn = plan.props['turnId'];
@@ -4097,7 +4102,8 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
     const turns = [...turnIds]
       .map((id) => this.nodes.get(id))
       .filter((n): n is GraphNode => n !== undefined && n.type === 'Turn');
-    return turns.length > 0 && turns.every((t) => t.props['unprotected'] !== true);
+    if (turns.length === 0) return isPlanProtectedByFailedTurn(plan.props);
+    return turns.every((t) => t.props['unprotected'] !== true);
   }
 
   private upsertNode(node: GraphNode): void {

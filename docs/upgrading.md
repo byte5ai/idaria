@@ -376,6 +376,13 @@ to be done. `@idaria/plugin-api` 2.2.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and
 graph provider's `listRecentPlans({ openOnly: true })` now also returns a plan with such a step; a plugin that ships its
 own graph provider follows that.
 
+A turn that fails before writing its Turn (a model error, a blocked mask, a client that leaves) now keeps its discretion
+labels under its run id and stamps its plan with that id and whether it ran unshielded (ADR 0489). Such a plan comes
+back under "Open plans" with discretion and under a Privacy Shield when the checks allow it; plans of turns that failed
+before the update carry no stamp and stay out there. No schema change and nothing to configure. A plugin that ships
+its own graph provider stores `PlanIngest.failedTurn` and applies `isPlanProtectedByFailedTurn` under a shield, or such
+plans stay out as before.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

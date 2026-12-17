@@ -98,11 +98,13 @@ Tested by: none for the declaration rule (plugin authors)
 <a id="prv-24"></a>**PRV-24** — Under a privacy handle a plugin's bounded `listPlansForScope` returns only readable plans;
 `getPlan`, `getPlanSteps`, `getPlanStepsForPlans` and `deletePlan` treat an unreadable plan as missing; `setPlanStepStatus`
 and `ingestPlan` over it are `out-of-scope`. Readable: not stamped `unprotected`, and either the current turn's own plan
-(by the kernel-recorded turn id) or linked to at least one turn, none unprotected. Bounded `processMemory` `get`,
+(by the kernel-recorded turn id), linked to at least one turn, none unprotected, or with no turn stamped shielded by its
+failed turn (ADR 0489). A plugin's `ingestPlan` with `failedTurn` is always `out-of-scope`: only the kernel stamps. Bounded `processMemory` `get`,
 `history` and `edit` treat an unprotected process as missing. Without a shield nothing changes. Accepted: after a shield
 is installed the plan runner's clean-up no longer sees older plans of that chat (quota and decay still apply).
-*Source: ADR 0315.*
+*Source: ADR 0315; ADR 0489.*
 Tested by: `test/boundedGraphServices.test.ts` › lists only plans of a known, protected turn plus the current turn’s own · reads a plan of an unprotected or unknown turn by id as missing · under a shield, a process stored unprotected reads as missing for get / history / edit
+Tested by: `test/failedTurnPlanShield.test.ts` › a plugin cannot stamp a plan with a failed turn's readers
 Tested by: none for `getPlanStepsForPlans` and `deletePlan` under a shield
 
 <a id="prv-25"></a>**PRV-25** — Streamed tool outputs wait for the answer's egress check: at each `tool_result` the

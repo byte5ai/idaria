@@ -32,7 +32,11 @@ export async function seedPlan(
   scope: string,
   createdAt: string,
   steps: ReadonlyArray<{ status: Status; resultSummary?: string }>,
-  opts: { strategy?: string; turnExternalId?: string } = {},
+  opts: {
+    strategy?: string;
+    turnExternalId?: string;
+    failedTurn?: { turnId: string; unprotected: boolean };
+  } = {},
 ): Promise<void> {
   await kg.ingestPlan({
     planId,
@@ -40,6 +44,7 @@ export async function seedPlan(
     createdAt,
     ...(opts.strategy !== undefined ? { strategy: opts.strategy } : {}),
     ...(opts.turnExternalId !== undefined ? { turnExternalId: opts.turnExternalId } : {}),
+    ...(opts.failedTurn !== undefined ? { failedTurn: opts.failedTurn } : {}),
   });
   for (const [i, s] of steps.entries()) {
     await kg.upsertPlanStep({
@@ -157,7 +162,7 @@ export function runContract(name: string, makeKg: () => Promise<KnowledgeGraph |
       );
     });
 
-    it('a failed turn\'s plan, left with open steps and no turn, is recalled where no known turn is required', async (t) => {
+    it('a failed turn\'s unstamped plan, left with open steps and no turn, is recalled only where no known turn is required', async (t) => {
       const kg = await makeKg();
       if (!kg) return t.skip('no test database');
       await seedPlan(
@@ -184,6 +189,47 @@ export function runContract(name: string, makeKg: () => Promise<KnowledgeGraph |
       assert.equal(recalled[0]!.resumeFromInProgress, true);
       // Under discretion its readers are unknown: it stays out.
       assert.equal((await ask(true)).recalled.plans.length, 0);
+      // Under a shield its provenance is unknown: it stays out.
+      assert.equal((await kg.listRecentPlans({ excludeUnprotected: true, agentScopePrefix: 'ft::' })).length, 0);
+    });
+
+    it('a failed turn\'s plan stamped with its readers is recalled under discretion and, when shielded, under a shield', async (t) => {
+      const kg = await makeKg();
+      if (!kg) return t.skip('no test database');
+      const steps = [{ status: 'done', resultSummary: 'create_spreadsheet: ok' }, { status: 'pending' }] as const;
+      await seedPlan(kg, 'fs-shielded', 'fs::earlier', '2026-06-04T10:00:00.000Z', steps, {
+        strategy: 'Evaluate the travel costs for Q3',
+        failedTurn: { turnId: 'run-shielded', unprotected: false },
+      });
+      await seedPlan(kg, 'fs-unshielded', 'fs::other', '2026-06-04T11:00:00.000Z', steps, {
+        strategy: 'Evaluate the travel costs for Q3',
+        failedTurn: { turnId: 'run-unshielded', unprotected: true },
+      });
+      const retriever = new ContextRetriever(kg, {}, stubEmbedder);
+      const ask = (excludeUnprotected: boolean) =>
+        retriever.assembleForBudget({
+          userMessage: 'What is still open from the travel cost evaluation?',
+          agentId: 'fs',
+          agentScopePrefix: 'fs::',
+          sessionScope: 'fs::now',
+          userId: 'alice',
+          requireKnownPlanTurn: true,
+          ...(excludeUnprotected ? { excludeUnprotected: true } : {}),
+        });
+      // Its labels are kept under the failed run's id: recall brings them.
+      const recalled = (await ask(false)).recalled.plans;
+      assert.deepEqual(
+        recalled.map((p) => [p.planId, p.turnId]),
+        [
+          [planNodeId('fs-unshielded'), 'run-unshielded'],
+          [planNodeId('fs-shielded'), 'run-shielded'],
+        ],
+      );
+      // Under a shield only the plan of a turn that ran shielded.
+      assert.deepEqual(
+        (await ask(true)).recalled.plans.map((p) => p.planId),
+        [planNodeId('fs-shielded')],
+      );
     });
   });
 }

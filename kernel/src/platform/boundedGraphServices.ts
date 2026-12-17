@@ -683,6 +683,9 @@ function boundedPlans(
   return {
     async ingestPlan(input: Parameters<KnowledgeGraph['ingestPlan']>[0]) {
       if (input.scope !== ownScope('ingestPlan')) throw outOfScope('ingestPlan');
+      // What a failed turn knew of a plan's readers is the kernel's to write:
+      // a plugin's stamp could unlock a plan under discretion or a shield.
+      if (input.failedTurn !== undefined) throw outOfScope('ingestPlan');
       // #2333 — under a shield, re-ingesting a plan the turn may not read
       // would link it to a protected Turn and unlock it.
       const existing = await kg.getPlan(planNodeId(input.planId));

@@ -1704,6 +1704,9 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         ...(input.requestSummary
           ? { requestSummary: input.requestSummary }
           : {}),
+        ...(input.failedTurn
+          ? { failedTurnId: input.failedTurn.turnId, unprotected: input.failedTurn.unprotected }
+          : {}),
         createdAt: input.createdAt,
       });
       const planUuid = await this.upsertNode(client, {
@@ -1997,13 +2000,18 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
           ))
           -- #1536 — under a Privacy Shield only a plan whose Turn is known and
           -- not unprotected. The Turn is found through PLAN_OF or, for a plan
-          -- ingested before its Turn, the turnId property.
+          -- ingested before its Turn, the turnId property. A plan with no
+          -- Turn passes only when its failed turn stamped it protected
+          -- (\`isPlanProtectedByFailedTurn\`).
           AND (NOT $6::boolean OR (
-            EXISTS (${PLAN_TURNS_SQL})
-            AND NOT EXISTS (
-              ${PLAN_TURNS_SQL}
-                AND COALESCE((t.properties->>'unprotected')::boolean, FALSE)
-            )
+            CASE WHEN EXISTS (${PLAN_TURNS_SQL})
+              THEN NOT EXISTS (
+                ${PLAN_TURNS_SQL}
+                  AND COALESCE((t.properties->>'unprotected')::boolean, FALSE)
+              )
+              ELSE p.properties->>'failedTurnId' IS NOT NULL
+                AND p.properties->>'unprotected' = 'false'
+            END
           ))
         ORDER BY (p.properties->>'createdAt') DESC NULLS LAST
         LIMIT $4`,

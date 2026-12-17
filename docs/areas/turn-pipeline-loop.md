@@ -7,7 +7,8 @@
 `kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
 the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
-[ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
+[ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code,
+[ADR-0489](../adr/0489-a-failed-turn-keeps-its-plans-readers-on-the-plan.md) a failed turn's plan readers
 
 ## Each tool call once per request
 
@@ -92,13 +93,16 @@ bookkeeping tools (`memory`, `v4_render_answer`, `suggest_follow_ups`, `ask_user
 `toolFailed`). A step is open for recall and resume (`isUnfinishedPlanStep`) when it is `pending` or `in_progress`, or
 `skipped` with `PLAN_STEP_NOT_REACHED_EVIDENCE` because its turn ended first; `failed` and a step a replan superseded are
 history. Cross-session recall lists a plan under "open plans" in a later session of the same agent only while it has an
-open step, and resumes at the first; a plan that ran to the end stays out. A failed turn leaves its plan's steps open and
-no turn id, so that plan is recalled only where no known writing turn is required (discretion and a Privacy Shield leave
-it out). Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
+open step, and resumes at the first; a plan that ran to the end stays out. A turn that ends without `onAfterTurn` (it
+threw, a mask blocked it, the client left) leaves its plan's steps open and no Turn; the agent runtime then keeps the
+turn's label set under subject kind `turn` with the run id and stamps the plan (`PlanIngest.failedTurn`:
+`failedTurnId`, `unprotected`, owner). Recall takes `failedTurnId` as the writing turn under discretion; a plan with
+neither id is still not recalled where a known writing turn is required. Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
 minutes, at most 1,000 entries). Accepted: a plan describes and does not steer; the live card can credit the
 wrong step until the record is corrected; a planned turn costs extra small-model calls.
-Tested by: `test/openPlansRecallContract.ts` › openOnly keeps plans with work left and drops finished or superseded ones · a later session sees a completed turn's unreached steps as an open plan, resuming at the first · a failed turn's plan, left with open steps and no turn, is recalled where no known turn is required
-*Source: ADR 0076.*
+Tested by: `test/openPlansRecallContract.ts` › openOnly keeps plans with work left and drops finished or superseded ones · a later session sees a completed turn's unreached steps as an open plan, resuming at the first · a failed turn's unstamped plan, left with open steps and no turn, is recalled only where no known turn is required · a failed turn's plan stamped with its readers is recalled under discretion and, when shielded, under a shield
+Tested by: `test/discretion/failedTurnPlanReaders.test.ts` › the streaming path stamps the plan and keeps the turn's labels under its run id · the buffered path does the same · a turn that completes leaves its plan unstamped
+*Source: ADR 0076; ADR 0489.*
 
 <a id="trn-65"></a>**TRN-65** — On both paths the agent runtime binds the turn's memory, then starts the prior-context
 recall with its wire mask (`startPriorContextRecall`) before `onBeforeTurn` and awaits it after; a blocked recall mask
