@@ -38,8 +38,10 @@ The markdown session transcript, which the `memory` tool reads, loses the text t
 turn's block in place with an empty answer, for an answer the identity guard withheld and for one the fact check
 withheld in `enforce` (the guard sees its notice, `answerSource: 'fact-check-blocked'`). Only turns written inside
 a record gate are remembered for this, until their verdict. A block the file no longer holds as written is left
-alone and logged. Open gap: the rewrite reads and writes the whole day file and is serialised only within one
-process, so a turn another kernel instance appends to that file in between is lost.
+alone and logged. The rewrite loses no turn appended meanwhile: on Postgres it is a compare-and-swap
+(`writeFileIfUnchanged`, MEM-30) retried on a fresh read up to five times, so another kernel instance's append
+lands before it or on top of it; the in-memory store lives in one process, where transcript writes are serialised
+per file. A file still changing after five tries keeps the answer, logged as an error.
 *Source: ADR 0075.*
 
 <a id="trn-63"></a>**TRN-63** — `FactCheckService` binds one ledger to the request's input object before the first run

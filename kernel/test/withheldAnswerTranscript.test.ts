@@ -119,6 +119,74 @@ describe('SessionLogger — a withheld answer leaves the transcript', () => {
   });
 });
 
+/**
+ * A store with the compare-and-swap the Postgres store offers. `between` runs
+ * after each read, as another kernel instance writing the same row would:
+ * past this process's write queue, straight into the shared table.
+ */
+class SwapStore extends InMemoryMemoryStore {
+  between: (path: string) => Promise<void> = () => Promise.resolve();
+  swaps = 0;
+
+  override async readFile(virtualPath: string): Promise<string> {
+    const content = await super.readFile(virtualPath);
+    if (virtualPath.startsWith('/memories/sessions/')) await this.between(virtualPath);
+    return content;
+  }
+
+  async writeFileIfUnchanged(virtualPath: string, expected: string, content: string): Promise<boolean> {
+    this.swaps += 1;
+    if (!(await super.fileExists(virtualPath)) || (await super.readFile(virtualPath)) !== expected) return false;
+    await super.writeFile(virtualPath, content);
+    return true;
+  }
+}
+
+describe('SessionLogger — the withdraw against another kernel instance', () => {
+  it('a turn another instance appends between the read and the write stays', async () => {
+    const store = new SwapStore();
+    const logger = new SessionLogger(store);
+    const { turnExternalId } = await inTurn(() =>
+      logger.log({ scope: 'x1', userMessage: QUESTION, assistantAnswer: DRAFT, entityRefs: [] }),
+    );
+    let appended = false;
+    store.between = async (path) => {
+      if (appended) return;
+      appended = true;
+      await store.appendFile(path, '\n## other instance turn\n');
+    };
+
+    await logger.withdrawTranscriptAnswer(turnExternalId);
+
+    const md = await transcriptOf(store, 'x1');
+    assert.equal(store.swaps, 2, 'the first swap fails, the second one on a fresh read lands');
+    assert.ok(!md.includes(DRAFT));
+    assert.ok(md.includes(QUESTION));
+    assert.ok(md.includes('## other instance turn'));
+  });
+
+  it('a file that keeps changing is left as it is, with nothing lost', async () => {
+    const store = new SwapStore();
+    const logger = new SessionLogger(store);
+    const { turnExternalId } = await inTurn(() =>
+      logger.log({ scope: 'x2', userMessage: QUESTION, assistantAnswer: DRAFT, entityRefs: [] }),
+    );
+    let n = 0;
+    store.between = async (path) => {
+      n += 1;
+      await store.appendFile(path, `\n## other instance turn ${String(n)}\n`);
+    };
+
+    await logger.withdrawTranscriptAnswer(turnExternalId);
+
+    store.between = () => Promise.resolve();
+    const md = await transcriptOf(store, 'x2');
+    assert.ok(store.swaps > 1 && store.swaps === n);
+    assert.ok(md.includes(DRAFT), 'no swap landed');
+    for (let i = 1; i <= n; i += 1) assert.ok(md.includes(`## other instance turn ${String(i)}`));
+  });
+});
+
 interface Harness {
   readonly agent: ChatAgent;
   readonly store: InMemoryMemoryStore;

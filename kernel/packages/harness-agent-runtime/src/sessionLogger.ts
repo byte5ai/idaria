@@ -16,6 +16,7 @@ import {
   type TurnMaskedView,
 } from '@idaria/plugin-api';
 import { isValidSessionId, type ChatSessionStore } from './chatSessionStore.js';
+import { canWriteIfUnchanged } from './memoryWriteIfUnchanged.js';
 import { currentAnswerRecordGate } from './identityGuard/answerRecordGate.js';
 import { stripRuntimeNotes } from './userFacingAnswer.js';
 import type { RunTracePayload } from './runTraceCollector.js';
@@ -401,28 +402,42 @@ export class SessionLogger {
    * turn of a withheld answer): the `memory` tool reads these transcripts, so
    * a later turn would otherwise repeat a draft the user never saw. The block
    * is rewritten in place; a turn this logger no longer remembers, or a block
-   * the file no longer holds as written, is left alone and logged. The
-   * rewrite is serialised with this process's writes to the file only: a turn
-   * another kernel instance appends between the read and the write is lost.
-   * Best-effort: never throws.
+   * the file no longer holds as written, is left alone and logged. Where the
+   * store can swap a file's content only while it is unchanged (Postgres), the
+   * rewrite is such a swap and is retried on a fresh read when another writer,
+   * in this process or another kernel instance, changed the file in between;
+   * a store without it lives in one process, where the rewrite is serialised
+   * with this process's writes to the file. Best-effort: never throws.
    */
   async withdrawTranscriptAnswer(turnExternalId: string): Promise<void> {
     const written = this.withdrawable.get(turnExternalId);
     if (written === undefined) return;
     this.withdrawable.delete(turnExternalId);
     const { virtualPath, args } = written;
+    const block = renderTurn(args);
+    const withdrawn = renderTurn({ ...args, assistantAnswer: '' });
+    const store = this.store;
     try {
-      const found = await serialisedTranscriptWrite(virtualPath, async () => {
-        const content = await this.store.readFile(virtualPath);
-        const block = renderTurn(args);
-        const at = content.lastIndexOf(block);
-        if (at < 0) return false;
-        const withdrawn = renderTurn({ ...args, assistantAnswer: '' });
-        await this.store.writeFile(virtualPath, content.slice(0, at) + withdrawn + content.slice(at + block.length));
-        return true;
+      const outcome = await serialisedTranscriptWrite(virtualPath, async () => {
+        for (let attempt = 0; attempt < TRANSCRIPT_SWAP_ATTEMPTS; attempt += 1) {
+          const content = await store.readFile(virtualPath);
+          const at = content.lastIndexOf(block);
+          if (at < 0) return 'not-found';
+          const next = content.slice(0, at) + withdrawn + content.slice(at + block.length);
+          if (!canWriteIfUnchanged(store)) {
+            await store.writeFile(virtualPath, next);
+            return 'withdrawn';
+          }
+          if (await store.writeFileIfUnchanged(virtualPath, content, next)) return 'withdrawn';
+        }
+        return 'contended';
       });
-      if (!found) {
+      if (outcome === 'not-found') {
         console.warn(`[session-log] withheld answer not found in ${virtualPath}; the transcript is left as it is`);
+      } else if (outcome === 'contended') {
+        console.error(
+          `[session-log] ${virtualPath} kept changing while a withheld answer was removed; the transcript is left as it is`,
+        );
       }
     } catch (err) {
       console.error(
@@ -449,6 +464,12 @@ export class SessionLogger {
  * A verdict comes within its own turn, so only the latest turns of the agent are needed.
  */
 const WITHDRAWABLE_TURNS_CAP = 256;
+
+/**
+ * How often {@link SessionLogger.withdrawTranscriptAnswer} reads the file again
+ * after another writer changed it between the read and the swap.
+ */
+const TRANSCRIPT_SWAP_ATTEMPTS = 5;
 
 /** Transcript writes in flight, by path: the last one's settled tail. */
 const transcriptWrites = new Map<string, Promise<void>>();
