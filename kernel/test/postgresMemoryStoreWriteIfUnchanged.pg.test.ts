@@ -15,9 +15,13 @@ import { PostgresMemoryStore } from '../packages/harness-memory-postgres/src/pos
 import { AnswerRecordGate } from '../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
 import { SessionLogger } from '../packages/harness-agent-runtime/src/sessionLogger.js';
 import { runWithAnswerRecordGate } from './_helpers/kernelBootHandlesSrc.js';
+import { probePgTest } from './_helpers/pgTestDb.js';
 
-const PG_URL = process.env['MEMORY_PG_TEST_URL'];
-const pool = PG_URL ? new Pool({ connectionString: PG_URL }) : undefined;
+const { url: PG_URL, reachable: pgUp } = await probePgTest({
+  label: 'postgresMemoryStoreWriteIfUnchanged',
+  vars: ['MEMORY_PG_TEST_URL'],
+});
+const pool = pgUp ? new Pool({ connectionString: PG_URL }) : undefined;
 const PREFIX = `/memories/sessions/cas-${String(process.pid)}`;
 
 after(async () => {
@@ -28,7 +32,7 @@ after(async () => {
   await pool.end();
 });
 
-describe('PostgresMemoryStore — writeFileIfUnchanged', { skip: pool ? false : 'MEMORY_PG_TEST_URL unset' }, () => {
+describe('PostgresMemoryStore — writeFileIfUnchanged', { skip: pool ? false : 'no reachable test Postgres' }, () => {
   it('writes while the content is unchanged, and not after another append or for a missing file', async () => {
     await runMemoryMigrations(pool!);
     const store = new PostgresMemoryStore(pool!);

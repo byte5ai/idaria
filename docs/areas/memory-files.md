@@ -42,8 +42,8 @@ falls back to read and write when a store lacks it; the labelled and scoped stor
 to the day's transcript and writes the header only for a new file; it removes a withheld answer (TRN-13) through
 `writeFileIfUnchanged(path, expected, content)` where the store offers it (Postgres, one `UPDATE … WHERE content = $2`;
 passed through by the labelled store), which writes only while the file still holds what was read. A routine delivery
-into a web chat is one JSON line `{ message, at }` appended to `/memories/chat-sessions/<id>.deliveries.jsonl`; the chat document is only checked for
-existence. `get` and `list` return the document plus journaled deliveries it does not hold yet (matched by message id,
+into a web chat is one JSON line `{ message, at }` appended to `/memories/chat-sessions/<id>.deliveries.jsonl`; the chat
+document is only checked for existence. `get` and `list` return the document plus journaled deliveries it does not hold yet (matched by message id,
 `at` bumps `updatedAt`); the next `save` (under the session lock, from a `get`) writes the merged document and drops the
 journal in one transaction where the store offers `writeFileAndDropFile` (Postgres, passed through by the labelled store;
 ADR 0482), so a reset drops journaled deliveries; `delete` removes the journal with the document; a corrupt journal line is
