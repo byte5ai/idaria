@@ -4,8 +4,8 @@
 boundary, fact check, stream events, dispatch guards, fast lane), turn-pipeline-loop.md (tool loop,
 plans, tasks, prompt cache, timeouts, answers), turn-pipeline-origin.md (turn origin, unattended
 turns, running turns, errors, fact-check re-reads, rules other areas deferred here),
-turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding). Rule ids are
-unique across the parts. -->
+turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding),
+turn-pipeline-steering.md (steering a running turn). Rule ids are unique across the parts. -->
 
 **Code:** `kernel/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
 `factCheckDelivery.ts`, `factCheckService.ts`, `fastLaneAgent.ts`, `audienceFloorGuard.ts`,

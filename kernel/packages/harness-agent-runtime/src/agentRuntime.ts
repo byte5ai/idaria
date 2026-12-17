@@ -9242,6 +9242,7 @@ export class AgentRuntime {
           input: turnInput,
           turnId,
           sessionId,
+          ...(parent?.steeringTicket ? { steeringTicket: parent.steeringTicket } : {}),
           mcpInputReply,
           callerInput,
           holdPrivacyFinalize,
@@ -9268,6 +9269,8 @@ export class AgentRuntime {
     readonly input: ChatTurnInput;
     readonly turnId: string;
     readonly sessionId: string;
+    /** The steering registration the caller opened for this turn. */
+    readonly steeringTicket?: string;
     readonly mcpInputReply: McpInputReply | undefined;
     /** The object the caller passed — the fact check hand-over key. */
     readonly callerInput: ChatTurnInput;
@@ -9317,9 +9320,11 @@ export class AgentRuntime {
     const toolNameById = new Map<string, string>();
     // #1502 — inner helper results per top-level call, for the hook payload.
     const subToolTally = new SubToolOutcomeTally();
-    // Set once this turn registered with the steering bus: `finally` ends
-    // only a registration this turn made.
-    let steeringLive = false;
+    // The turn's steering registration, once it has one. `finally` closes it
+    // only when this turn opened it; a registration the caller opened is
+    // the caller's to close.
+    let steerTicket: string | undefined;
+    let steerTicketOwned = false;
     // The recall started before `onBeforeTurn` (see below); the `finally`
     // waits for it on a stream that ends early, so its mask cannot re-create
     // the turn's prompt map after `closeUndeliveredPass` dropped it.
@@ -9403,12 +9408,21 @@ export class AgentRuntime {
         // (read in the hook): its card only to a room that may know them.
         if (planCards.length > 0 && !(await this.annotationsRefused())) yield* planCards;
       }
-      // Mid-turn steering — register this turn as live so `/chat/steer` can
-      // inject extra user messages keyed by the same session scope. The inner
-      // loop drains them at each iteration boundary; `endTurn` clears the
-      // buffer.
-      steeringBus.beginTurn(sessionId);
-      steeringLive = true;
+      // Mid-turn steering — the registration `/chat/steer` buffers into for
+      // this session. The chat route opens it before the turn starts, so a
+      // steer sent during the prelude already waits for this turn; a direct
+      // caller gets one opened here. The inner loop drains it at each
+      // iteration boundary.
+      steerTicket = steeringBus.attach(sessionId, args.steeringTicket);
+      if (steerTicket === undefined) {
+        steerTicket = steeringBus.open(sessionId);
+        steerTicketOwned = true;
+      }
+      // A fact check re-entry takes no new steers: its answer may not be the
+      // one delivered, so a steer it applied could be acknowledged and still
+      // be missing from what the user gets. It starts with the steers the
+      // earlier pass applied instead (see `chatStreamInner`).
+      if (toolReplayLedger.mode === 'replay') steeringBus.seal(steerTicket);
       // #361 — failure-closed prompt masking (streaming path): the inner
       // generator throws before any model call when masking cannot be
       // guaranteed; convert that into a graceful privacy-error `done` event
@@ -9416,7 +9430,15 @@ export class AgentRuntime {
       // A blocked screening mask takes the same exit before the model runs.
       const inner = screeningBlocked
         ? undefined
-        : this.chatStreamInner(input, turnId, observer, turnMemory, startedRecall);
+        : this.chatStreamInner(
+            input,
+            turnId,
+            observer,
+            turnMemory,
+            steerTicket,
+            toolReplayLedger,
+            startedRecall,
+          );
       const guardedInner = (async function* () {
         try {
           if (inner === undefined) throw screeningBlocked;
@@ -9616,7 +9638,9 @@ export class AgentRuntime {
         yield* await toolOutputs.pass(event);
       }
     } finally {
-      if (steeringLive) steeringBus.endTurn(sessionId);
+      // Whatever is still buffered is settled as not applied, so its sender
+      // hears that the turn ended without it.
+      if (steerTicket !== undefined && steerTicketOwned) steeringBus.close(steerTicket);
       this.clearTurnAuthContext();
       // A stream that ended without `done` (an `error`, a throw, a client
       // that left — in the prelude too) closes its pass here: state dropped,
@@ -9636,6 +9660,11 @@ export class AgentRuntime {
     turnId: string,
     observer: AskObserver | undefined,
     turnMemory: TurnMemoryBinding | undefined,
+    /** The turn's steering registration (`steeringBus`). */
+    steerTicket: string,
+    /** The ledger the turn scope carries: a re-entry starts with the
+     *  steers an earlier pass of the request applied. */
+    toolReplayLedger: ToolReplayLedger,
     /** The recall `chatStream` started before `onBeforeTurn`; absent when
      *  the caller did not start one (see `startPriorContextRecall`). */
     startedRecall?: Promise<PriorContextRecall>,
@@ -9818,9 +9847,14 @@ export class AgentRuntime {
     let obligationEscalationsUsed = 0;
     let forceObligationNext = false;
 
-    // Mid-turn steering — same key the route enqueues under (see chatStream:
-    // `sessionId`). Drained at the top of every iteration below.
-    const steerKey = input.sessionScope ?? turnId;
+    // Mid-turn steering — this turn's registration, drained at the top of
+    // every iteration below and sealed before the turn answers for good.
+    // What the turn's tools produced before a late steer sent the answer
+    // back for another round: the sinks clear on read, so the next answer
+    // delivers them.
+    let attachmentsBeforeSteer:
+      | { diagrams: DiagramAttachment[]; files: OutgoingFileAttachment[] }
+      | undefined;
     // Per-turn model routing (no-op unless configured) + #2051 working-mode
     // selection (no-op unless working modes are attached). Independent
     // classifier calls — run in parallel so mode selection adds no serial
@@ -9926,7 +9960,11 @@ export class AgentRuntime {
         // this iteration's call. Merging into the trailing user message (when
         // present — at iteration ≥1 it's the tool_results turn) keeps roles
         // strictly alternating; otherwise we append a fresh user turn.
-        for (const steerText of steeringBus.drain(steerKey)) {
+        // A forced last round takes no steers once it starts: no iteration
+        // follows that could apply them, so the route answers 409 instead of
+        // acknowledging a message the model never sees. What arrived while
+        // this drain was masking is drained before the seal holds.
+        const foldSteer = async (steerText: string): Promise<void> => {
           // #361 (codex review fix) — steered text is LLM-bound wire content
           // exactly like the original user message: mask it through the SAME
           // per-turn map before it is appended, so answer-side restore covers
@@ -9934,10 +9972,7 @@ export class AgentRuntime {
           // stream guard in chatStream converts it into a graceful privacy
           // `done` event). The `steer_applied` event below stays RAW — it is
           // user-facing echo, not wire content.
-          const wireSteerText = await maskPromptForWire(
-            privacyForPrompt,
-            steerText,
-          );
+          const wireSteerText = await maskPromptForWire(privacyForPrompt, steerText);
           const steerBlock = {
             type: 'text' as const,
             text: `[Live user steering — added mid-turn]: ${wireSteerText}`,
@@ -9951,7 +9986,23 @@ export class AgentRuntime {
           } else {
             messages.push({ role: 'user', content: [steerBlock] });
           }
-          yield { type: 'steer_applied', iteration, message: steerText };
+        };
+        // A fact check re-entry of the request starts with the steers an
+        // earlier pass applied: they were acknowledged, so the answer the user
+        // gets must follow them whichever pass delivers it. Their
+        // `steer_applied` went out with that pass.
+        if (iteration === 0 && toolReplayLedger.mode === 'replay') {
+          for (const steerText of [...toolReplayLedger.appliedSteers]) await foldSteer(steerText);
+        }
+        for (;;) {
+          for (const steer of steeringBus.drain(steerTicket)) {
+            const steerText = steer.text;
+            await foldSteer(steerText);
+            toolReplayLedger.appliedSteers.push(steerText);
+            steer.applied();
+            yield { type: 'steer_applied', iteration, message: steerText };
+          }
+          if (!finalizeThisIter || steeringBus.seal(steerTicket)) break;
         }
 
         let finalMessage: Message | undefined;
@@ -10087,6 +10138,10 @@ export class AgentRuntime {
 
         if (finalMessage.stop_reason !== 'tool_use') {
           const drainedAttachments = this.drainAttachments();
+          if (attachmentsBeforeSteer) {
+            drainedAttachments.diagrams.unshift(...attachmentsBeforeSteer.diagrams);
+            drainedAttachments.files.unshift(...attachmentsBeforeSteer.files);
+          }
           // See the non-streaming path (TLS-16).
           const answer = withoutAttachedDiagramLinks(
             finalAnswerText(answerText.parts(), finalMessage.stop_reason),
@@ -10179,6 +10234,22 @@ export class AgentRuntime {
             console.log(`[identity-guard] rewrite requested agent=${this.agentId} turn=${turnId}`);
             continue;
           }
+          // The turn answers for good from here: it stops taking steers. A
+          // steer that arrived while the model wrote this answer was
+          // acknowledged, so it must reach the model: the draft leaves the
+          // preview and the next iteration applies the steer. A forced last
+          // round was sealed before its model call, so it never comes here
+          // with a steer waiting.
+          if (!steeringBus.seal(steerTicket)) {
+            attachmentsBeforeSteer = drainedAttachments;
+            answerText.reset();
+            if (previewChars > 0) yield { type: 'text_retract', chars: previewChars };
+            previewChars = 0;
+            continue;
+          }
+          // Kept until here: a retry round above (`continue`) would
+          // otherwise lose what the tools built before the steer.
+          attachmentsBeforeSteer = undefined;
           const iterations = iteration + 1;
           const attachments =
             drainedAttachments.diagrams.length > 0
