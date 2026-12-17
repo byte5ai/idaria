@@ -10,6 +10,12 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.2.0 — 2026-12-17
+
+**Minor.** `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms): where a reset web
+chat's history starts. A `sessionBriefing@1` provider leaves out every turn, summary and open task written
+before it. Existing callers and providers compile unchanged.
+
 ## 2.1.4 — 2026-12-14
 
 **Patch (#2836).** `withTranscriptionGuardrails` enforces a stream's per-call cap with a wall-clock

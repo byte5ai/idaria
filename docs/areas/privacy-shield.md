@@ -42,12 +42,23 @@ Tested by: none for "no second path" and "no setting turns interning off"
 `memory`, `query_processes`, `run_stored_process`, `write_process`, `edit_process`, `suggest_follow_ups`,
 `ask_user_choice`, `read_attachment`, `render_diagram`, `create_xlsx`, `create_docx`; per-operation exemptions
 (`INTERN_EXEMPT_OPERATIONS`: `query_dataset` `list_datasets` and `get_schema`) and field-level exemptions
-(`INTERN_FIELD_EXEMPT_TOOLS`) are separate lists; the match is exact and case-sensitive. Accepted: the model cannot read
+(`INTERN_FIELD_EXEMPT_TOOLS`) are separate lists; the match is exact and case-sensitive. The `<tool>_start` receipt of a
+long-running tool ([TRN-20](turn-pipeline-loop.md#trn-20)) is not exempt: the model gets a copy the kernel rebuilds
+from its own values (`status` `task_started`, the tool name and kind it registered the handler with, `phase` `queued`)
+plus the task id, which passes only as a UUID (a store that returns another id fails the start and the task); the copy
+is not remasked; an `Error:` text takes the error guard like any tool's (redacted or withheld), any other result that
+is not exactly that receipt is interned, nothing the handler returned goes out as returned, and the
+copy follows the kernel handler, not the name, so a same-named tool another registration serves stays interned;
+`<tool>_status` and `<tool>_list` stay interned. Accepted: the model cannot read
 free text in a result (document-shaped sources need the administrator bypass); each exempt tool is a place where a result
 reaches the model as returned (the docs name them); a plugin's `ctx.llm` request outside a turn goes out as built.
 *Source: ADR 0094; ADR 0197; ADR 0241; ADR 0297.*
 Tested by: `test/privacyInternPolicy.test.ts` › exempts exactly the agent self/infra tools · allowlist contents are exactly the documented set (no drift) · keeps external/data-source tools guarded (interned) · is case-sensitive and does not exempt unknown tools
 Tested by: `test/docsClaimsGuard.test.ts` › the docs name the results that reach the model without a digest
+Tested by: `test/privacyInternPolicy.test.ts` › rebuilds a long-running start receipt from kernel values, bound to the handler, never the name · interns a start result that is not exactly the kernel receipt · records the start handler of a long-running tool, not its status or list
+Tested by: `test/agentRuntime/taskStartReceiptInClear.test.ts` › hands the model status, tool, kind and phase of the receipt · keeps the status of a finished task, which carries the answer, interned · interns a tool of the same name that another registration serves
+Tested by: `test/agentRuntime/taskStartReceiptInClear.test.ts` › passes the receipt in clear through the tool dispatch service too
+Tested by: `test/tasks/longRunningToolErrors.test.ts` › refuses to start when the store returns a malformed task id
 
 ## Free-text masking
 

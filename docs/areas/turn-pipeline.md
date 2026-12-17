@@ -4,8 +4,8 @@
 boundary, fact check, stream events, dispatch guards, fast lane), turn-pipeline-loop.md (tool loop,
 plans, tasks, prompt cache, timeouts, answers), turn-pipeline-origin.md (turn origin, unattended
 turns, running turns, errors, fact-check re-reads, rules other areas deferred here),
-turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding). Rule ids are
-unique across the parts. -->
+turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding),
+turn-pipeline-steering.md (steering a running turn). Rule ids are unique across the parts. -->
 
 **Code:** `kernel/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
 `factCheckDelivery.ts`, `factCheckService.ts`, `fastLaneAgent.ts`, `audienceFloorGuard.ts`,
@@ -158,7 +158,10 @@ retries) and inputs carrying hints (`routeHint`, `planHint`, `fastLaneCall`, `to
 kernel wrapper never takes a canvas turn (the canvas runs the service through its own composer). Only read
 tools the wrapped agent offers its model now, from the configured `fast_lane_tools` and, with
 `fast_lane_generic_tools`, generic read tools of other plugins; an unknown tool set means no fast lane;
-write tools never. The agent's boundary check runs on every plan, new or cached, before the fetch, and on
+write tools never. Minus the tools the turn's dispatch guards would refuse: the audience floor the agent's turn
+would install is resolved once before the triage, and a tool it refuses leaves the triage's tool set, its
+definitions and its grant check, so the turn misses to the agent, whose dispatch refuses it ([TRN-7](#trn-7)); a
+floor that cannot be resolved refuses every tool, a check that throws means no fast lane. The agent's boundary check runs on every plan, new or cached, before the fetch, and on
 the summary template and column labels. Administrator controls: `fast_lane_channels`, `fast_lane_tools`,
 `fast_lane_generic_tools` and the decision-model switches.
 *Source: ADR 0074.*
@@ -176,7 +179,7 @@ value needs 0.85, a learned plan may then run without the planner, any failure f
 query and renders a templated summary plus a table; the wrapper streams `text_delta` + `done`, records the
 turn through the session logger (`logSession`), and the inner agent is never called; under a Privacy Shield
 the recorded turn gets an empty masked view and `unprotected: false`. A hit is not verified. Miss before any call (service absent, channel
-filtered, privacy refusal, boundary, invalid plan, tool not permitted): the inner agent runs byte-for-byte.
+filtered, privacy refusal, boundary, invalid plan, tool not permitted or refused by the dispatch guards): the inner agent runs byte-for-byte.
 Miss after the query ran (`tool-error`, `truncated`, `unmappable`, `empty-result`,
 `summary-unresolvable`; a planned column no returned record fills is `unmappable`, booked as a plan failure,
 and the cache is not written): the executed call goes to the agent as `ChatTurnInput.fastLaneCall` (output

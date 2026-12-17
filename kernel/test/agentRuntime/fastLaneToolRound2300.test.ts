@@ -12,6 +12,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { LlmRequest } from '@idaria/llm-provider';
+import type { TurnHookPoint, TurnHookRunner } from '@idaria/orchestrator';
 
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
@@ -56,6 +57,31 @@ const INPUT: ChatTurnInput = {
     reason: 'summary-unresolvable',
     rows: 1,
   },
+};
+
+interface HookCall {
+  readonly point: TurnHookPoint;
+  readonly payload: { toolName?: string; toolFailed?: boolean } | undefined;
+}
+
+function recordingHooks(): { runner: TurnHookRunner; calls: HookCall[] } {
+  const calls: HookCall[] = [];
+  const runner: TurnHookRunner = {
+    run(point, _ctx, payload) {
+      calls.push({ point, payload: payload as HookCall['payload'] });
+      return Promise.resolve([]);
+    },
+  };
+  return { runner, calls };
+}
+
+function afterToolCalls(calls: readonly HookCall[]): HookCall['payload'][] {
+  return calls.filter((c) => c.point === 'onAfterToolCall').map((c) => c.payload);
+}
+
+const FAILED_INPUT: ChatTurnInput = {
+  ...INPUT,
+  fastLaneCall: { ...INPUT.fastLaneCall!, output: 'Error: upstream refused the token', reason: 'tool-error' },
 };
 
 function systemText(request: LlmRequest | undefined): string {
@@ -117,5 +143,91 @@ describe('fast lane hands its executed call over as a tool round (#2300)', () =>
     const t = verifiedTurn({ responses: [text('ok')], verdicts: [approved()], registry: tool.registry });
     await t.agentRuntime.runTurn(REQUEST);
     assert.deepEqual(toolResultContents(t.model.requests[0]), []);
+  });
+
+  it('buffered: the replayed call fires onAfterToolCall, after onBeforeTurn', async () => {
+    const tool = readTool();
+    const hooks = recordingHooks();
+    const t = verifiedTurn({
+      responses: [text('Acme ist der Kunde.')],
+      verdicts: [approved()],
+      registry: tool.registry,
+      agentRuntime: { turnHookRegistry: hooks.runner },
+    });
+    await t.agentRuntime.runTurn(INPUT);
+    const points = hooks.calls.map((c) => c.point);
+    assert.ok(points.indexOf('onBeforeTurn') < points.indexOf('onAfterToolCall'), points.join(','));
+    const after = afterToolCalls(hooks.calls);
+    assert.equal(after.length, 1);
+    assert.equal(after[0]?.toolName, TOOL);
+    assert.equal(after[0]?.toolFailed, false);
+  });
+
+  it('buffered: a failed replayed call reaches the hook as a failure', async () => {
+    const tool = readTool();
+    const hooks = recordingHooks();
+    const t = verifiedTurn({
+      responses: [text('Die Suche ist fehlgeschlagen.')],
+      verdicts: [approved()],
+      registry: tool.registry,
+      agentRuntime: { turnHookRegistry: hooks.runner },
+    });
+    await t.agentRuntime.runTurn(FAILED_INPUT);
+    const after = afterToolCalls(hooks.calls);
+    assert.equal(after.length, 1);
+    assert.equal(after[0]?.toolFailed, true);
+  });
+
+  it('streaming: the replayed call is a tool_use/tool_result pair and fires onAfterToolCall', async () => {
+    const tool = readTool();
+    const hooks = recordingHooks();
+    const t = verifiedTurn({
+      responses: [text('Die Suche ist fehlgeschlagen.')],
+      verdicts: [approved()],
+      registry: tool.registry,
+      agentRuntime: { turnHookRegistry: hooks.runner },
+    });
+    const events = await drain(t.agentRuntime.chatStream(FAILED_INPUT));
+    const use = events.find((e) => e.type === 'tool_use');
+    const result = events.find((e) => e.type === 'tool_result');
+    assert.ok(use?.type === 'tool_use' && use.name === TOOL, JSON.stringify(events));
+    assert.ok(result?.type === 'tool_result' && result.id === use.id && result.isError === true);
+    const after = afterToolCalls(hooks.calls);
+    assert.equal(after.length, 1);
+    assert.equal(after[0]?.toolName, TOOL);
+    assert.equal(after[0]?.toolFailed, true);
+    const done = events.find((e) => e.type === 'done');
+    assert.equal(
+      done?.type === 'done' ? done.toolCalls : undefined,
+      events.filter((e) => e.type === 'tool_use').length,
+      'the tool count and the traced calls differ',
+    );
+  });
+
+  it('streaming: a successful replayed call completes the step', async () => {
+    const tool = readTool();
+    const hooks = recordingHooks();
+    const t = verifiedTurn({
+      responses: [text('Acme ist der Kunde.')],
+      verdicts: [approved()],
+      registry: tool.registry,
+      agentRuntime: { turnHookRegistry: hooks.runner },
+    });
+    const events = await drain(t.agentRuntime.chatStream(INPUT));
+    const result = events.find((e) => e.type === 'tool_result');
+    assert.ok(result?.type === 'tool_result' && result.isError !== true, JSON.stringify(events));
+    const after = afterToolCalls(hooks.calls);
+    assert.equal(after.length, 1);
+    assert.equal(after[0]?.toolName, TOOL);
+    assert.equal(after[0]?.toolFailed, false);
+  });
+
+  it('streaming: a model failure after a successful replay ends degraded, not as a bare error', async () => {
+    const tool = readTool();
+    const t = verifiedTurn({ responses: [], verdicts: [], registry: tool.registry });
+    const events = await drain(t.agentRuntime.chatStream(INPUT));
+    assert.ok(events.some((e) => e.type === 'tool_result'), JSON.stringify(events));
+    assert.equal(events.some((e) => e.type === 'error'), false, JSON.stringify(events));
+    assert.ok(events.some((e) => e.type === 'done'), JSON.stringify(events));
   });
 });

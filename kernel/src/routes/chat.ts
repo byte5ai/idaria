@@ -20,12 +20,14 @@ import {
 import { SYSTEM_SPEAKER, type AgentSpeaker, type SystemNotice } from '@idaria/plugin-api';
 import {
   MAX_STEER_LENGTH,
+  degradedTurnStatus,
   isTurnTimeZone,
+  recordTurnFailure,
+  recordTurnSuccess,
   steeringBus,
   today,
   turnContext,
   turnFailureCauseOf,
-  turnFailureDetail,
   webAccountOrigin,
 } from '@idaria/orchestrator';
 import type {
@@ -49,10 +51,6 @@ import {
 import { resolveTurnUploads, WEB_CHAT_UPLOADS_PER_TURN } from './chatUploads.js';
 import { sessionIdentity } from '../auth/sessionIdentity.js';
 import { recordForeignToolCall } from '../platform/foreignToolMetrics.js';
-import {
-  recordTurnFailure,
-  recordTurnSuccess,
-} from '../platform/lastTurnOutcome.js';
 import type { ManageRoutineContext } from '../plugins/routines/manageRoutineTool.js';
 import { routineTurnContext } from '../plugins/routines/routineTurnContext.js';
 import { routineDeliveriesHint } from '../plugins/routines/routineDeliveryContext.js';
@@ -1224,27 +1222,6 @@ export function createChatRouter(
   });
 
   return router;
-}
-
-/**
- * #1094 / ADR-0404 — the administrator status line of a degraded turn. On the
- * stream the cause rides `done.runTrace`; the non-stream `SemanticAnswer`
- * carries no run trace (deliberately), so there the line names tools and
- * reference only and the cause is found in the log by the reference.
- */
-function degradedTurnStatus(
-  turn: {
-    readonly committedTools?: readonly string[];
-    readonly correlationId?: string;
-    readonly runTrace?: { readonly error?: string };
-  },
-  /** The stream's original failure (`turnFailureCauseOf`); the event's run
-   *  trace goes out without its failure text. */
-  failure?: unknown,
-): string {
-  const detail = turn.runTrace?.error ?? (failure === undefined ? undefined : turnFailureDetail(failure));
-  const cause = detail ? `: ${detail}` : '';
-  return `turn incomplete after ${turn.committedTools?.join(', ') ?? 'a committed tool call'} (correlationId=${turn.correlationId ?? 'unknown'})${cause}`;
 }
 
 /**

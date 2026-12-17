@@ -712,7 +712,9 @@ jobs:
           # added the roster, discovery, grant-pair and rotation step tests.
           # 1230 → 1232: +2 adminUsersConcurrentPatch.pg.test.ts (parallel
           # changes to one account).
-          PG_TEST_FLOOR: '1232'
+          # 1232 → 1234: +2 postgresMemoryStoreWriteIfUnchanged.pg.test.ts (the
+          # transcript swap keeps another instance's appended turn).
+          PG_TEST_FLOOR: '1234'
         run: |
           set -euo pipefail
           shopt -s nullglob

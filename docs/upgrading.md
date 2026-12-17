@@ -367,18 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — `POST /chat/steer` answers once the steer is applied
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-`POST /api/chat/steer` used to answer 202 as soon as it buffered the message, and a turn that then ended with a
-card, an error or an abort dropped it without a word. The route now waits until the turn folded the message into
-its conversation (202, same body as before) or can no longer apply it (409 `no_active_turn`, as when no turn runs).
-The wait lasts until the turn's next iteration starts, usually the running model call and its tool calls
-([TRN-75](areas/turn-pipeline-loop.md#trn-75)).
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
-Nothing has to be done for the admin UI: its composer clears a steer at once, keeps taking further ones while it
-waits and puts the text back when the answer is 409. A script or integration that calls the route directly should
-allow for that wait and treat 409 as "send it as a new turn"; a caller that gives up before the answer withdraws the
-message.
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -393,6 +391,19 @@ fresh install, add `local` to `AUTH_PROVIDERS` and restart. If `local` is listed
 switched off under the sign-in methods in the admin UI, sign in with another configured method and
 switch it on. A wizard that was closed at boot stays closed until the next restart
 (`410 auth.setup_disabled`), also when `local` is switched on in between.
+
+## Next release — `POST /chat/steer` answers once the steer is applied
+
+`POST /api/chat/steer` used to answer 202 as soon as it buffered the message, and a turn that then ended with a
+card, an error or an abort dropped it without a word. The route now waits until the turn folded the message into
+its conversation (202, same body as before) or can no longer apply it (409 `no_active_turn`, as when no turn runs).
+The wait lasts until the turn's next iteration starts, usually the running model call and its tool calls
+([TRN-75](areas/turn-pipeline-steering.md#trn-75)).
+
+Nothing has to be done for the admin UI: its composer clears a steer at once, keeps taking further ones while it
+waits and puts the text back when the answer is 409. A script or integration that calls the route directly should
+allow for that wait and treat 409 as "send it as a new turn"; a caller that gives up before the answer withdraws the
+message.
 
 ## Next release — `NODE_ENV`, the master keys and the password policy in `kernel/.env` now take effect (#2971)
 
