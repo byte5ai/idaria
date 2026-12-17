@@ -10522,8 +10522,8 @@ export class AgentRuntime {
   /**
    * Build a {@link ParallelSlot} for one tool_use block: starts the dispatch
    * promise, sets up the per-slot sub-event queue and observer, opens an
-   * invocation timer if the tool is non-native (i.e. delegated to a
-   * helper that emits its own iterations + tool calls).
+   * invocation timer if the tool is a registered domain tool (delegated to
+   * an agent or helper that emits its own iterations + tool calls).
    */
   private prepareStreamSlot(
     use: ContentBlock,
@@ -12127,17 +12127,21 @@ export class AgentRuntime {
     ];
   }
 
-  /** Opens a run-trace invocation for a domain tool; a helper's run
-   *  is flagged so it is never listed as a consulted agent (#2050). */
+  /** Opens a run-trace invocation for a registered domain tool; a helper's
+   *  run is flagged so it is never listed as a consulted agent. Any other
+   *  non-native tool (the Privacy Shield's `v4_*` tools, an unknown name)
+   *  is the agent's own work: no invocation, so the caller records a flat
+   *  tool call and the tool never shows up as a consulted agent. */
   private beginDomainInvocation(
     collector: RunTraceCollector,
     toolName: string,
-  ): InvocationHandle {
+  ): InvocationHandle | undefined {
     const tool = this.domainToolsByName.get(toolName);
+    if (tool === undefined) return undefined;
     return collector.beginInvocation(
       toolName,
-      tool?.agentId,
-      tool?.helper ? { helper: true } : undefined,
+      tool.agentId,
+      tool.helper ? { helper: true } : undefined,
     );
   }
 
