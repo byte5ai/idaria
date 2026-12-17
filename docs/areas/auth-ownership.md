@@ -57,8 +57,8 @@ later account with the same `sub` (a local account re-created with the address, 
 for the subject) sees none of them. Every account creation (admin route, `/setup`, env seed, and an identity-provider
 sign-in that finds no account for its subject) first hides the chats still keyed to its `sub`; when that fails it creates
 nothing (`500 admin_users.chats_not_hidden`, `500 auth.setup_chats_not_hidden`, `500 auth.sign_in_chats_not_hidden`
-with no session; the seed leaves the wizard open). A failure at the delete is only logged. Without a running agent runtime the hide writes the chat tree through the
-kernel's memory store. A debug `scope` or the default
+with no session; the seed leaves the wizard open). A failure at the delete is only logged. Without a running agent
+runtime the hide writes the chat tree through the kernel's memory store. A debug `scope` or the default
 bucket is keyed `http-<account>~<scope>`, so it is shared only between session-less API callers. Accepted by the owner:
 chats from before this rule are hidden on a multi-account instance until an administrator assigns them.
 *Source: ADR 0180; ADR 0330.*
