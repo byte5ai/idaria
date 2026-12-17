@@ -101,7 +101,8 @@ the error message, a verdict not taken as returned its raw value. No route reads
 ## Withholding
 
 <a id="trn-52"></a>**TRN-52** — The notice that replaces a withheld answer (`composeFactCheckBlockedText`, locale:
-the turn's disclosure, then `ai_disclosure_locale`, then `de`) states `summary.withheldCause`, derived from the claims
+the original user message's detected language, then `ai_disclosure_locale`, then `de`, as in ADR 0332) states
+`summary.withheldCause`, derived from the claims
 (`withheldCauseOf`); only `unavailable` (e.g. a pipeline that threw, no claims) is derived from status and reason:
 `not_checked` for `privacy_shield`, else `check_failed`. Causes: `contradicted` (only a claim a check refuted against
 its source, `ContradictionBasis` `evidence`; only these count in `contradictionCount` and earn `failed`), `tool_not_called`,
