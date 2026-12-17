@@ -74,6 +74,20 @@ run. The summary counts `uncheckedCount` (within `unverifiedCount`) and `uncover
 message.
 *Source: ADR 0070.*
 
+<a id="trn-76"></a>**TRN-76** — A hard claim with source `odoo` in a turn whose trace (`domainToolsCalled`) holds no
+`query_odoo_*`, `odoo_execute` or `odoo_query` call is `contradicted` with basis `tool_not_called`, unless it only
+repeats a value from the user's message of this turn (`userMessageStates`, on the real message, server-side): its text
+as a whole token sequence (case and whitespace runs ignored, never cut out of a longer reference, number or date), an
+id value as a token, an amount value as a number the message writes (German or English separators, not inside a
+reference), a date value as a `yyyy-mm-dd` or `dd.mm.yyyy` date. Such a claim is re-read against its record like any
+hard claim: the record confirms it (source `odoo`) or, carrying another value, refutes it (`contradicted`, basis
+`evidence`). Where the record cannot settle it (no anchor, reader or field, a failed read, a record not in Odoo), the
+message is its evidence: `verified` with source `user_message`, never `unverified`. That source means the value matches
+the message, not the record; the badge and the stored counts treat it as any verified claim, and an anchored soft
+claim on its record keeps its existence check. An aggregate is never taken as given. A turn that read Odoo
+checks the claim against the record as before; a trace that is not known skips the cross-check.
+*Source: ADR 0070.*
+
 <a id="trn-50"></a>**TRN-50** — An injected verdict is held to its claims before anything uses it: `approved`,
 `approved_with_disclaimer` or `blocked` over zero claims, an unknown status, entries that are not claim verdicts and a
 reason outside the closed codes become `unavailable`/`pipeline_error`, the raw value only in the server log; a
