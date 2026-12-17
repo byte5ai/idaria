@@ -367,6 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — "Reset chat" now also clears the agent's view of the chat
+
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat; memory and the graph keep the
+earlier turns. Nothing has to be done.
+
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a
