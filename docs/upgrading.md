@@ -374,7 +374,10 @@ tool in the manifest. It used to declare nothing and was checked like a write to
 so a `view` in a turn that pulled in a related turn from another chat was refused with
 `integration_undeclared`. Now a `view` reads the note, and no `discretion_flow_audit` row is written
 for the memory plugin. Every other memory command is still checked against the readers of the target
-tier, also when a plugin's own memory handler serves it.
+tier, also when a plugin's own memory handler serves it. New: the `memory` tool of a helper an agent
+delegates to, and the `memory` tool of a subscription-CLI turn, get the same check. Before, they wrote
+without it; now such a write in a turn that carries another chat's context can be refused, with a
+`memory` row in `discretion_flow_audit`.
 
 Nothing has to be done. A readership declared for `@idaria/memory-postgres` or `@idaria/memory` only
 to get memory reads through no longer decides anything for the `memory` tool and can be removed
