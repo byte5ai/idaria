@@ -154,3 +154,4 @@ from an area spec, and that every redirect resolves.
 | 0485 | [A helper's prose answer reaches the agent's model masked, not as a digest](0485-a-helpers-prose-answer-is-read-masked.md) | 2026-12-17 | [agent-model](../areas/agent-model.md), [privacy](../areas/privacy.md) |
 | 0486 | [Native OpenAI speaks the Responses API; OpenAI-compatible providers stay on Chat Completions](0486-native-openai-speaks-the-responses-api.md) | 2026-12-17 | [models](../areas/models.md) |
 | 0488 | [A replayed answer of another agent is not the agent's own turn](0488-a-replayed-answer-of-another-agent-is-not-the-agents-own-turn.md) | 2026-12-17 | [channels](../areas/channels.md), [agent-model](../areas/agent-model.md) |
+| 0489 | [A failed turn keeps its plan's readers on the plan](0489-a-failed-turn-keeps-its-plans-readers-on-the-plan.md) | 2026-12-17 | [turn-pipeline](../areas/turn-pipeline.md), [privacy](../areas/privacy.md) |

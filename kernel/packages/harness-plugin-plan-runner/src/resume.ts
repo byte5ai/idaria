@@ -1,4 +1,8 @@
-import { isEvidencedPlanStepDone, type KnowledgeGraph } from '@idaria/plugin-api';
+import {
+  isEvidencedPlanStepDone,
+  isUnfinishedPlanStep,
+  type KnowledgeGraph,
+} from '@idaria/plugin-api';
 
 /**
  * #133 (plan-as-data) slice E5 — resume semantics.
@@ -8,9 +12,10 @@ import { isEvidencedPlanStepDone, type KnowledgeGraph } from '@idaria/plugin-api
  * agent runtime's message loop. What it CAN do — and what `buildResumePlan`
  * provides — is a resume DESCRIPTOR for an interrupted turn:
  *   - which steps are already `done` (with their cached evidence),
- *   - the first step to resume from (first `pending`/`in_progress` by order —
- *     `failed`/`skipped` historical steps are ignored; after a replan the
- *     resume point is the recovery path),
+ *   - the first step to resume from (the first unfinished step by order:
+ *     `pending`/`in_progress`, or `skipped` because the turn ended before it
+ *     ran; `failed` and replan-superseded steps are history, so after a
+ *     replan the resume point is the recovery path),
  *   - done steps flagged `sideEffecting` that must NOT be re-executed,
  *   - a context block a resumed turn can take as a system hint so it does not
  *     redo completed work.
@@ -29,8 +34,8 @@ export interface ResumePlan {
   planExternalId: string;
   /** `done` steps in order, with cached evidence. */
   completedSteps: ResumeStep[];
-  /** First `pending`/`in_progress` step to resume from, or null when the plan
-   *  has no remaining work. */
+  /** First unfinished step (`isUnfinishedPlanStep`) to resume from, or null
+   *  when the plan has no remaining work. */
   resumeFromStepExternalId: string | null;
   resumeFromGoal: string | null;
   /** `done` + `sideEffecting` steps — already applied, never replay. */
@@ -107,8 +112,8 @@ export async function buildResumePlan(
       if (s.props['sideEffecting'] === true) sideEffectingDone.push(step);
       continue;
     }
-    // `failed` / `skipped` are historical (superseded by replan) — ignored.
-    if (status === 'pending' || status === 'in_progress') {
+    // `failed` and replan-superseded `skipped` steps are history — ignored.
+    if (isUnfinishedPlanStep(s.props)) {
       if (resumeFromStepExternalId === null) {
         resumeFromStepExternalId = s.id;
         resumeFromGoal = step.goal;

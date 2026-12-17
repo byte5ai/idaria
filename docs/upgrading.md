@@ -710,6 +710,22 @@ image is a licence risk.
   do not sign in again.
 - API-key agents are not affected. No schema change and no new environment variable.
 
+## Next release — earlier chats show open plans again
+
+The "From earlier chats" block lists under "Open plans" an earlier plan of the same agent whose turn ended before every
+step ran, with its resume point at the first unreached step. Until now every completed turn closed such steps and the
+section stayed empty, so after the update plans already stored come back there when a message matches them. Nothing has
+to be done. `@idaria/plugin-api` 2.4.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and `isUnfinishedPlanStep`, and a
+graph provider's `listRecentPlans({ openOnly: true })` now also returns a plan with such a step; a plugin that ships its
+own graph provider follows that.
+
+A turn that fails before writing its Turn (a model error, a blocked mask, a client that leaves), or whose Turn write fails, now keeps its discretion
+labels under its run id and stamps its plan with that id and whether it ran unshielded (ADR 0489). Such a plan comes
+back under "Open plans" with discretion and under a Privacy Shield when the checks allow it; plans of turns that failed
+before the update carry no stamp and stay out there. No schema change and nothing to configure. A plugin that ships
+its own graph provider stores `PlanIngest.failedTurn`, applies `isPlanProtectedByFailedTurn` under a shield and leaves
+out a plan stamped `unprotected`, or such plans stay out as before.
+
 ## Next release — the desktop app is gone (ADR 0481)
 
 idaria ships as a server only

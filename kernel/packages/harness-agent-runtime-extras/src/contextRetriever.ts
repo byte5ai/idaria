@@ -20,6 +20,7 @@ import {
   type RecalledProcess,
   type TurnSearchHit,
   isEvidencedPlanStepDone,
+  isUnfinishedPlanStep,
   MEMORY_CORRECTED_AT_PROP,
   sessionNodeId,
   type TurnColleagueContribution,
@@ -355,9 +356,10 @@ export interface AssembleForBudgetInput {
   excludeUnprotected?: boolean;
   /**
    * Spec 2042 §5.11 / #2198 — the plan leg leaves out a plan whose writing
-   * turn is not known (`plan.props.turnId` missing): the turn's labels are
-   * the plan's, so without one nothing says who may read it. Set by an
-   * agent runtime that keeps discretion labels.
+   * turn is not known (neither `plan.props.turnId` nor, for a turn that
+   * failed before writing its Turn, `plan.props.failedTurnId`): the turn's
+   * labels are the plan's, so without one nothing says who may read it. Set
+   * by an agent runtime that keeps discretion labels.
    */
   requireKnownPlanTurn?: boolean;
   /**
@@ -611,6 +613,18 @@ export function extractCandidateTerms(message: string): string[] {
     if (out.length >= 10) break;
   }
   return out;
+}
+
+/**
+ * The id a plan's writing turn keeps its discretion labels under: the Turn's
+ * external id, or for a turn that failed before writing its Turn, the run id
+ * it stamped on the plan. Undefined when the writing turn is unknown.
+ */
+function planLabelTurnId(plan: GraphNode): string | undefined {
+  const turnId = plan.props['turnId'];
+  if (typeof turnId === 'string') return turnId;
+  const failedTurnId = plan.props['failedTurnId'];
+  return typeof failedTurnId === 'string' ? failedTurnId : undefined;
 }
 
 /**
@@ -1386,7 +1400,7 @@ export class ContextRetriever {
         (p) =>
           p.props['scope'] !== input.sessionScope &&
           // #2198 — no known writing turn, no known readers: not recalled.
-          (!input.requireKnownPlanTurn || typeof p.props['turnId'] === 'string'),
+          (!input.requireKnownPlanTurn || planLabelTurnId(p) !== undefined),
       );
       // One round-trip for every candidate's steps instead of a serial
       // getPlanSteps per plan (the old loop was up to ~24 sequential Neon
@@ -1419,7 +1433,9 @@ export class ContextRetriever {
             if (!isEvidencedPlanStepDone(s.props) && s.props['sideEffecting'] !== true) continue;
             doneCount += 1;
             if (goal.length > 0) completedStepGoals.push(goal);
-          } else if (status === 'pending' || status === 'in_progress') {
+          } else if (isUnfinishedPlanStep(s.props)) {
+            // Includes a step its turn ended before reaching: closed
+            // `skipped`, but the work is still to do.
             if (goal.length > 0) openStepGoals.push(goal);
             if (!firstOpenSeen) {
               firstOpenSeen = true;
@@ -1435,12 +1451,13 @@ export class ContextRetriever {
         // Drop topically-unrelated plans (no shared term). `terms` is
         // guaranteed non-empty here (early return above).
         if (score === 0) continue;
+        const labelTurnId = planLabelTurnId(p);
         scored.push({
           hit: {
             planId: p.id,
             scope: String(p.props['scope'] ?? ''),
             // #2194 — the writing turn, whose discretion labels the plan has.
-            ...(typeof p.props['turnId'] === 'string' ? { turnId: p.props['turnId'] } : {}),
+            ...(labelTurnId !== undefined ? { turnId: labelTurnId } : {}),
             ...(typeof p.props['strategy'] === 'string'
               ? { strategy: p.props['strategy'] }
               : {}),

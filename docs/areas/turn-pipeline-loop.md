@@ -100,10 +100,13 @@ changing the live card or delaying the answer; when that pass fails, the in-turn
 `resultSummary` holds a work tool's evidence or `PLAN_STEP_ANSWER_EVIDENCE` (`isEvidencedPlanStepDone`);
 bookkeeping tools (`memory`, `v4_render_answer`, `suggest_follow_ups`, `ask_user_choice`) never prove work
 (the agent runtime flags `toolIsBookkeeping`; a helper call whose every inner call failed is
-`toolFailed`). Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
+`toolFailed`). A step is open (`isUnfinishedPlanStep`) when `pending`, `in_progress` or `skipped` with
+`PLAN_STEP_NOT_REACHED_EVIDENCE`; a later session of the agent lists a plan with an open step under "open plans" and
+resumes there; a failed turn stamps its plan ([PRV-13](privacy-provenance.md#prv-13)). Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
 minutes, at most 1,000 entries). Accepted: a plan describes and does not steer; the live card can credit the
 wrong step until the record is corrected; a planned turn costs extra small-model calls.
-*Source: ADR 0076.*
+Tested by: `test/openPlansRecallContract.ts`
+*Source: ADR 0076; ADR 0489.*
 
 <a id="trn-65"></a>**TRN-65** — On both paths the agent runtime binds the turn's memory, then starts the prior-context
 recall with its wire mask (`startPriorContextRecall`) before `onBeforeTurn` and awaits it after; a blocked recall mask

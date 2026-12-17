@@ -224,6 +224,7 @@ import type {
 import { responseGuardProfileFor } from './agentQuality.js';
 import {
   agentScopePrefix,
+  planNodeId,
   isUnknownOutcomeToolErrorNotice,
   isWriteCapableTool,
   isNativeToolResult,
@@ -7277,13 +7278,26 @@ export class AgentRuntime {
       ledger.turnRecord.noteAnswer(ledger.pass, answer);
       return [];
     }
-    return this.fireTurnHook(
+    const annotations = await this.fireTurnHook(
       'onAfterTurn',
       turnId,
       input,
       { assistantAnswer: answer, ...(turnExternalId ? { turnExternalId } : {}) },
       2000,
     );
+    await this.keepReadersWithoutTurn(turnId, input, turnExternalId);
+    return annotations;
+  }
+
+  /** A turn that answered but whose Turn could not be written leaves its
+   *  plan without a writing turn, like a turn that failed: stamp it too. */
+  private async keepReadersWithoutTurn(
+    turnId: string,
+    input: ChatTurnInput,
+    turnExternalId: string | undefined,
+  ): Promise<void> {
+    if (turnExternalId !== undefined) return;
+    await this.keepFailedTurnReaders(turnId, input, turnContext.current()?.privacyHandle);
   }
 
   /**
@@ -7297,8 +7311,8 @@ export class AgentRuntime {
     input: ChatTurnInput,
   ): void {
     if (ledger?.defersTurnRecord !== true || ledger.mode !== 'record') return;
-    ledger.turnRecord.bindAfterTurn(async (answer, turnExternalId) =>
-      this.toAnnotationEvents(
+    ledger.turnRecord.bindAfterTurn(async (answer, turnExternalId) => {
+      const events = this.toAnnotationEvents(
         await this.runTurnHook(
           'onAfterTurn',
           turnId,
@@ -7306,8 +7320,10 @@ export class AgentRuntime {
           { assistantAnswer: answer, ...(turnExternalId ? { turnExternalId } : {}) },
           2000,
         ),
-      ),
-    );
+      );
+      await this.keepReadersWithoutTurn(turnId, input, turnExternalId);
+      return events;
+    });
   }
 
   /**
@@ -7767,6 +7783,52 @@ export class AgentRuntime {
   }
 
   /**
+   * A turn that ends without `onAfterTurn` (it threw, a mask blocked it, the
+   * client left), or whose Turn could not be written, leaves its plan with no
+   * known writing turn and no known readers. Keep on the plan what this turn knows: its label
+   * set under the subject kind `turn` with the turn's run id, then that id,
+   * the owner and whether the turn ran unshielded (`PlanIngest.failedTurn`).
+   * Recall then checks the plan under discretion and the Privacy Shield like
+   * any other. The labels land first: a plan never names a run whose labels
+   * are missing. Nothing without a plan, on a fact check re-entry (the first
+   * run owns the plan) or for a plan already linked to its Turn. Never throws.
+   */
+  private async keepFailedTurnReaders(
+    turnId: string,
+    input: ChatTurnInput,
+    privacy: PrivacyTurnHandle | undefined,
+  ): Promise<void> {
+    const kg = this.knowledgeGraph;
+    if (!kg || this.isReentryPass()) return;
+    try {
+      const plan = await kg.getPlan(planNodeId(turnId));
+      if (!plan || typeof plan.props['turnId'] === 'string') return;
+      const scope = plan.props['scope'];
+      const createdAt = plan.props['createdAt'];
+      if (typeof scope !== 'string' || typeof createdAt !== 'string') return;
+      const discretion = currentDiscretion();
+      if (this.discretion && discretion) {
+        await this.discretion.persistLabels('turn', turnId, this.agentId, await labelsToKeep(discretion));
+      }
+      await kg.ingestPlan({
+        planId: turnId,
+        scope,
+        createdAt,
+        ...(input.userId ? { userId: input.userId } : {}),
+        failedTurn: {
+          turnId,
+          unprotected: privacy === undefined || privacy.hasBypassed?.() === true,
+        },
+      });
+    } catch (err) {
+      console.error(
+        `[agent-runtime] keeping the readers of failed turn ${turnId}'s plan failed — it stays unrecalled where readers must be known:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  /**
    * Fire a turn-hook side-channel (#133 E0) for this pass. A fact check
    * re-entry is the same user turn: its first run fired every hook already (a
    * plan, a step update), so it fires none — the request's `onAfterTurn` is
@@ -7869,9 +7931,12 @@ export class AgentRuntime {
     const progress = { beforeTurnFired: false };
     try {
       const result = await this.chatInContextInner(input, turnId, turnMemory, progress).catch(
-        (err: unknown) => {
+        async (err: unknown) => {
           if (err instanceof PromptMaskBlockedError && progress.beforeTurnFired) {
             err.afterTurnHooks = true;
+          }
+          if (progress.beforeTurnFired) {
+            await this.keepFailedTurnReaders(turnId, input, turnContext.current()?.privacyHandle);
           }
           throw err;
         },
@@ -9402,6 +9467,9 @@ export class AgentRuntime {
     // pre-hook mask below was blocked.
     let screeningBlocked = args.screeningBlocked;
     let beforeTurnFired = false;
+    // Set once the turn reached `onAfterTurn`: a stream that ends without it
+    // leaves its plan to `keepFailedTurnReaders` in `finally`.
+    let afterTurnFired = false;
     // Set once the turn's privacy state was finalized or handed over. A
     // stream that ends otherwise (thrown, abandoned by the client) drops the
     // state in `finally` — real values must not outlive the turn.
@@ -9715,6 +9783,7 @@ export class AgentRuntime {
           }
           // #133 (E8) — persisted Turn node id for graph-linking observers.
           // Not for a refused turn (see the branch below).
+          afterTurnFired = !promptMaskBlocked;
           const afterTurnEvents = promptMaskBlocked
             ? []
             : this.toAnnotationEvents(
@@ -9731,6 +9800,7 @@ export class AgentRuntime {
         if (event.type === 'done') {
           // A refused turn fires no `onAfterTurn`, as on the buffered path,
           // where only `chatInContextInner` fires it (#1535 security review).
+          afterTurnFired = !promptMaskBlocked;
           const afterTurnEvents = promptMaskBlocked
             ? []
             : this.toAnnotationEvents(await this.afterTurn(turnId, input, event.answer, event.turnId));
@@ -9751,6 +9821,9 @@ export class AgentRuntime {
       // Whatever is still buffered is settled as not applied, so its sender
       // hears that the turn ended without it.
       if (steerTicket !== undefined && steerTicketOwned) steeringBus.close(steerTicket);
+      if (beforeTurnFired && !afterTurnFired) {
+        await this.keepFailedTurnReaders(turnId, input, privacyHandle);
+      }
       this.clearTurnAuthContext();
       // A stream that ended without `done` (an `error`, a throw, a client
       // that left — in the prelude too) closes its pass here: state dropped,

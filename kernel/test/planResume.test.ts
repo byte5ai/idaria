@@ -2,7 +2,11 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
-import { planNodeId, planStepNodeId } from '@idaria/plugin-api';
+import {
+  PLAN_STEP_NOT_REACHED_EVIDENCE,
+  planNodeId,
+  planStepNodeId,
+} from '@idaria/plugin-api';
 import { buildResumePlan } from '@idaria/plugin-plan-runner';
 
 // #133 (plan-as-data) slice E5 — resume descriptor.
@@ -78,6 +82,21 @@ describe('#133 E5 — buildResumePlan', () => {
     assert.ok(r);
     assert.equal(r.resumeFromStepExternalId, planStepNodeId('r0'));
     assert.equal(r.completedSteps.length, 1);
+  });
+
+  it('resumes from the first step the turn ended before reaching', async () => {
+    const kg = new InMemoryKnowledgeGraph();
+    await seed(kg, [
+      { id: 's0', status: 'done' },
+      { id: 's1', status: 'skipped' },
+      { id: 's2', status: 'skipped', resultSummary: PLAN_STEP_NOT_REACHED_EVIDENCE },
+      { id: 's3', status: 'skipped', resultSummary: PLAN_STEP_NOT_REACHED_EVIDENCE },
+    ]);
+    const r = await buildResumePlan(planNodeId('p1'), kg);
+    assert.ok(r);
+    assert.equal(r.completedSteps.length, 1);
+    assert.equal(r.resumeFromStepExternalId, planStepNodeId('s2'));
+    assert.match(r.resumeContext, /Resume from: goal s2/);
   });
 
   it('flags done side-effecting steps and ambiguous in-progress ones', async () => {
