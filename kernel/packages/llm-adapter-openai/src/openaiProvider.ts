@@ -3,13 +3,16 @@
  * implementation after `anthropicProvider.ts`. It proves the neutral DTOs are
  * genuinely provider-agnostic (docs/plans/llm-provider-interface-plan.md, phase 3).
  *
- * Wire format: the **Chat Completions** API (`client.chat.completions.create`),
- * NOT the OpenAI-proprietary Responses API. Chat Completions is the lingua
- * franca that Mistral, Ollama, vLLM and Azure OpenAI all implement, so the same
- * adapter — pointed at a different `baseURL` — covers the whole OpenAI-compatible
- * family (id `openai-compatible`). All `openai` SDK knowledge lives HERE.
+ * Endpoint: `api` picks it. `chat-completions` (the default here) calls
+ * `client.chat.completions.create`, the lingua franca that Mistral, Ollama,
+ * vLLM and Azure OpenAI all implement, so the same adapter — pointed at a
+ * different `baseURL` — covers the whole OpenAI-compatible family (id
+ * `openai-compatible`). `responses` calls `client.responses.create`
+ * (`responsesApi.ts`); native OpenAI uses it because Chat Completions refuses
+ * some reasoning models' default effort together with function tools. All
+ * `openai` SDK knowledge lives in this package.
  *
- * Neutral ↔ OpenAI mapping notes:
+ * Neutral ↔ Chat Completions mapping notes:
  *  - Anthropic-style `ToolResultPart`s ride inside a neutral `user` message; OpenAI
  *    wants each as its own `{ role: 'tool', tool_call_id, content }` message, so a
  *    single neutral message can fan out to several OpenAI messages.
@@ -33,6 +36,20 @@ import type OpenAI from 'openai';
 import { APIConnectionError, APIConnectionTimeoutError } from 'openai';
 
 import { createOpenAiClient } from './openaiClient.js';
+import {
+  buildResponsesParams,
+  mapResponsesResponse,
+  mapResponsesStream,
+} from './responsesApi.js';
+import {
+  EMPTY_TOOL_PARAMETERS,
+  imageUrl,
+  keepsTemperature,
+  parseToolArgs,
+  systemText,
+  toolResultText,
+  withoutFields,
+} from './shared.js';
 import type {
   ChatMessage,
   ContentPart,
@@ -44,10 +61,8 @@ import type {
   LlmResponse,
   LlmStreamEvent,
   ProviderCapabilities,
-  SystemBlock,
   TextPart,
   ToolChoice,
-  ToolResultPart,
   ToolSpec,
 } from '@idaria/llm-provider-api';
 
@@ -92,6 +107,10 @@ export interface OpenAiProviderOptions {
    *  field even on HTTP 200. When set, a non-zero `status_code` is thrown as a
    *  classified error instead of being mapped to a (wrong) clean response. */
   readonly checkBaseResp?: boolean;
+  /** Which OpenAI endpoint to call: `chat-completions` (default) or
+   *  `responses`. `maxTokensField` and `checkBaseResp` apply to Chat
+   *  Completions only; `dropToolChoice` and `extraBody` apply to both. */
+  readonly api?: 'chat-completions' | 'responses';
   readonly log?: (...args: unknown[]) => void;
 }
 
@@ -119,31 +138,6 @@ const DEFAULT_CAPABILITIES: ProviderCapabilities = {
 // ---------------------------------------------------------------------------
 // Request mapping (neutral → OpenAI Chat Completions)
 // ---------------------------------------------------------------------------
-
-function systemText(system: string | ReadonlyArray<SystemBlock>): string {
-  return typeof system === 'string'
-    ? system
-    : system.map((b) => b.text).join('\n\n');
-}
-
-function imageUrl(part: ImagePart): string {
-  return `data:${part.mediaType};base64,${part.data}`;
-}
-
-/** OpenAI tool messages are text-only. Collect the text; reject images loudly
- *  rather than dropping them (contract doc-note on ToolResultPart). */
-function toolResultText(part: ToolResultPart): string {
-  if (typeof part.content === 'string') return part.content;
-  const hasImage = part.content.some((p) => p.type === 'image');
-  if (hasImage) {
-    throw new Error(
-      `OpenAI tool results are text-only, but the result for tool_call ${part.toolCallId} contains an image part. The OpenAI Chat Completions API cannot attach images to a 'tool' message.`,
-    );
-  }
-  return part.content
-    .map((p) => (p.type === 'text' ? p.text : ''))
-    .join('');
-}
 
 /** Map the text/image parts of a user message to OpenAI content. Returns a
  *  plain string when it is a single text part (the common, widely-compatible
@@ -225,13 +219,6 @@ function toOpenAiMessages(
   return out;
 }
 
-/** Canonical empty parameters schema for a no-argument tool. OpenAI tolerates
- *  an omitted/undefined `parameters`, but stricter OpenAI-compatible servers
- *  (Mistral) reject a function with no valid `parameters` object with a bare
- *  422 — so always emit a valid JSON Schema object. A no-arg tool is identical
- *  to omitting `parameters` on native OpenAI, so this is behavior-preserving. */
-const EMPTY_TOOL_PARAMETERS = { type: 'object', properties: {} } as const;
-
 function toOpenAiTools(
   tools: ReadonlyArray<ToolSpec>,
   strict: boolean,
@@ -308,11 +295,7 @@ function buildParams(
     model: req.model,
     messages,
     [maxTokensKey]: req.maxTokens,
-    // OpenAI's reasoning models take only the default temperature (1); any
-    // other value is a 400, so a caller's `temperature: 0` is dropped there.
-    ...(req.temperature !== undefined && !(reasoningModel && req.temperature !== 1)
-      ? { temperature: req.temperature }
-      : {}),
+    ...(keepsTemperature(req, reasoningModel) ? { temperature: req.temperature } : {}),
     ...(hasTools ? { tools: toOpenAiTools(tools, strictTools) } : {}),
     // tool_choice (incl. parallel_tool_calls) is only valid alongside tools —
     // OpenAI rejects 'required'/named/`parallel_tool_calls` with no tools, so a
@@ -335,22 +318,17 @@ function buildParams(
     // Vendor-only request fields (e.g. MiniMax `reasoning_split`). Merged last,
     // but never over a field the caller's admission decided: the model, the
     // messages and the output-token cap stay what the caller asked for.
-    ...withoutAdmissionFields(quirks?.extraBody),
+    ...withoutFields(quirks?.extraBody, ADMISSION_FIELDS),
   };
 }
 
-/** Request fields a provider descriptor's `extraBody` may not set (#2787 review). */
+/** Request fields a provider descriptor's `extraBody` may not set. */
 const ADMISSION_FIELDS: ReadonlySet<string> = new Set([
   'model',
   'messages',
   'max_tokens',
   'max_completion_tokens',
 ]);
-
-function withoutAdmissionFields(extraBody: Record<string, unknown> | undefined): Record<string, unknown> {
-  if (extraBody === undefined) return {};
-  return Object.fromEntries(Object.entries(extraBody).filter(([key]) => !ADMISSION_FIELDS.has(key)));
-}
 
 const effortIgnoredWarned = new Set<string>();
 const outputFormatIgnoredWarned = new Set<string>();
@@ -391,17 +369,6 @@ function noteOutputFormatIgnored(
 // ---------------------------------------------------------------------------
 // Response mapping (OpenAI → neutral)
 // ---------------------------------------------------------------------------
-
-/** OpenAI returns tool arguments as a JSON string. Parse it; on malformed JSON
- *  (a model/server error) keep the raw string so nothing is silently lost. */
-function parseToolArgs(args: string | undefined): unknown {
-  if (args === undefined || args === '') return {};
-  try {
-    return JSON.parse(args);
-  } catch {
-    return args;
-  }
-}
 
 function mapFinishReason(
   raw: string | null | undefined,
@@ -666,6 +633,53 @@ export function createOpenAiProvider(opts: OpenAiProviderOptions): LlmProvider {
     noteOutputFormatIgnored(log, req);
     return buildParams(req, strictTools, id === 'openai', quirks);
   };
+
+  if (opts.api === 'responses') {
+    const responsesParamsFor = (req: LlmRequest): Record<string, unknown> => {
+      noteEffortIgnored(log, req, true);
+      noteOutputFormatIgnored(log, req);
+      return buildResponsesParams(req, {
+        strictTools,
+        ...(opts.dropToolChoice !== undefined ? { dropToolChoice: opts.dropToolChoice } : {}),
+        ...(opts.extraBody !== undefined ? { extraBody: opts.extraBody } : {}),
+      });
+    };
+    return {
+      id,
+      capabilities,
+
+      async complete(req: LlmRequest): Promise<LlmResponse> {
+        admitModelCall();
+        const started = Date.now();
+        const params = responsesParamsFor(req) as unknown as Parameters<
+          typeof client.responses.create
+        >[0];
+        // The caller's abort reaches the SDK, which cancels the HTTP request.
+        const response = await (req.signal !== undefined
+          ? client.responses.create(params, { signal: req.signal as AbortSignal })
+          : client.responses.create(params));
+        const mapped = mapResponsesResponse(response, req.model);
+        log(
+          `complete ok id=${id} api=responses model=${mapped.model} in=${String(mapped.usage.inputTokens)} out=${String(mapped.usage.outputTokens)} ms=${String(Date.now() - started)}`,
+        );
+        return mapped;
+      },
+
+      async *stream(req: LlmRequest): AsyncIterable<LlmStreamEvent> {
+        admitModelCall();
+        const params = {
+          ...responsesParamsFor(req),
+          stream: true,
+        } as unknown as Parameters<typeof client.responses.create>[0];
+        const events = (await (req.signal !== undefined
+          ? client.responses.create(params, { signal: req.signal as AbortSignal })
+          : client.responses.create(params))) as unknown as AsyncIterable<unknown>;
+        yield* mapResponsesStream(events, req.model);
+      },
+
+      classifyError: classifyOpenAiError,
+    };
+  }
 
   return {
     id,

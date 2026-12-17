@@ -378,6 +378,25 @@ Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epo
 that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
 before it.
 
+## Next release — an agent reads its own memory in turns that carry another chat's context
+
+`@idaria/memory-postgres` and `@idaria/memory` now declare `side_effects: none` for their `memory`
+tool in the manifest. It used to declare nothing and was checked like a write to an outside system,
+so a `view` in a turn that pulled in a related turn from another chat was refused with
+`integration_undeclared`. Now a `view` reads the note, and no `discretion_flow_audit` row is written
+for the memory plugin. Every other memory command is still checked against the readers of the target
+tier, also when a plugin's own memory handler serves it. New: the `memory` tool of a helper an agent
+delegates to, and the `memory` tool of a subscription-CLI turn, get the same check. Before, they wrote
+without it; now such a write in a turn that carries another chat's context can be refused, with a
+`memory` row in `discretion_flow_audit`.
+
+Nothing has to be done. A readership declared for `@idaria/memory-postgres` or `@idaria/memory` only
+to get memory reads through no longer decides anything for the `memory` tool and can be removed
+(`DELETE /api/v1/admin/discretion/readerships/<plugin id>`, URL-encoded). Keep it if you declared the
+plugin `restricted`: that sensitivity still marks what the memory tool reads.
+A memory plugin of your own that registers `memory` is still checked like a write until its manifest
+declares `side_effects: "none"` for the `memory` capability.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a
@@ -449,6 +468,18 @@ go; pin a release in the project-root `.env` or the shell. If you build your own
 pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
 container starts no longer works, and the image reports `unknown`.
 
+## Next release — generated files of a deleted chat are deleted later when they could not be at once
+
+When a chat or a person is deleted while the plugin that made a generated file (Office, Diagrams) is
+inactive, or its bucket refuses the delete, the file stays as before, but its row in
+`generated_objects` is now marked (new column `released_at`, core migration 0163, applied on boot).
+The kernel retries such files when the plugin is active again, at boot and every 15 minutes, and logs a line
+for each producer that could not delete. `DELETE /api/chat/sessions/:id` answers with
+`warnings: [{ code: "generated_files_pending", params: { count } }]` when files are left pending.
+
+Nothing has to be done. Files left pending by a chat deleted before this release carry no mark;
+they go with a memory purge of the person, a second `DELETE` of the chat, or the bucket lifecycle rule.
+
 ## Next release — disabling a sign-in method signs out the sessions signed in with it (#2975)
 
 A session now stands only while the sign-in method it was signed in with is active. Before, switching a method
@@ -467,6 +498,21 @@ Nothing has to be done. Know two things:
 
 A kernel started without Postgres has no sign-in methods and no accounts, so it checks neither: a session whose
 signature is still valid passes there, as before.
+
+## Next release — OpenAI agents call the Responses API
+
+The built-in OpenAI provider now calls `POST /v1/responses` instead of `/v1/chat/completions`
+(ADR 0486). Agents on reasoning models such as `gpt-6.1-sol` failed every turn with a 400 on Chat
+Completions; they now answer with tools and the model's own reasoning. Requests are sent with
+`store: false`, so OpenAI keeps no copy of the conversation, as before. Mistral, Ollama, vLLM,
+Azure and plugin providers such as MiniMax keep Chat Completions.
+
+Nothing has to be done with an unrestricted OpenAI key. A **restricted** key (permissions set per
+endpoint in the OpenAI dashboard) needs write access to *Responses* (`/v1/responses`); without it
+every OpenAI turn fails with a 401 or 403, although the key still shows as verified, because the
+check only lists models. A provider plugin can pin an endpoint with `quirks.api`
+(`chat-completions` or `responses`) in its `llm_provider` block; one that registers under the id
+`openai` without it calls the Responses API too.
 
 ## Next release — an empty numeric setting means its default, not 0 (#2970)
 
@@ -533,6 +579,16 @@ ran with it. A setting the kernel reads outside the schema is unchanged: a blank
 - Nothing to do: sign-in itself is unchanged, and a method without its settings
   still cannot be enabled. To use Microsoft sign-in, set the three variables
   and restart. No schema change and no new environment variable.
+
+## Next release — Web Search recommends the privacy mode "Bypass"
+
+In the default privacy mode "Shielded" the Privacy Shield masks every web search hit, so an agent cannot name a fact
+from a hit or cite its source; it shows the hit list instead. The Web Search plugin (0.2.3) now recommends "Bypass"
+on its install form and tells the model to point to the hit list when it only gets a digest.
+
+Nothing changes on its own: an installed Web Search plugin keeps its privacy mode. If agents should answer research
+questions with facts and source links, open the Web Search plugin in the admin UI and set the privacy mode to
+"Bypass". The hits then reach the language model unmasked.
 
 ## Next release — a new sign-in account needs an address with a real domain
 

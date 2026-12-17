@@ -64,7 +64,7 @@ export const clarifyingQuestionToolSpec = {
     '- `value` ist optional; wird geklickt, wird `value ?? label` als neuer User-Input in den Chat injiziert.\n' +
     '- `rationale` (optional, max 280 Zeichen): eine Zeile, warum du fragst. Wird unter der Frage angezeigt.\n' +
     '- Maximal **1×** pro Turn — der Turn endet nach dem Call.\n' +
-    '- Ruf das Tool NICHT zusätzlich zu `render_diagram` oder Fachagent-Delegation auf — die Card verdrängt sonst andere Outputs.',
+    '- Ruf das Tool NICHT zusätzlich zu einer Fachagent-Delegation auf. Dateien und Diagramme desselben Turns gehen zusammen mit der Card raus.',
   input_schema: {
     type: 'object' as const,
     properties: {

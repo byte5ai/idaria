@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it, mock } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   searchToolSpec,
@@ -13,8 +14,18 @@ import { createBraveProvider } from '@idaria/plugin-web-search/dist/providers/br
 import { createProvider } from '@idaria/plugin-web-search/dist/providers/registry.js';
 import { createTavilyProvider } from '@idaria/plugin-web-search/dist/providers/tavily.js';
 import { createWebSearchService } from '@idaria/plugin-web-search/dist/searchService.js';
-import { createWebSearchToolHandler } from '@idaria/plugin-web-search/dist/searchTool.js';
-import type { SearchResponse } from '@idaria/plugin-web-search';
+import {
+  createWebSearchToolHandler,
+  WEB_SEARCH_PROMPT_DOC,
+} from '@idaria/plugin-web-search/dist/searchTool.js';
+import type { SearchResponse, SearchResult } from '@idaria/plugin-web-search';
+import { PRIVACY_MODE_CONFIG_KEY } from '@idaria/plugin-api';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
+
+import { extractSetupSchema } from '../src/plugins/installService.js';
+import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
 
 /**
  * Unit tests for the web-search plugin. Providers are tested with a mock
@@ -489,5 +500,94 @@ describe('web_search tool spec + handler', () => {
     assert.equal(r.includes(EMAIL), false, `the exception text reached the model: ${r}`);
     assert.match(r, /^Error: tool `web_search` failed with TypeError \[ref err_[0-9a-f]{12}\]/);
     assert.equal(errorLog.mock.callCount(), 1, 'the full error is logged');
+  });
+});
+
+describe('web_search under the Privacy Shield', () => {
+  it('the manifest recommends bypass on the install form and says why', async () => {
+    const manifestPath = fileURLToPath(
+      new URL('../packages/harness-plugin-web-search/manifest.yaml', import.meta.url),
+    );
+    const entry = await loadManifestFromPath(manifestPath);
+    assert.ok(entry, 'the web-search manifest loads');
+    const field = extractSetupSchema(entry)?.fields.find(
+      (f) => f.key === PRIVACY_MODE_CONFIG_KEY,
+    );
+    assert.ok(field, 'the install form carries the privacy mode field');
+    assert.equal(field.default, 'shielded', 'the default stays shielded');
+    const help = field.help?.de ?? '';
+    assert.ok(help.startsWith('📌 Plugin-Autor empfiehlt: »Bypass'), help);
+    assert.match(help, /Fakten/u);
+    assert.match(help, /Quellen/u);
+  });
+
+  it('the shield masks title, url and snippet of real hits and keeps one row per hit', async () => {
+    const hits = [
+      {
+        title: 'Release notes 4.2 for the widget toolkit',
+        url: 'https://docs.example.org/releases/4-2',
+        snippet: 'Version 4.2 adds offline sync and drops the legacy API.',
+        source: 'docs.example.org',
+        publishedAt: '2026-11-02',
+        score: 0.91,
+      },
+      {
+        title: 'Widget toolkit 4.2 is out',
+        url: 'https://news.example.com/2026/11/widget-4-2',
+        snippet: 'The maintainers shipped 4.2 with a new sync engine.',
+        source: 'news.example.com',
+        score: 0.74,
+      },
+      {
+        title: 'Migrating from the legacy widget API',
+        url: 'https://blog.example.net/posts/migrate-legacy-widget-api',
+        snippet: 'A step-by-step guide for teams leaving the old API behind.',
+        source: 'blog.example.net',
+        score: 0.52,
+      },
+    ];
+    const provider = {
+      id: 'tavily' as const,
+      // eslint-disable-next-line @typescript-eslint/require-await
+      async search(): Promise<SearchResult[]> {
+        return hits;
+      },
+    };
+    const svc = createWebSearchService({
+      provider,
+      cache: new TtlLruCache<SearchResponse>(10, 1000),
+      defaultTopK: 5,
+      searchTtlMs: 1000,
+    });
+    const raw = await createWebSearchToolHandler(svc)({ query: 'widget toolkit 4.2' });
+    const store = createDatasetStore({
+      classify: createShapeClassifier(),
+      buildDigest,
+      turnId: 'turn-web-search-shield',
+    });
+    const { datasetId } = store.internToolResult(WEB_SEARCH_TOOL_NAME, raw);
+    const dataset = store.get(datasetId);
+    assert.ok(dataset, 'the result is interned');
+    assert.equal(dataset.rows.length, hits.length, 'one row per hit, ready for v4_render_answer');
+    const { fields } = dataset.schema;
+    for (const path of ['title', 'url', 'snippet']) {
+      const classification = fields.find((f) => f.path === path)?.classification;
+      assert.equal(classification, 'sensitive-masked', `${path} is masked`);
+    }
+  });
+
+  it('the tool description tells the model what to do with a digest', () => {
+    const d = searchToolSpec.description;
+    assert.match(d, /Privacy Shield digest/u);
+    assert.match(d, /cite no URL/u);
+    assert.match(d, /v4_render_answer/u);
+    assert.doesNotMatch(d, /administrator/iu, 'the end user is not sent to an admin');
+  });
+
+  it('the prompt doc says the same in German', () => {
+    assert.match(WEB_SEARCH_PROMPT_DOC, /Digest des Privacy Shields/u);
+    assert.match(WEB_SEARCH_PROMPT_DOC, /zitiere keine URL/u);
+    assert.match(WEB_SEARCH_PROMPT_DOC, /v4_render_answer/u);
+    assert.doesNotMatch(WEB_SEARCH_PROMPT_DOC, /Administrator/u);
   });
 });

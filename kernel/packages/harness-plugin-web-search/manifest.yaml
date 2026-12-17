@@ -181,6 +181,21 @@ permissions:
   filesystem:
     scratch: false
 
+# A search hit is free text: title, URL, snippet and content. Under the
+# default privacy mode the Privacy Shield masks all of them, so the model can
+# neither state a fact from a hit nor cite its source. Recommend bypass; the
+# administrator still decides, and the tool description tells the model what
+# to do when it gets a digest instead of the hits.
+privacy:
+  recommendation:
+    mode: "bypass"
+    reason: >-
+      Suchtreffer sind Freitext (Titel, URL, Snippet). Im Modus »Geschützt«
+      maskiert der Privacy Shield sie alle: Der Agent kann dann weder Fakten
+      aus den Treffern nennen noch Quellen zitieren und zeigt nur die
+      Trefferliste. Für Antworten mit Fakten und Quellen braucht das Plugin
+      »Bypass«; die Treffer gehen dann unmaskiert an das Sprachmodell.
+
 integrations:
   - id: "tavily"
     kind: "http"

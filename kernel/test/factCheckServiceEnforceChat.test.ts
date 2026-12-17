@@ -175,11 +175,17 @@ describe('FactCheckService.chat — enforce withholds what it found wrong or cou
   });
 
   it('delivers control-flow results without verification', async () => {
+    // A card turn that built files or diagrams is judged instead
+    // (factCheckServiceEnforceRelease.test.ts); these carry none.
+    const bareResult = (extra: Partial<ChatTurnResult> = {}, answer = ANSWER): ChatTurnResult => {
+      const { attachments: _a, fileAttachments: _f, ...bare } = result(extra, answer);
+      return bare;
+    };
     const results: [string, ChatTurnResult][] = [
-      ['choice card', result({ pendingClarifyingQuestion: { question: 'Welches Quartal?', options: [{ label: 'Q3', value: 'q3' }] } })],
+      ['choice card', bareResult({ pendingClarifyingQuestion: { question: 'Welches Quartal?', options: [{ label: 'Q3', value: 'q3' }] } })],
       [
         'MCP input form',
-        result({
+        bareResult({
           pendingMcpInput: {
             correlationId: 'corr-1',
             serverName: 'Buchhaltung',
@@ -191,15 +197,15 @@ describe('FactCheckService.chat — enforce withholds what it found wrong or cou
       ],
       [
         'slot picker',
-        result({
+        bareResult({
           pendingSlotCard: {
             question: 'Welcher Termin?',
             slots: [{ slotId: 's1', start: '2026-10-02T09:00:00Z', end: '2026-10-02T09:30:00Z', timeZone: 'UTC', label: 'Fr 9:00', confidence: 1 }],
           },
         }),
       ],
-      ['OAuth consent', result({ pendingOAuthConsent: true })],
-      ['NO_REPLY', result({}, 'NO_REPLY')],
+      ['OAuth consent', bareResult({ pendingOAuthConsent: true })],
+      ['NO_REPLY', bareResult({}, 'NO_REPLY')],
     ];
     for (const [label, r] of results) {
       const { h, sa } = await chatEnforced([blocked()], [r], { maxRetries: 0 });
