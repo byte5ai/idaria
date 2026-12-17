@@ -238,12 +238,17 @@ omission marker), never from channel input; no raw output goes into a system hin
 runs in buffered and streaming turns after the user message and before the first model call: the input is
 masked leaf by leaf through the turn's prompt map, the output goes through `dispatchTool` with
 `prefetchedOutput` (guards, shield interning or bypass, error redaction, echo re-masking, ledger, labels
-apply; the handler does not run), and the call is traced as an agent-runtime tool call. A data-free kernel
-note follows: do not repeat the call; after `tool-error` a corrected retry is allowed; with zero rows say so
-or ask. The subscription CLI gets only a data-free hint and may call the tool itself. Misses before any call
-pass the very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during
-the fast lane are not in the turn's collection, so record-level fact checks still re-query; the CLI duplicate call remains.
+apply; the handler does not run), and the call is traced as an agent-runtime tool call. It counts like a
+call the agent made: `onAfterToolCall` fires for it (a plan step completes or fails, see [TRN-14](#trn-14)),
+a successful replay counts as committed when a later step throws, and a streaming turn emits its `tool_use`
+and `tool_result` events, so the tool trace lists every counted call. A data-free kernel note follows: do not
+repeat the call; after `tool-error` a corrected retry is allowed; with zero rows say so or ask. The
+subscription CLI gets only a data-free hint and may call the tool itself. Misses before any call pass the
+very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during the fast
+lane are not in the turn's collection, so record-level fact checks still re-query; the CLI duplicate call
+remains.
 *Source: ADR 0265; ADR 0221.*
+Tested by: `test/agentRuntime/fastLaneToolRound2300.test.ts` › streaming: the replayed call is a tool_use/tool_result pair and fires onAfterToolCall
 
 ## Cards of a turn
 
