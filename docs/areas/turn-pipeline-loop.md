@@ -241,10 +241,12 @@ one instance of each tool per agent build and every turn of that agent shares it
 card or flag, a calendar call uses only its own turn's SSO assertion (none installed: `sso_unavailable`), clearing a
 turn's context leaves other turns' alone, and the "already called in this turn" refusal of a second `ask_user_choice`
 counts only the calling turn's card. The CLI path installs the SSO context in the turn's context before its loopback
-server starts, removes it there when the turn ends (also a failed one), and drains in the finishing turn's context. At
-most 256 turns hold state per slot; the oldest is dropped, even one still running, whose next calendar call then
-answers `sso_unavailable`. Accepted: calls without a turn id (outside a turn) share one slot, as in
-[TLS-5](builtin-tools.md#tls-5).
+server starts, removes it there when the turn ends (also a failed one), and drains in the finishing turn's context. A
+turn drains its state when it ends; once 256 turns hold state in a slot, the entries of turns that have ended (a turn
+that failed before its drain) are dropped first. A running turn's entry is never dropped, nor one stored outside every
+agent turn: with only such entries left the slot grows past 256 and logs the overflow. No new residual risk. Calls
+without a turn id (outside a turn) share one slot; that is the pre-existing behaviour of
+[TLS-5](builtin-tools.md#tls-5), unchanged.
 Tests: `turnLocalCards.test.ts`, `agentRuntime/calendarTurnAuth.test.ts`, `cliBridge/cliChatAgent.test.ts`.
 
 ## Code names

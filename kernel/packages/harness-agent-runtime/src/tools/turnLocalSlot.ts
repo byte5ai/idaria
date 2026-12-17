@@ -1,10 +1,16 @@
-import { turnContext } from '../turnContext.js';
+import { agentTurnKeyEnded, currentAgentTurnKey, turnContext } from '../turnContext.js';
 
 /** Slot for values stored with no turn id (outside a turn, tests). */
 const NO_TURN = '';
 
-/** Turns with an undrained value kept at once before the oldest is dropped. */
+/** Turns with an undrained value kept before entries of ended turns are dropped. */
 export const MAX_PENDING_TURNS = 256;
+
+interface Entry<T> {
+  readonly value: T;
+  /** The agent turn the value was stored in (`currentAgentTurnKey()`). */
+  readonly agentTurn: object | null | undefined;
+}
 
 /**
  * One value per turn, for a kernel-native tool whose state belongs to the
@@ -18,16 +24,21 @@ export const MAX_PENDING_TURNS = 256;
  * The value is filed under the active turn id (`turnContext.currentTurnId()`)
  * and only that turn reads or takes it back.
  *
- * Bounded: a turn that never drains (it failed before its end) must not grow
- * the map forever, so the oldest turn is dropped once {@link MAX_PENDING_TURNS}
- * turns hold a value.
+ * Bounded without touching a running turn: a turn drains its values when it
+ * ends, and one that ended without draining (it failed first) leaves an entry
+ * behind. Once {@link MAX_PENDING_TURNS} turns hold a value, a new turn's
+ * value first drops every entry whose agent turn has ended. An entry of a
+ * running turn, or of a call no agent turn encloses, is never dropped: when
+ * only such entries are left the map grows past the cap and the overflow is
+ * logged.
  */
 export class TurnLocalSlot<T> {
-  readonly #byTurn = new Map<string, T>();
+  readonly #byTurn = new Map<string, Entry<T>>();
+  #overflowLogged = false;
 
   /** The active turn's value, if it stored one. */
   get(): T | undefined {
-    return this.#byTurn.get(currentKey());
+    return this.#byTurn.get(currentKey())?.value;
   }
 
   has(): boolean {
@@ -37,24 +48,36 @@ export class TurnLocalSlot<T> {
   /** Store `value` for the active turn, replacing what it stored before. */
   set(value: T): void {
     const key = currentKey();
-    if (!this.#byTurn.has(key) && this.#byTurn.size >= MAX_PENDING_TURNS) {
-      const oldest = this.#byTurn.keys().next().value;
-      if (oldest !== undefined) this.#byTurn.delete(oldest);
-    }
-    this.#byTurn.set(key, value);
+    if (!this.#byTurn.has(key) && this.#byTurn.size >= MAX_PENDING_TURNS) this.#dropEndedTurns();
+    this.#byTurn.set(key, { value, agentTurn: currentAgentTurnKey() });
   }
 
   /** Return and forget the active turn's value. */
   take(): T | undefined {
     const key = currentKey();
-    const value = this.#byTurn.get(key);
+    const entry = this.#byTurn.get(key);
     this.#byTurn.delete(key);
-    return value;
+    return entry?.value;
   }
 
   /** Number of turns holding an undrained value (tests, diagnostics). */
   get pendingTurns(): number {
     return this.#byTurn.size;
+  }
+
+  #dropEndedTurns(): void {
+    for (const [key, entry] of this.#byTurn) {
+      if (agentTurnKeyEnded(entry.agentTurn)) this.#byTurn.delete(key);
+    }
+    if (this.#byTurn.size < MAX_PENDING_TURNS) {
+      this.#overflowLogged = false;
+      return;
+    }
+    if (this.#overflowLogged) return;
+    this.#overflowLogged = true;
+    console.warn(
+      `[turn-local-slot] ${String(this.#byTurn.size)} turns not known to have ended hold a value (cap ${String(MAX_PENDING_TURNS)}); keeping them all`,
+    );
   }
 }
 

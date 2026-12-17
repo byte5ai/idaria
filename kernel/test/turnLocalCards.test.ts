@@ -7,6 +7,9 @@ import {
   SuggestFollowUpsTool,
   turnContext,
 } from '@idaria/orchestrator';
+import { MAX_PENDING_TURNS } from '@idaria/orchestrator/dist/tools/turnLocalSlot.js';
+import { openAgentTurn } from './_helpers/kernelBootHandles.js';
+import { GRANTS_EVERYTHING } from './_helpers/kernelAgentTurn.js';
 
 /**
  * TRN-73 — one tool instance serves every turn of an agent, so a choice card,
@@ -101,16 +104,71 @@ describe('turn-local cards (TRN-73)', () => {
     assert.equal((await inTurn('turn-a', async () => tool.takePending()))?.question, 'Welches Modul?');
   });
 
-  it('drops the oldest undrained turn once 256 turns hold a card', async () => {
+  it("keeps every running turn's card past the cap and logs the overflow", async () => {
     const tool = new SuggestFollowUpsTool();
-    for (let i = 0; i <= 256; i++) {
-      await inTurn(`turn-${i}`, () => tool.handle(FOLLOW_UPS_A));
+    const warnings = await captureWarnings(async () => {
+      for (let i = 0; i <= MAX_PENDING_TURNS; i++) {
+        // Opened and never ended: all of these turns are still running.
+        const turn = openAgentTurn(GRANTS_EVERYTHING);
+        await turn.run(() => inTurn(`turn-${String(i)}`, () => tool.handle(FOLLOW_UPS_A)));
+      }
+    });
+    for (let i = 0; i <= MAX_PENDING_TURNS; i++) {
+      assert.ok(await inTurn(`turn-${String(i)}`, async () => tool.takePending()), `turn-${String(i)} kept`);
     }
-    assert.equal(await inTurn('turn-0', async () => tool.takePending()), undefined);
-    assert.ok(await inTurn('turn-256', async () => tool.takePending()));
-    assert.ok(await inTurn('turn-1', async () => tool.takePending()));
+    assert.equal(warnings.filter((line) => line.includes('[turn-local-slot]')).length, 1);
+  });
+
+  it('drops only the cards of ended turns once the cap is reached', async () => {
+    const tool = new SuggestFollowUpsTool();
+    const running = openAgentTurn(GRANTS_EVERYTHING);
+    await running.run(() => inTurn('running', () => tool.handle(FOLLOW_UPS_A)));
+    for (let i = 1; i < MAX_PENDING_TURNS; i++) {
+      // A turn that failed before it drained: it ends with its card left behind.
+      const turn = openAgentTurn(GRANTS_EVERYTHING);
+      await turn.run(() => inTurn(`ended-${String(i)}`, () => tool.handle(FOLLOW_UPS_A)));
+      turn.end();
+    }
+    const next = openAgentTurn(GRANTS_EVERYTHING);
+    const warnings = await captureWarnings(() =>
+      next.run(() => inTurn('next', () => tool.handle(FOLLOW_UPS_A))),
+    );
+    assert.equal(await inTurn('ended-1', async () => tool.takePending()), undefined);
+    assert.ok(await inTurn('running', async () => tool.takePending()));
+    assert.ok(await inTurn('next', async () => tool.takePending()));
+    assert.deepEqual(warnings, []);
+  });
+
+  it("keeps an SSO context of a running turn however many turns hold one", async () => {
+    const assertions: string[] = [];
+    const tool = new FindFreeSlotsTool(...calendarDeps(assertions));
+    const first = openAgentTurn(GRANTS_EVERYTHING);
+    await first.run(() => inTurn('first', async () => tool.setTurnContext({ ssoAssertion: 'sso-first' })));
+    await captureWarnings(async () => {
+      for (let i = 0; i < MAX_PENDING_TURNS; i++) {
+        const turn = openAgentTurn(GRANTS_EVERYTHING);
+        await turn.run(() => inTurn(`other-${String(i)}`, async () => tool.setTurnContext({ ssoAssertion: 'sso-other' })));
+      }
+    });
+    await first.run(() => inTurn('first', () => tool.handle(FIND_INPUT)));
+    assert.deepEqual(assertions, ['sso-first']);
   });
 });
+
+/** Runs `fn` and returns the `console.warn` lines it wrote. */
+async function captureWarnings(fn: () => Promise<unknown>): Promise<string[]> {
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => {
+    lines.push(args.map(String).join(' '));
+  };
+  try {
+    await fn();
+  } finally {
+    console.warn = original;
+  }
+  return lines;
+}
 
 type CalendarDeps = ConstructorParameters<typeof FindFreeSlotsTool>;
 
