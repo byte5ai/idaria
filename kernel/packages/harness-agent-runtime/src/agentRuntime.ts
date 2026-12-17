@@ -499,6 +499,7 @@ import {
   crossScopeRecallRefused,
   guardContextRecall,
   guardToolEgress,
+  toolsRefusedByFloor,
   type AudienceFloorProvider,
 } from './audienceFloorGuard.js';
 import {
@@ -13100,6 +13101,35 @@ export class AgentRuntime {
         .map((t: { name?: unknown }) => t.name)
         .filter((n): n is string => typeof n === 'string'),
     );
+  }
+
+  /**
+   * The tools of `names` this agent's dispatch would refuse on a turn for
+   * `input`, asked before that turn starts: the audience floor the turn
+   * would install, built the same way and resolved now. The fast lane runs a
+   * tool outside the tool loop, so it drops these from what it may run. The
+   * other dispatch guards are covered elsewhere on its path (the
+   * consultation envelope by `isToolGranted`, scope labels by
+   * `ctx.tools.invoke`; the command guard has no provider and the fast lane
+   * runs only reads). Empty without a floor. Must run in the scope the turn
+   * will be called in, so the room's participants are the turn's.
+   */
+  public async toolsRefusedForTurn(
+    input: ChatTurnInput,
+    names: ReadonlySet<string>,
+  ): Promise<ReadonlySet<string>> {
+    if (names.size === 0) return new Set();
+    const parent = turnContext.current();
+    const turnOwner = await resolveTurnOwnerIdentity(this.identityGraph, input, this.identityDirectory?.());
+    const runTraceUserId = await resolveRunTraceOwner(
+      this.knowledgeGraph,
+      input,
+      turnOwner.idariaUserId,
+      turnOwner.originClusterUserId,
+    );
+    const { audienceFloor } = this.audienceFloorFor(input, parent, runTraceUserId);
+    if (audienceFloor === undefined) return new Set();
+    return toolsRefusedByFloor(audienceFloor, names);
   }
 
   /**
