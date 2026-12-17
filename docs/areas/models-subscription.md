@@ -2,9 +2,10 @@
 
 <!-- Part 3 of the models spec; see models.md for the list of parts. -->
 
-**Code:** `kernel/src/platform/{cliAuthService,cliInstallService,cliBackendDetector,cliBinary,providerAssignment,lastTurnOutcome}.ts`,
+**Code:** `kernel/src/platform/{cliAuthService,cliInstallService,cliBackendDetector,cliBinary,providerAssignment}.ts`,
 `kernel/src/routes/{adminCliBackends,adminLastTurn}.ts`, `kernel/src/plugins/routines/turnOwnerGuard.ts`,
-`…/harness-agent-runtime/src/{cliChatAgent,cliSpawnGate,loopbackMcpServer,cliHelper,cliHelperObserverBridge,cliMemoryTool,cliTurnRecord}.ts`
+`…/harness-agent-runtime/src/{cliChatAgent,cliSpawnGate,loopbackMcpServer,cliHelper,cliHelperObserverBridge,cliMemoryTool,cliTurnRecord}.ts`,
+`…/harness-agent-runtime/src/{lastTurnOutcome,agentTurnExecution}.ts`
 **Decisions:** [ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and execution contexts,
 [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM contract
 
@@ -98,10 +99,14 @@ message `CLI timed out after <n>ms` is a contract read by the last-turn status.
 *Source: #1325 (no ADR).*
 
 <a id="mod-48"></a>**MOD-48** — `GET /api/v1/admin/last-turn` (auth required) → `{ lastTurn: { status: ok | failed, at,
-errorCode?, errorMessage?, cliVersion?, minCliVersion? } | null }`, written by both chat routes, in memory per process
-(`null` = no turn since start, shown as unknown). Codes: `cli_incompatible` (with installed and required version),
-`cli_timeout`, `agent_runtime_failure`; a `ChatTurnError` is classified by its `cause`; the message is the first line,
-capped at 300 characters.
+errorCode?, errorMessage?, cliVersion?, minCliVersion? } | null }`, in memory per process (`null` = no turn since
+start, shown as unknown). Written by the outermost layer of every agent's chat agent for each agent turn that runs
+inside no other turn, whatever started it (web chat, Telegram, Teams, routines, triggers and data actions, the
+conductor builder; `chat()` and `chatStream()`), not for a turn inside another turn (consultation, helper, step); both
+chat routes also write it, which covers a failure outside the turn. A thrown failure, a stream `error` event and a
+degraded answer or `done` are `failed`; a stream its consumer closes before a terminal event writes nothing. Codes:
+`cli_incompatible` (with installed and required version), `cli_timeout`, `agent_runtime_failure`; a `ChatTurnError` is
+classified by its `cause`; the message is the first line, capped at 300 characters.
 *Source: ADR 0086.*
 
 <a id="mod-49"></a>**MOD-49** — The agent runtime's setup field `cli_turn_seconds` sets the CLI child's timeout, spawn to its streams' `close` (recall and record lie outside), for the

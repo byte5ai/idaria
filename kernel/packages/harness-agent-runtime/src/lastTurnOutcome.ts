@@ -1,8 +1,10 @@
 import { isChatTurnError } from '@idaria/channel-sdk';
-import { CliIncompatibleError, RESTRICTED_FLAG_MIN_CLI_VERSION, turnFailureDetail } from '@idaria/orchestrator';
+
+import { CliIncompatibleError, RESTRICTED_FLAG_MIN_CLI_VERSION } from './cliSpawnGate.js';
+import { turnFailureDetail } from './turnFailure.js';
 
 /**
- * OM-100b — the one fact the dashboard could not see: whether the last chat
+ * MOD-48 — the one fact the dashboard could not see: whether the last chat
  * turn actually worked.
  *
  * In the round-5 beta test every card on the Systemstatus panel was green
@@ -16,13 +18,18 @@ import { CliIncompatibleError, RESTRICTED_FLAG_MIN_CLI_VERSION, turnFailureDetai
  * `brokerMetrics`: this is a liveness signal about THIS runtime, so it must
  * not survive a restart (a restart is exactly the remedy an administrator applies,
  * and a persisted red would then keep lying in the other direction).
+ *
+ * The outermost layer of every agent's chat agent (`withAgentTurnExecution`)
+ * writes it for the top-level turn of any channel, so a Telegram or Teams
+ * turn counts like a web chat turn. The chat routes write it too, which
+ * also covers a failure outside the turn.
  */
 
 /** Error classes the status card can explain rather than just echo. */
 export type TurnErrorCode =
   /** The installed `claude` CLI rejects a flag idaria's security gate needs. */
   | 'cli_incompatible'
-  /** The CLI-owned turn exceeded its wall-clock budget (OM-104). */
+  /** The CLI-owned turn exceeded its wall-clock budget (MOD-49). */
   | 'cli_timeout'
   /** Anything else — the message carries the detail. */
   | 'agent_runtime_failure';
@@ -38,6 +45,27 @@ export interface TurnOutcome {
   /** Only on `cli_incompatible`: what is installed and what is required. */
   readonly cliVersion?: string;
   readonly minCliVersion?: string;
+}
+
+/**
+ * ADR-0404 — the administrator status line of a degraded turn. On the
+ * stream the cause rides `done.runTrace`; the non-stream `SemanticAnswer`
+ * carries no run trace (deliberately), so there the line names tools and
+ * reference only and the cause is found in the log by the reference.
+ */
+export function degradedTurnStatus(
+  turn: {
+    readonly committedTools?: readonly string[];
+    readonly correlationId?: string;
+    readonly runTrace?: { readonly error?: string };
+  },
+  /** The stream's original failure (`turnFailureCauseOf`); the event's run
+   *  trace goes out without its failure text. */
+  failure?: unknown,
+): string {
+  const detail = turn.runTrace?.error ?? (failure === undefined ? undefined : turnFailureDetail(failure));
+  const cause = detail ? `: ${detail}` : '';
+  return `turn incomplete after ${turn.committedTools?.join(', ') ?? 'a committed tool call'} (correlationId=${turn.correlationId ?? 'unknown'})${cause}`;
 }
 
 const MAX_MESSAGE_LENGTH = 300;
@@ -115,7 +143,7 @@ export function classifyTurnError(err: unknown): TurnOutcome {
   };
 }
 
-/** Classify and store in one step — what both chat catch-blocks want. */
+/** Classify and store in one step. */
 export function recordTurnFailure(err: unknown): TurnOutcome {
   const outcome = classifyTurnError(err);
   recordTurnOutcome(outcome);
