@@ -62,10 +62,12 @@ are left to the dispatcher's check above. Accepted: a plugin that is not a chann
 with a `heartbeat` every 2 s; the public API uses the same framing. A session is pinned to one agent: the first turn
 captures a snapshot with the slug, later turns reuse it, a request naming another slug is `409 agent_mismatch`; `/agent …`
 typed in the chat goes to the management layer and releases the pin when the selection changes; `POST
-/api/chat/sessions/:id/re-snapshot` drops it; a pinned agent that was deleted answers `503 agent_unavailable`. Identity is
-the session's (`mcpUserKey` from the session's OAuth-shaped `sub`/e-mail, the routines principal from `idaria_user_id`;
-never `x-user-id`; unset without a substitute). Its channel type is `web`, backed by its own proactive sender, so a routine
-created in a chat delivers into that chat. Session documents are server-held and merged: a `PUT` keeps server-written
+/api/chat/sessions/:id/re-snapshot` drops it; each turn in a chat pinned to a disabled or deleted agent gets the routing
+notice ([AGT-4](agent-model.md#agt-4)), and only a pin whose slug now names another agent answers `503
+agent_unavailable` ([AGT-53](agent-model.md#agt-53)). Identity is the session's (`mcpUserKey` from the session's
+OAuth-shaped `sub`/e-mail, the routines principal from `idaria_user_id`; never `x-user-id`; unset without a
+substitute). Its channel type is `web`, backed by its own proactive sender, so a routine created in a chat delivers into
+that chat. Session documents are server-held and merged: a `PUT` keeps server-written
 proactive messages the body lacks and keeps their stored text and privacy evidence (a client can neither drop nor rewrite a
 delivery; `resetAt` and the pin are server-owned); an empty `messages` array is not a clear; the explicit clear is
 `POST …/reset`, which also drops deliveries and stamps `resetAt`. Only web
