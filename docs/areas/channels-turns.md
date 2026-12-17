@@ -80,8 +80,14 @@ the client created (not `http-*`, `teams-*`, `routine:<id>` or a canvas scope; n
 answer is the user-facing one: `stripRuntimeNotes` removes every `<!-- <writer>:rendered_table|rendered_attachments … -->`
 note, recognised by shape, not writer name; the session log keeps them for recall, within its 6,000-character answer cut
 (a note behind a longer answer is lost). A `NO_REPLY` turn is mirrored silent
-and empty.
+and empty. A turn that began before the chat's last reset (`resetAt`) is not mirrored, so a chat reset while a turn ran
+stays empty; the turn's start is when it entered the list of running turns ([TRN-31](turn-pipeline-origin.md#trn-31)),
+and a turn whose start is unknown is mirrored. Both times are wall-clock milliseconds: a turn that began in the reset's
+millisecond is mirrored, and a clock stepped back after a reset can keep a later turn out of the chat. The reset does not
+stop the running turn: it runs to its end on the server, tools included, and is still written to the session log and the
+graph; stopping it is an open point.
 *Source: ADR 0146.*
+Tested by: `test/chatSessionResetMirror.test.ts` › a streamed turn that began before the reset leaves the chat empty · a non-streamed turn that began before the reset leaves the chat empty · a turn that began after the reset is mirrored · drops a turn that began before the reset
 
 <a id="chn-14"></a>**CHN-14** — Routine deliveries reach an open web chat as a signal: `GET /api/chat/sessions/:id/events`
 opens a server-sent-events stream only for the caller's own chat (another account's or a missing chat `404`, no bindable

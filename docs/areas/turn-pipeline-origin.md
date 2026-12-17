@@ -117,7 +117,7 @@ dispatches; a held-back result keeps its call open until the turn ends; reportin
 turn. `GET /api/v1/admin/turns` (session, `Cache-Control: no-store`) answers `running`, `recent` (ended
 within `linger_ms` = 15 s, at most 200), `linger_ms`, `generated_at`; an entry older than 60 minutes is
 dropped and not listed again. The list is a view: no limit, kill switch, routing or rights decision reads
-it. Accepted: an administrator sees one process's turns; a turn over 60 minutes disappears; a direct chat keyed by
+it; only the web chat mirror reads a turn's start ([TRN-31](#trn-31)). Accepted: an administrator sees one process's turns; a turn over 60 minutes disappears; a direct chat keyed by
 the person names it; the two paths can list a refused call differently.
 *Source: ADR 0368; ADR 0371; ADR 0442; ADR 0376 item 6.*
 
@@ -127,9 +127,10 @@ the engine process id; `null` for channel, web and consultation, and for a Condu
 id) and `asked_by_turn`. Precedence: a consultation run of this agent; then the stated origin
 (`runWithLiveTurnOrigin`, kernel start paths only, cleared inside a listed turn); then the channel. Each
 listed turn's id is held for the whole turn (`currentLiveTurnId()`), and the broker passes it as
-`askedByTurn`. The route adds both fields additively; no decision reads them. Accepted: a new start path
-must state its origin (with a test) or shows `null`; `asked_by_turn` names a turn of this process only; a
-wrong statement grants nothing.
+`askedByTurn`; its start is held with it (`currentLiveTurnStartedAt()`), which the web chat mirror reads
+([CHN-44](channels-turns.md#chn-44)). The route adds both fields additively; no decision reads them.
+Accepted: a new start path must state its origin (with a test) or shows `null`; `asked_by_turn` names a turn
+of this process only; a wrong statement grants nothing.
 *Source: ADR 0376.*
 
 <a id="trn-71"></a>**TRN-71** — `GET /api/v1/admin/execution` (session; `503 execution.unavailable` without a database)

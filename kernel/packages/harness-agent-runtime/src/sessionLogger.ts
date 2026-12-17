@@ -17,6 +17,7 @@ import {
 } from '@idaria/plugin-api';
 import { isValidSessionId, type ChatSessionStore } from './chatSessionStore.js';
 import { stripRuntimeNotes } from './userFacingAnswer.js';
+import { currentLiveTurnStartedAt } from './liveTurns.js';
 import type { RunTracePayload } from './runTraceCollector.js';
 import {
   recordRunTraceOutcome,
@@ -279,6 +280,9 @@ export class SessionLogger {
         // as silent and empty, like the stream's `done`.
         const shown = stripRuntimeNotes(entry.transcriptAnswer ?? entry.assistantAnswer);
         const silent = isNoReply({ text: shown });
+        // When the turn began, not when it is logged: a turn running while
+        // the chat was reset is not written back into it.
+        const beganAt = currentLiveTurnStartedAt();
         await this.chatSessionStore.appendTurnFromServer(entry.scope, {
           userMessage: entry.userMessage,
           assistantMessage: silent ? '' : shown,
@@ -292,6 +296,7 @@ export class SessionLogger {
               }
             : {}),
           startedAt,
+          ...(beganAt !== undefined ? { beganAt } : {}),
           // Never before `startedAt`, which may be a stamp moved past the clock.
           finishedAt: Math.max(Date.now(), startedAt),
         });
