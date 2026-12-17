@@ -33,6 +33,13 @@ export interface ProviderQuirks {
   readonly checkBaseResp?: boolean;
   /** Vendor-only request fields merged into every body (MiniMax `reasoning_split`). */
   readonly extraBody?: Record<string, unknown>;
+  /** Which OpenAI endpoint the adapter calls. `responses` = the Responses API
+   *  (`/v1/responses`), which allows a reasoning effort together with function
+   *  tools; `chat-completions` = Chat Completions, the endpoint every
+   *  OpenAI-compatible server implements. Absent: `responses` for the provider
+   *  id `openai`, `chat-completions` for every other id. `maxTokensField` and
+   *  `checkBaseResp` apply to Chat Completions only. */
+  readonly api?: 'chat-completions' | 'responses';
 }
 
 /** Provider data-protection hints for the admin UI. Defaults are the safe
