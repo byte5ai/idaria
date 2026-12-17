@@ -934,7 +934,7 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
     );
     // The stream captures the caller's context at creation; it is iterated
     // outside any turn.
-    const stream = turnContext.run({ turnId: 'turn-failed', turnDate: '2026-12-17' }, () =>
+    const stream = await turnContext.run({ turnId: 'turn-failed', turnDate: '2026-12-17' }, async () =>
       agent.chatStream({ userMessage: 'hi' }),
     );
     const events: ChatStreamEvent[] = [];
@@ -957,7 +957,7 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
       },
       asLoopbackCall: () => seen.push(['tool', turnContext.currentTurnId()]),
     });
-    const stream = turnContext.run({ turnId: 'turn-cli', turnDate: '2026-12-17' }, () =>
+    const stream = await turnContext.run({ turnId: 'turn-cli', turnDate: '2026-12-17' }, async () =>
       agent.chatStream({ userMessage: 'hi', ssoAssertion: 'assertion-cli' }),
     );
     for await (const _event of stream) void _event;
