@@ -79,9 +79,11 @@ chat does not pass through `handleTurnStream`, so behaviour added there must be 
 the client created (not `http-*`, `teams-*`, `routine:<id>` or a canvas scope; nothing without a chat store). The mirrored
 answer is the user-facing one: `stripRuntimeNotes` removes every `<!-- <writer>:rendered_table|rendered_attachments … -->`
 note, recognised by shape, not writer name; the session log keeps them for recall, within its 6,000-character answer cut
-(a note behind a longer answer is lost). A `NO_REPLY` turn is mirrored silent
-and empty.
+(a note behind a longer answer is lost). `query_knowledge_graph` strips the notes the same way from the answers its
+turn hits return (`search_turns`, `search_turns_semantic`, `session_summary`); the searches cut their 480-character
+excerpt after that. A `NO_REPLY` turn is mirrored silent and empty.
 *Source: ADR 0146.*
+Tested by: `test/knowledgeGraphTool.test.ts` › search_turns returns the answer, not the provenance note · session_summary returns the answer, not the notes
 
 <a id="chn-14"></a>**CHN-14** — Routine deliveries reach an open web chat as a signal: `GET /api/chat/sessions/:id/events`
 opens a server-sent-events stream only for the caller's own chat (another account's or a missing chat `404`, no bindable

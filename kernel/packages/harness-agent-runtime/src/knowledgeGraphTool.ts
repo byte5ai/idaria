@@ -10,6 +10,7 @@ import {
   type SessionView,
 } from '@idaria/plugin-api';
 import { currentTurnIsShielded } from './turnProtection.js';
+import { stripRuntimeNotes } from './userFacingAnswer.js';
 
 const KnowledgeGraphInputSchema = z.object({
   query: z.enum([
@@ -290,7 +291,7 @@ export class KnowledgeGraphTool {
             time: h.time,
             rank: Number(h.rank.toFixed(3)),
             userMessage: truncateForOutput(h.userMessage, 240),
-            assistantAnswer: truncateForOutput(h.assistantAnswer, 480),
+            assistantAnswer: truncateForOutput(stripRuntimeNotes(h.assistantAnswer), 480),
           })),
         });
       }
@@ -330,7 +331,7 @@ export class KnowledgeGraphTool {
             time: h.time,
             similarity: Number(h.rank.toFixed(3)),
             userMessage: truncateForOutput(h.userMessage, 240),
-            assistantAnswer: truncateForOutput(h.assistantAnswer, 480),
+            assistantAnswer: truncateForOutput(stripRuntimeNotes(h.assistantAnswer), 480),
           })),
         });
       }
@@ -353,7 +354,7 @@ export class KnowledgeGraphTool {
             turnId: t.turn.id,
             time: t.turn.props['time'],
             userMessage: t.turn.props['userMessage'],
-            assistantAnswer: t.turn.props['assistantAnswer'],
+            assistantAnswer: storedAnswerText(t.turn.props['assistantAnswer']),
             entities: t.entities.map((e) => ({
               type: e.type,
               id: e.id,
@@ -414,6 +415,15 @@ export class KnowledgeGraphTool {
       }));
     return { entities };
   }
+}
+
+/**
+ * #1956 — a turn hit shows the answer as the user read it, without the notes
+ * stored for the next turn's model. The render provenance sits in front and
+ * would otherwise fill the truncated excerpt.
+ */
+function storedAnswerText(value: unknown): unknown {
+  return typeof value === 'string' ? stripRuntimeNotes(value) : value;
 }
 
 function truncateForOutput(s: string, max: number): string {
