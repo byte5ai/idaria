@@ -367,6 +367,18 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — generated files of a deleted chat are deleted later when they could not be at once
+
+When a chat or a person is deleted while the plugin that made a generated file (Office, Diagrams) is
+inactive, or its bucket refuses the delete, the file stays as before, but its row in
+`generated_objects` is now marked (new column `released_at`, core migration 0163, applied on boot).
+The kernel retries such files when the plugin is active again, at boot and every 15 minutes, and logs a line
+for each producer that could not delete. `DELETE /api/chat/sessions/:id` answers with
+`warnings: [{ code: "generated_files_pending", params: { count } }]` when files are left pending.
+
+Nothing has to be done. Files left pending by a chat deleted before this release carry no mark;
+they go with a memory purge of the person, a second `DELETE` of the chat, or the bucket lifecycle rule.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

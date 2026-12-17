@@ -270,8 +270,13 @@ interface ChatSessionDeps {
    * ADR-0187 (#1986) — drop the caller's records of generated files made in
    * this chat; files no other chat or person references are deleted. Runs
    * after the transcript is gone; a failure is logged, never fails the delete.
+   * `pending` counts files that could not be deleted yet; the kernel retries
+   * them and the answer warns with `generated_files_pending`.
    */
-  releaseGenerated?: (scope: string, ownerIdariaUserId: string | undefined) => Promise<unknown>;
+  releaseGenerated?: (
+    scope: string,
+    ownerIdariaUserId: string | undefined,
+  ) => Promise<{ readonly pending: number } | undefined>;
   /** #1753 — remove the markdown transcripts of the chat's scope when it is deleted. */
   purgeTranscripts?: (sessionScope: string, ownerIdariaUserId: string | undefined) => Promise<void>;
   /** #1757 — the routines that deliver into a chat; absent = no routines feature. */
@@ -511,15 +516,22 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       await store.delete(id);
       // ADR-0187 (#1986) — the caller's records of generated files made in this
       // chat; only their own rows, so it is safe for a chat that never existed.
-      // A failure is logged and never fails the delete.
-      await deps.releaseGenerated?.(id, userId).catch((err: unknown) => {
+      // A failure is logged and never fails the delete; files that could not
+      // be deleted yet are retried by the kernel and named in a warning.
+      const released = await deps.releaseGenerated?.(id, userId).catch((err: unknown) => {
         console.error('[chat-sessions] generated files not released:', err instanceof Error ? err.message : err);
+        return undefined;
       });
+      const pendingFiles = released?.pending ?? 0;
+      const warnings =
+        pendingFiles > 0
+          ? { warnings: [{ code: 'generated_files_pending', params: { count: String(pendingFiles) } }] }
+          : {};
       if (!existed) {
         // #2318 — a stored chat of another shape (no transcripts, no routines)
         // is still a deletion of the caller's data; a missing id deleted nothing.
         if (exists) await auditChatDelete(req, id, { kind: 'other', routinesPaused: [], transcriptsPurged: false });
-        res.json({ ok: true, routinesPaused: 0 });
+        res.json({ ok: true, routinesPaused: 0, ...warnings });
         return;
       }
       // #1753 — the chat's transcripts (`/memories/sessions/<id>/`) go with it:
@@ -547,7 +559,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       }
       await auditChatDelete(req, id, { kind: 'web', routinesPaused: pausedIds, transcriptsPurged });
       const routinesPaused = pausedIds.length;
-      res.json({ ok: true, routinesPaused });
+      res.json({ ok: true, routinesPaused, ...warnings });
     } catch (err) {
       failure(res, err, 'chat-sessions delete');
     }

@@ -81,4 +81,44 @@ describe('#1986 · PostgresGeneratedObjectStore (real PG)', () => {
     const left = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM generated_objects');
     assert.equal(left.rows[0]?.n, '0');
   });
+
+  it('marks the rows it cannot delete and retries them once the producer can delete again', async (t) => {
+    if (!pool) return t.skip('no test database');
+    const store = new PostgresGeneratedObjectStore(pool);
+    let turn: GeneratedObjectTurn | undefined;
+    const registry = createGeneratedObjectsRegistry({ store: () => store, currentTurn: () => turn, log: () => {} });
+    const as = async (tt: GeneratedObjectTurn, key: string): Promise<void> => {
+      turn = tt;
+      await registry.record('diagrams', key);
+      turn = undefined;
+    };
+    await as({ ownerIdariaUserId: 'bea', scope: 'r1' }, 'r/same');
+    await as({ ownerIdariaUserId: 'ali', scope: 'r2' }, 'r/same');
+    await as({ ownerIdariaUserId: 'ali', scope: 'r3' }, 'r/again');
+
+    // No deleter: the rows stay, marked, and are hidden from the live rows.
+    assert.deepEqual(await registry.release({ scope: 'r1' }), { deleted: 0, unreferenced: 1, pending: 0 });
+    assert.deepEqual(await registry.release({ scope: 'r2' }), { deleted: 0, unreferenced: 0, pending: 1 });
+    assert.deepEqual(await registry.release({ scope: 'r3' }), { deleted: 0, unreferenced: 0, pending: 1 });
+    assert.deepEqual(await registry.rows({ scope: 'r2' }), []);
+    assert.deepEqual(
+      (await store.select({ released: true, producer: 'diagrams' })).map((r) => r.scope).sort(),
+      ['r2', 'r3'],
+    );
+    // Writing the same row again clears its mark.
+    await as({ ownerIdariaUserId: 'ali', scope: 'r3' }, 'r/again');
+    assert.equal((await registry.rows({ scope: 'r3' })).length, 1);
+
+    const deleted: string[] = [];
+    registry.registerDeleter('diagrams', (key) => {
+      deleted.push(key);
+      return Promise.resolve();
+    });
+    await registry.retryReleased('diagrams');
+    assert.deepEqual(deleted, ['r/same']);
+    const left = await pool.query<{ storage_key: string; released: boolean }>(
+      `SELECT storage_key, released_at IS NOT NULL AS released FROM generated_objects WHERE producer = 'diagrams'`,
+    );
+    assert.deepEqual(left.rows, [{ storage_key: 'r/again', released: false }]);
+  });
 });
