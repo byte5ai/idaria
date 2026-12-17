@@ -1159,7 +1159,7 @@ export function createChatRouter(
     let steeringTicket: string | undefined;
     try {
       await streamChatTurn(req, res, (sessionScope) => {
-        steeringTicket = steeringBus.open(sessionScope);
+        steeringTicket = steeringBus.open(sessionScope, { reserve: true });
         return steeringTicket;
       });
     } finally {

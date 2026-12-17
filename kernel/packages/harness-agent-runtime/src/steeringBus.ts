@@ -17,12 +17,15 @@
  * reported as not applied.
  *
  * Lifecycle:
- *   1. `POST /chat/stream` calls {@link SteeringBus.open} as soon as the
- *      chat's owner check passed and hands the ticket to the agent runtime
- *      through the turn context, so steers sent while the turn's prelude runs
- *      already wait for this turn. A turn that starts without a ticket (a
- *      direct caller) opens its own. Whoever opened the registration calls
- *      {@link SteeringBus.close} when it is done.
+ *   1. `POST /chat/stream` reserves a registration ({@link SteeringBus.open})
+ *      as soon as the chat's owner check passed and hands the ticket to the
+ *      agent runtime through the turn context, so steers sent while the
+ *      turn's prelude runs already wait for this turn. A turn that starts
+ *      without a ticket (a direct caller) opens its own. Whoever opened the
+ *      registration calls {@link SteeringBus.close} when it is done; a
+ *      reservation no turn attached to hands the session back to the
+ *      registration that took its steers before. A fact check re-entry
+ *      seals its registration at once: it takes no new steers.
  *   2. `POST /chat/steer` calls {@link SteeringBus.enqueue}. While the
  *      session's registration takes steers the message is buffered and the
  *      route waits for its outcome; otherwise the caller is told no turn is
@@ -84,12 +87,17 @@ interface PendingSteer {
 }
 
 interface Registration {
+  readonly ticket: string;
   readonly key: string;
   /** False once the turn was sealed: it takes no further steers. */
   open: boolean;
   queue: PendingSteer[];
   /** Drained but not yet marked applied. */
   readonly inFlight: Set<PendingSteer>;
+  /** True once a turn runs on it: opened by the turn itself or attached. */
+  started: boolean;
+  /** The session's newest registration when this one was opened. */
+  readonly previous: Registration | undefined;
 }
 
 function settle(steer: PendingSteer, outcome: SteerOutcome): void {
@@ -107,11 +115,22 @@ export class SteeringBus {
 
   /** Open a registration for a turn of session `key` and make it the one
    *  that takes the session's steers. An older registration of the session
-   *  keeps what it buffered; it only takes no new steers. */
-  open(key: string): string {
+   *  keeps what it buffered; it only takes no new steers. `reserve` opens it
+   *  for a turn that has not started yet (the chat route's): when it closes
+   *  before a turn attached, the session's steers go back to the
+   *  registration that took them before. */
+  open(key: string, options: { reserve?: boolean } = {}): string {
     this.nextTicket += 1;
     const ticket = `steer-${this.nextTicket}`;
-    const registration: Registration = { key, open: true, queue: [], inFlight: new Set() };
+    const registration: Registration = {
+      ticket,
+      key,
+      open: true,
+      queue: [],
+      inFlight: new Set(),
+      started: options.reserve !== true,
+      previous: this.newest.get(key),
+    };
     this.registrations.set(ticket, registration);
     this.newest.set(key, registration);
     return ticket;
@@ -121,7 +140,10 @@ export class SteeringBus {
    *  closed, else undefined (the caller then opens its own). */
   attach(key: string, ticket: string | undefined): string | undefined {
     if (ticket === undefined) return undefined;
-    return this.registrations.get(ticket)?.key === key ? ticket : undefined;
+    const registration = this.registrations.get(ticket);
+    if (registration?.key !== key) return undefined;
+    registration.started = true;
+    return ticket;
   }
 
   /** Close the registration: every steer it still holds is settled as not
@@ -130,7 +152,16 @@ export class SteeringBus {
     const registration = this.registrations.get(ticket);
     if (!registration) return;
     this.registrations.delete(ticket);
-    if (this.newest.get(registration.key) === registration) this.newest.delete(registration.key);
+    if (this.newest.get(registration.key) === registration) {
+      // A reservation no turn ran on (a command answered, an upload refused)
+      // hands the session back to the turn that took its steers before.
+      let previous = registration.started ? undefined : registration.previous;
+      while (previous !== undefined && this.registrations.get(previous.ticket) !== previous) {
+        previous = previous.previous;
+      }
+      if (previous !== undefined) this.newest.set(registration.key, previous);
+      else this.newest.delete(registration.key);
+    }
     registration.open = false;
     for (const steer of registration.queue) settle(steer, 'not_applied');
     for (const steer of registration.inFlight) settle(steer, 'not_applied');

@@ -9186,6 +9186,11 @@ export class AgentRuntime {
         steerTicket = steeringBus.open(sessionId);
         steerTicketOwned = true;
       }
+      // A fact check re-entry takes no new steers: its answer may not be the
+      // one delivered, so a steer it applied could be acknowledged and still
+      // be missing from what the user gets. It starts with the steers the
+      // earlier pass applied instead (see `chatStreamInner`).
+      if (toolReplayLedger.mode === 'replay') steeringBus.seal(steerTicket);
       // #361 — failure-closed prompt masking (streaming path): the inner
       // generator throws before any model call when masking cannot be
       // guaranteed; convert that into a graceful privacy-error `done` event
@@ -9193,7 +9198,15 @@ export class AgentRuntime {
       // A blocked screening mask takes the same exit before the model runs.
       const inner = screeningBlocked
         ? undefined
-        : this.chatStreamInner(input, turnId, observer, turnMemory, steerTicket, startedRecall);
+        : this.chatStreamInner(
+            input,
+            turnId,
+            observer,
+            turnMemory,
+            steerTicket,
+            toolReplayLedger,
+            startedRecall,
+          );
       const guardedInner = (async function* () {
         try {
           if (inner === undefined) throw screeningBlocked;
@@ -9417,6 +9430,9 @@ export class AgentRuntime {
     turnMemory: TurnMemoryBinding | undefined,
     /** The turn's steering registration (`steeringBus`). */
     steerTicket: string,
+    /** The ledger the turn scope carries: a re-entry starts with the
+     *  steers an earlier pass of the request applied. */
+    toolReplayLedger: ToolReplayLedger,
     /** The recall `chatStream` started before `onBeforeTurn`; absent when
      *  the caller did not start one (see `startPriorContextRecall`). */
     startedRecall?: Promise<PriorContextRecall>,
@@ -9703,33 +9719,41 @@ export class AgentRuntime {
         // follows that could apply them, so the route answers 409 instead of
         // acknowledging a message the model never sees. What arrived while
         // this drain was masking is drained before the seal holds.
+        const foldSteer = async (steerText: string): Promise<void> => {
+          // #361 (codex review fix) — steered text is LLM-bound wire content
+          // exactly like the original user message: mask it through the SAME
+          // per-turn map before it is appended, so answer-side restore covers
+          // steered spans too. Fails closed via PromptMaskBlockedError (the
+          // stream guard in chatStream converts it into a graceful privacy
+          // `done` event). The `steer_applied` event below stays RAW — it is
+          // user-facing echo, not wire content.
+          const wireSteerText = await maskPromptForWire(privacyForPrompt, steerText);
+          const steerBlock = {
+            type: 'text' as const,
+            text: `[Live user steering — added mid-turn]: ${wireSteerText}`,
+          };
+          const last = messages[messages.length - 1];
+          if (last && last.role === 'user') {
+            last.content =
+              typeof last.content === 'string'
+                ? `${last.content}\n\n${steerBlock.text}`
+                : [...last.content, steerBlock];
+          } else {
+            messages.push({ role: 'user', content: [steerBlock] });
+          }
+        };
+        // A fact check re-entry of the request starts with the steers an
+        // earlier pass applied: they were acknowledged, so the answer the user
+        // gets must follow them whichever pass delivers it. Their
+        // `steer_applied` went out with that pass.
+        if (iteration === 0 && toolReplayLedger.mode === 'replay') {
+          for (const steerText of [...toolReplayLedger.appliedSteers]) await foldSteer(steerText);
+        }
         for (;;) {
           for (const steer of steeringBus.drain(steerTicket)) {
             const steerText = steer.text;
-            // #361 (codex review fix) — steered text is LLM-bound wire content
-            // exactly like the original user message: mask it through the SAME
-            // per-turn map before it is appended, so answer-side restore covers
-            // steered spans too. Fails closed via PromptMaskBlockedError (the
-            // stream guard in chatStream converts it into a graceful privacy
-            // `done` event). The `steer_applied` event below stays RAW — it is
-            // user-facing echo, not wire content.
-            const wireSteerText = await maskPromptForWire(
-              privacyForPrompt,
-              steerText,
-            );
-            const steerBlock = {
-              type: 'text' as const,
-              text: `[Live user steering — added mid-turn]: ${wireSteerText}`,
-            };
-            const last = messages[messages.length - 1];
-            if (last && last.role === 'user') {
-              last.content =
-                typeof last.content === 'string'
-                  ? `${last.content}\n\n${steerBlock.text}`
-                  : [...last.content, steerBlock];
-            } else {
-              messages.push({ role: 'user', content: [steerBlock] });
-            }
+            await foldSteer(steerText);
+            toolReplayLedger.appliedSteers.push(steerText);
             steer.applied();
             yield { type: 'steer_applied', iteration, message: steerText };
           }

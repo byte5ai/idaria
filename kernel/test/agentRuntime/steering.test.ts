@@ -16,7 +16,13 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry, SteeringBus, steeringBus, turnContext } from '@idaria/orchestrator';
+import {
+  NativeToolRegistry,
+  SteeringBus,
+  ToolReplayLedger,
+  steeringBus,
+  turnContext,
+} from '@idaria/orchestrator';
 import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
@@ -157,6 +163,24 @@ describe('SteeringBus', () => {
     bus.close(t);
     assert.equal(bus.attach('s', t), undefined);
   });
+
+  it('a reservation no turn attached to hands the session back when it closes', async () => {
+    const bus = new SteeringBus();
+    const running = bus.open('s');
+    const command = bus.open('s', { reserve: true });
+    const during = bus.enqueue('s', 'while the command ran');
+    bus.close(command);
+    assert.equal(await during.outcome, 'not_applied');
+    assert.equal(bus.isLive('s'), true, 'the running turn takes steers again');
+    bus.enqueue('s', 'leave out Denmark');
+    assert.deepEqual(bus.drain(running).map((m) => m.text), ['leave out Denmark']);
+
+    const turn = bus.open('s', { reserve: true });
+    assert.equal(bus.attach('s', turn), turn);
+    bus.close(turn);
+    assert.equal(bus.isLive('s'), false, 'a turn that ran does not hand the session back');
+    bus.close(running);
+  });
 });
 
 describe('AgentRuntime steering', () => {
@@ -271,7 +295,7 @@ describe('AgentRuntime steering', () => {
     const oldTurn = runWithTicket('old question', oldTicket);
     await pullUntil(oldTurn, 'iteration_start');
     // The route opened the new turn's registration; the runtime has not started yet.
-    const newTicket = steeringBus.open(session);
+    const newTicket = steeringBus.open(session, { reserve: true });
     const steer = steeringBus.enqueue(session, 'Leave out Denmark.');
     assert.equal(steer.live, true);
     const oldEvents = await drainAll(oldTurn);
@@ -289,5 +313,37 @@ describe('AgentRuntime steering', () => {
     // The registration stays the route's to close.
     steeringBus.close(newTicket);
     assert.equal(steeringBus.enqueue(session, 'after both').live, false);
+  });
+
+  it('a fact check re-entry starts with the steers the first pass applied and takes no new ones', async () => {
+    const session = 'sess-steer-reentry';
+    let enqueued: ReturnType<typeof steeringBus.enqueue> | undefined;
+    let duringRetry: ReturnType<typeof steeringBus.enqueue> | undefined;
+    const { provider, requests } = textProvider((_req, call) => {
+      if (call === 1) {
+        enqueued = steeringBus.enqueue(session, 'Please only five points.');
+        return 'Fifteen points.';
+      }
+      if (call === 3) duringRetry = steeringBus.enqueue(session, 'and shorter');
+      return 'Five points.';
+    });
+    const runtime = runtimeWith(provider);
+    const ledger = new ToolReplayLedger();
+    const input = { userMessage: 'A checklist, please.', sessionScope: session, userId: 'u1' };
+    const release = runtime.bindToolReplayLedger(input, ledger);
+    await drainAll(runtime.chatStream(input));
+    assert.equal(await enqueued?.outcome, 'applied');
+    assert.equal(requests.length, 2);
+
+    ledger.beginReentry();
+    const retryInput = { ...input, extraSystemHint: 'Correct the count.' };
+    const releaseRetry = runtime.bindToolReplayLedger(retryInput, ledger);
+    const retryEvents = await drainAll(runtime.chatStream(retryInput));
+    releaseRetry();
+    release();
+    assert.equal(requests.length, 3);
+    assert.ok(requests[2]!.includes('Please only five points.'), 'the retry carries the applied steer');
+    assert.equal(duringRetry?.live, false, 'the retry takes no new steers');
+    assert.equal(retryEvents.filter((e) => e.type === 'steer_applied').length, 0);
   });
 });

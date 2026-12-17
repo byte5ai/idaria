@@ -375,8 +375,10 @@ its conversation (202, same body as before) or can no longer apply it (409 `no_a
 The wait lasts until the turn's next iteration starts, usually the running model call and its tool calls
 ([TRN-75](areas/turn-pipeline-loop.md#trn-75)).
 
-Nothing has to be done for the admin UI. A script or integration that calls the route directly should allow for
-that wait and treat 409 as "send it as a new turn"; a caller that gives up before the answer withdraws the message.
+Nothing has to be done for the admin UI: its composer clears a steer at once, keeps taking further ones while it
+waits and puts the text back when the answer is 409. A script or integration that calls the route directly should
+allow for that wait and treat 409 as "send it as a new turn"; a caller that gives up before the answer withdraws the
+message.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
