@@ -25,9 +25,9 @@ probabilistic detector?
   run data operations as server-side verbs, and build the answer from the real rows.
 - **B — On-wire tokenisation with restore:** the model reads the full text with only tokens
   replaced; removed for cause after the three failure modes above.
-- **C — Tool-side annotations only:** each tool declares its personal fields; precise where a tool
-  knows them, but it covers only tools that declare them. Kept as an additive layer that can only
-  add masking, not as the boundary.
+- **C — Tool-side annotations only:** each tool declares its personal fields; precise, but it
+  covers only tools that declare them. Kept as an additive, masking-only layer, not as the boundary.
+- **D — Intern start receipts too:** hides that a task started.
 
 ## Decision
 
@@ -35,7 +35,8 @@ Chosen option: **A**, because it is deterministic: no detector decides what cros
 joins and sums do not depend on masking.
 
 The Privacy Shield plugin provides `privacy.redact@1`, and the kernel hands it every tool result of
-a turn, except the fixed list of the agent's own infrastructure tools. The raw rows stay in a
+a turn, except the fixed list of the agent's own infrastructure tools; a long-running tool's start
+receipt goes out as a copy the kernel rebuilds. The raw rows stay in a
 store that lives for one turn. The model gets a digest: only fields of a few value types (number,
 boolean, date, enum, id, label) may be clear, free text and unknown types are masked, and identity
 patterns such as e-mail, IBAN or phone can only add masking. Filtering, sorting, grouping,
@@ -55,13 +56,12 @@ results; masking what the user types is a separate, opt-in mechanism (ADR 0095).
   extra tool rounds.
 - 🔴 **Bad (accepted residual):** The model cannot read free text in a result; document-shaped
   sources need the administrator bypass ([ADR-0092](0092-privacy-postures-bypass-and-org-clamp.md)).
-- 🔴 **Bad (accepted residual):** The agent's own infrastructure tools (memory, stored processes,
-  follow-up suggestions, choice prompts, attachment reading, file producers) are exempt by a fixed
-  list; each is a place where a result reaches the model as returned.
+- 🔴 **Bad (accepted residual):** Each tool on the fixed exempt list (memory, stored
+  processes, follow-ups, choice prompts, attachments, file producers) passes its result as returned.
 - 🔴 **Bad (accepted residual):** The boundary covers a turn's own model requests. A plugin's
   `ctx.llm` request outside a turn goes out as built; inside a guarded turn it is masked through
-  the turn's privacy handle. A subscription-CLI turn on a guarded instance runs only with a
-  privacy handle and is refused otherwise
+  the turn's privacy handle. A subscription-CLI turn on a guarded instance is refused
+  without a privacy handle
   ([ADR-0017](0017-model-gateway-and-execution-contexts.md)).
 
 ## Rules

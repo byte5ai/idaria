@@ -11267,7 +11267,7 @@ export class AgentRuntime {
             : remaskEchoedValues(privacy, result),
         );
       }
-      // #1768 / ADR 0241 — a field-exempt tool's operational state in clear,
+      // ADR 0241 — a field-exempt tool's operational state in clear,
       // its user-entered free text withheld; a long-running start receipt as
       // the copy the kernel rebuilds from its own values. Its `Error:` text
       // took the control-flow guard above like any tool's (not exempt there).

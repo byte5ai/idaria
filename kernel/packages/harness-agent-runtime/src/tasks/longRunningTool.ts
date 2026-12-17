@@ -682,8 +682,9 @@ export function defineLongRunningTool(
         createdBy: currentTaskOwner(),
       });
       // The task id goes into the receipt, which the Privacy Shield rebuilds
-      // for the model only around a UUID; a store that answers with anything
-      // else gets no runner.
+      // for the model only around a UUID. On any other id this start refuses
+      // and starts no runner of its own; the row it created stays `working`
+      // until the resume driver claims it or the reaper fails it.
       if (!TASK_LEASE_UUID_RE.test(descriptor.id)) {
         return `Error: ${names.start} could not start: the task store returned a malformed task id.`;
       }

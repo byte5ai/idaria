@@ -649,7 +649,7 @@ export class ToolDispatchService {
       // #1841 — a `memory` result is masked through this turn's map.
       return fromTool(cap(isMemoryNoteTool(name) ? await maskMemoryNoteResult(privacy, result, name) : result));
     }
-    // #1768 / ADR 0241 — field-level exemption and the rebuilt long-running
+    // ADR 0241 — field-level exemption and the rebuilt long-running
     // start receipt (see the agent runtime seam).
     const fieldExempt = isGuardedControlFlowResult(result, authPromptMint)
       ? undefined

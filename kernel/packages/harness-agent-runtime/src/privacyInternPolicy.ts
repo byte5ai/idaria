@@ -38,6 +38,9 @@
  *   - `transcribe_recording` — prompt-masked, not exempt
  *     ({@link PROMPT_MASKED_UPLOAD_TOOLS}).
  */
+
+import { TASK_LEASE_UUID_RE } from './tasks/taskTypes.js';
+
 export const INTERN_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   // Agent working memory (Anthropic `memory_20250818`).
   'memory',
@@ -207,7 +210,6 @@ export interface TaskStartReceiptSource {
 export const TASK_START_STATUS = 'task_started';
 export const TASK_START_PHASE = 'queued';
 
-const TASK_START_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TASK_START_RECEIPT_KEYS = ['status', 'taskId', 'tool', 'kind', 'phase'] as const;
 
 /**
@@ -263,7 +265,7 @@ export function taskStartReceiptModelCopy(handler: unknown, result: string): str
     receipt['kind'] !== source.kind ||
     receipt['phase'] !== TASK_START_PHASE ||
     typeof taskId !== 'string' ||
-    !TASK_START_ID.test(taskId)
+    !TASK_LEASE_UUID_RE.test(taskId)
   ) {
     return undefined;
   }
