@@ -1,11 +1,16 @@
 /**
- * OpenAI (Chat Completions) wire-format adapter registration.
+ * OpenAI wire-format adapter registration.
  *
  * Wraps `createOpenAiProvider` in the neutral `LlmAdapter` contract so the
  * resolution seam in `@idaria/llm-provider` can build an OpenAI-compatible
  * provider from resolved credentials + descriptor quirks without importing the
  * SDK. This one adapter serves the whole OpenAI-compatible family — `id` +
  * `baseURL` + `quirks` (from the descriptor) specialise it per provider.
+ *
+ * The seam passes no `id` only for the provider `openai`. That provider is
+ * stamped `openai` (not `openai-compatible`, although its descriptor carries a
+ * baseURL) and calls the Responses API unless its `quirks.api` says otherwise;
+ * every other provider calls Chat Completions unless its quirks say otherwise.
  */
 import type {
   DiscoveredModel,
@@ -23,11 +28,13 @@ export const openAiAdapter: LlmAdapter = {
   wireFormat: 'openai-compatible',
   build(opts: LlmAdapterBuildOptions): LlmProvider {
     const quirks = opts.quirks;
+    const nativeOpenAi = opts.id === undefined;
     return createOpenAiProvider({
       apiKey: opts.apiKey,
       ...(opts.baseURL !== undefined ? { baseURL: opts.baseURL } : {}),
       ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
-      ...(opts.id !== undefined ? { id: opts.id } : {}),
+      id: opts.id ?? 'openai',
+      api: quirks?.api ?? (nativeOpenAi ? 'responses' : 'chat-completions'),
       ...(quirks?.maxTokensField !== undefined
         ? { maxTokensField: quirks.maxTokensField }
         : {}),

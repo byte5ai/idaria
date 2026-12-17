@@ -487,6 +487,21 @@ Nothing has to be done. Know two things:
 A kernel started without Postgres has no sign-in methods and no accounts, so it checks neither: a session whose
 signature is still valid passes there, as before.
 
+## Next release — OpenAI agents call the Responses API
+
+The built-in OpenAI provider now calls `POST /v1/responses` instead of `/v1/chat/completions`
+(ADR 0486). Agents on reasoning models such as `gpt-6.1-sol` failed every turn with a 400 on Chat
+Completions; they now answer with tools and the model's own reasoning. Requests are sent with
+`store: false`, so OpenAI keeps no copy of the conversation, as before. Mistral, Ollama, vLLM,
+Azure and plugin providers such as MiniMax keep Chat Completions.
+
+Nothing has to be done with an unrestricted OpenAI key. A **restricted** key (permissions set per
+endpoint in the OpenAI dashboard) needs write access to *Responses* (`/v1/responses`); without it
+every OpenAI turn fails with a 401 or 403, although the key still shows as verified, because the
+check only lists models. A provider plugin can pin an endpoint with `quirks.api`
+(`chat-completions` or `responses`) in its `llm_provider` block; one that registers under the id
+`openai` without it calls the Responses API too.
+
 ## Next release — an empty numeric setting means its default, not 0 (#2970)
 
 A numeric setting of the kernel's config schema left empty (`FOO=` in `kernel/.env`, or a Compose

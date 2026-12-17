@@ -13,7 +13,8 @@ embeddings consumers, transcription, usage and pricing, aborts, rules deferred h
 `kernel/src/routes/adminEmbeddingProvider.ts`, `kernel/src/routes/adminProviders.ts`
 **Decisions:** [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM contract,
 [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based kernel,
-[ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and execution contexts
+[ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and execution contexts,
+[ADR-0486](../adr/0486-native-openai-speaks-the-responses-api.md) native OpenAI on the Responses API
 
 ## The model contract
 
@@ -23,11 +24,11 @@ runtime (adapter registry, provider catalog, factory, pool, model registry) and 
 `@idaria/llm-adapter-*` packages hold SDKs and wire mapping. Importing `@anthropic-ai/sdk` or `openai` is an ESLint error except in
 `packages/llm-adapter-anthropic` and `packages/llm-adapter-openai`; `npm run lint` covers `src/` and the package
 sources it lists (not `test/`, not every package, e.g. `conductor-core`), so tests may import a vendor SDK;
-other adapters (OpenAI Responses over SSE, embeddings, transcription) write their requests by hand. Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
+other adapters (the ChatGPT subscription's Responses over SSE, embeddings, transcription) write their requests by hand. Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
 `claude-cli`, `openai-responses`); a provider on an existing format is a descriptor only (id, label,
 `baseURL`, `quirks`, `policy`, models, optional `discovery`) from a manifest's `llm_provider` block or the
 built-ins; vendor deviations are `ProviderQuirks` (`maxTokensField`, `dropToolChoice`, `checkBaseResp`,
-`extraBody`; it never sets `model`, `messages`, `max_tokens` or `max_completion_tokens`, which stay the
+`extraBody`, `api`, [MOD-62](#mod-62); `extraBody` never sets `model`, `messages`, `max_tokens` or `max_completion_tokens`, which stay the
 caller's). `resolveLlmProvider` looks up the adapter for the descriptor's format (a missing adapter
 throws) and calls `build()`, returning the raw provider or `undefined` when a needed credential is missing;
 usage tracking is layered by the caller.
@@ -39,12 +40,26 @@ before reaching its backend, once per `complete()` and once per `stream()` (its 
 the function lives in the contract package and the host installs its behaviour. Gate refusals
 (`ModelCallNotCoveredError`, `ModelCallRefusedError`, `LlmScopeRequiredError`) are never retried and never
 become a helper's silent fallback; the security screener rethrows one (`isModelCallNotCovered`) instead of
-reporting the turn `unscreenable`. The contract is versioned (`LLM_PROVIDER_API_VERSION`, `2.0.0` since the
-`ModelRole` members became `agent`, `helper`, `factCheck`): major on a breaking change to an exported type, minor on
+reporting the turn `unscreenable`. The contract is versioned (`LLM_PROVIDER_API_VERSION`, major `2` since the
+`ModelRole` members became `agent`, `helper`, `factCheck`; `2.1.0` added `ProviderQuirks.api`): major on a breaking change to an exported type, minor on
 an addition. Accepted by the maintainers: every request crosses two mappings; vendor
 previews pass through `LlmRequest.betas`; a third-party adapter that does not call `admitModelCall` runs past
 the gateway undetected.
 *Source: ADR 0083.*
+
+<a id="mod-62"></a>**MOD-62** — The `openai-compatible` adapter calls one of two OpenAI endpoints, chosen per provider
+by `quirks.api` (manifest `quirks.api`, `chat-completions` or `responses`, anything else is a manifest error). Absent,
+the provider `openai` calls the Responses API and every other id Chat Completions; the built-in `openai` descriptor sets
+`responses`, and the provider is stamped `openai`. On the Responses API: `system` → `instructions`, tool calls and
+results are `function_call`/`function_call_output` items, function tools always carry `strict` (default `false`),
+`maxTokens` → `max_output_tokens` (raised to 16, the API's minimum, so a classifier's 8-token budget is not a 400),
+`effort` → `reasoning.effort` on reasoning models only, and `store: false` on every request, which `extraBody` cannot change (nor `model`, `input`, `instructions`, `max_output_tokens`, `stream`).
+`dropToolChoice` and `extraBody` apply to both endpoints, `maxTokensField` and `checkBaseResp` to Chat Completions
+only. Reasoning items are not echoed back. A streamed `response.failed` is thrown with its code (`server_error`
+retryable, `rate_limit_exceeded` a rate limit); `response.incomplete` for the output cap ends as `max_tokens`. The
+reasoning-model allowlist (`isOpenAiReasoningModel`) covers the o-series and `gpt-5` onwards; the ChatGPT subscription
+adapter shares it, so gpt-6+ models there also get the effort and lose a non-default `temperature`.
+*Source: ADR 0486.*
 
 ## Model catalog
 
