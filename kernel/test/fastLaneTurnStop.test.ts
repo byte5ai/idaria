@@ -43,6 +43,7 @@ describe('the fast lane after a stop', () => {
     for await (const ev of turnContext.runGenerator(outer, () => agent.chatStream(TURN))) events.push(ev);
     assert.equal(triaged, 0);
     assert.equal(reachedAgent, 1);
-    assert.equal(events.at(-1)?.type === 'done' && events.at(-1)?.stopped, true);
+    const last = events.at(-1);
+    assert.equal(last?.type === 'done' && last.stopped, true);
   });
 });
