@@ -352,13 +352,11 @@ describe('memory through the real agent runtime', () => {
         related = [hrContext],
         ownHandler = true,
         domainTools = [],
-        helperEffect,
         ready = true,
       }: {
         related?: DiscretionLabel[];
         ownHandler?: boolean;
         domainTools?: unknown[];
-        helperEffect?: 'read';
         ready?: boolean;
       } = {},
     ) {
@@ -369,10 +367,7 @@ describe('memory through the real agent runtime', () => {
         toolEffectOf: (system, tool) =>
           system === '@idaria/memory-postgres'
             ? declaredToolEffect(manifest, tool)
-            : system === '@test/helper' && helperEffect
-              ? helperEffect
-              : 'unknown',
-        ...(helperEffect ? { pluginEffectOf: (system: string) => (system === '@test/helper' ? helperEffect : 'unknown') } : {}),
+            : 'unknown',
       };
       const memory = new InMemoryMemoryStore();
       const pluginHandler = new MemoryToolHandler(memory);
@@ -481,7 +476,6 @@ describe('memory through the real agent runtime', () => {
       const helperTool = {
         name: 'ask_helper',
         domain: 'helper',
-        agentId: '@test/helper',
         spec: { name: 'ask_helper', description: 'Delegates to a helper.', input_schema: { type: 'object', properties: {} } },
         handle: async (input: unknown) => {
           const handler = turnContext.current()?.helperMemoryHandler;
@@ -494,7 +488,7 @@ describe('memory through the real agent runtime', () => {
       const create = { command: 'create', path: '/memories/p.md', file_text: 'P verlässt das Unternehmen' };
       const { agentRuntime, memory, audits } = await withPluginMemory(
         [toolCalls(['ask_helper', create]), text('Erledigt.')],
-        { domainTools: [helperTool], helperEffect: 'read' },
+        { domainTools: [helperTool] },
       );
       const { input, participants } = groupTurn(['hr-mgr']);
       await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
