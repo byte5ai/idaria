@@ -5,7 +5,7 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "description": "OpenAI Chat Completions wire-format adapter for the idaria LLM provider seam (covers the OpenAI-compatible family: Mistral/Ollama/vLLM/Azure/MiniMax via baseURL + quirks). Implements the @idaria/llm-provider-api LlmAdapter contract (wireFormat 'openai-compatible') and confines all openai SDK knowledge here. Register it into an LlmAdapterRegistry at boot via registerOpenAiAdapter. See docs/plans/issue-298-provider-plugins.md.",
+  "description": "OpenAI wire-format adapter for the idaria LLM provider seam: the Responses API for native OpenAI, Chat Completions for the OpenAI-compatible family (Mistral/Ollama/vLLM/Azure/MiniMax via baseURL + quirks). Implements the @idaria/llm-provider-api LlmAdapter contract (wireFormat 'openai-compatible') and confines all openai SDK knowledge here. Register it into an LlmAdapterRegistry at boot via registerOpenAiAdapter. See docs/plans/issue-298-provider-plugins.md.",
   "license": "MIT",
   "scripts": {
     "build": "tsc",

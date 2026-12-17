@@ -3,7 +3,7 @@
 <!-- Part 2 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
 **Code:** `…/harness-agent-runtime/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
-`toolOrdering.ts`, `loopGuard.ts`, `tools/turnLocalSlot.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`,
+`toolOrdering.ts`, `loopGuard.ts`, `tools/turnLocalSlot.ts`, `tasks/`, `answerLanguage.ts`,
 `fastLaneHandoff.ts`), `kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
 the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
@@ -165,10 +165,19 @@ none); the outer bound must be strictly looser than the MCP worst case with retr
 negative value (for the two MCP values also `0`) is replaced by the default with a warning that names the variable
 and the value (the MCP values warn once per value). A call past its deadline answers the model with an `Error:` result; its late result and
 late helper events are discarded. The tool is not stopped, so for a write ([TRN-63](#trn-63)) the result says
-the outcome is unknown and invites no retry, and an identical repeat is refused ([TRN-12](#trn-12)). `POST /chat/steer` buffers up to 8 messages of at most 4,000
-characters (longer ones cut, the ninth drops the oldest) for a live streaming turn, drained at the top of
-each iteration; the bus is per process (multi-instance needs sticky sessions).
+the outcome is unknown and invites no retry, and an identical repeat is refused ([TRN-12](#trn-12)).
 *Source: ADR 0079.*
+
+<a id="trn-74"></a>**TRN-74** — A batch that raises a choice card or an MCP input card ends the turn after that batch.
+The files and diagrams its tools built go out beside the card (`fileAttachments`, `attachments` on the turn result
+and on `done`), and the turn record gets a normal turn's digest (`rendered_attachments` and, when tools rendered
+rows, the `rendered_table` provenance block), so a later turn knows what was sent. Follow-up chips and the slot picker of that batch are dropped while the card is pending. In
+`enforce` a card turn with files or diagrams is judged like an answer; the card and its files go out only on a
+releasing verdict ([TRN-5](turn-pipeline.md#trn-5)). A withheld MCP input form's parked tool call is discarded
+(`AgentRuntime.discardMcpInputCard`) rather than waiting out its TTL. As with any withheld answer, the turn record
+keeps the card turn as produced.
+Tests: `test/agentRuntime/choiceCardKeepsFiles.test.ts`, `test/factCheckServiceEnforceRelease.test.ts`,
+`test/agentRuntime/mcpInputRequired.test.ts`.
 
 ## Long-running tools
 

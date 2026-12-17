@@ -329,6 +329,13 @@ export interface TurnContextValue {
    */
   turnIdIsPlaceholder?: boolean;
   /**
+   * The steering registration the HTTP chat route opened for this turn
+   * (`steeringBus.open`). The agent runtime attaches to it instead of opening
+   * its own, so steers sent before the runtime starts already wait for this
+   * turn. Only on the route's outer scope; never carried into a sub-scope.
+   */
+  steeringTicket?: string;
+  /**
    * Epic #459 W4/W5 (codex fold), #2051 — the working mode (skill) the
    * per-turn selector chose for this turn, or undefined when the turn runs
    * without one. Skill-bound MCP DomainTools check it at dispatch: a tool

@@ -13,8 +13,8 @@
 ## The admin audit trail
 
 <a id="aut-32"></a>**AUT-32** — One table `admin_audit` (`actor_id` uuid nullable, `actor_email`, `action`, `target`,
-`before`, `after` JSONB, `created_at`), append-only: no code updates or deletes a row and there is no update or delete
-route. A row written for a signed-in user takes its actor from `auditActorFromRequest(req)`: `actor_id` is the session's
+`before`, `after` JSONB, `created_at`), append-only: no code or route updates or deletes a
+row. A row written for a signed-in user takes its actor from `auditActorFromRequest(req)`: `actor_id` is the session's
 `uid` (`users.id`), `actor_email` its e-mail; never the body, `sub` or `idaria_user_id`; a non-uuid `uid` is dropped; no
 session, no actor. A writer holding only a label uses `auditActorFromLabel` (uuid → id, else e-mail column); a kernel job
 uses `systemAuditActor('system:<name>')`; sign-in refusals and the env-seeded first administrator carry no actor. `AuditAction`
@@ -134,7 +134,7 @@ later, has declined; `app.listen` is not used. The terminal handler answers with
 `forbidden`, `not_found`, `method_not_allowed`, `request.unsupported_media_type`) or `request.invalid`; no route →
 `404 not_found`; a declared but ungranted plugin public prefix → `404 public_path.not_granted`; an escaped
 `AccessScopeRequiredError` → `403 access.scope_required`; anything else → `500 internal`, detail in the log only. A
-client error is one `warn` line; when headers were already sent the socket is destroyed. The session gate, failed
+client error is one `warn` line; after headers were sent the socket is destroyed. The session gate, failed
 password sign-ins (one fixed message, never the provider's text), setup and `/me` refusals, the Teams SSO gate, the uuid
 guard and the Conductor routes answer the same shape; new routes use it. Rate-limited and busy sign-ins answer
 `{ code, retry_after_s }` instead. A route whose `:id` is a uuid
