@@ -1175,6 +1175,15 @@ export interface CliChatAgentDeps {
    */
   readonly bindTurnMemory?: (input: ChatTurnInput) => Promise<CliTurnMemory | undefined>;
   /**
+   * Install the caller's SSO context on the calendar tools for this turn and
+   * return the function that removes it again. Called inside the turn's
+   * captured context, before the loopback server starts; the returned
+   * function runs in the same context when the turn ends, on every path.
+   * Wired by `buildAgentRuntime` to `agentRuntime.bindCliTurnAuth()`; unset,
+   * a calendar call answers `sso_unavailable`.
+   */
+  readonly bindTurnAuth?: (input: ChatTurnInput) => () => void;
+  /**
    * ADR-0393 — the grant check of the agent whose turns this backend runs
    * (the agent's `AgentRuntime`). With it every turn is that agent's own,
    * like an in-process turn, also inside another agent's turn (a consulted
@@ -1488,8 +1497,10 @@ function turnContributions(
   return contributions !== undefined && contributions.length > 0 ? { contributions: [...contributions] } : {};
 }
 
-/** The stream of a refused turn: one `done`, after clearing any card state a
- *  previous turn left behind (as `streamTurn` does). */
+/** The stream of a refused turn: one `done`, after the card drain `streamTurn`
+ *  also runs. It clears what a previous turn left on the shared tool instances
+ *  (slot picker, consent flag); the choice card and follow-ups are kept per
+ *  turn, and a refused turn has scheduled none. */
 async function* refusedTurnStream(
   answer: string,
   drainTurnCards: (() => CliTurnCards) | undefined,
@@ -2209,8 +2220,10 @@ export class CliChatAgent implements ChatAgent {
     } finally {
       if (!cardsDrained) {
         // Clear any card state a failed turn left behind; the result is
-        // discarded (there is no `done` event to carry it).
-        this.deps.drainTurnCards?.();
+        // discarded (there is no `done` event to carry it). In the turn's
+        // context: the choice card and follow-ups are kept per turn.
+        const drainCards = this.deps.drainTurnCards;
+        if (drainCards) turnContext.runInTurnContext(() => drainCards());
       }
       if (!finished) {
         await lifecycle.return(undefined);
@@ -2630,6 +2643,7 @@ export class CliChatAgent implements ChatAgent {
     const toolTrace = new CliToolTrace();
     // ADR-0404 — the message as the child got it, for a degraded turn's row.
     let wireUserMessage: string | undefined;
+    let clearTurnAuth: (() => void) | undefined;
 
     const wakeReader = (): void => {
       if (lineWaiter === undefined) {
@@ -2706,6 +2720,12 @@ export class CliChatAgent implements ChatAgent {
       // outright otherwise.
       // A tool-less turn binds no `memory` either: nothing could call it.
       const memory = toolsOff ? undefined : await this.bindMemory(input, turnContext);
+      // The calendar tools read the caller's SSO context per turn id, so it is
+      // installed in the turn's context, as an in-process turn does.
+      const bindTurnAuth = this.deps.bindTurnAuth;
+      if (!toolsOff && bindTurnAuth !== undefined) {
+        clearTurnAuth = turnContext.runInTurnContext(() => bindTurnAuth(input));
+      }
       let callerTools: readonly DispatchableToolSpec[] = [];
       if (!toolsOff) {
         if (memory !== undefined) {
@@ -3277,6 +3297,12 @@ export class CliChatAgent implements ChatAgent {
 
       if (tempDir !== undefined) {
         await rm(tempDir, { recursive: true, force: true });
+      }
+
+      // After the child and the loopback server are gone: no tool call of
+      // this turn can still read the SSO context.
+      if (clearTurnAuth !== undefined) {
+        turnContext.runInTurnContext(clearTurnAuth);
       }
     }
   }

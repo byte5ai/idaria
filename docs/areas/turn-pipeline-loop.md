@@ -3,8 +3,8 @@
 <!-- Part 2 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
 **Code:** `…/harness-agent-runtime/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
-`toolOrdering.ts`, `loopGuard.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`, `fastLaneHandoff.ts`),
-`kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
+`toolOrdering.ts`, `loopGuard.ts`, `tools/turnLocalSlot.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`,
+`fastLaneHandoff.ts`), `kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
 the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
 [ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
@@ -242,6 +242,24 @@ or ask. The subscription CLI gets only a data-free hint and may call the tool it
 pass the very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during
 the fast lane are not in the turn's collection, so record-level fact checks still re-query; the CLI duplicate call remains.
 *Source: ADR 0265; ADR 0221.*
+
+## Cards of a turn
+
+<a id="trn-73"></a>**TRN-73** — A choice card (`ask_user_choice`), follow-up buttons (`suggest_follow_ups`), a
+slot-picker card and the `consent_required` flag (`find_free_slots`, `book_meeting`) belong to the turn whose tool call
+scheduled them; the caller's SSO context on both calendar tools belongs to the turn that installed it. The kernel builds
+one instance of each tool per agent build and every turn of that agent shares it, so this state is kept per turn id
+(`TurnLocalSlot`, the kernel's `currentTurnId()`), never on an instance field: a drain returns only the finishing turn's
+card or flag, a calendar call uses only its own turn's SSO assertion (none installed: `sso_unavailable`), clearing a
+turn's context leaves other turns' alone, and the "already called in this turn" refusal of a second `ask_user_choice`
+counts only the calling turn's card. The CLI path installs the SSO context in the turn's context before its loopback
+server starts, removes it there when the turn ends (also a failed one), and drains in the finishing turn's context. A
+turn drains its state when it ends; once 256 turns hold state in a slot, the entries of turns that have ended (a turn
+that failed before its drain) are dropped first. A running turn's entry is never dropped, nor one stored outside every
+agent turn: with only such entries left the slot grows past 256 and logs the overflow. No new residual risk. Calls
+without a turn id (outside a turn) share one slot; that is the pre-existing behaviour of
+[TLS-5](builtin-tools.md#tls-5), unchanged.
+Tests: `turnLocalCards.test.ts`, `agentRuntime/calendarTurnAuth.test.ts`, `cliBridge/cliChatAgent.test.ts`.
 
 ## Code names
 

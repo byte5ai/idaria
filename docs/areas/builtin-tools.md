@@ -198,7 +198,8 @@ unless `hostEmail` names another person; attendees are only invited) with `durat
 `windowDays` 1–14 (default 5); `book_meeting` books a slot found before. Parameter defaults, limits and host logic live
 only in the tool description; the system prompt's calendar line carries only routing (meeting, slot and availability
 requests go to these tools), the name-to-address hop through a people agent, the one-sentence slot summary and the
-`consent_required` / `sso_unavailable` hint. A new tool follows the same split.
+`consent_required` / `sso_unavailable` hint. A new tool follows the same split. Both tools keep the caller's SSO
+context, the slot card and the consent flag per turn ([TRN-73](turn-pipeline-loop.md#trn-73)).
 *Source: #1214 (no ADR).*
 
 ## Office workbooks: no caller-supplied values
