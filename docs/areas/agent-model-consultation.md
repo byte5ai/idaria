@@ -283,13 +283,18 @@ Tested by: `test/discretion/answerEgress.test.ts` › a web-chat turn (no origin
 
 <a id="agt-183"></a>**AGT-183** — An integration's readership is a row of `integration_readerships` (`sensitivity`
 `internal`|`restricted`, `readers` everyone or a set, accepted systems and classifications), managed by `GET
-/api/v1/admin/discretion/readerships` and `PUT|DELETE …/:integration`, audited `discretion.readership_change`. Until the
+/api/v1/admin/discretion/readerships` and `PUT|DELETE …/:integration`, audited `discretion.readership_change`. The
+admin UI shows, declares and removes it in the pane "Readership" on an installed plugin's page; it explains that only
+an empty reader set lets a person's own chats through ([AGT-75](#agt-75)) and asks first before a change that lets more
+reach the system (a first declaration, fewer readers, a newly accepted system or classification, `restricted` made
+`internal`). Until the
 declarations were read once (no pool, first read failed) every integration counts as `restricted` with unknown readers;
 a failed refresh keeps the last snapshot. Switches and grants are managed by `GET|PUT
 /api/v1/admin/agents/:slug/consultation` (`consultable`, `mayConsult`, grants both ways) and `PUT|DELETE
 …/consultation/grants/:to`.
 *Source: ADR 0019; ADR 0018.*
 Tested by: `test/consultation/adminConsultationRouter.test.ts`, `test/consultation/consultationEnvelope.test.ts` › an undeclared integration receives nothing restricted; a turn without a discretion state is not checked
+Tested by: idaria-admin `src/features/plugins/readership-pane.test.ts` › declares nobody as readers after asking first · saves a narrower readership without asking · removes a declaration
 
 ## Contributions in later turns
 

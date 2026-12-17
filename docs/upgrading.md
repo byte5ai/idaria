@@ -383,9 +383,13 @@ shows, with `Reason for the operator:`, the reason codes
 server. Rule [AGT-75](areas/agent-model-consultation.md#agt-75) says which
 declared readership lets such a call through.
 
+Readerships can now be declared and removed in the admin UI: the pane
+"Readership" on an installed plugin's page (Capabilities › Plugins), which also
+explains which reader set allows what. Until now only the API could.
+
 Nothing has to be done. If you had declared a readership for
 `@idaria/plugin-web-search` only to get web search back (for example an empty reader set),
-you can remove it: `DELETE /api/v1/admin/discretion/readerships/%40idaria%2Fplugin-web-search`.
+you can remove it there or with `DELETE /api/v1/admin/discretion/readerships/%40idaria%2Fplugin-web-search`.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
