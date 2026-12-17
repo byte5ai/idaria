@@ -784,6 +784,9 @@ export function buildAgentRuntime(
           // the tools THIS Agent's agent runtime offers — the fast lane runs
           // nothing else (a per-Agent tool set is respected)
           permittedTools: () => agentRuntime.offeredToolNames(),
+          // …minus those this turn's dispatch guards would refuse (the
+          // audience floor of the room and its people)
+          refusedTools: (input, names) => agentRuntime.toolsRefusedForTurn(input, names),
           // …and their definitions: read tools of every plugin get a generic
           // planner spec (@idaria/fast-path genericToolSpecs.ts). #1876 —
           // only the agent's OWN read tools: a helper's inner tools
