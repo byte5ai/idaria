@@ -106,7 +106,8 @@ stored. An account holds at most `WEB_CHAT_UPLOADS_PER_ACCOUNT` uploads (default
 `web-chat-upload` ledger rows (`429 chat_upload.account_limit`); deleting a chat or removing a file frees rows. Both
 this cap and the per-chat cap are counted again under the account's upload lock (a per-account queue in the process and,
 with Postgres, a transaction-scoped advisory lock) in the step that writes the binding and ledger rows, so uploads that run
-at the same time cannot pass together; one refused there deletes the bytes it stored. The
+at the same time cannot pass together. The rows are written before the bytes and the transfer runs outside the lock:
+a refused upload stores nothing, and one whose store write fails releases its row again. The
 extension still decides the stated content type. Accepted: a signature is not a format check; the cap counts files, not
 bytes.
 *Source: ADR 0333.*

@@ -393,9 +393,10 @@ async function storeUpload(
   if (early) return early;
 
   const storageKey = webChatUploadKey(sessionId, (deps.newUploadId ?? randomUUID)(), fileName);
-  await store.put(storageKey, file.buffer, contentType);
   // Recounted under the account's lock and written in the same step, so
   // uploads of one account that run at the same time cannot all pass the cap.
+  // The rows come before the bytes: a refused upload stores nothing, and the
+  // transfer runs outside the lock.
   const admit = async (tx?: Transaction): Promise<UploadRefusal | undefined> => {
     if (tx && deps.lockAccount) await deps.lockAccount(owner, tx);
     const refusal = await capRefusal(deps, uploadOwner, tx);
@@ -406,36 +407,30 @@ async function storeUpload(
     await deps.recordUpload(storageKey, uploadOwner, tx);
     return undefined;
   };
-  let refusal: UploadRefusal | undefined;
+  // ADR 0482 — the binding row and the ledger row commit together: a failed
+  // ledger write leaves no binding behind.
+  const refusal = await queue(owner, () => (deps.transaction ? deps.transaction((tx) => admit(tx)) : admit()));
+  if (refusal) return refusal;
   try {
-    // ADR 0482 — the binding row and the ledger row commit together: a failed
-    // ledger write leaves no binding behind for a file that is deleted below.
-    refusal = await queue(owner, () => (deps.transaction ? deps.transaction((tx) => admit(tx)) : admit()));
+    await store.put(storageKey, file.buffer, contentType);
   } catch (err) {
-    // Without its binding the file is unreadable, without its record it is
-    // never deleted: do not keep it. The object store is outside the
-    // transaction, so the file written before the step is removed here.
-    await discardStored(store, storageKey);
+    await releaseUnstored(deps, storageKey, uploadOwner);
     throw err;
-  }
-  if (refusal) {
-    await discardStored(store, storageKey);
-    return refusal;
   }
   return { storageKey, fileName, contentType, sizeBytes: file.size };
 }
 
 /**
- * Removes the bytes of an upload that got no binding and ledger row. Nothing
- * else will ever find them, so a failed delete is logged with its key for the
- * operator; the bucket lifecycle rule is the remaining cleanup.
+ * Frees the cap slot of an upload whose bytes could not be stored: removes its
+ * ledger row and whatever part of the file reached the store. If that fails
+ * too, the row stays and the file goes with the chat or the person.
  */
-async function discardStored(store: { delete?: (key: string) => Promise<unknown> }, storageKey: string): Promise<void> {
+async function releaseUnstored(deps: ChatUploadDeps, storageKey: string, owner: UploadOwner): Promise<void> {
   try {
-    await store.delete?.(storageKey);
+    await deps.releaseUpload(storageKey, owner);
   } catch (err) {
     console.error(
-      `[chat-uploads] could not delete the unrecorded upload ${storageKey}:`,
+      `[chat-uploads] could not release the failed upload ${storageKey}:`,
       err instanceof Error ? err.message : String(err),
     );
   }

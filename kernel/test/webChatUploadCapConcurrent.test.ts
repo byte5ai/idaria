@@ -36,11 +36,13 @@ const PER_ACCOUNT = 3;
 const CHAT = 'chatcapanna';
 const OTHER_CHAT = 'chatcapanna2';
 
-/** An object store slow enough that every request has stored its bytes before any writes its rows. */
+/** A slow object store: requests overlap while their bytes are in transfer. */
 class SlowObjects {
   readonly objects = new Map<string, Buffer>();
+  failPut = false;
   async put(key: string, body: Buffer): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 30));
+    if (this.failPut) throw new Error('store down');
     this.objects.set(key, body);
   }
   delete(key: string): Promise<void> {
@@ -68,7 +70,12 @@ describe('ADR-0333 — upload caps under concurrent uploads', () => {
       (await registry.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId })).map((r) => r.storageKey),
     accountUploadCount: async (ownerIdariaUserId) => (await registry.rows({ ownerIdariaUserId })).length,
     uploadsPerAccount: PER_ACCOUNT,
-    releaseUpload: () => Promise.resolve(),
+    releaseUpload: async (key, owner) => {
+      await registry.release(
+        { scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId },
+        (row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER && row.storageKey === key,
+      );
+    },
     getChatSessionStore: () => chats,
     newUploadId: () => `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`,
   };
@@ -94,6 +101,7 @@ describe('ADR-0333 — upload caps under concurrent uploads', () => {
     bindings = new InMemoryAttachmentBindingStore();
     ledger = new InMemoryGeneratedObjectStore();
     registry = createGeneratedObjectsRegistry({ store: () => ledger, currentTurn: () => undefined });
+    registry.registerDeleter(WEB_CHAT_UPLOAD_PRODUCER, (key) => objects.delete(key));
     chats = new ChatSessionStore(new InMemoryMemoryStore());
     for (const id of [CHAT, OTHER_CHAT]) {
       await chats.save({ id, title: 'c', createdAt: 1, updatedAt: 1, messages: [], ownerUserId: ANNA.sub });
@@ -146,6 +154,19 @@ describe('ADR-0333 — upload caps under concurrent uploads', () => {
     );
     assert.equal((await ledger.select({ scope: CHAT })).length, WEB_CHAT_UPLOADS_PER_CHAT);
     assert.equal(objects.objects.size, 2);
+  });
+
+  it('a failed store write frees the cap slot it took', async () => {
+    objects.failPut = true;
+    const res = await upload('f.pdf');
+    assert.equal(res.status, 500);
+    assert.equal((await ledger.select({ ownerIdariaUserId: 'u-anna' })).length, 0);
+    objects.failPut = false;
+    const again = await Promise.all([0, 1, 2].map((i) => upload(`g${String(i)}.pdf`)));
+    assert.deepEqual(
+      again.map((r) => r.status),
+      [201, 201, 201],
+    );
   });
 
   it('takes the account lock as a transaction-scoped advisory lock', async () => {
