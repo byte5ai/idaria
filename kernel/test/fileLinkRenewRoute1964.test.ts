@@ -24,7 +24,7 @@ const DIAGRAM_KEY = `byte5/${'a'.repeat(64)}.png`;
 const DOCUMENT_KEY = `documents/byte5/${'b'.repeat(64)}/Umsätze Q3.xlsx`;
 const SESSION = { sub: 'anna@example.com', email: 'anna@example.com', idaria_user_id: 'u-anna' };
 
-function harness(opts: { session?: boolean } = {}) {
+function harness(opts: { session?: boolean; ungranted?: readonly string[] } = {}) {
   const registry = createFileLinkRenewalRegistry();
   registry.registerRenewer(
     DIAGRAM_LINK_ROUTE_PREFIX,
@@ -43,7 +43,17 @@ function harness(opts: { session?: boolean } = {}) {
   });
   app.use(
     '/api/v1/files',
-    createFileLinkRenewRouter({ registry, nowSec: () => NOW, log: (l) => logs.push(l) }),
+    createFileLinkRenewRouter({
+      registry,
+      nowSec: () => NOW,
+      log: (l) => logs.push(l),
+      ...(opts.ungranted
+        ? {
+            ungrantedPublicPrefix: (path: string) =>
+              opts.ungranted!.find((prefix) => path.startsWith(`${prefix}/`)) ?? null,
+          }
+        : {}),
+    }),
   );
   return { app, logs };
 }
@@ -123,6 +133,31 @@ describe('#1964 · POST /api/v1/files/renew', () => {
     assert.equal(res.status, 410);
     assert.equal(res.body['code'], 'file_link.too_old');
     assert.match(logs[0]!, /reason=too_old route=\/documents\/dl key=[0-9a-f]{12} user=u-anna/);
+  });
+
+  it('refuses a link under an ungranted public path with 409, before signing', async () => {
+    const { app, logs } = harness({ ungranted: [DOCUMENT_LINK_ROUTE_PREFIX] });
+    const res = await renew(app, documentLink(-600));
+    assert.equal(res.status, 409);
+    assert.equal(res.body['code'], 'file_link.not_granted');
+    assert.equal(res.body['url'], undefined);
+    assert.match(logs[0]!, /reason=not_granted route=\/documents\/dl key=[0-9a-f]{12} user=u-anna/);
+    const diagram = await renew(app, diagramLink(3600));
+    assert.equal(diagram.status, 200, 'a granted path still renews');
+  });
+
+  it('reports a too-old link as too old even when its path is not granted', async () => {
+    const { app } = harness({ ungranted: [DOCUMENT_LINK_ROUTE_PREFIX] });
+    const res = await renew(app, documentLink(FILE_LINK_RENEW_MAX_AGE_SEC + 1));
+    assert.equal(res.body['code'], 'file_link.too_old');
+  });
+
+  it('refuses a forged link with 403 even when its path is not granted', async () => {
+    const { app } = harness({ ungranted: [DIAGRAM_LINK_ROUTE_PREFIX] });
+    const forged = new URL(diagramLink(60));
+    forged.searchParams.set('sig', 'f'.repeat(64));
+    const res = await renew(app, forged.toString());
+    assert.equal(res.body['code'], 'file_link.invalid_signature');
   });
 
   it('still renews a link exactly at the maximum age', async () => {

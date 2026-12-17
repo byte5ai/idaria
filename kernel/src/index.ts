@@ -5761,7 +5761,10 @@ async function main(): Promise<void> {
   app.use(
     '/api/v1/files',
     requireAuth,
-    createFileLinkRenewRouter({ registry: fileLinkRenewal }),
+    createFileLinkRenewRouter({
+      registry: fileLinkRenewal,
+      ungrantedPublicPrefix: (path) => publicPathGrants.resolveUngranted(path)?.prefix ?? null,
+    }),
   );
 
   app.use(
