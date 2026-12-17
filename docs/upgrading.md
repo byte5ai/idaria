@@ -367,6 +367,22 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a replayed answer can name its speaker (`@idaria/channel-sdk` 0.6.0)
+
+`ChatTurnInput.priorTurns` entries are typed as the new `PriorTurn` and take an optional `speaker`
+(the `Speaker` the channel received with that answer). The agent runtime replays an answer whose
+speaker is another agent, or `system`, as that speaker's message instead of the answering agent's own
+turn ([CHN-47](areas/channels-adapters.md#chn-47)). The change is additive: an entry without a
+speaker is replayed as before, and an older kernel ignores the field. `ChatHistoryTurn` (both SDK
+history types) takes the same optional `speaker`. A new symbol makes this a minor release
+([PLG-35](areas/plugin-platform-services.md#plg-35)): a plugin that peers on `@idaria/channel-sdk`
+`^0.5.0` keeps working, but has to widen its range (for example `^0.5.0 || ^0.6.0`) to build
+against 0.6.0.
+
+Nothing has to be done on the server. A channel plugin that keeps one history per chat while the
+person switches agents (`/agent`) should store the speaker with each answer and pass it on; the
+Telegram plugin does from its next release.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

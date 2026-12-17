@@ -19,6 +19,8 @@
  * practice.
  */
 
+import type { Speaker } from '@idaria/plugin-api';
+
 import type { StoredTurnAttachment } from './chatAgent.js';
 
 /** A single round-trip: user message + assistant answer. */
@@ -27,6 +29,11 @@ export interface ChatHistoryTurn {
   assistantAnswer: string;
   /** Unix millis of the user message. */
   at: number;
+  /**
+   * Who gave `assistantAnswer`, kept so a replay can name it
+   * (`PriorTurn.speaker`). Absent = the answering agent's own.
+   */
+  speaker?: Speaker;
 }
 
 /**

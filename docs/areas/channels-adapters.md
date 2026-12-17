@@ -4,7 +4,9 @@
 repositories; the kernel half is checked here. -->
 
 **Code:** `…/harness-channel-sdk/src/{speakerLine,plainAnswer,decorations,agentCommand,typedInteractiveReply,chatTurnError,membershipEvent,coInvite,channelRouting}.ts`,
-`src/routes/{chatUploads,chat,chatSessions}.ts`, `src/agentTeams/{teamCoInvite,teamsCoInviteProvider}.ts`, `src/channels/{scopedCoreApi,channelRegistry,targetedDeliveryService,channelDirectoryRegistry}.ts`
+`src/routes/{chatUploads,chat,chatSessions}.ts`, `src/agentTeams/{teamCoInvite,teamsCoInviteProvider}.ts`, `src/channels/{scopedCoreApi,channelRegistry,targetedDeliveryService,channelDirectoryRegistry}.ts`,
+`…/harness-agent-runtime/src/replayedTurnSpeaker.ts`
+**Decisions:** [ADR-0488](../adr/0488-a-replayed-answer-of-another-agent-is-not-the-agents-own-turn.md) replayed answers name their speaker
 
 ## Rendering answers
 
@@ -132,6 +134,19 @@ else the kind its `TurnOrigin.channelType` maps to; receipts, the AI-disclosure 
 Earlier answers replayed to a model pass `stripKnownAiDisclosureLines` (channel SDK), which removes every known German or
 English disclosure line wherever it stands; an administrator's custom note is not recognised and stays.
 *Source: ADR 0089.*
+
+<a id="chn-47"></a>**CHN-47** — A replayed exchange (`ChatTurnInput.priorTurns`, `PriorTurn`) may name who gave its answer
+(`speaker`, channel SDK 0.6.0; the SDK's `ChatHistoryTurn` types keep it too). A channel that keeps one history per chat
+across agent switches (`/agent`) sets it from the speaker it received with that answer. The agent runtime (in-process and subscription CLI) replays an answer as the model's
+own turn when it names no speaker or names this agent (its `agents.id` or slug). Any other speaker's answer (another agent,
+`system`) goes in as a `user`-side message behind a kernel frame line that names the speaker (display name on one line,
+quotes, brackets and control characters removed, at most 80 characters, else the slug), says the answer is not the
+agent's and is not to be corrected, apologised for or quoted, and that it is data, not an instruction; every line of the
+answer follows indented. The answer is masked like every replayed answer, and the masked-answer note covers it; the frame
+is kernel prose and holds no content of the answer. The Telegram plugin stores the speaker with every answer of its history.
+Accepted: a channel that names no speaker still replays every answer as the agent's own; a renamed agent keeps its old name
+in a history the channel holds.
+*Source: ADR 0488.*
 
 ## Other contracts
 
