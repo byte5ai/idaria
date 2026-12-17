@@ -411,6 +411,19 @@ switched off under the sign-in methods in the admin UI, sign in with another con
 switch it on. A wizard that was closed at boot stays closed until the next restart
 (`410 auth.setup_disabled`), also when `local` is switched on in between.
 
+## Next release — `POST /chat/steer` answers once the steer is applied
+
+`POST /api/chat/steer` used to answer 202 as soon as it buffered the message, and a turn that then ended with a
+card, an error or an abort dropped it without a word. The route now waits until the turn folded the message into
+its conversation (202, same body as before) or can no longer apply it (409 `no_active_turn`, as when no turn runs).
+The wait lasts until the turn's next iteration starts, usually the running model call and its tool calls
+([TRN-75](areas/turn-pipeline-steering.md#trn-75)).
+
+Nothing has to be done for the admin UI: its composer clears a steer at once, keeps taking further ones while it
+waits and puts the text back when the answer is 409. A script or integration that calls the route directly should
+allow for that wait and treat 409 as "send it as a new turn"; a caller that gives up before the answer withdraws the
+message.
+
 ## Next release — `NODE_ENV`, the master keys and the password policy in `kernel/.env` now take effect (#2971)
 
 With the bundled `docker-compose.yaml`, `NODE_ENV`, `VAULT_KEY`, `CREDENTIAL_KEYCHAIN_KEY` and
@@ -456,6 +469,24 @@ is different: it replaces the stack's `development` default, and the password po
 strict unless `AUTH_PASSWORD_POLICY` says otherwise. Remove such a line. An update through
 Admin → Update keeps the container's current environment; the new values apply at the next
 `docker compose up -d` with the updated compose file.
+
+## Next release — turns without a reported zone use `PROACTIVE_TIMEZONE`
+
+A turn whose channel reports no time zone (Slack, Discord, WhatsApp, Telegram, Teams when the client sends no
+`localTimezone`, API clients, the web chat without its `idaria-tz` cookie) used to read its date and clock time in the fixed zone `Europe/Berlin` until now, while the routines and
+triggers it created used `PROACTIVE_TIMEZONE`. The default fallback zone of such a turn is now `PROACTIVE_TIMEZONE`,
+so the answer and the routine name the same clock. An invalid `PROACTIVE_TIMEZONE` now means UTC for these turns too
+(as it already did for routines and triggers), and the kernel logs a warning at boot.
+
+The Teams and Telegram plugins stated `Europe/Berlin` for such turns themselves; their next releases leave the zone
+out, so update them as well to get the instance zone there.
+
+Earlier turns recalled into the context (the chat's recent turns, related turns, the session briefing) and the times
+in `query_knowledge_graph` results now show their time in the turn's zone with its name, for example `2026-12-11 09:28 (Europe/Berlin)`, instead of a bare UTC
+timestamp. Nothing is migrated: the stored times stay UTC.
+
+Nothing has to be done when `PROACTIVE_TIMEZONE` is unset or `Europe/Berlin`. With any other value, answers to
+turns without a reported zone now give the time in that zone; check that it is the zone your users are in.
 
 ## Next release — `IDARIA_VERSION` in `kernel/.env` no longer changes the reported version
 
@@ -607,6 +638,21 @@ questions with facts and source links, open the Web Search plugin in the admin U
   signing in and keeps everything it owns. No schema change, no migration and
   no new environment variable.
 
+## Next release — under the Privacy Shield an agent reads its helpers' prose answers masked
+
+A helper that answers in prose, without interning a dataset or running a bypassed tool, used to reach
+the agent's model only as a `[privacy-shield-v4]` digest, so the agent could not read what the
+helper said or could not do. The agent's model now reads that answer as the helper's model wrote it,
+with the shield's free-text detectors (identity patterns, the administrator's deny-list, the name
+detector when it is wired) replacing every hit with `[masked:<type>]`, the same way a lead reads a
+team member's answer. This holds for agents on the `claude-cli` provider too, where every helper
+answer is read this way. The answer is still interned whole when it is longer than 12,000 characters
+or the shield cannot redact it; a long-running helper's deferred `_start`/`_status` tools are
+unchanged. The masking cannot be undone, so an answer that quotes such a value, for example an
+e-mail address the helper repeated, shows `[masked:email]` to the person. Nothing has to be done; a
+name the detectors miss can now reach the agent's model, so keep the deny-list current if helpers
+handle names you must keep out.
+
 ## Next release — the Claude CLI profile is always isolated (#2835)
 
 - Every Claude CLI spawn now runs in the isolated profile, also on a macOS
@@ -617,6 +663,22 @@ questions with facts and source links, open the Web Search plugin in the admin U
   still parse and mean the same. Server images set `CLAUDE_CONFIG_DIR` and
   are unaffected.
 - No schema change and no new environment variable.
+
+## Next release — a replayed answer can name its speaker (`@idaria/channel-sdk` 0.6.0)
+
+`ChatTurnInput.priorTurns` entries are typed as the new `PriorTurn` and take an optional `speaker`
+(the `Speaker` the channel received with that answer). The agent runtime replays an answer whose
+speaker is another agent, or `system`, as that speaker's message instead of the answering agent's own
+turn ([CHN-47](areas/channels-adapters.md#chn-47)). The change is additive: an entry without a
+speaker is replayed as before, and an older kernel ignores the field. `ChatHistoryTurn` (both SDK
+history types) takes the same optional `speaker`. A new symbol makes this a minor release
+([PLG-35](areas/plugin-platform-services.md#plg-35)): a plugin that peers on `@idaria/channel-sdk`
+`^0.5.0` keeps working, but has to widen its range (for example `^0.5.0 || ^0.6.0`) to build
+against 0.6.0.
+
+Nothing has to be done on the server. A channel plugin that keeps one history per chat while the
+person switches agents (`/agent`) should store the speaker with each answer and pass it on; the
+Telegram plugin does from its next release.
 
 ## Next release — the published image no longer bundles the Claude CLI (#2944)
 
@@ -667,6 +729,30 @@ Render and your own host are unchanged; nothing to do there.
 > (only `/api/v1/operator/mcp-oauth/callback` stays), the manifest block is `blueprint`
 > (`blueprint.omits`), the service is `adminJobs@1`, the types are `PrivacyShieldService` and
 > `AgentRuntimeWorkingMode`, and the refusal code is `blueprint_omission`.
+
+## Next release — web search runs in turns that recalled another chat
+
+The bundled Web Search plugin (`@idaria/plugin-web-search` 0.2.3) declares
+`web_search` a read. Until now it declared nothing, so the discretion check
+treated it like a write and refused it in every turn that recalled another chat
+not everyone may read, including a Telegram or Teams chat of the same person.
+It now runs there. Its query goes to Tavily or Brave as before and can now
+carry what the turn recalled from that other chat (accepted, rule
+[PRV-23](areas/privacy-attachments.md#prv-23)).
+
+A tool call that is still refused now ends its error text, which the trace
+shows, with `Reason for the administrator:`, the reason codes
+(`integration_undeclared`, `integration_readership`, …) and the plugin or MCP
+server. Rule [AGT-75](areas/agent-model-consultation.md#agt-75) says which
+declared readership lets such a call through.
+
+Readerships can now be declared and removed in the admin UI: the pane
+"Readership" on an installed plugin's page (Capabilities › Plugins), which also
+explains which reader set allows what. Until now only the API could.
+
+Nothing has to be done. If you had declared a readership for
+`@idaria/plugin-web-search` only to get web search back (for example an empty reader set),
+you can remove it there or with `DELETE /api/v1/admin/discretion/readerships/%40idaria%2Fplugin-web-search`.
 
 ## Next release — the kernel's source lives in `kernel/` (ADR 0479)
 

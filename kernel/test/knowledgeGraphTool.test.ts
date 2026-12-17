@@ -2,7 +2,7 @@ import { describe, it, before } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { citedRefs } from '../packages/harness-fact-check/src/citationMarkers.js';
-import { KnowledgeGraphTool, knowledgeGraphToolSpec } from '@idaria/orchestrator';
+import { KnowledgeGraphTool, knowledgeGraphToolSpec, turnContext } from '@idaria/orchestrator';
 import { knowledgeGraphRefsIn } from '../packages/harness-agent-runtime/src/knowledgeGraphRefs.js';
 
 async function seed(): Promise<InMemoryKnowledgeGraph> {
@@ -178,5 +178,45 @@ describe('KnowledgeGraphTool', () => {
     it('the tool description points the model at the field', () => {
       assert.match(knowledgeGraphToolSpec.description, /`citation` field/);
     });
+  });
+});
+
+describe('KnowledgeGraphTool turn times (MEM-61)', () => {
+  let tool: KnowledgeGraphTool;
+  before(async () => {
+    tool = new KnowledgeGraphTool(await seed());
+  });
+  const inZone = (zone: string, input: unknown): Promise<string> =>
+    turnContext.run({ turnId: 't-zone', turnDate: '2026-04-18', turnTimeZone: zone }, () => tool.handle(input));
+
+  it('names every turn time in the turn zone, never as bare UTC', async () => {
+    const zone = 'America/New_York';
+    const summary = JSON.parse(await inZone(zone, { query: 'session_summary', scope: 'talk-a' })) as {
+      turns: Array<{ turnId: string; time: string }>;
+    };
+    assert.deepEqual(
+      summary.turns.map((t) => t.time),
+      ['2026-04-18 05:00 (America/New_York)', '2026-04-18 05:05 (America/New_York)'],
+    );
+    // The citable id keeps the stored UTC instant.
+    assert.equal(summary.turns[0]?.turnId, 'turn:talk-a:2026-04-18T09:00:00.000Z');
+
+    const sessions = JSON.parse(await inZone(zone, { query: 'list_sessions' })) as {
+      sessions: Array<{ scope: string; firstAt: string; lastAt: string }>;
+    };
+    const a = sessions.sessions.find((s) => s.scope.endsWith('talk-a'));
+    assert.equal(a?.firstAt, '2026-04-18 05:00 (America/New_York)');
+    assert.equal(a?.lastAt, '2026-04-18 05:05 (America/New_York)');
+
+    const entities = JSON.parse(await inZone(zone, { query: 'find_entity', name_contains: 'anna müller' })) as {
+      entities: Array<{ lastMentionedAt: string }>;
+    };
+    assert.equal(entities.entities[0]?.lastMentionedAt, '2026-04-18 05:05 (America/New_York)');
+
+    const hits = JSON.parse(await inZone(zone, { query: 'search_turns', text: 'Onboarding' })) as {
+      hits: Array<{ time: string }>;
+    };
+    assert.ok(hits.hits.length > 0, 'search_turns found no turn to check');
+    for (const hit of hits.hits) assert.match(hit.time, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} \(America\/New_York\)$/);
   });
 });

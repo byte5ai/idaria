@@ -209,7 +209,7 @@ export const WEB_TIME_ZONE_COOKIE = 'idaria-tz';
 /**
  * #2379 / ADR-0350 — the speaker's zone for a web chat turn: the browser's
  * zone from {@link WEB_TIME_ZONE_COOKIE} when it is a valid IANA zone, else
- * nothing (the turn then runs in `TURN_TIME_ZONE`). Only the sender's own
+ * nothing (the turn then runs in the instance zone, `PROACTIVE_TIMEZONE`). Only the sender's own
  * clock; it grants nothing.
  */
 export function webTurnTimeZone(req: Request): { userTimeZone?: string } {
@@ -310,9 +310,11 @@ function chatTurnContext(
   req: Request,
   sessionScope: string,
   uploads: readonly StoredTurnAttachment[] = [],
+  steeringTicket?: string,
 ): TurnContextValue {
   const identity = sessionIdentity(req);
   return {
+    ...(steeringTicket !== undefined ? { steeringTicket } : {}),
     // #2336 — the turn's own uploads, so `read_attachment` and
     // `transcribe_recording` are offered on this web turn (both runtimes read
     // it from here; the agent runtime also sets it on its inner scope).
@@ -610,12 +612,15 @@ async function resolveAgentForRequest(
   sessionId: string | undefined,
   options: CreateChatRouterOptions,
   message: string,
+  /** Runs once the caller may use the chat, before any other work. */
+  onOwned?: () => void,
 ): Promise<ResolvedTurn | undefined> {
   // #1762 — a turn in another account's chat would read its tail, pin its
   // agent and append to it. It answers like a missing chat.
   if (sessionId && refuseChatUse(res, await ownChatUse(req, sessionId, options), sessionId)) {
     return undefined;
   }
+  onOwned?.();
   const commandNotice = await handleWebAgentCommand(req, message, sessionId, options);
   if (commandNotice) return { kind: 'notice', notice: commandNotice };
 
@@ -833,7 +838,15 @@ export function createChatRouter(
     }
   });
 
-  router.post('/chat/stream', async (req: Request, res: Response) => {
+  /**
+   * The body of `POST /chat/stream`. `openSteering` opens the turn's steering
+   * registration; the route closes it when this returns.
+   */
+  const streamChatTurn = async (
+    req: Request,
+    res: Response,
+    openSteering: (sessionScope: string) => string,
+  ): Promise<void> => {
     const parsed = ChatRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -845,6 +858,7 @@ export function createChatRouter(
 
     // Resolve BEFORE setting NDJSON headers — error responses on the
     // routing path want JSON status codes, not a streamed event.
+    let steeringTicket: string | undefined;
     const resolved = await resolveAgentForRequest(
       req,
       res,
@@ -852,6 +866,11 @@ export function createChatRouter(
       parsed.data.sessionId,
       options,
       parsed.data.message,
+      // Steers sent from here on wait for this turn, not for an older one of
+      // the same chat that still runs.
+      () => {
+        steeringTicket = openSteering(resolveScope(parsed.data, req));
+      },
     );
     if (!resolved) return;
     // #2336 — refused uploads answer 400 before the stream starts.
@@ -1028,7 +1047,7 @@ export function createChatRouter(
       // event, which is before any tool (and therefore any MCP call) runs. See
       // the warning on `turnContext.enter`.
       const iterator = turnContext.runGenerator(
-        chatTurnContext(req, resolveScope(parsed.data, req), uploads.stored),
+        chatTurnContext(req, resolveScope(parsed.data, req), uploads.stored, steeringTicket),
         () =>
           webSessionAccountsFor(router).runGenerator(webSessionAccountOf(req), () => chat.chatStream(
             {
@@ -1132,15 +1151,32 @@ export function createChatRouter(
       clearInterval(heartbeatTimer);
       res.end();
     }
+  };
+
+  router.post('/chat/stream', async (req: Request, res: Response) => {
+    let steeringTicket: string | undefined;
+    try {
+      await streamChatTurn(req, res, (sessionScope) => {
+        steeringTicket = steeringBus.open(sessionScope, { reserve: true });
+        return steeringTicket;
+      });
+    } finally {
+      // A steer the turn did not apply is answered 409 now: the turn ended
+      // with a card, an error or an abort, or never started.
+      if (steeringTicket !== undefined) steeringBus.close(steeringTicket);
+    }
   });
 
   /**
    * Mid-turn steering — inject a user message into a turn that is currently
    * streaming. The agent runtime's iteration loop drains it at the next
    * iteration boundary and folds it into the chat (see
-   * `steeringBus`). Returns 202 when buffered for a live turn, or 409 when no
-   * turn is in flight for the session (the caller should then send the message
-   * as a normal new turn via `/chat/stream`).
+   * `steeringBus`). The answer waits until the turn applied the message:
+   * 202 then. 409 when no turn of the session takes steers (none is in
+   * flight, or it is already answering for good) and when the turn ended
+   * without applying the message (a card, an error, an abort); the caller
+   * should then send it as a normal new turn via `/chat/stream`. A caller that
+   * leaves before the answer withdraws a message the turn has not taken yet.
    */
   router.post('/chat/steer', async (req: Request, res: Response) => {
     const parsed = SteerRequestSchema.safeParse(req.body);
@@ -1161,12 +1197,25 @@ export function createChatRouter(
     }
     const sessionScope = resolveScope(parsed.data, req);
     const result = steeringBus.enqueue(sessionScope, parsed.data.message);
-    if (!result.live) {
+    const notApplied = (): void => {
       res.status(409).json({
         error: 'no_active_turn',
         message:
           'no in-flight turn for this session — send the message as a new turn instead',
       });
+    };
+    if (!result.live || !result.outcome) {
+      notApplied();
+      return;
+    }
+    const withdraw = result.withdraw;
+    res.on('close', () => {
+      if (!res.writableEnded) withdraw?.();
+    });
+    const outcome = await result.outcome;
+    if (res.destroyed) return;
+    if (outcome !== 'applied') {
+      notApplied();
       return;
     }
     res.status(202).json({ accepted: true, queued: result.queued });

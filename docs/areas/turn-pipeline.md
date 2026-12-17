@@ -4,8 +4,8 @@
 boundary, fact check, stream events, dispatch guards, fast lane), turn-pipeline-loop.md (tool loop,
 plans, tasks, prompt cache, timeouts, answers), turn-pipeline-origin.md (turn origin, unattended
 turns, running turns, errors, fact-check re-reads, rules other areas deferred here),
-turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding). Rule ids are
-unique across the parts. -->
+turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding),
+turn-pipeline-steering.md (steering a running turn). Rule ids are unique across the parts. -->
 
 **Code:** `kernel/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
 `factCheckDelivery.ts`, `factCheckService.ts`, `fastLaneAgent.ts`, `audienceFloorGuard.ts`,
@@ -261,7 +261,8 @@ A result the shield does not intern (an administrator bypass, a helper's bypasse
 intern-exempt and field-exempt kernel tools under a shield, and the standalone `ToolDispatchService` path) is cut to
 `MAX_TOOL_RESULT_CHARS` (200 000, the shield's intern cap) with a notice telling the model it was cut
 (`capToolResultText`); an interned result keeps the shield's bound. A kernel or plugin tool's `_pending*` directive is left
-whole; an MCP server's text is never exempt. Accepted (neutral): native plugin tools on those paths are cut too.
+whole; an MCP server's text is never exempt. A helper's prose answer read masked
+([AGT-187](agent-model-runtime-agent.md#agt-187)) is not interned either and is bounded by its 12,000-character limit. Accepted (neutral): native plugin tools on those paths are cut too.
 *Source: ADR 0207.*
 
 <a id="trn-40"></a>**TRN-40** — An MCP tool whose server declares it `readOnlyHint` is one of the agent's own read tools
