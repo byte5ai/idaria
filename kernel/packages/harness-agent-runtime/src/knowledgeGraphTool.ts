@@ -420,7 +420,7 @@ export class KnowledgeGraphTool {
 
 /**
  * A stored turn time as the model reads it: converted from UTC to the active
- * turn's clock zone and named, like a recalled turn (ADR-0350). The ordering
+ * turn's clock zone and named, like a recalled turn (MEM-61). The ordering
  * above runs on the stored UTC values; only the output is converted. A value
  * that is not a string is passed through.
  */

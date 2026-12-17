@@ -126,7 +126,7 @@ describe('KnowledgeGraphTool', () => {
   });
 });
 
-describe('KnowledgeGraphTool turn times (ADR-0350)', () => {
+describe('KnowledgeGraphTool turn times (MEM-61)', () => {
   let tool: KnowledgeGraphTool;
   before(async () => {
     tool = new KnowledgeGraphTool(await seed());
@@ -161,6 +161,7 @@ describe('KnowledgeGraphTool turn times (ADR-0350)', () => {
     const hits = JSON.parse(await inZone(zone, { query: 'search_turns', text: 'Onboarding' })) as {
       hits: Array<{ time: string }>;
     };
+    assert.ok(hits.hits.length > 0, 'search_turns found no turn to check');
     for (const hit of hits.hits) assert.match(hit.time, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} \(America\/New_York\)$/);
   });
 });

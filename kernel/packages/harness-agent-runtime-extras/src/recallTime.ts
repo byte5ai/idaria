@@ -2,7 +2,7 @@
  * The time a recalled turn is shown with in the model's context.
  *
  * Turns are stored with a UTC ISO 8601 instant. The date header of the turn
- * names local time with its zone (ADR-0350), so a bare UTC value next to it
+ * names local time with its zone (TRN-28), so a bare UTC value next to it
  * reads as local time to the model. Every recalled turn is therefore shown in
  * the zone of the turn that recalls it and names that zone:
  * `2026-12-11 09:28 (Europe/Berlin)`. Without a usable zone the value is
