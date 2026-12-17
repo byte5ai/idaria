@@ -209,9 +209,15 @@ never redacted afterwards.
 the target chat may know it, under the audience floor; a source read through the agent's
 team must still be reachable, else `team_source_unreachable`); `agent` (the receiver's grants and
 every reader of its chat); `memory` (every reader of the target tier, the context-memory
-ACL write rules); `integration` (the integration's declared readership; an undeclared integration
-gets no restricted or classified data).
+ACL write rules); `integration` (for a tool that declares `write` or nothing, [PRV-23](privacy-attachments.md#prv-23):
+the integration's declared readership; an undeclared integration gets no restricted or classified
+data and nothing from another chat that not everyone may read, a chat of the same person included).
+A declared readership lets another chat's context through only when its reader set lies within that
+chat's readers; to cover every person's own chats only an empty set (`{"kind":"set","ids":[]}`) does,
+and `everyone` is refused as `integration_readership`. A refused tool call's text, which the model and the trace see,
+ends with `Reason for the operator:`, its reason codes and the system; never a label key.
 *Source: ADR 0019; ADR 0387 item 9.*
+Tested by: `test/discretion/webSearchEffect.test.ts` › no readership declared: `integration_undeclared` and the system, never the label key · a readership wider than the recalled chat: `integration_readership`
 
 <a id="agt-76"></a>**AGT-76** — Disclosure levels per grant and classification: `full`, `redacted`,
 `aggregate` (deterministic only), `existence`, `none`; an unset level is `none`, and at `none` the

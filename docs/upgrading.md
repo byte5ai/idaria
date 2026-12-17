@@ -367,6 +367,26 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — web search runs in turns that recalled another chat
+
+The bundled Web Search plugin (`@idaria/plugin-web-search` 0.2.3) declares
+`web_search` a read. Until now it declared nothing, so the discretion check
+treated it like a write and refused it in every turn that recalled another chat
+not everyone may read, including a Telegram or Teams chat of the same person.
+It now runs there. Its query goes to Tavily or Brave as before and can now
+carry what the turn recalled from that other chat (accepted, rule
+[PRV-23](areas/privacy-attachments.md#prv-23)).
+
+A tool call that is still refused now ends its error text, which the trace
+shows, with `Reason for the operator:`, the reason codes
+(`integration_undeclared`, `integration_readership`, …) and the plugin or MCP
+server. Rule [AGT-75](areas/agent-model-consultation.md#agt-75) says which
+declared readership lets such a call through.
+
+Nothing has to be done. If you had declared a readership for
+`@idaria/plugin-web-search` only to get web search back (for example an empty reader set),
+you can remove it: `DELETE /api/v1/admin/discretion/readerships/%40idaria%2Fplugin-web-search`.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

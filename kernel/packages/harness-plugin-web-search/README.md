@@ -37,6 +37,10 @@ Outbound network is an exact-hostname allow-list (`api.tavily.com`,
 graph, or filesystem access. All outbound calls route through `ctx.http`,
 all secrets through `ctx.secrets`.
 
+`web_search` declares `side_effects: "read"` in the manifest, so the discretion
+check lets it run in a turn that recalled another chat. Its query still goes to
+the provider, and it can carry text from that chat (rule PRV-23).
+
 ## Layout
 
 Standard tool-plugin shape: `src/` → compiled `dist/` (`lifecycle.entry:

@@ -84,13 +84,16 @@ Tested by: none for the log line
 <a id="prv-23"></a>**PRV-23** — The integration egress checks a tool that declares `write` or nothing against every label
 of the turn; `read` and `none` are not checked there (an `access_scope` label is checked against every plugin or MCP
 tool whatever it declares). A tool declares `side_effects: none` only when neither its input nor its output leaves the
-instance except as part of the answer (a file, an image, a card); a tool that sends data elsewhere declares `write`. For
-a `none` tool the answer egress decides, and a withheld answer is rebuilt without any attachment or file. Diagrams is
-write-like while its Kroki endpoint is external. Accepted: a wrong `none` skips the integration check; a withheld answer
-can leave an object in the bucket until the chat is deleted or the lifecycle expires it.
-*Source: ADR 0298; ADR 0299.*
+instance except as part of the answer (a file, an image, a card); a tool declares `read` when the call changes nothing in
+the system, even though its input leaves (Web Search declares `web_search` a read); a tool that writes data elsewhere
+declares `write`. For a `none` tool the answer egress decides, and a withheld answer is rebuilt without any attachment or
+file. Diagrams is write-like while its Kroki endpoint is external. Accepted: a wrong `none` or `read` skips the
+integration check; a `read` tool's input, such as a search query, can carry what the turn recalled from another chat to
+its provider; a withheld answer can leave an object in the bucket until the chat is deleted or the lifecycle expires it.
+*Source: ADR 0298; ADR 0299; [ADR 0019](../adr/0019-discretion-as-information-flow-control.md).*
 Tested by: `test/discretion/toolEffects.test.ts` › a declared write is checked against every label · declared read and none are not checked · a tool that declared nothing is checked like a write
 Tested by: `test/discretion/fileToolsEffect2338.test.ts` › a web-chat turn with a label from another chat may export; an undeclared tool may not · Diagrams declares nothing in its manifest: its effect follows the Kroki endpoint at activation
+Tested by: `test/discretion/webSearchEffect.test.ts` › the manifest declares `read` for the tool the plugin registers · a turn that recalled another chat may search; an undeclared tool may not
 Tested by: `test/discretion/registeredToolEffect2338.test.ts` › the egress sees it; a write capability still wins; nothing declared leaves it to the manifest
 Tested by: `test/discretion/answerEgress.test.ts` › a withheld answer goes out without anything derived from it
 Tested by: none for the declaration rule (plugin authors)

@@ -3,7 +3,7 @@ schema_version: "1"
 identity:
   id: "@idaria/plugin-web-search"
   name: "Web Search"
-  version: "0.2.2"
+  version: "0.2.3"
   kind: "tool"
   domain: "web.search"
   description:
@@ -192,6 +192,14 @@ integrations:
     target: "Brave Search API (https://api.search.brave.com/res/v1/web/search)"
     auth_from: "brave_api_key"
     docs: "https://api-dashboard.search.brave.com/app/documentation/web-search"
+
+# What the tool does to its system: it fetches results and changes nothing at
+# the provider. Its query does leave the instance, so text the turn recalled
+# from another chat can reach Tavily or Brave inside a query; that is accepted
+# so web search keeps working in turns that recalled another chat.
+capabilities:
+  - id: "web_search"
+    side_effects: "read"
 
 provides:
   - "webSearch@1"

@@ -14,12 +14,20 @@
  *     `readOnlyHint` — checked against every label;
  *   - `read` / `none` (declared, or an MCP `readOnlyHint`) — not checked;
  *   - `unknown` (declared nothing) — like a write, checked against every
- *     label (since the contract step, S3b: every published plugin declares
- *     its tools' effects, so a tool that declares none is the exception).
+ *     label. Plugins may still ship tools without a declaration, bundled
+ *     ones included: such a tool gets nothing from another chat unless that
+ *     chat is readable by everyone or the administrator declared a readership
+ *     within its readers.
+ *   A `read` still sends its input out (a search query), so what the turn
+ *   recalled from another chat can reach the system inside it. That is
+ *   accepted: `read` means the call changes nothing there, not that nothing
+ *   leaves.
+ * A refusal names its reason codes and the system, so the trace shows the
+ * operator what to change; never a label key or any withheld content.
  */
 
 import { turnContext } from '../turnContext.js';
-import { checkFlow, violationSummary } from './flowRule.js';
+import { checkFlow, violationSummary, type FlowDecision } from './flowRule.js';
 import { EMPTY_LABEL_SET, labelSummary, unionLabels, UNKNOWN_READERS, type DiscretionLabel, type LabelSet, type Readers } from './labels.js';
 import type { DiscretionPort, LabelSubjectKind } from './port.js';
 import { addTurnLabels, currentDiscretion, labelsToKeep, resolvedTurnLabels } from './turnLabels.js';
@@ -49,13 +57,19 @@ function effectOf(port: DiscretionPort | undefined, toolName: string, tool: Tool
   return port?.toolEffectOf?.(tool.system, toolName) ?? 'unknown';
 }
 
-/** The refusal text the model gets: the reason, never the withheld content. */
-export function integrationRefusal(toolName: string): string {
-  return (
+/**
+ * The refusal text the model gets, and the trace shows: the reason, never the
+ * withheld content. With a refused decision it also names the reason codes
+ * and the system, which is what an operator needs to declare a readership.
+ */
+export function integrationRefusal(toolName: string, system?: string, decision?: FlowDecision): string {
+  const text =
     `Error: \`${toolName}\` was not called. This turn holds information that may not be sent to ` +
     'that system (discretion: its declared readership does not cover where the information came from). ' +
-    'Tell the user plainly that you cannot pass it on there, without quoting it.'
-  );
+    'Tell the user plainly that you cannot pass it on there, without quoting it.';
+  if (system === undefined || !decision || decision.allowed) return text;
+  const reasons = [...new Set(decision.violations.map((v) => v.reason))].sort();
+  return `${text} Reason for the operator: ${reasons.join(', ')} (system \`${system}\`).`;
 }
 
 /**
@@ -98,7 +112,7 @@ export async function guardIntegrationEgress(
       violations: violationSummary(decision),
     });
   }
-  return decision.allowed ? undefined : integrationRefusal(toolName);
+  return decision.allowed ? undefined : integrationRefusal(toolName, tool.system, decision);
 }
 
 /**
@@ -133,7 +147,7 @@ async function guardScopeLabelEgress(
     labels: labelSummary(unionLabels(scoped)),
     violations: violationSummary(decision),
   });
-  return integrationRefusal(toolName);
+  return integrationRefusal(toolName, tool.system, decision);
 }
 
 /**
