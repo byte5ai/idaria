@@ -60,7 +60,9 @@ durable documents with real business data are served; the signing code is duplic
 session again: none is `401 file_link.session_required`. The producer's renewer must accept the signature over
 `<route prefix><key>.<exp>` with the expiry ignored, and the key must have the producer's layout, else
 `403 file_link.invalid_signature`. The original `exp` may be at most 30 days in the past
-(`FILE_LINK_RENEW_MAX_AGE_SEC`), else `410 file_link.too_old`. A malformed body is `400 file_link.bad_request`, a
+(`FILE_LINK_RENEW_MAX_AGE_SEC`), else `410 file_link.too_old`. A link whose path lies under a declared public prefix
+the administrator has not granted is `409 file_link.not_granted` (checked after signature and age), because a fresh
+link there would only answer `404 public_path.not_granted`. A malformed body is `400 file_link.bad_request`, a
 prefix no active plugin renews `404 file_link.unknown_route`, a failed signing `500 file_link.renew_failed`. Success is
 `200 { url, expiresAt }`: a link for the same key with the plugin's normal TTL; the object is not touched. The kernel
 service `fileLinkRenewal@1` takes `registerRenewer(routePrefix, { verifyIgnoringExpiry, sign })`, one renewer per
