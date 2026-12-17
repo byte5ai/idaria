@@ -3366,11 +3366,27 @@ export function assertTimeoutHierarchy(): void {
   }
 }
 
-/** Model-facing result for a tool that blew its deadline. `Error:`-prefixed so
- *  both dispatch loops key `is_error` off it exactly like any other failure. */
-function toolDeadlineError(name: string, timeoutMs: number): string {
+/**
+ * Model-facing result for a tool that blew its deadline. `Error:`-prefixed so
+ * both dispatch loops key `is_error` off it exactly like any other failure.
+ *
+ * The deadline does not stop the tool: it keeps running and whatever it does
+ * still happens. So for a call that may change data (`outcomeUnknown`) the
+ * notice says the outcome is unknown and invites no retry, like the withheld
+ * exception notice; the replay ledger refuses an identical repeat. Only a
+ * read or turn-local call is told it may retry.
+ */
+function toolDeadlineError(name: string, timeoutMs: number, outcomeUnknown: boolean): string {
   const seconds = (timeoutMs / 1000).toFixed(timeoutMs % 1000 === 0 ? 0 : 1);
-  return `Error: tool \`${name}\` was aborted after exceeding its ${seconds}s dispatch deadline. Its result (if it ever arrives) is discarded. Continue without it or retry with a narrower request.`;
+  const head = `Error: tool \`${name}\` was aborted after exceeding its ${seconds}s dispatch deadline.`;
+  if (!outcomeUnknown) {
+    return `${head} Its result (if it ever arrives) is discarded. Continue without it or retry with a narrower request.`;
+  }
+  return (
+    `${head} The tool may still be running and its result (if it ever arrives) is discarded, ` +
+    'so whether it took effect is unknown. Do not repeat a call that changes data; continue ' +
+    'without this tool or tell the user it is unavailable.'
+  );
 }
 
 /** Returned by the abandoned dispatch when it finally settles. Never reaches
@@ -10789,6 +10805,10 @@ export class AgentRuntime {
       // this frame so `dispatchTool`'s catch withholds its message.
       return await this.dispatchToolDeadlined(name, input, observer, undefined, turnMemory, meta);
     }
+    // A write keeps running past the deadline, so its outcome is unknown and
+    // the ledger refuses a repeat (marked in `dispatchToolDeadlined`). Reads
+    // and turn-local tools stay outside that refusal and may be retried.
+    const outcomeUnknownOnDeadline = this.replayClassOf(name, input, turnMemory) === 'write';
     const controller = new AbortController();
     const work = this.dispatchToolDeadlined(
       name,
@@ -10808,7 +10828,7 @@ export class AgentRuntime {
         console.warn(
           `[agentRuntime.dispatchTool:${name}] exceeded the ${String(timeoutMs)}ms dispatch deadline — aborting this slot; siblings are unaffected.`,
         );
-        resolve(toolDeadlineError(name, timeoutMs));
+        resolve(toolDeadlineError(name, timeoutMs, outcomeUnknownOnDeadline));
       }, timeoutMs);
       // Never hold the event loop open just to police a deadline.
       timer.unref?.();
@@ -10954,7 +10974,7 @@ export class AgentRuntime {
     });
     if (decision?.action === 'refuse-repeat') {
       console.warn(
-        `[agentRuntime.dispatchTool:${name}] refused an identical repeat: an earlier call with this input ended in an exception, its outcome is unknown`,
+        `[agentRuntime.dispatchTool:${name}] refused an identical repeat: an earlier call with this input ended in an exception or ran past its dispatch deadline, its outcome is unknown`,
       );
       return repeatRefusedNotice(name);
     }
@@ -10965,6 +10985,17 @@ export class AgentRuntime {
       return replayMissNotice(name);
     }
     const replay = decision?.action === 'replay' ? decision.record : undefined;
+    // The deadline abandons the slot but does not stop the handler: whatever
+    // it does afterwards still happens, while neither its late result nor a
+    // late exception is recorded below. So the moment the deadline fires, a
+    // write counts as one whose outcome is unknown, and
+    // an identical repeat in the same request is refused. The abort event
+    // fires before the deadline notice resolves the slot.
+    if (tracked && replay === undefined && replayClass === 'write' && deadlineSignal) {
+      deadlineSignal.addEventListener('abort', () => tracked.noteUnknownOutcome(name, input), {
+        once: true,
+      });
+    }
     // Privacy Shield v4 — helper data-plane bridge. A domain tool wraps a
     // LocalHelper that runs its own LLM loop behind the SAME v4 boundary:
     // every result it fetches is interned, so its LLM only ever sees

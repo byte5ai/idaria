@@ -17,9 +17,12 @@ the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.
 tool name, stable-JSON input fingerprint), matched exactly. After `beginReentry` a recorded call returns its
 recorded outcome, a recorded exception included, without running the handler. A miss on re-entry runs only
 when the seam knows the tool is read-only (the agent runtime's own kernel reads); any other miss abandons the
-re-entry (`ToolReplayAbortError`) and the first answer stands. A call whose handler threw, or whose wrapper
-returned the withheld-exception notice, is not run again with identical input in the same request unless
-read-only (`refuse-repeat`), by a turn-local ledger every turn carries. The transport does not re-send a
+re-entry (`ToolReplayAbortError`) and the first answer stands. A call whose handler threw, whose wrapper
+returned the withheld-exception notice, or that the agent runtime's dispatch deadline abandoned (the tool
+keeps running; its notice says the outcome is unknown) is not run again with identical input in the same
+request unless read-only (`refuse-repeat`), by a turn-local ledger every turn carries. A refusal the model
+reads as one (`ToolRefusalError`, [PRV-27](privacy-tools.md#prv-27)) is not unknown: an identical repeat
+runs; a re-entry still replays it. The transport does not re-send a
 call (`runHandlerAtMostOnce`); uploads are ingested once per request. A long-running task's runner uses a
 ledger of its own. Turn hooks do not fire on a re-entry pass.
 *Source: ADR 0075.*
@@ -153,7 +156,8 @@ none); the outer bound must be strictly looser than the MCP worst case with retr
 `assertTimeoutHierarchy()` throws at boot otherwise (such an instance does not boot). A malformed or
 negative value (for the two MCP values also `0`) is replaced by the default with a warning that names the variable
 and the value (the MCP values warn once per value). A call past its deadline answers the model with an `Error:` result; its late result and
-late helper events are discarded. `POST /chat/steer` buffers up to 8 messages of at most 4,000
+late helper events are discarded. The tool is not stopped, so for a write ([TRN-63](#trn-63)) the result says
+the outcome is unknown and invites no retry, and an identical repeat is refused ([TRN-12](#trn-12)). `POST /chat/steer` buffers up to 8 messages of at most 4,000
 characters (longer ones cut, the ninth drops the oldest) for a live streaming turn, drained at the top of
 each iteration; the bus is per process (multi-instance needs sticky sessions).
 *Source: ADR 0079.*
