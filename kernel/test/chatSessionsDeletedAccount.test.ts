@@ -1,8 +1,9 @@
 /**
  * AUT-43 — a deleted account's web chats stay on disk but are hidden from
  * everyone, also from a new local account with the deleted one's address
- * (same `sub`, new `users.id`). Drives the real admin-users and chat-session
- * routers over one in-memory chat store.
+ * (same `sub`, new `users.id`) and from an identity-provider account
+ * re-created for a deleted account's subject. Drives the real admin-users,
+ * auth and chat-session routers over one in-memory chat store.
  */
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
+import cookieParser from 'cookie-parser';
 import express from 'express';
 import { InMemoryMemoryStore } from '@idaria/memory';
 import { ChatSessionStore, chatSessionOwnedBy, type ChatSession } from '@idaria/orchestrator';
@@ -17,6 +19,10 @@ import { ChatSessionStore, chatSessionOwnedBy, type ChatSession } from '@idaria/
 import { accountChatsPort, type UserChatsPort } from '../src/auth/accountChats.js';
 import type { AdminAuditLog } from '../src/auth/adminAuditLog.js';
 import { runAuthBootstrap } from '../src/auth/bootstrap.js';
+import type { AuthResult, OidcProvider } from '../src/auth/providers/AuthProvider.js';
+import { ProviderRegistry } from '../src/auth/providerRegistry.js';
+import { SESSION_COOKIE } from '../src/auth/requireAuth.js';
+import { EmailWhitelist } from '../src/auth/whitelist.js';
 import { LOCAL_PROVIDER_ID } from '../src/auth/providers/LocalPasswordProvider.js';
 import { relaxedPasswordPolicy } from '../src/auth/passwordPolicy.js';
 import type {
@@ -27,6 +33,7 @@ import type {
   UserStore,
 } from '../src/auth/userStore.js';
 import { createAdminUsersRouter } from '../src/routes/adminUsers.js';
+import { createAuthRouter } from '../src/routes/auth.js';
 import { createSetupHandler } from '../src/routes/authSetup.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
@@ -323,5 +330,111 @@ describe('AUT-43 — every way to a local account hides the address’s chats fi
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
+  });
+});
+
+describe('AUT-43 — an identity-provider sign-in that creates the account hides the subject’s chats first', () => {
+  const KEY = new TextEncoder().encode('a'.repeat(64));
+  const SUB = 'idp-subject-1';
+  const IDP_EMAIL = 'returning@example.com';
+  let memory: InMemoryMemoryStore;
+  let store: ChatSessionStore;
+  let users: Users;
+  let server: Server;
+  let base: string;
+  const current: { chats: UserChatsPort } = { chats: { retireChatsOf: () => Promise.resolve(0) } };
+
+  const success: AuthResult = { outcome: 'success', providerUserId: SUB, email: IDP_EMAIL, displayName: 'R' };
+  const oidc: OidcProvider = {
+    id: 'oidc',
+    displayName: 'OIDC',
+    kind: 'oidc',
+    beginLogin: () => Promise.resolve({ redirectUrl: 'http://idp.invalid', pendingState: '{}' }),
+    handleCallback: () => Promise.resolve(success),
+    revalidateSession: () => Promise.resolve({ outcome: 'ok' }),
+    logoutUrl: () => null,
+  };
+
+  before(async () => {
+    const registry = new ProviderRegistry();
+    registry.replaceActive([oidc]);
+    const userStore = {
+      findByProviderUserId: (provider: string, sub: string) => users.findByProviderUserId(provider, sub),
+      upsertOidcIdentity: async (input: { provider: string; providerUserId: string; email: string }) =>
+        (await users.findByProviderUserId(input.provider, input.providerUserId)) ??
+        users.create({ email: input.email, provider: input.provider, providerUserId: input.providerUserId }),
+      markLoginNow: () => Promise.resolve(),
+    } as unknown as UserStore;
+    const app = express();
+    app.use(cookieParser());
+    app.use(
+      '/api/v1/auth',
+      createAuthRouter({
+        registry,
+        userStore,
+        signingKey: KEY,
+        whitelist: new EmailWhitelist(IDP_EMAIL),
+        publicBaseUrl: 'http://localhost',
+        defaultReturnPath: '/',
+        setupAllowed: false,
+        chats: { retireChatsOf: (sub) => current.chats.retireChatsOf(sub) },
+      }),
+    );
+    server = await listenLoopback(app);
+    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  });
+
+  after(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  beforeEach(async () => {
+    memory = new InMemoryMemoryStore();
+    store = new ChatSessionStore(memory);
+    users = new Users();
+    current.chats = accountChatsPort(() => store, memory);
+    await store.save(chat('left-over', { ownerUserId: SUB }));
+    await store.save(chat('other', { ownerUserId: ADMIN }));
+  });
+
+  const signInViaIdp = () =>
+    fetch(`${base}/api/v1/auth/login/oidc/cb?code=c&state=s`, {
+      headers: { cookie: `harness_auth_pkce_oidc=${Buffer.from('{}').toString('base64url')}` },
+      redirect: 'manual',
+    });
+
+  it('hides the chats before the account exists, and leaves another owner’s chats alone', async () => {
+    const res = await signInViaIdp();
+    assert.equal(res.status, 302);
+    assert.equal(users.rows.length, 1);
+    assert.notEqual((await store.get('left-over'))?.ownerDeletedAt, undefined);
+    assert.equal((await store.get('other'))?.ownerDeletedAt, undefined);
+  });
+
+  it('hides nothing when the account already exists', async () => {
+    await users.create({ email: IDP_EMAIL, provider: 'oidc', providerUserId: SUB });
+    let calls = 0;
+    current.chats = {
+      retireChatsOf: () => {
+        calls += 1;
+        return Promise.resolve(0);
+      },
+    };
+    assert.equal((await signInViaIdp()).status, 302);
+    assert.equal(calls, 0);
+    assert.equal((await store.get('left-over'))?.ownerDeletedAt, undefined, 'the existing account keeps its chats');
+  });
+
+  it('creates no account and mints no session when the hide fails, and the retry succeeds', async () => {
+    current.chats = { retireChatsOf: () => Promise.reject(new Error('storage down')) };
+    const refused = await signInViaIdp();
+    assert.equal(refused.status, 500);
+    assert.equal(await refused.text(), 'auth.sign_in_chats_not_hidden');
+    assert.ok(!(refused.headers.get('set-cookie') ?? '').includes(`${SESSION_COOKIE}=`));
+    assert.equal(users.rows.length, 0);
+
+    current.chats = accountChatsPort(() => store, memory);
+    assert.equal((await signInViaIdp()).status, 302);
+    assert.notEqual((await store.get('left-over'))?.ownerDeletedAt, undefined);
   });
 });

@@ -436,8 +436,9 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       console.error(`[admin-users] deleting the routines of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     // The account's chats stay on disk but are hidden for good, also from a
-    // later account with the same `sub`. A failure is logged; creating a
-    // local account with this address hides them again before it exists.
+    // later account with the same `sub`. A failure is logged; creating an
+    // account with this `sub` again (local or identity provider) hides them
+    // before it exists.
     try {
       await deps.chats?.()?.retireChatsOf(removed.providerUserId);
     } catch (err) {

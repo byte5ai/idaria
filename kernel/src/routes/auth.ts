@@ -148,7 +148,7 @@ interface AuthDeps {
    * `@idaria/fact-check`.
    */
   anthropicKeyConsumers?: readonly string[];
-  /** The deleted accounts' web chats, hidden before /setup creates the first admin (AUT-43). */
+  /** The deleted accounts' web chats, hidden before /setup or a first identity-provider sign-in creates an account (AUT-43). */
   chats?: UserChatsPort;
   /**
    * #965 — session renewal (`POST /renew`, `renewable_until` on `/me`,
@@ -368,6 +368,28 @@ export function createAuthRouter(deps: AuthDeps): Router {
       console.warn(`[auth] ${provider.id} sign-in refused: auth.unknown_user (address not on the allow-list)`);
       res.status(httpForAuthErrorCode('unknown_user')).send('auth.unknown_user');
       return;
+    }
+
+    // A sign-in that creates the account (a first sign-in, or the subject
+    // of a deleted account signing in again) first hides the chats still
+    // keyed to its `sub`: they belong to a deleted account (AUT-43). A
+    // failure creates no account and mints no session.
+    if (deps.chats) {
+      try {
+        const existing = await deps.userStore.findByProviderUserId(provider.id, result.providerUserId);
+        if (!existing) {
+          const hidden = await deps.chats.retireChatsOf(result.providerUserId);
+          if (hidden > 0) {
+            console.warn(`[auth] ${provider.id} sign-in: hid ${String(hidden)} chat(s) of a deleted account with this subject`);
+          }
+        }
+      } catch (err) {
+        console.error(
+          `[auth] ${provider.id} sign-in refused: hiding the chats of a deleted account with this subject failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        res.status(500).send('auth.sign_in_chats_not_hidden');
+        return;
+      }
     }
 
     // Upsert the IdP identity into the users-table so the /setup wizard
