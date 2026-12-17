@@ -472,6 +472,7 @@ import {
   turnContext,
   type TurnContextValue,
   type GraphReadScope,
+  type HelperMemoryHandler,
 } from './turnContext.js';
 
 /**
@@ -4822,7 +4823,8 @@ export class AgentRuntime {
       ? MEMORY_PROMPT_BLOCKS[turnMemory.memoryPrompt].trim()
       : '';
     return {
-      handler: turnMemory.handler,
+      // The CLI's writes pass the same memory row as the in-process loop's.
+      handler: this.discreetMemoryHandler(turnMemory.handler, turnMemory),
       instructions: tierBlock.length > 0 ? `${CLI_MEMORY_RULES}\n\n${tierBlock}` : CLI_MEMORY_RULES,
     };
   }
@@ -11836,10 +11838,8 @@ export class AgentRuntime {
       // Spec 2042 §5.11 — a write lands in a tier whose readers may all know
       // what the turn has read; the note then keeps the turn's labels
       // (`LabelledMemoryStore`).
-      if (!isMemoryViewCall(input)) {
-        const refusal = await guardMemoryEgress(this.discretion, await this.memoryTierReaders(turnMemory), 'memory');
-        if (refusal) return refuse(refusal);
-      }
+      const refusalText = await this.memoryWriteRefusal(input, () => this.memoryTierReaders(turnMemory));
+      if (refusalText) return refuse(refusalText);
       const result = await memoryHandler.handle(input);
       // Arm the Fresh-Check gate only on a read that actually DELIVERED a file.
       // Checked after the handler so a `view` of a missing/invalid path — which
@@ -11933,6 +11933,15 @@ export class AgentRuntime {
           `Error: tool \`${name}\` is unavailable — plugin \`${reg.agentId}\` has not completed its connection/auth setup.`,
         );
       }
+      // Spec 2042 §5.11 — the memory tool declares `side_effects: none`, so the
+      // integration egress leaves it alone and the memory row of the flow rule
+      // is its only check. That holds where a memory plugin's own handler
+      // serves the call too: it writes into the unscoped store, whose readers
+      // are not known.
+      if (name === MEMORY_TOOL_NAME) {
+        const refusalText = await this.memoryWriteRefusal(input, async () => UNKNOWN_READERS);
+        if (refusalText) return refuse(refusalText);
+      }
       // #2043 — the second argument tells the handler where the call comes
       // from; kernel-stated, never from `input`.
       return reg.handler(input, currentToolCallContext() ?? { agentSlug: this.agentId });
@@ -12011,7 +12020,9 @@ export class AgentRuntime {
       if (memoryHandler === undefined || ctx === undefined) {
         return domainTool.handle(input, observer);
       }
-      return turnContext.run({ ...ctx, helperMemoryHandler: memoryHandler }, () =>
+      // The helper's writes pass the same memory row as the parent's own.
+      const helperMemoryHandler = this.discreetMemoryHandler(memoryHandler, turnMemory);
+      return turnContext.run({ ...ctx, helperMemoryHandler }, () =>
         Promise.resolve(domainTool.handle(input, observer)),
       );
     }
@@ -13305,6 +13316,36 @@ export class AgentRuntime {
       return (await currentDiscretion()?.resolveReaders()) ?? UNKNOWN_READERS;
     }
     return UNKNOWN_READERS;
+  }
+
+  /**
+   * Spec 2042 §5.11 — the memory row of the flow rule for one `memory` call:
+   * a `view` passes, every other command is checked against the readers of
+   * the tier it lands in. Returns the refusal text, or undefined.
+   */
+  private async memoryWriteRefusal(
+    input: unknown,
+    readers: () => Promise<Readers>,
+  ): Promise<string | undefined> {
+    if (isMemoryViewCall(input)) return undefined;
+    return guardMemoryEgress(this.discretion, await readers(), 'memory');
+  }
+
+  /**
+   * Spec 2042 §5.11 — `handler` behind the memory row, for the paths that
+   * call a turn's memory handler outside this runtime's dispatch (a helper's
+   * `memory` tool, the subscription CLI's loopback tool). The readers are
+   * resolved per call, inside the turn the call runs in.
+   */
+  private discreetMemoryHandler(
+    handler: HelperMemoryHandler,
+    turnMemory: TurnMemoryBinding | undefined,
+  ): HelperMemoryHandler {
+    return {
+      handle: async (input: unknown): Promise<string> =>
+        (await this.memoryWriteRefusal(input, () => this.memoryTierReaders(turnMemory))) ??
+        handler.handle(input),
+    };
   }
 
   /** Spec 2042 §5.4 — recall in a consultation run: `discreet` + `members` only. */
