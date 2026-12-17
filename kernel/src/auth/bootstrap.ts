@@ -1,3 +1,4 @@
+import type { UserChatsPort } from './accountChats.js';
 import { hashPassword } from './passwordHasher.js';
 import { describePasswordViolation, type PasswordPolicy } from './passwordPolicy.js';
 import { isValidNewLoginEmail } from './loginEmail.js';
@@ -50,6 +51,8 @@ export interface AuthBootstrapDeps {
   bootstrapDisplayName: string | undefined;
   /** The active password policy (ADR 0396). Required: the seed is a setter. */
   passwordPolicy: PasswordPolicy;
+  /** The deleted accounts' web chats (AUT-43). Absent: nothing to hide. */
+  chats?: UserChatsPort;
   log?: (msg: string) => void;
 }
 
@@ -99,11 +102,29 @@ export async function runAuthBootstrap(
     return { seeded: false, setupRequired: true, totalUsers: 0 };
   }
 
+  // Chats still keyed to this address belong to a deleted account: hide them
+  // before the admin exists (AUT-43). When that fails, seed nothing and leave
+  // the wizard open, which tries again.
+  const providerUserId = email.toLowerCase();
+  if (deps.chats) {
+    try {
+      const hidden = await deps.chats.retireChatsOf(providerUserId);
+      if (hidden > 0) {
+        log(`[auth] bootstrap: hid ${String(hidden)} chat(s) of a deleted account with ADMIN_BOOTSTRAP_EMAIL`);
+      }
+    } catch (err) {
+      log(
+        `[auth] bootstrap: hiding the chats of a deleted account with ADMIN_BOOTSTRAP_EMAIL failed (${err instanceof Error ? err.message : String(err)}) — refusing to seed, falling back to /setup wizard`,
+      );
+      return { seeded: false, setupRequired: true, totalUsers: 0 };
+    }
+  }
+
   const passwordHash = await hashPassword(password);
   const result = await deps.userStore.createFirstAdmin({
     email,
     provider: LOCAL_PROVIDER_ID,
-    providerUserId: email.toLowerCase(),
+    providerUserId,
     passwordHash,
     displayName: displayName.length > 0 ? displayName : email,
     via: 'env_seed',

@@ -174,6 +174,14 @@ export interface ChatSession {
    * owner existed; see {@link chatSessionOwner} for how those resolve.
    */
   ownerUserId?: string;
+  /**
+   * Server clock of the deletion of the owning account. A chat with it set
+   * belongs to nobody: it stays on disk but is hidden from every account,
+   * also from a later account whose session carries the same `sub` (a local
+   * account re-created with the deleted one's e-mail address). Server-owned:
+   * set only by {@link ChatSessionStore.retireOwner}, never by a client.
+   */
+  ownerDeletedAt?: number;
 }
 
 /**
@@ -183,15 +191,16 @@ export interface ChatSession {
  * every account instead of shown to all of them.
  */
 export function chatSessionOwner(
-  session: Pick<ChatSession, 'ownerUserId'>,
+  session: Pick<ChatSession, 'ownerUserId' | 'ownerDeletedAt'>,
   legacyOwner: string | undefined,
 ): string | undefined {
+  if (session.ownerDeletedAt !== undefined) return undefined;
   return session.ownerUserId ?? legacyOwner;
 }
 
 /** Does `viewer` own `session`? No viewer owns nothing. */
 export function chatSessionOwnedBy(
-  session: Pick<ChatSession, 'ownerUserId'>,
+  session: Pick<ChatSession, 'ownerUserId' | 'ownerDeletedAt'>,
   viewer: string | undefined,
   legacyOwner: string | undefined,
 ): boolean {
@@ -734,6 +743,7 @@ export class ChatSessionStore {
       const stamped: ChatSession = {
         ...merged,
         ...(ownerUserId !== undefined ? { ownerUserId } : {}),
+        ...(existing?.ownerDeletedAt !== undefined ? { ownerDeletedAt: existing.ownerDeletedAt } : {}),
       };
       await this.save(stamped);
       return stamped;
@@ -902,6 +912,38 @@ export class ChatSessionStore {
       if (outcome === 'unreadable') unreadable += 1;
     }
     return { assigned, unreadable };
+  }
+
+  /**
+   * Hide every chat `owner` (a session `sub`) owns, because its account was
+   * deleted: stamps `ownerDeletedAt` and keeps the document on disk. A chat
+   * already hidden keeps its first stamp, so the call is idempotent.
+   * Unreadable files have no readable owner and are left as they are.
+   * Returns the ids it hid.
+   */
+  async retireOwner(owner: string, at: number = Date.now()): Promise<string[]> {
+    if (owner.length === 0) throw new Error('retireOwner: empty owner');
+    if (!(await this.store.directoryExists(DIR))) return [];
+    const retired: string[] = [];
+    for (const entry of await this.store.list(DIR)) {
+      if (entry.isDirectory || !entry.virtualPath.endsWith('.json')) continue;
+      const id = entry.virtualPath.slice(DIR.length + 1, -'.json'.length);
+      if (!ID_RE.test(id)) continue;
+      const hidden = await this.withLock(id, async () => {
+        let session: ChatSession | null;
+        try {
+          session = await this.get(id);
+        } catch (err) {
+          if (err instanceof SyntaxError) return false;
+          throw err;
+        }
+        if (!session || session.ownerUserId !== owner || session.ownerDeletedAt !== undefined) return false;
+        await this.save({ ...session, ownerDeletedAt: at });
+        return true;
+      });
+      if (hidden) retired.push(id);
+    }
+    return retired;
   }
 
   /** Is a document stored under `id` (readable or not)? */
