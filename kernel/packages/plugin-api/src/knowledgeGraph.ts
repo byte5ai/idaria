@@ -143,9 +143,9 @@ export interface KnowledgeGraph {
      */
     agentScopePrefix?: string;
     /**
-     * #1536 — leave out plans that cannot be shown under a Privacy Shield:
-     * one linked (`PLAN_OF`, or its `turnId` property) to a Turn stored
-     * `unprotected`, and one linked to no Turn at all unless its failed turn
+     * Leave out plans that cannot be shown under a Privacy Shield: one
+     * stamped `unprotected` itself, one linked (`PLAN_OF`, or its `turnId`
+     * property) to a Turn stored `unprotected`, and one linked to no Turn at all unless its failed turn
      * stamped it protected ({@link isPlanProtectedByFailedTurn}); any other
      * has unknown provenance. Set by a recall that runs under a shield.
      */
@@ -1135,7 +1135,7 @@ export interface RecalledPlan {
    *  known: the Turn's external id (`plan.props.turnId`), or for a turn that
    *  failed before writing its Turn, that turn's run id
    *  (`plan.props.failedTurnId`, see {@link PlanIngest.failedTurn}). A recall
-   *  brings those labels into the recalling turn (spec 2042 §5.11, #2194). */
+   *  brings those labels into the recalling turn (spec 2042 §5.11). */
   turnId?: string;
   strategy?: string;
   createdAt?: string;

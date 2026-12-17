@@ -54,11 +54,11 @@ async function hasProtectedPlanTurn(kg: NeighborGraph, plan: GraphNode): Promise
 }
 
 /**
- * #2333 — a Plan a plugin may read under a Privacy Shield: the current turn's
+ * A Plan a plugin may read under a Privacy Shield: the current turn's
  * own plan (it runs under this shield; its Turn node lands only after the
  * turn), or one linked to a known Turn, none of them `unprotected`, or with
  * no Turn one its failed turn stamped protected — the plan rule of the recall
- * leg (`listRecentPlans` with `excludeUnprotected`, #1536).
+ * leg (`listRecentPlans` with `excludeUnprotected`).
  * The session tail's continuity exception for unprotected turns of the same
  * chat does not extend to plans (ADR-0315).
  */

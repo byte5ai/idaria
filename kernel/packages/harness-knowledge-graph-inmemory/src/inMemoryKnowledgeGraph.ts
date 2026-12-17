@@ -4089,10 +4089,12 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
     return true;
   }
 
-  /** #1536 — mirror of the Neon plan predicate: the plan's Turns (PLAN_OF,
-   *  or the `turnId` property) exist, and none is stored `unprotected`; with
-   *  no Turn, its failed turn stamped it protected. */
+  /** Mirror of the Neon plan predicate: the plan is not stamped
+   *  `unprotected` itself, and its Turns (PLAN_OF, or the `turnId` property)
+   *  exist and none is stored `unprotected`; with no Turn, its failed turn
+   *  stamped it protected. */
   private isProtectedPlan(plan: GraphNode): boolean {
+    if (plan.props['unprotected'] === true) return false;
     const turnIds = new Set<string>();
     const propTurn = plan.props['turnId'];
     if (typeof propTurn === 'string') turnIds.add(propTurn);

@@ -7046,13 +7046,26 @@ export class AgentRuntime {
       ledger.turnRecord.noteAnswer(ledger.pass, answer);
       return [];
     }
-    return this.fireTurnHook(
+    const annotations = await this.fireTurnHook(
       'onAfterTurn',
       turnId,
       input,
       { assistantAnswer: answer, ...(turnExternalId ? { turnExternalId } : {}) },
       2000,
     );
+    await this.keepReadersWithoutTurn(turnId, input, turnExternalId);
+    return annotations;
+  }
+
+  /** A turn that answered but whose Turn could not be written leaves its
+   *  plan without a writing turn, like a turn that failed: stamp it too. */
+  private async keepReadersWithoutTurn(
+    turnId: string,
+    input: ChatTurnInput,
+    turnExternalId: string | undefined,
+  ): Promise<void> {
+    if (turnExternalId !== undefined) return;
+    await this.keepFailedTurnReaders(turnId, input, turnContext.current()?.privacyHandle);
   }
 
   /**
@@ -7066,8 +7079,8 @@ export class AgentRuntime {
     input: ChatTurnInput,
   ): void {
     if (ledger?.defersTurnRecord !== true || ledger.mode !== 'record') return;
-    ledger.turnRecord.bindAfterTurn(async (answer, turnExternalId) =>
-      this.toAnnotationEvents(
+    ledger.turnRecord.bindAfterTurn(async (answer, turnExternalId) => {
+      const events = this.toAnnotationEvents(
         await this.runTurnHook(
           'onAfterTurn',
           turnId,
@@ -7075,8 +7088,10 @@ export class AgentRuntime {
           { assistantAnswer: answer, ...(turnExternalId ? { turnExternalId } : {}) },
           2000,
         ),
-      ),
-    );
+      );
+      await this.keepReadersWithoutTurn(turnId, input, turnExternalId);
+      return events;
+    });
   }
 
   /**
@@ -7537,8 +7552,8 @@ export class AgentRuntime {
 
   /**
    * A turn that ends without `onAfterTurn` (it threw, a mask blocked it, the
-   * client left) writes no Turn, so its plan would have no known writing turn
-   * and no known readers. Keep on the plan what this turn knows: its label
+   * client left), or whose Turn could not be written, leaves its plan with no
+   * known writing turn and no known readers. Keep on the plan what this turn knows: its label
    * set under the subject kind `turn` with the turn's run id, then that id,
    * the owner and whether the turn ran unshielded (`PlanIngest.failedTurn`).
    * Recall then checks the plan under discretion and the Privacy Shield like

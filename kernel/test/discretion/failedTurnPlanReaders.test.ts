@@ -1,6 +1,6 @@
 /**
- * A turn that fails before writing its Turn keeps on its plan what it knew of
- * the plan's readers: its label set under the subject kind `turn` with its run
+ * A turn that fails before writing its Turn, or whose Turn write fails, keeps
+ * on its plan what it knew of the plan's readers: its label set under the subject kind `turn` with its run
  * id, that id, the owner and whether it ran unshielded. Recall then checks
  * the plan under discretion and the Privacy Shield like any other.
  */
@@ -14,11 +14,13 @@ import type { TurnHookContext, TurnHookPayload, TurnHookPoint } from '@idaria/or
 
 import type { ChatStreamEvent, ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { SessionLogger } from '../../packages/harness-agent-runtime/src/sessionLogger.js';
 import { type AgentRuntimeOptions } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import type { LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
 import type { DiscretionPort, LabelSubjectKind } from '../../packages/harness-agent-runtime/src/discretion/port.js';
 import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
 import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { countingService } from '../_helpers/privacyEgressHarness.js';
 
 function fakePort() {
   const stored = new Map<string, LabelSet>();
@@ -66,7 +68,20 @@ const input: ChatTurnInput = {
   userId: 'alice',
 } as ChatTurnInput;
 
-function build(model: ReturnType<typeof scriptedModel>) {
+/** A session log whose Turn write succeeds, or fails as a broken log does. */
+function sessionLog(fails: boolean): SessionLogger {
+  return {
+    log: async () => {
+      if (fails) throw new Error('session log down');
+      return { turnExternalId: 'turn:dm-alice:1' };
+    },
+  } as unknown as SessionLogger;
+}
+
+function build(
+  model: ReturnType<typeof scriptedModel>,
+  opts: { shielded?: boolean; sessionLogger?: SessionLogger } = {},
+) {
   const kg = new InMemoryKnowledgeGraph();
   const { port, stored } = fakePort();
   const hooks = planningHooks(kg);
@@ -81,6 +96,8 @@ function build(model: ReturnType<typeof scriptedModel>) {
     knowledgeGraph: kg,
     discretion: port,
     turnHookRegistry: hooks.registry,
+    ...(opts.shielded ? { privacyShield: () => countingService().service } : {}),
+    ...(opts.sessionLogger ? { sessionLogger: opts.sessionLogger } : {}),
   } as unknown as AgentRuntimeOptions);
   return { agentRuntime, kg, stored, runIds: hooks.runIds };
 }
@@ -117,8 +134,58 @@ describe('a failed turn keeps its plan\'s readers', () => {
     assert.ok(stored.has(`turn|${runId}`));
   });
 
+  it('keeps the readers of the turn\'s chat in the labels', async () => {
+    const { agentRuntime, stored, runIds } = build(scriptedModel([]));
+    await agentRuntime.chat(input).catch(() => undefined);
+    const labels = stored.get(`turn|${runIds[0]}`);
+    assert.ok(labels);
+    assert.ok(
+      labels.labels.some(
+        (l) => l.kind === 'context' && l.readers.kind === 'set' && l.readers.ids.includes('alice'),
+      ),
+      JSON.stringify(labels),
+    );
+  });
+
+  it('a shielded turn stamps its plan protected', async () => {
+    const { agentRuntime, kg, runIds } = build(scriptedModel([]), { shielded: true });
+    await agentRuntime.chat(input).catch(() => undefined);
+    const runId = runIds[0];
+    assert.ok(runId);
+    const plan = await kg.getPlan(planNodeId(runId));
+    assert.equal(plan?.props['failedTurnId'], runId);
+    assert.equal(plan?.props['unprotected'], false);
+  });
+
+  it('a stream the client leaves stamps the plan', async () => {
+    const { agentRuntime, kg, runIds } = build(scriptedModel([text('Done.')]));
+    for await (const _ev of agentRuntime.chatStream(input)) {
+      if (runIds.length > 0) break;
+    }
+    const runId = runIds[0];
+    assert.ok(runId);
+    const plan = await kg.getPlan(planNodeId(runId));
+    assert.equal(plan?.props['failedTurnId'], runId);
+  });
+
+  it('a turn that completes but cannot write its Turn stamps the plan', async () => {
+    const { agentRuntime, kg, stored, runIds } = build(scriptedModel([text('Done.')]), {
+      sessionLogger: sessionLog(true),
+    });
+    const events: ChatStreamEvent[] = [];
+    for await (const ev of agentRuntime.chatStream(input)) events.push(ev);
+    assert.ok(events.some((e) => e.type === 'done'), 'the turn answered');
+    const runId = runIds[0];
+    assert.ok(runId);
+    const plan = await kg.getPlan(planNodeId(runId));
+    assert.equal(plan?.props['failedTurnId'], runId);
+    assert.ok(stored.has(`turn|${runId}`));
+  });
+
   it('a turn that completes leaves its plan unstamped', async () => {
-    const { agentRuntime, kg, stored, runIds } = build(scriptedModel([text('Done.')]));
+    const { agentRuntime, kg, stored, runIds } = build(scriptedModel([text('Done.')]), {
+      sessionLogger: sessionLog(false),
+    });
     for await (const _ev of agentRuntime.chatStream(input)) void _ev;
     const runId = runIds[0];
     assert.ok(runId);

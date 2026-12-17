@@ -94,14 +94,14 @@ bookkeeping tools (`memory`, `v4_render_answer`, `suggest_follow_ups`, `ask_user
 `skipped` with `PLAN_STEP_NOT_REACHED_EVIDENCE` because its turn ended first; `failed` and a step a replan superseded are
 history. Cross-session recall lists a plan under "open plans" in a later session of the same agent only while it has an
 open step, and resumes at the first; a plan that ran to the end stays out. A turn that ends without `onAfterTurn` (it
-threw, a mask blocked it, the client left) leaves its plan's steps open and no Turn; the agent runtime then keeps the
+threw, a mask blocked it, the client left), or reaches it without a written Turn, leaves its plan's steps open and no Turn; the agent runtime then keeps the
 turn's label set under subject kind `turn` with the run id and stamps the plan (`PlanIngest.failedTurn`:
 `failedTurnId`, `unprotected`, owner). Recall takes `failedTurnId` as the writing turn under discretion; a plan with
 neither id is still not recalled where a known writing turn is required. Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
 minutes, at most 1,000 entries). Accepted: a plan describes and does not steer; the live card can credit the
 wrong step until the record is corrected; a planned turn costs extra small-model calls.
 Tested by: `test/openPlansRecallContract.ts` › openOnly keeps plans with work left and drops finished or superseded ones · a later session sees a completed turn's unreached steps as an open plan, resuming at the first · a failed turn's unstamped plan, left with open steps and no turn, is recalled only where no known turn is required · a failed turn's plan stamped with its readers is recalled under discretion and, when shielded, under a shield
-Tested by: `test/discretion/failedTurnPlanReaders.test.ts` › the streaming path stamps the plan and keeps the turn's labels under its run id · the buffered path does the same · a turn that completes leaves its plan unstamped
+Tested by: `test/discretion/failedTurnPlanReaders.test.ts` › the streaming path stamps the plan and keeps the turn's labels under its run id · the buffered path does the same · keeps the readers of the turn's chat in the labels · a shielded turn stamps its plan protected · a stream the client leaves stamps the plan · a turn that completes but cannot write its Turn stamps the plan · a turn that completes leaves its plan unstamped
 *Source: ADR 0076; ADR 0489.*
 
 <a id="trn-65"></a>**TRN-65** — On both paths the agent runtime binds the turn's memory, then starts the prior-context

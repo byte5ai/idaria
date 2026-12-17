@@ -231,5 +231,24 @@ export function runContract(name: string, makeKg: () => Promise<KnowledgeGraph |
         [planNodeId('fs-shielded')],
       );
     });
+
+    it('a plan stamped unprotected stays out under a shield, also once linked to a protected Turn', async (t) => {
+      const kg = await makeKg();
+      if (!kg) return t.skip('no test database');
+      const createdAt = '2026-06-04T10:00:00.000Z';
+      await seedPlan(kg, 'fu-open', 'fu::earlier', createdAt, [{ status: 'pending' }], {
+        failedTurn: { turnId: 'run-open', unprotected: true },
+      });
+      const turn = await kg.ingestTurn({
+        scope: 'fu::later',
+        time: '2026-06-04T12:00:00.000Z',
+        userMessage: 'Go on with the travel costs',
+        assistantAnswer: 'On it.',
+        entityRefs: [],
+      });
+      await kg.ingestPlan({ planId: 'fu-open', scope: 'fu::earlier', createdAt, turnExternalId: turn.turnId });
+      assert.equal((await kg.listRecentPlans({ agentScopePrefix: 'fu::' })).length, 1);
+      assert.equal((await kg.listRecentPlans({ excludeUnprotected: true, agentScopePrefix: 'fu::' })).length, 0);
+    });
   });
 }

@@ -1998,13 +1998,14 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
                  OR (s.properties->>'status' = 'skipped'
                      AND s.properties->>'resultSummary' = $7))
           ))
-          -- #1536 — under a Privacy Shield only a plan whose Turn is known and
-          -- not unprotected. The Turn is found through PLAN_OF or, for a plan
-          -- ingested before its Turn, the turnId property. A plan with no
-          -- Turn passes only when its failed turn stamped it protected
-          -- (\`isPlanProtectedByFailedTurn\`).
+          -- Under a Privacy Shield only a plan not stamped unprotected itself
+          -- whose Turn is known and not unprotected. The Turn is found through
+          -- PLAN_OF or, for a plan ingested before its Turn, the turnId
+          -- property. A plan with no Turn passes only when its failed turn
+          -- stamped it protected (\`isPlanProtectedByFailedTurn\`).
           AND (NOT $6::boolean OR (
-            CASE WHEN EXISTS (${PLAN_TURNS_SQL})
+            NOT COALESCE((p.properties->>'unprotected')::boolean, FALSE)
+            AND CASE WHEN EXISTS (${PLAN_TURNS_SQL})
               THEN NOT EXISTS (
                 ${PLAN_TURNS_SQL}
                   AND COALESCE((t.properties->>'unprotected')::boolean, FALSE)
