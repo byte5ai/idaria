@@ -70,11 +70,13 @@ export function mergeServerProactiveMessages(
   // `resetAt` and the agent pin (`snapshot`, ADR-0146) are server-owned: a
   // client PUT can neither set nor drop them. Losing the pin on every PUT
   // unpinned web chats after their first turn, so drain/kill found none (#1884).
-  // `ownerUserId` is server-owned too (#1762): the caller stamps it.
+  // `ownerUserId` is server-owned too: the caller stamps it, and so is
+  // `ownerDeletedAt`, which only hiding a deleted account's chats sets.
   const {
     resetAt: _clientResetAt,
     snapshot: _clientSnapshot,
     ownerUserId: _clientOwner,
+    ownerDeletedAt: _clientOwnerDeleted,
     ...incomingRest
   } = incoming;
   const base: ChatSession = {

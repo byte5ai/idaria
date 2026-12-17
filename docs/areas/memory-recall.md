@@ -121,7 +121,8 @@ every query (`stats`, `list_sessions`, `find_entity`, `session_summary`, searche
 answers as missing; no `sessionScope` → nothing, and recall (`retrievePriorContext`, `restrictToScope`) is limited the
 same way. A `members` turn sees this agent's turns whose owners include everyone present; unknown audience → nothing.
 Otherwise the kernel's turn boundary decides: `user` = this agent's turns the user sent plus the own chat in full; no
-user → nothing. Other chats are read without tail-only turns. If `MemoryBinder.forOrigin` throws, a strict or `members`
+user → nothing. Other chats are read without tail-only turns. In every view the own chat of a reset web chat starts
+at its reset ([CHN-45](channels-turns.md#chn-45)). If `MemoryBinder.forOrigin` throws, a strict or `members`
 agent's turn that carried an origin keeps its isolation (`[security-audit]` log).
 *Source: ADR 0116; ADR 0040.*
 Tested by: `test/knowledgeGraphToolStrictView.test.ts` › search_turns finds only the own chat, exact scope not prefix · session_summary of another chat answers like a missing one · a turn without a chat sees nothing at all · session_summary leaves tail-only turns out under the members view; `test/agentRuntime/strictContextIsolation.test.ts` › enforce-strict: no recall, no graph hit and no transcript from the Teams chat

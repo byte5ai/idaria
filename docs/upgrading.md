@@ -367,20 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — OpenAI agents call the Responses API
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-The built-in OpenAI provider now calls `POST /v1/responses` instead of `/v1/chat/completions`
-(ADR 0486). Agents on reasoning models such as `gpt-6.1-sol` failed every turn with a 400 on Chat
-Completions; they now answer with tools and the model's own reasoning. Requests are sent with
-`store: false`, so OpenAI keeps no copy of the conversation, as before. Mistral, Ollama, vLLM,
-Azure and plugin providers such as MiniMax keep Chat Completions.
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
-Nothing has to be done with an unrestricted OpenAI key. A **restricted** key (permissions set per
-endpoint in the OpenAI dashboard) needs write access to *Responses* (`/v1/responses`); without it
-every OpenAI turn fails with a 401 or 403, although the key still shows as verified, because the
-check only lists models. A provider plugin can pin an endpoint with `quirks.api`
-(`chat-completions` or `responses`) in its `llm_provider` block; one that registers under the id
-`openai` without it calls the Responses API too.
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -471,6 +467,21 @@ Nothing has to be done. Know two things:
 
 A kernel started without Postgres has no sign-in methods and no accounts, so it checks neither: a session whose
 signature is still valid passes there, as before.
+
+## Next release — OpenAI agents call the Responses API
+
+The built-in OpenAI provider now calls `POST /v1/responses` instead of `/v1/chat/completions`
+(ADR 0486). Agents on reasoning models such as `gpt-6.1-sol` failed every turn with a 400 on Chat
+Completions; they now answer with tools and the model's own reasoning. Requests are sent with
+`store: false`, so OpenAI keeps no copy of the conversation, as before. Mistral, Ollama, vLLM,
+Azure and plugin providers such as MiniMax keep Chat Completions.
+
+Nothing has to be done with an unrestricted OpenAI key. A **restricted** key (permissions set per
+endpoint in the OpenAI dashboard) needs write access to *Responses* (`/v1/responses`); without it
+every OpenAI turn fails with a 401 or 403, although the key still shows as verified, because the
+check only lists models. A provider plugin can pin an endpoint with `quirks.api`
+(`chat-completions` or `responses`) in its `llm_provider` block; one that registers under the id
+`openai` without it calls the Responses API too.
 
 ## Next release — an empty numeric setting means its default, not 0 (#2970)
 
