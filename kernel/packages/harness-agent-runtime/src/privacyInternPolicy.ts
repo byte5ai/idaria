@@ -38,6 +38,9 @@
  *   - `transcribe_recording` — prompt-masked, not exempt
  *     ({@link PROMPT_MASKED_UPLOAD_TOOLS}).
  */
+
+import { TASK_LEASE_UUID_RE } from './tasks/taskTypes.js';
+
 export const INTERN_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   // Agent working memory (Anthropic `memory_20250818`).
   'memory',
@@ -193,6 +196,99 @@ export function fieldExemptModelCopy(toolName: string, result: string): string |
     );
   };
   return JSON.stringify(project(parsed));
+}
+
+/** What the kernel knows about a long-running tool's `<tool>_start` handler. */
+export interface TaskStartReceiptSource {
+  /** The `<tool>_start` name the kernel registered the handler under. */
+  readonly tool: string;
+  /** The task kind from the tool's definition. */
+  readonly kind: string;
+}
+
+/** The status and phase every `<tool>_start` receipt carries. */
+export const TASK_START_STATUS = 'task_started';
+export const TASK_START_PHASE = 'queued';
+
+const TASK_START_RECEIPT_KEYS = ['status', 'taskId', 'tool', 'kind', 'phase'] as const;
+
+/**
+ * The `<tool>_start` handlers of long-running tools (`longRunningTool.ts`),
+ * with the tool name and kind the kernel registered them with. Their names
+ * differ for every tool, so they cannot sit in {@link INTERN_FIELD_EXEMPT_TOOLS};
+ * the copy follows the handler object, so a same-named tool from any other
+ * registration stays interned. `<tool>_status` and `<tool>_list` are not
+ * recorded: they return a finished task's result.
+ */
+const taskStartHandlers = new WeakMap<object, TaskStartReceiptSource>();
+
+export function recordTaskStartHandler(handler: object, source: TaskStartReceiptSource): void {
+  taskStartHandlers.set(handler, { tool: source.tool, kind: source.kind });
+}
+
+function taskStartSource(handler: unknown): TaskStartReceiptSource | undefined {
+  if (typeof handler !== 'function' && (typeof handler !== 'object' || handler === null)) return undefined;
+  return taskStartHandlers.get(handler);
+}
+
+/** True when `handler` is a long-running tool's kernel `_start` handler. */
+export function isTaskStartHandler(handler: unknown): boolean {
+  return taskStartSource(handler) !== undefined;
+}
+
+/**
+ * The model copy of a `<tool>_start` receipt, rebuilt by the kernel: `status`,
+ * `tool`, `kind` and `phase` are the kernel's own values for that handler, and
+ * `taskId` passes only as a UUID (both task stores generate one). Nothing the
+ * handler returned goes out as returned. Undefined, so the result is interned
+ * as usual, when `handler` is not a recorded start handler or the result is
+ * not exactly that receipt (an `Error:` text, a different key, another value).
+ */
+export function taskStartReceiptModelCopy(handler: unknown, result: string): string | undefined {
+  const source = taskStartSource(handler);
+  if (source === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
+  const receipt = parsed as Record<string, unknown>;
+  const keys = Object.keys(receipt);
+  if (keys.length !== TASK_START_RECEIPT_KEYS.length) return undefined;
+  if (!TASK_START_RECEIPT_KEYS.every((key) => Object.hasOwn(receipt, key))) return undefined;
+  const taskId = receipt['taskId'];
+  if (
+    receipt['status'] !== TASK_START_STATUS ||
+    receipt['tool'] !== source.tool ||
+    receipt['kind'] !== source.kind ||
+    receipt['phase'] !== TASK_START_PHASE ||
+    typeof taskId !== 'string' ||
+    !TASK_LEASE_UUID_RE.test(taskId)
+  ) {
+    return undefined;
+  }
+  return JSON.stringify({
+    status: TASK_START_STATUS,
+    taskId,
+    tool: source.tool,
+    kind: source.kind,
+    phase: TASK_START_PHASE,
+  });
+}
+
+/**
+ * The clear model copy a shielded dispatch seam hands over instead of a
+ * digest, or undefined to intern the result: a long-running start receipt
+ * rebuilt by the kernel when `servedHandler` is a recorded `_start` handler
+ * ({@link taskStartReceiptModelCopy}), else a field-exempt tool's projection
+ * ({@link fieldExemptModelCopy}). `servedHandler` is the handler the native
+ * tool registry stored for the call, `undefined` when none served it.
+ */
+export function kernelStateModelCopy(toolName: string, result: string, servedHandler?: unknown): string | undefined {
+  if (isTaskStartHandler(servedHandler)) return taskStartReceiptModelCopy(servedHandler, result);
+  return fieldExemptModelCopy(toolName, result);
 }
 
 /**

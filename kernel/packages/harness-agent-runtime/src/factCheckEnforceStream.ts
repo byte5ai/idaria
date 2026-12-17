@@ -54,7 +54,7 @@ export interface EnforceStreamHost {
   readonly egressHost: PrivacyEgressHost;
   readonly judge: FactCheckJudge;
   readonly policy: ReentryPolicy;
-  readonly locale: string | undefined;
+  readonly noticeLocale: string | undefined;
   readonly log: (msg: string) => void;
   /** #133 (E6) — record a block on the turn's plan. */
   fireFactCheckBlocked(input: ChatTurnInput, verdict: FactCheckVerdict): void;
@@ -111,7 +111,7 @@ export async function* enforcedFactCheckStream(
           ? { summary: summarise(verdict, 0, 'enforce'), releases: false, retry }
           : deliver(host, runId, input, verdict, 0);
       },
-      host.locale,
+      host.noticeLocale,
       async (done, fromRetry) => {
         if (ledger === undefined) return { done: await first.finishDone(done), events: [] };
         // Every pass is finalized first: the request's receipt then holds

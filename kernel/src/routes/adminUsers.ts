@@ -16,6 +16,7 @@ import {
 } from '../auth/passwordPolicy.js';
 import { LOCAL_PROVIDER_ID } from '../auth/providers/LocalPasswordProvider.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
+import type { UserChatsPort } from '../auth/accountChats.js';
 import { isUserAlreadyExistsError } from '../auth/userStore.js';
 import type { UserRecord, UserRole, UserStatus, UserStore } from '../auth/userStore.js';
 import type { RunInTransaction } from '../platform/transaction.js';
@@ -45,6 +46,8 @@ interface AdminUsersDeps {
   passwordPolicy?: PasswordPolicy;
   /** #1765 — absent = no routines feature (no database): nothing to count or delete. */
   routines?: () => UserRoutinesPort | undefined;
+  /** The deleted accounts' web chats (AUT-43). Absent, or resolving to `undefined`: nothing to hide. */
+  chats?: () => UserChatsPort | undefined;
   /**
    * Server-side session revocation — told whose sessions a reset, disable or
    * delete just ended, for consumers that hold sessions open (live sockets).
@@ -179,6 +182,23 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       return;
     }
 
+    // The new account's `sub` is its lower-cased address, the same a deleted
+    // account with this address had; no current account holds it (checked
+    // above). Chats still keyed to it belong to a deleted account: hide them
+    // before the account exists, or it would list and open them. A failure
+    // creates nothing.
+    const providerUserId = email.toLowerCase();
+    try {
+      const hidden = (await deps.chats?.()?.retireChatsOf(providerUserId)) ?? 0;
+      if (hidden > 0) {
+        console.warn(`[admin-users] hid ${String(hidden)} chat(s) of a deleted account with the new account's address`);
+      }
+    } catch (err) {
+      console.error(`[admin-users] hiding the chats of a deleted account with this address failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ code: 'admin_users.chats_not_hidden' });
+      return;
+    }
+
     const passwordHash = await hashPassword(password);
     let created: UserRecord;
     try {
@@ -187,7 +207,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
           {
             email,
             provider: LOCAL_PROVIDER_ID,
-            providerUserId: email.toLowerCase(),
+            providerUserId,
             passwordHash,
             displayName: displayName.length > 0 ? displayName : email,
             role: 'admin',
@@ -414,6 +434,15 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       await routines?.deleteForUser(target.id);
     } catch (err) {
       console.error(`[admin-users] deleting the routines of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    // The account's chats stay on disk but are hidden for good, also from a
+    // later account with the same `sub`. A failure is logged; creating an
+    // account with this `sub` again (local or identity provider) hides them
+    // before it exists.
+    try {
+      await deps.chats?.()?.retireChatsOf(removed.providerUserId);
+    } catch (err) {
+      console.error(`[admin-users] hiding the chats of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     res.status(204).send();
   });

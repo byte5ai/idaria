@@ -367,15 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — Web Search recommends the privacy mode "Bypass"
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-In the default privacy mode "Shielded" the Privacy Shield masks every web search hit, so an agent cannot name a fact
-from a hit or cite its source; it shows the hit list instead. The Web Search plugin (0.2.3) now recommends "Bypass"
-on its install form and tells the model to point to the hit list when it only gets a digest.
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
-Nothing changes on its own: an installed Web Search plugin keeps its privacy mode. If agents should answer research
-questions with facts and source links, open the Web Search plugin in the admin UI and set the privacy mode to
-"Bypass". The hits then reach the language model unmasked.
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -532,6 +533,16 @@ ran with it. A setting the kernel reads outside the schema is unchanged: a blank
 - Nothing to do: sign-in itself is unchanged, and a method without its settings
   still cannot be enabled. To use Microsoft sign-in, set the three variables
   and restart. No schema change and no new environment variable.
+
+## Next release — Web Search recommends the privacy mode "Bypass"
+
+In the default privacy mode "Shielded" the Privacy Shield masks every web search hit, so an agent cannot name a fact
+from a hit or cite its source; it shows the hit list instead. The Web Search plugin (0.2.3) now recommends "Bypass"
+on its install form and tells the model to point to the hit list when it only gets a digest.
+
+Nothing changes on its own: an installed Web Search plugin keeps its privacy mode. If agents should answer research
+questions with facts and source links, open the Web Search plugin in the admin UI and set the privacy mode to
+"Bypass". The hits then reach the language model unmasked.
 
 ## Next release — a new sign-in account needs an address with a real domain
 
