@@ -157,7 +157,8 @@ describe('OM-103 — getUsageDashboard over real token_usage rows', () => {
     assert.equal(totals.outputTokens, 256);
     assert.equal(totals.cacheReadTokens, 3900);
     assert.equal(totals.cacheCreationTokens, 7);
-    assert.equal(totals.cacheHitRatio, 3900 / (1111 + 3900));
+    // #3265 — reads over all prompt tokens, the 7 cache writes included.
+    assert.equal(totals.cacheHitRatio, 3900 / (1111 + 3900 + 7));
   });
 
   it('reports the cache saving of metered calls only', { skip }, async () => {

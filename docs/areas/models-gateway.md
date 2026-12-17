@@ -138,7 +138,10 @@ total.
 
 <a id="mod-24"></a>**MOD-24** — The ledger stays in USD; EUR is presentation (ECB daily rate, served 6 h,
 last good rate kept, retry after 10 min, named with its date; no rate means USD). Cache saving is reported per
-model for metered calls (`computeCacheSavingsUsd`). `GET /api/usage/dashboard?since&until&bucket&tz` cuts
+model for metered calls (`computeCacheSavingsUsd`), net of the cache-write surcharge, so it is negative when more
+is written to the cache than read from it. The cache hit rate is cache reads over all prompt tokens (uncached
+input, reads and writes), summed per model with that model's input convention (OpenAI's input tokens include the
+reads). `GET /api/usage/dashboard?since&until&bucket&tz` cuts
 buckets in an explicit IANA zone (default UTC; an invalid zone is refused) and its sources are not split by
 session or routine. Budgets settled with real usage read the cost meter, not the table. Accepted: rows can be
 lost; the price table is hand-kept and rows carry different price dates; the saving understates long-context
