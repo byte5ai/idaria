@@ -300,10 +300,11 @@ import type {
 } from './cliTurnRecord.js';
 import { settledGate, type MemoryExtractionAllowed } from './autoMemoryGate.js';
 import {
-  fieldExemptModelCopy,
   internFailedNotice,
   isInternExemptCall,
   isPromptMaskedUploadCall,
+  isTaskStartHandler,
+  kernelStateModelCopy,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
 import {
@@ -11404,14 +11405,18 @@ export class AgentRuntime {
             : remaskEchoedValues(privacy, result),
         );
       }
-      // #1768 / ADR 0241 — a field-exempt tool's operational state in clear,
-      // its user-entered free text withheld. Its `Error:` text took the
-      // control-flow guard above like any tool's (not exempt there).
+      // ADR 0241 — a field-exempt tool's operational state in clear,
+      // its user-entered free text withheld; a long-running start receipt as
+      // the copy the kernel rebuilds from its own values. Its `Error:` text
+      // took the control-flow guard above like any tool's (not exempt there).
       const fieldExempt = isGuardedControlFlowResult(result, mcpAuthPromptMint)
         ? undefined
-        : fieldExemptModelCopy(name, result);
+        : kernelStateModelCopy(name, result, served?.handler);
       if (fieldExempt !== undefined) {
-        return capToolResultText(remaskEchoedValues(privacy, fieldExempt), { keepDirectives: true });
+        // The rebuilt receipt holds only kernel values; remasking could
+        // rewrite its tool or kind after it was checked.
+        const copy = isTaskStartHandler(served?.handler) ? fieldExempt : remaskEchoedValues(privacy, fieldExempt);
+        return capToolResultText(copy, { keepDirectives: true });
       }
       // MCP → Knowledge-Graph ingestion (epic #459, opt-in per server). Runs
       // before masking so it sees the raw result; fire-and-forget so it never

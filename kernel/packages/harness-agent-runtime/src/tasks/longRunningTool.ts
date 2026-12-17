@@ -45,6 +45,7 @@ import { toolErrorFromException } from '@idaria/plugin-api';
 
 import {
   TASK_CONTEXT_KEY,
+  TASK_LEASE_UUID_RE,
   TaskLeaseLostError,
   isTerminalTaskStatus,
   type TaskCardPayload,
@@ -55,6 +56,11 @@ import {
   type TerminalTaskPatch,
 } from './taskTypes.js';
 import { currentDispatchCaller } from '../toolCallerContext.js';
+import {
+  TASK_START_PHASE,
+  TASK_START_STATUS,
+  recordTaskStartHandler,
+} from '../privacyInternPolicy.js';
 import { runDetachedFromRequestLedger } from '../toolReplayLedger.js';
 import { turnContext } from '../turnContext.js';
 import {
@@ -543,6 +549,40 @@ export function defineLongRunningTool(
     // already failed it. No claim was taken, so there is nothing to release —
     // the owner (or the reaper) finishes it.
     if (!claimed) return false;
+    return runClaimed(claimed, lease, taskId);
+  }
+
+  /**
+   * Close a task whose `_start` refused it (the store returned a task id that
+   * is not a UUID): claim it and finish it `failed`, so no resume sweep later
+   * runs work the caller was told never started. A store that ignores the
+   * claim hint hands back another task; that one is run like any claim.
+   */
+  async function failRefusedStart(taskId: string): Promise<void> {
+    const lease = randomUUID();
+    const claimed = await def.store.claimNextPending(lease, def.kind, taskId);
+    if (!claimed) return;
+    if (claimed.descriptor.id === taskId) {
+      await finishOrReportLoss(taskId, lease, {
+        status: 'failed',
+        error: 'The task store returned a malformed task id; the task never started.',
+      });
+      return;
+    }
+    const run = runDetachedFromRequestLedger(() => runClaimed(claimed, lease, taskId))
+      .then(() => undefined)
+      .catch((err: unknown) => {
+        onRunnerError(err, claimed.descriptor.id);
+      });
+    inFlight.add(run);
+    void run.finally(() => inFlight.delete(run));
+  }
+
+  async function runClaimed(
+    claimed: { descriptor: TaskDescriptor; input: unknown },
+    lease: string,
+    taskId: string | undefined,
+  ): Promise<boolean> {
     // Authoritative id. Normally === taskId (when a hint was given); differs only
     // for a store that ignores the hint, and then THIS is the task we hold the
     // lease on.
@@ -672,8 +712,17 @@ export function defineLongRunningTool(
       const descriptor = await def.store.create({
         kind: def.kind,
         input: withTaskContext(raw),
+        phase: TASK_START_PHASE,
         createdBy: currentTaskOwner(),
       });
+      // The task id goes into the receipt, which the Privacy Shield rebuilds
+      // for the model only around a UUID. On any other id this start refuses,
+      // starts no runner for it and closes the row it created as `failed`, so
+      // a resume sweep never runs it.
+      if (!TASK_LEASE_UUID_RE.test(descriptor.id)) {
+        await failRefusedStart(descriptor.id);
+        return `Error: ${names.start} could not start: the task store returned a malformed task id.`;
+      }
       // Card = non-sensitive metadata ONLY. See describeDeferredPrivacyPosture.
       pendingCards.push({
         taskId: descriptor.id,
@@ -691,11 +740,11 @@ export function defineLongRunningTool(
       }
       startRunner(descriptor.id);
       return JSON.stringify({
-        status: 'task_started',
+        status: TASK_START_STATUS,
         taskId: descriptor.id,
         tool: names.start,
-        kind: descriptor.kind,
-        phase: descriptor.phase,
+        kind: def.kind,
+        phase: TASK_START_PHASE,
       });
     } catch (err: unknown) {
       return errString(names.start, err);
@@ -756,6 +805,11 @@ export function defineLongRunningTool(
       return errString(names.list, err);
     }
   };
+
+  // Under the Privacy Shield the model gets this handler's receipt as a copy
+  // the kernel rebuilds from these values and the task id; bound to the
+  // handler, not to its name.
+  recordTaskStartHandler(handleStart, { tool: names.start, kind: def.kind });
 
   return {
     registrations: [
