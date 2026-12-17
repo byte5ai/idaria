@@ -69,5 +69,5 @@ The rules that implement this decision: [TRN-3](../areas/turn-pipeline.md#trn-3)
 
 ## Changes
 
-- 2026-12-17, #3198: a claim that only repeats a value from the user's message is unconfirmed, not
+- 2026-12-17, #3261 (#3198): a claim that only repeats a value from the user's message is unconfirmed, not
   withheld as data the run never fetched.
