@@ -10769,8 +10769,14 @@ export class AgentRuntime {
     if (!this.consultationAllows(name)) return consultationToolRefusal(name);
 
     // Spec 2042 §5.11 — a call that may write data out is checked against the
-    // integration's declared readership before it runs.
-    const discretionRefusal = await guardIntegrationEgress(this.discretion, name, this.toolSystemOf(name, input));
+    // integration's declared readership before it runs. The agent's own
+    // memory is no integration: its writes are checked against the readers of
+    // the target tier (the memory row of the flow rule) where the memory
+    // handler runs, and a `view` sends nothing out. A scope label (ADR 0424
+    // §10) still keeps every plugin tool out, memory included.
+    const discretionRefusal = this.runsOwnMemoryHandler(name, turnMemory)
+      ? await this.guardScopeLabelsAtTool(name, input)
+      : await guardIntegrationEgress(this.discretion, name, this.toolSystemOf(name, input));
     if (discretionRefusal !== undefined) return discretionRefusal;
 
     // #580 — the command policy's enforcement seam, at the same choke point.
@@ -12942,6 +12948,16 @@ export class AgentRuntime {
    */
   public guardScopeLabelsAtTool(name: string, input: unknown): Promise<string | undefined> {
     return guardScopeLabelsAtTool(this.discretion, name, this.toolSystemOf(name, input));
+  }
+
+  /**
+   * Whether a `memory` call is served by the turn's own memory handler (the
+   * branch in `dispatchToolDeadlined` that checks writes against the target
+   * tier's readers), rather than by a plugin's handler directly.
+   */
+  private runsOwnMemoryHandler(name: string, turnMemory: TurnMemoryBinding | undefined): boolean {
+    if (name !== MEMORY_TOOL_NAME) return false;
+    return (turnMemory ? turnMemory.handler : this.memoryToolHandler) !== undefined;
   }
 
   /**

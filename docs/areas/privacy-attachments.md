@@ -83,9 +83,12 @@ Tested by: none for the log line
 
 <a id="prv-23"></a>**PRV-23** — The integration egress checks a tool that declares `write` or nothing against every label
 of the turn; `read` and `none` are not checked there (an `access_scope` label is checked against every plugin or MCP
-tool whatever it declares). A tool declares `side_effects: none` only when neither its input nor its output leaves the
-instance except as part of the answer (a file, an image, a card); a tool that sends data elsewhere declares `write`. For
-a `none` tool the answer egress decides, and a withheld answer is rebuilt without any attachment or file. Diagrams is
+tool whatever it declares). The agent's own `memory` tool is no integration, even when a memory plugin registered it:
+where the turn's memory handler serves it, a `view` is not checked and a write is checked only against the readers of
+the target tier ([AGT-75](agent-model-consultation.md#agt-75)), never against a readership of the plugin; the
+`access_scope` check still applies to it. A tool declares `side_effects: none` only when neither its input nor its
+output leaves the instance except as part of the answer (a file, an image, a card); a tool that sends data elsewhere
+declares `write`. For a `none` tool the answer egress decides, and a withheld answer is rebuilt without any attachment or file. Diagrams is
 write-like while its Kroki endpoint is external. Accepted: a wrong `none` skips the integration check; a withheld answer
 can leave an object in the bucket until the chat is deleted or the lifecycle expires it.
 *Source: ADR 0298; ADR 0299.*
@@ -93,6 +96,7 @@ Tested by: `test/discretion/toolEffects.test.ts` › a declared write is checked
 Tested by: `test/discretion/fileToolsEffect2338.test.ts` › a web-chat turn with a label from another chat may export; an undeclared tool may not · Diagrams declares nothing in its manifest: its effect follows the Kroki endpoint at activation
 Tested by: `test/discretion/registeredToolEffect2338.test.ts` › the egress sees it; a write capability still wins; nothing declared leaves it to the manifest
 Tested by: `test/discretion/answerEgress.test.ts` › a withheld answer goes out without anything derived from it
+Tested by: `test/discretion/memoryLabels.test.ts` › a view in a turn with another chat's context reads the note; nothing is audited for the plugin · a write is still checked against the readers of the tier, not a plugin readership · a scope label still keeps the memory tool out
 Tested by: none for the declaration rule (plugin authors)
 
 <a id="prv-24"></a>**PRV-24** — Under a privacy handle a plugin's bounded `listPlansForScope` returns only readable plans;

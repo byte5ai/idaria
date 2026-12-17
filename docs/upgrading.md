@@ -367,6 +367,18 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — an agent reads its own memory in turns that carry another chat's context
+
+The `memory` tool that `@idaria/memory-postgres` or `@idaria/memory` registers is no longer checked as
+an integration egress. A `view` in a turn that pulled in a related turn from another chat used to be
+refused with `integration_undeclared`; it now reads the note, and no `discretion_flow_audit` row is
+written for the memory plugin. Memory writes are still checked against the readers of the target tier.
+
+Nothing has to be done. A readership declared for `@idaria/memory-postgres` or `@idaria/memory` only
+to get memory reads through no longer decides anything for the `memory` tool and can be removed
+(`DELETE /api/v1/admin/discretion/readerships/<plugin id>`, URL-encoded). Keep it if you declared the
+plugin `restricted`: that sensitivity still marks what the memory tool reads.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

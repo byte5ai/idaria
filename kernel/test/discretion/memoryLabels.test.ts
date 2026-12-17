@@ -333,6 +333,79 @@ describe('memory through the real agent runtime', () => {
     assert.equal((result as { recalled?: unknown }).recalled, undefined);
   });
 
+  describe('the memory tool a memory plugin registered is no integration', () => {
+    function withPluginMemory(responses: Parameters<typeof scriptedModel>[0], related: DiscretionLabel[] = [hrContext]) {
+      const { port, audits } = fakePort([['turn', 'turn-hr', unionLabels(related)]]);
+      const registry = new NativeToolRegistry();
+      registry.registerHandler('memory', { handler: async () => 'plugin handler', agentId: '@idaria/memory-postgres' });
+      const memory = new InMemoryMemoryStore();
+      const model = scriptedModel(responses);
+      const agentRuntime = new AgentRuntime({
+        provider: model.provider,
+        model: 'test',
+        maxTokens: 1024,
+        maxToolIterations: 4,
+        domainTools: [],
+        nativeToolRegistry: registry,
+        agentId: 'mira',
+        knowledgeGraph,
+        discretion: port,
+        memoryToolHandler: new MemoryToolHandler(memory),
+        contextRetriever: {
+          assembleForBudget: async () => ({
+            text: '\n[früher] P verlässt das Unternehmen',
+            included: [{ turnId: 'turn-hr', score: 1, chars: 10, reason: 'fts', origin: 'fts' }],
+            excluded: [],
+            recalled: { plans: [], processes: [], insights: [] },
+            stats: { candidatePool: 1, compactMode: false, tokensUsed: 10 },
+          }),
+        },
+      } as unknown as AgentRuntimeOptions);
+      return { agentRuntime, model, memory, audits };
+    }
+
+    it('a view in a turn with another chat\'s context reads the note; nothing is audited for the plugin', async () => {
+      const { agentRuntime, model, memory, audits } = withPluginMemory([
+        toolCalls(['memory', { command: 'view', path: '/memories/prefs.md' }]),
+        text('Erledigt.'),
+      ]);
+      await memory.createFile('/memories/prefs.md', 'kurze Antworten');
+      const { input, participants } = groupTurn(['s1', 's2']);
+      await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
+      const fed = JSON.stringify(model.requests[1]?.messages ?? []);
+      assert.match(fed, /kurze Antworten/);
+      assert.equal(fed.includes('was not called'), false);
+      assert.equal(audits.some((a) => a.target === '@idaria/memory-postgres'), false);
+    });
+
+    it('a write is still checked against the readers of the tier, not a plugin readership', async () => {
+      const { agentRuntime, memory, audits } = withPluginMemory([
+        toolCalls(['memory', { command: 'create', path: '/memories/p.md', file_text: 'P verlässt das Unternehmen' }]),
+        text('Erledigt.'),
+      ]);
+      const { input, participants } = groupTurn(['hr-mgr']);
+      await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
+      assert.equal(await memory.fileExists('/memories/p.md'), false);
+      assert.ok(audits.some((a) => a.egress === 'memory' && !a.allowed));
+      assert.equal(audits.some((a) => a.egress === 'integration'), false);
+    });
+
+    it('a scope label still keeps the memory tool out', async () => {
+      const scope: DiscretionLabel = { kind: 'access_scope', plugin: '@idaria/odoo-hr', scope: 'employees' };
+      const { agentRuntime, model, memory, audits } = withPluginMemory(
+        [toolCalls(['memory', { command: 'view', path: '/memories/prefs.md' }]), text('Erledigt.')],
+        [hrContext, scope],
+      );
+      await memory.createFile('/memories/prefs.md', 'kurze Antworten');
+      const { input, participants } = groupTurn(['hr-mgr']);
+      await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
+      const fed = JSON.stringify(model.requests[1]?.messages ?? []);
+      assert.doesNotMatch(fed, /kurze Antworten/);
+      assert.match(fed, /was not called/);
+      assert.ok(audits.some((a) => a.egress === 'integration' && a.target === '@idaria/memory-postgres' && !a.allowed));
+    });
+  });
+
   it('a fact check re-entry that replays the memory read keeps the note\'s labels', async () => {
     const narrow = unionLabels([hrContext]);
     const { port } = fakePort([['memory_file', '/memories/p.md', narrow]]);
