@@ -7,7 +7,13 @@ import {
 } from '@idaria/usage-telemetry';
 
 import { degradedTurnStatus, recordTurnFailure, recordTurnSuccess } from './lastTurnOutcome.js';
-import { currentLiveTurnId, liveTurnStartOf, trackLiveTurn, trackLiveTurnStream } from './liveTurns.js';
+import {
+  currentLiveTurnId,
+  liveTurnStartOf,
+  trackLiveTurn,
+  trackLiveTurnStream,
+  type LiveTurnStart,
+} from './liveTurns.js';
 import { turnFailureCauseOf } from './turnFailure.js';
 
 const INNER_AGENT = Symbol.for('idaria.agentTurnExecution.inner');
@@ -32,9 +38,11 @@ export function innerChatAgent(agent: ChatAgent): ChatAgent {
  *
  * Being outermost, it is also where a turn is entered in the list of running
  * turns (`liveTurns`, ADR 0368): from the first step to the end of the call
- * or stream, whichever way it ends. A turn that no other listed turn runs
- * (not a consultation, not a helper or step inside a turn) also writes the
- * administrator's last-turn outcome (MOD-48), whatever channel started it.
+ * or stream, whichever way it ends. A turn a person started in a channel
+ * (the web chat, Telegram, Teams, any messenger) that no other listed turn
+ * runs also writes the administrator's last-turn outcome (MOD-48). A
+ * consultation, a helper or step inside a turn, and a turn a routine, a
+ * trigger, a workflow, a discussion or the Conductor builder started do not.
  *
  * Every property other than `chat` and `chatStream` passes through, so the
  * capabilities a wrapper probes (`holdsContentUntilVerdict`,
@@ -47,26 +55,38 @@ export function withAgentTurnExecution(agent: ChatAgent, agentSlug: string): Cha
       if (prop === INNER_AGENT) return target;
       if (prop === 'chat') {
         return (input: ChatTurnInput): Promise<SemanticAnswer> => {
-          const topLevel = currentLiveTurnId() === undefined;
-          const turn = trackLiveTurn(liveTurnStartOf(agentSlug, input), () =>
-            runInExecutionContext(context, () => target.chat(input)),
-          );
-          return topLevel ? recordingAnswerOutcome(turn) : turn;
+          const start = liveTurnStartOf(agentSlug, input);
+          const counts = countsAsLastTurn(start);
+          const turn = trackLiveTurn(start, () => runInExecutionContext(context, () => target.chat(input)));
+          return counts ? recordingAnswerOutcome(turn) : turn;
         };
       }
       if (prop === 'chatStream') {
         return (input: ChatTurnInput, observer?: ChatStreamObserver): AsyncGenerator<ChatStreamEvent> => {
-          const topLevel = currentLiveTurnId() === undefined;
-          const turn = trackLiveTurnStream(liveTurnStartOf(agentSlug, input), () =>
+          const start = liveTurnStartOf(agentSlug, input);
+          const counts = countsAsLastTurn(start);
+          const turn = trackLiveTurnStream(start, () =>
             runGeneratorInExecutionContext(context, () => target.chatStream(input, observer)),
           );
-          return topLevel ? recordingStreamOutcome(turn) : turn;
+          return counts ? recordingStreamOutcome(turn) : turn;
         };
       }
       const value = Reflect.get(target, prop, receiver) as unknown;
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
     },
   });
+}
+
+/**
+ * MOD-48 — only a turn a person started in a channel counts: the web chat or
+ * a messenger, run inside no other listed turn. A routine, a trigger, a
+ * workflow step or a discussion states its own origin (ADR 0376); the
+ * Conductor builder names no channel, so its turn has no origin at all.
+ */
+function countsAsLastTurn(start: LiveTurnStart): boolean {
+  if (currentLiveTurnId() !== undefined) return false;
+  const kind = start.origin?.kind;
+  return kind === 'web' || kind === 'channel';
 }
 
 /**

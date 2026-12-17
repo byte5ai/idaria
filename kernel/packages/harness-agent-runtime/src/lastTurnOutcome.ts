@@ -20,9 +20,10 @@ import { turnFailureDetail } from './turnFailure.js';
  * and a persisted red would then keep lying in the other direction).
  *
  * The outermost layer of every agent's chat agent (`withAgentTurnExecution`)
- * writes it for the top-level turn of any channel, so a Telegram or Teams
- * turn counts like a web chat turn. The chat routes write it too, which
- * also covers a failure outside the turn.
+ * writes it for the top-level turn a person started in any channel, so a
+ * Telegram or Teams turn counts like a web chat turn; turns of routines,
+ * triggers, workflows and the Conductor builder do not. The chat routes
+ * write it too, which also covers a failure outside the turn.
  */
 
 /** Error classes the status card can explain rather than just echo. */

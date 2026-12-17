@@ -1,9 +1,10 @@
 /**
  * MOD-48 — the administrator's last-turn outcome comes from the
- * outermost layer of every agent's chat agent, so a turn a channel plugin
- * starts by calling `chat()` directly (Telegram, Teams, a routine) counts
- * like a web chat turn. A turn that runs inside another turn (a consultation,
- * a helper) does not.
+ * outermost layer of every agent's chat agent, so a turn a person starts in a
+ * channel whose plugin calls `chat()` directly (Telegram, Teams) counts like a
+ * web chat turn. A turn that runs inside another turn (a consultation, a
+ * helper) does not, nor does a turn a routine, a trigger, a workflow step, a
+ * discussion or the Conductor builder starts.
  */
 
 import { strict as assert } from 'node:assert';
@@ -18,6 +19,7 @@ import {
   recordTurnSuccess,
   resetLastTurnOutcome,
 } from '../packages/harness-agent-runtime/src/lastTurnOutcome.js';
+import { runWithLiveTurnOrigin, type LiveTurnOriginKind } from '../packages/harness-agent-runtime/src/liveTurns.js';
 import { outsideAgentTurn } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { withTurnFailureCause } from '../packages/harness-agent-runtime/src/turnFailure.js';
 
@@ -166,5 +168,31 @@ describe('last-turn outcome of a streamed turn', () => {
     );
     await outer.chat(input);
     assert.equal(getLastTurnOutcome()?.status, 'ok');
+  });
+});
+
+describe('which turns count as the last turn', () => {
+  it('a web chat turn counts', async () => {
+    const agent = withAgentTurnExecution(answering(async () => ({ text: 'answer' }) as SemanticAnswer), 'sales');
+    await agent.chat({ userMessage: 'hi', origin: { channelType: 'http', chatId: 'acct-1' } } as unknown as ChatTurnInput);
+    assert.equal(getLastTurnOutcome()?.status, 'ok');
+  });
+
+  for (const kind of ['routine', 'trigger', 'workflow', 'discussion'] as const satisfies readonly LiveTurnOriginKind[]) {
+    it(`a turn a ${kind} starts in a channel room does not count, answered or failed`, async () => {
+      const failing = withAgentTurnExecution(answering(() => Promise.reject(new Error('boom'))), 'sales');
+      await assert.rejects(runWithLiveTurnOrigin({ kind, ref: 'x-1' }, () => failing.chat(input)));
+      const streamed = withAgentTurnExecution(streaming([{ type: 'done' } as ChatStreamEvent]), 'sales');
+      await runWithLiveTurnOrigin({ kind, ref: 'x-1' }, () => drain(streamed.chatStream(input)));
+      assert.equal(getLastTurnOutcome(), undefined);
+    });
+  }
+
+  it('a turn with no channel and no stated origin (the Conductor builder) does not count', async () => {
+    const agent = withAgentTurnExecution(answering(() => Promise.reject(new Error('boom'))), 'builder');
+    await assert.rejects(
+      agent.chat({ userMessage: 'build', sessionScope: 'conductor-builder:builder:1' } as unknown as ChatTurnInput),
+    );
+    assert.equal(getLastTurnOutcome(), undefined);
   });
 });

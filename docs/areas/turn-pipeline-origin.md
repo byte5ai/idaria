@@ -204,7 +204,7 @@ with `correlationId` and `stage`. A degraded turn is a failure for the administr
 audit. A route that catches an error outside the turn (`/api/chat`, `/api/chat/stream`, the public API stream) answers
 with a `ChatTurnError`'s fixed sentence rebuilt from stage and reference (a branded error keeps its own, else a new one
 is minted and logged); the original reaches only the server log, `classifyTurnError` (reads the class on `cause`)
-and, for a top-level turn of any channel and on `/api/chat[/stream]`, with its first line `GET /api/v1/admin/last-turn`.
+and, for a top-level turn a person started in any channel and on `/api/chat[/stream]`, with its first line `GET /api/v1/admin/last-turn`.
 *Source: ADR 0404.*
 
 <a id="trn-69"></a>**TRN-69** — The subscription-CLI runtime keeps the same contract: a bridge tool counts as committed

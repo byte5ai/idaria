@@ -100,10 +100,11 @@ message `CLI timed out after <n>ms` is a contract read by the last-turn status.
 
 <a id="mod-48"></a>**MOD-48** — `GET /api/v1/admin/last-turn` (auth required) → `{ lastTurn: { status: ok | failed, at,
 errorCode?, errorMessage?, cliVersion?, minCliVersion? } | null }`, in memory per process (`null` = no turn since
-start, shown as unknown). Written by the outermost layer of every agent's chat agent for each agent turn that runs
-inside no other turn, whatever started it (web chat, Telegram, Teams, routines, triggers and data actions, the
-conductor builder; `chat()` and `chatStream()`), not for a turn inside another turn (consultation, helper, step); both
-chat routes also write it, which covers a failure outside the turn. A thrown failure, a stream `error` event and a
+start, shown as unknown). Written by the outermost layer of every agent's chat agent for each turn a person started in
+a channel (web chat, Telegram, Teams, other messengers; `chat()` and `chatStream()`) that runs inside no other turn.
+Not written for a turn inside another turn (consultation, helper, step) nor for one a routine, trigger, workflow,
+discussion or the conductor builder started (its stated origin, ADR 0376; data actions run no turn). Both chat routes
+also write it, which covers a failure outside the turn. A thrown failure, a stream `error` event and a
 degraded answer or `done` are `failed`; a stream its consumer closes before a terminal event writes nothing. Codes:
 `cli_incompatible` (with installed and required version), `cli_timeout`, `agent_runtime_failure`; a `ChatTurnError` is
 classified by its `cause`; the message is the first line, capped at 300 characters.
