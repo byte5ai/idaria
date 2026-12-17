@@ -17,6 +17,7 @@ import type { EvidenceJudge } from './evidenceJudge.js';
 import { coverageVerdicts, readExtraction, skipReason } from './extractionCoverage.js';
 import { detectFailureReplay } from './failureReplayDetector.js';
 import { shouldTriggerFactCheck } from './triggerRouter.js';
+import { userMessageStates } from './userMessageValues.js';
 import { citedRefs, stripCitationMarkers } from './citationMarkers.js';
 
 // Re-exported: callers and tests read the marker ids from here.
@@ -198,19 +199,35 @@ export class FactCheckPipeline {
     // Pre-check: any hard claim that needs Odoo re-query but whose turn
     // never called a `query_odoo_*` tool is a **replay / hallucination**.
     // We fail it directly as `contradicted` — no need to even ask the
-    // deterministic checker; the missing tool call IS the proof.
+    // deterministic checker; the missing tool call IS the proof. A claim
+    // that only repeats a value from the user's own message recalls
+    // nothing: it stays unconfirmed, never `tool_not_called`.
     const traceVerdicts: ClaimVerdict[] = [];
     const hardToActuallyCheck: HardClaim[] = [];
+    let givenByUser = 0;
     for (const claim of hard) {
       const replayVerdict = traceMissingCallVerdict(
         claim,
         input.domainToolsCalled,
       );
-      if (replayVerdict) {
+      if (replayVerdict && userMessageStates(claim, input.userMessage)) {
+        givenByUser += 1;
+        traceVerdicts.push({
+          status: 'unverified',
+          claim,
+          reason: 'value from the user message; no tool fetched it',
+          cause: 'not_checked',
+        });
+      } else if (replayVerdict) {
         traceVerdicts.push(replayVerdict);
       } else {
         hardToActuallyCheck.push(claim);
       }
+    }
+    if (givenByUser > 0) {
+      this.log(
+        `[fact-check/pipeline] ${String(givenByUser)} claim(s) repeat the user message, not checked`,
+      );
     }
 
     // Parallelise hard + soft checks. Each branch is fault-tolerant on its

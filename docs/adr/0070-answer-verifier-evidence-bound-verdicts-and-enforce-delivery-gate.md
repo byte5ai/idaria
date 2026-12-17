@@ -59,6 +59,8 @@ withheld. The fact-check capability is published only when enabled and configure
 - 🔴 **Bad (accepted residual):** Agents on the subscription-CLI runtime and routines are not gated.
 - 🔴 **Bad (accepted residual):** A claim the model leaves out of a list below the request limit is
   beyond any check.
+- 🔴 **Bad (accepted residual):** A claim that only repeats a value from the user's message goes out
+  unconfirmed in a turn that fetched nothing, even where the record says otherwise.
 
 ## Rules
 
@@ -66,3 +68,6 @@ The rules that implement this decision: [TRN-3](../areas/turn-pipeline.md#trn-3)
 [TRN-4](../areas/turn-pipeline.md#trn-4), [TRN-5](../areas/turn-pipeline.md#trn-5).
 
 ## Changes
+
+- 2026-12-17, #3198: a claim that only repeats a value from the user's message is unconfirmed, not
+  withheld as data the run never fetched.
