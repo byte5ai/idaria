@@ -369,15 +369,19 @@ bump: it holds the data volume, exactly as with the compose stack.
 
 ## Next release — an agent reads its own memory in turns that carry another chat's context
 
-The `memory` tool that `@idaria/memory-postgres` or `@idaria/memory` registers is no longer checked as
-an integration egress. A `view` in a turn that pulled in a related turn from another chat used to be
-refused with `integration_undeclared`; it now reads the note, and no `discretion_flow_audit` row is
-written for the memory plugin. Memory writes are still checked against the readers of the target tier.
+`@idaria/memory-postgres` and `@idaria/memory` now declare `side_effects: none` for their `memory`
+tool in the manifest. It used to declare nothing and was checked like a write to an outside system,
+so a `view` in a turn that pulled in a related turn from another chat was refused with
+`integration_undeclared`. Now a `view` reads the note, and no `discretion_flow_audit` row is written
+for the memory plugin. Every other memory command is still checked against the readers of the target
+tier, also when a plugin's own memory handler serves it.
 
 Nothing has to be done. A readership declared for `@idaria/memory-postgres` or `@idaria/memory` only
 to get memory reads through no longer decides anything for the `memory` tool and can be removed
 (`DELETE /api/v1/admin/discretion/readerships/<plugin id>`, URL-encoded). Keep it if you declared the
 plugin `restricted`: that sensitivity still marks what the memory tool reads.
+A memory plugin of your own that registers `memory` is still checked like a write until its manifest
+declares `side_effects: "none"` for the `memory` capability.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
