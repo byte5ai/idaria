@@ -85,13 +85,16 @@ and empty.
 
 <a id="chn-45"></a>**CHN-45** — A reset web chat starts over in its agent's context: the agent runtime reads the chat's `resetAt` from
 the chat store per turn (only for a web chat scope) and passes it as `historyStartsAt` to the context assembler and the
-session briefing. The session tail leaves out every turn written before it (or with a time that does not parse); the
-briefing leaves out such turns, summaries and open tasks, so it neither summarises nor reuses a summary of them. The graph
-keeps the turns: memory, the cross-session legs and other chats still reach them, as the reset dialog says ("memory
-stays"), and so does the agent's own `query_knowledge_graph` read of this chat's session, which stays unbounded. A turn
-counts by the time it is logged, at its end: a turn still running when the user resets lands after the reset. A failing
-read costs the bound, never the turn. A `sessionBriefing@1` provider must honour `historyStartsAt`.
+session briefing, and per call to the agent's own `query_knowledge_graph`. The session tail leaves out every turn written
+before it (or with a time that does not parse); the briefing leaves out such turns, summaries and open tasks, so it
+neither summarises nor reuses a summary of them. The graph tool reads this chat's session from the reset in every query
+(`session_summary`, both turn searches, `find_entity`, `list_sessions`, `stats`); a reset chat with nothing written
+since reads like a missing one. The graph keeps the turns: memory, the cross-session legs and other chats still reach
+them, as the reset dialog says ("memory stays"). A turn counts by the time it is logged, at its end, so a turn still
+running at the reset counts as written after it. A failing read costs the bound, never the turn. A `sessionBriefing@1`
+provider must honour `historyStartsAt`.
 Tested by: `test/chatResetRecall.test.ts` › leaves out every turn written before the reset · recalls nothing of the chat right after the reset, like a fresh chat · summarises only the turns written since the reset · is empty when nothing was written since the reset, and reuses no older summary · lists only open tasks written since the reset · passes the chat reset to the tail and the briefing · a failing lookup costs the bound, never the turn
+Tested by: `test/chatResetGraphTool.test.ts` › session_summary of the reset chat starts at the reset · a reset chat with nothing written since reads like a missing one · search_turns leaves the earlier turns of the reset chat out, other chats in · find_entity, list_sessions and stats count only what the reset chat kept · passes the chat reset to query_knowledge_graph
 Tested by: `test/buildAgentRuntime.test.ts` › an agent starts the recall of a reset web chat at its reset
 *Source: ADR 0146.*
 

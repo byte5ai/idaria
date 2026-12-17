@@ -102,6 +102,7 @@ import {
   KnowledgeGraphTool,
   KNOWLEDGE_GRAPH_TOOL_NAME,
   knowledgeGraphToolSpec,
+  type OwnChatHistoryStart,
 } from './knowledgeGraphTool.js';
 import { boundKgWalk, currentGraphNodeViewer, graphNodeFilter } from './graphNodeAccess.js';
 import type { MemoryToolHandler } from '@idaria/memory';
@@ -1019,7 +1020,8 @@ export interface AgentRuntimeOptions {
   /**
    * Where the history of a web chat starts for the agent: the epoch ms of its
    * last reset, `undefined` for a chat never reset or a scope that is no web
-   * chat. The session tail and the briefing leave out the turns before it;
+   * chat. The session tail, the briefing and the agent's own
+   * `query_knowledge_graph` read of that chat leave out the turns before it;
    * memory and the cross-session legs are unaffected. Absent ⇒ no chat is
    * ever cut.
    */
@@ -5094,6 +5096,18 @@ export class AgentRuntime {
       );
       return undefined;
     }
+  }
+
+  /**
+   * The turn's own chat as the graph tool reads it from its last reset, or
+   * `undefined` when the chat was never reset (or no chat, nothing wired).
+   */
+  private async ownChatHistoryStart(
+    sessionScope: string | undefined,
+  ): Promise<OwnChatHistoryStart | undefined> {
+    const startsAt = await this.historyStartOf(sessionScope);
+    if (sessionScope === undefined || startsAt === undefined) return undefined;
+    return { scope: graphScopeFor(this.agentId, sessionScope), startsAt };
   }
 
   /**
@@ -11664,6 +11678,12 @@ export class AgentRuntime {
     // binding carried no context) sees nothing; in `off` / `enforce` a turn
     // sees its user's own chats with this agent (`graphReadScopeFor`).
     if (name === KNOWLEDGE_GRAPH_TOOL_NAME && this.knowledgeGraphTool) {
+      // #2551 — the boundary and the chat from the kernel's record of this
+      // turn, not the scope's box, which a plugin handler earlier in the turn
+      // can rewrite.
+      const graphRead = kernelGraphReadView();
+      // A reset chat starts over for the tool as for the recall.
+      const history = await this.ownChatHistoryStart(graphRead?.sessionScope);
       const isolation = turnMemory?.isolation;
       if (isolation) {
         return this.knowledgeGraphTool.handle(
@@ -11671,16 +11691,16 @@ export class AgentRuntime {
           isolation.kind === 'chat'
             ? { restrictToScope: isolation.scope }
             : { audienceOwners: isolation.audience, agentScopePrefix: agentScopePrefix(this.agentId) },
+          history,
         );
       }
-      // #2551 — the boundary from the kernel's record of this turn, not the
-      // scope's box, which a plugin handler earlier in the turn can rewrite.
-      const bound = kernelGraphReadView()?.boundary;
+      const bound = graphRead?.boundary;
       return this.knowledgeGraphTool.handle(
         input,
         bound?.kind === 'user'
           ? { userId: bound.userId, agentScopePrefix: bound.agentScopePrefix, ownScope: bound.ownScope }
           : NOTHING_VISIBLE,
+        history,
       );
     }
     // Plugin-contributed handlers win first. Kernel branches below are the

@@ -174,6 +174,48 @@ export function graphViewAccess(
 }
 
 /**
+ * Where the turn's own chat starts for this read: the graph scope of the chat
+ * (`<agentSlug>::<scope>`) and the epoch ms of its last reset. The graph keeps
+ * the earlier turns; the tool leaves them out of that chat, as recall does.
+ */
+export interface OwnChatHistoryStart {
+  readonly scope: string;
+  readonly startsAt: number;
+}
+
+/**
+ * Whether a turn stamped `time` lies at or after `startsAt` (epoch ms). A time
+ * that does not parse does not, so an unreadable stamp never carries a turn
+ * across a reset.
+ */
+function writtenSince(time: unknown, startsAt: number): boolean {
+  const at = typeof time === 'string' ? Date.parse(time) : Number.NaN;
+  return Number.isFinite(at) && at >= startsAt;
+}
+
+/**
+ * `access` with the turn's own chat starting at its reset: a session read of
+ * that chat keeps only the turns written since, and is no session at all
+ * when none was (like a fresh chat). Other chats read unchanged.
+ */
+function startingAtReset(
+  access: ToolAccess,
+  history: OwnChatHistoryStart | undefined,
+): ToolAccess {
+  if (history === undefined) return access;
+  return {
+    ...access,
+    readSession: async (scope) => {
+      const view = await access.readSession(scope);
+      if (!view || scope !== history.scope) return view;
+      const turns = view.turns.filter((t) => writtenSince(t.turn.props['time'], history.startsAt));
+      if (turns.length === 0) return null;
+      return turns.length === view.turns.length ? view : { ...view, turns };
+    },
+  };
+}
+
+/**
  * #2582 / ADR-0428 — a tail-only turn belongs to its own chat (the
  * agent's automatic memory was off, or the capture filter kept it as
  * continuity only). Read from another chat it is left out, as
@@ -193,8 +235,11 @@ export class KnowledgeGraphTool {
     private readonly embeddingSource?: EmbeddingClientSource,
   ) {}
 
-  private access(view: KnowledgeGraphToolView | undefined): ToolAccess {
-    return graphViewAccess(this.graph, view);
+  private access(
+    view: KnowledgeGraphToolView | undefined,
+    history: OwnChatHistoryStart | undefined,
+  ): ToolAccess {
+    return startingAtReset(graphViewAccess(this.graph, view), history);
   }
 
   /** Every session this turn may see, as it may see it. */
@@ -211,7 +256,15 @@ export class KnowledgeGraphTool {
     return out;
   }
 
-  async handle(input: unknown, view?: KnowledgeGraphToolView): Promise<string> {
+  /**
+   * `history`: where the turn's own chat starts (its last reset). Its earlier
+   * turns are left out of every query, as if they were never written.
+   */
+  async handle(
+    input: unknown,
+    view?: KnowledgeGraphToolView,
+    history?: OwnChatHistoryStart,
+  ): Promise<string> {
     const parsed = KnowledgeGraphInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid knowledge-graph input — ${parsed.error.issues
@@ -219,12 +272,18 @@ export class KnowledgeGraphTool {
         .join('; ')}`;
     }
     const args = parsed.data;
-    const access = this.access(view);
+    const access = this.access(view, history);
     const noteField = access.note ? { restricted: access.note } : {};
+    // The whole-graph answers (`stats`, `list_sessions`) count the reset
+    // chat's earlier turns, so a bounded read counts the visible sessions.
+    const countVisible = access.note !== undefined || history !== undefined;
+    const hitVisible = (h: { scope: string; time: string }): boolean =>
+      access.scopeAllowed(h.scope) &&
+      (history === undefined || h.scope !== history.scope || writtenSince(h.time, history.startsAt));
 
     switch (args.query) {
       case 'stats': {
-        if (access.note) {
+        if (countVisible) {
           const sessions = await this.visibleSessions(access);
           return JSON.stringify({
             ...noteField,
@@ -237,7 +296,7 @@ export class KnowledgeGraphTool {
       }
 
       case 'list_sessions': {
-        if (!access.note) {
+        if (!countVisible) {
           const all = await this.graph.listSessions();
           return JSON.stringify({ sessions: all.slice(0, args.limit) });
         }
@@ -272,7 +331,8 @@ export class KnowledgeGraphTool {
           return JSON.stringify({ query: args.text, mode: 'fts', hits: [], ...noteField });
         }
         // Restricted: push the restriction down so the limit counts visible
-        // turns, then re-check the scope (the prefix is a LIKE).
+        // turns, then re-check the scope (the prefix is a LIKE) and the
+        // reset of the turn's own chat.
         const hits = (
           await this.graph.searchTurns({
             query: args.text,
@@ -280,7 +340,7 @@ export class KnowledgeGraphTool {
             ...access.searchOptions,
             ...shieldedSearch(),
           })
-        ).filter((h) => access.scopeAllowed(h.scope));
+        ).filter(hitVisible);
         return JSON.stringify({
           query: args.text,
           mode: 'fts',
@@ -320,7 +380,7 @@ export class KnowledgeGraphTool {
             ...access.searchOptions,
             ...shieldedSearch(),
           })
-        ).filter((h) => access.scopeAllowed(h.scope));
+        ).filter(hitVisible);
         return JSON.stringify({
           query: args.text,
           mode: 'embedding',
