@@ -308,17 +308,17 @@ function skipLeavesUnconfirmed(reason: FactCheckSkipReason): boolean {
  * them.
  * Everything that carried the withheld answer's content goes — attachments,
  * files, follow-ups, masked values, cards, excerpts and
- * any field added later. The notice is in the turn's disclosure locale, then
- * the administrator's, German by default; when the turn folded its AI disclosure
- * into `answer` (first turn of a scope), the notice carries the same block —
+ * any field added later. The notice uses the original request's resolved
+ * locale. When the turn folded its AI disclosure into `answer` (first turn of
+ * a scope), the notice carries the same block —
  * on `done.answer` only, never in the delta, like every disclosure.
  */
 export function withheldDone(
   done: DoneEvent,
   summary: FactCheckResultSummary,
-  adminLocale: string | undefined,
+  noticeLocale: string | undefined,
 ): { notice: string; done: DoneEvent } {
-  const notice = composeFactCheckBlockedText(done.aiDisclosure?.locale ?? adminLocale, summary);
+  const notice = composeFactCheckBlockedText(noticeLocale, summary);
   return {
     notice,
     done: {
@@ -363,10 +363,10 @@ export function withheldDone(
 export function withheldTurnResult(
   result: ChatTurnResult,
   summary: FactCheckResultSummary,
-  adminLocale: string | undefined,
+  noticeLocale: string | undefined,
 ): ChatTurnResult {
   return {
-    answer: composeFactCheckBlockedText(result.aiDisclosure?.locale ?? adminLocale, summary),
+    answer: composeFactCheckBlockedText(noticeLocale, summary),
     toolCalls: result.toolCalls,
     iterations: result.iterations,
     ...(result.runTrace ? { runTrace: result.runTrace } : {}),
@@ -608,7 +608,7 @@ export function mcpInputCorrelationId(turn: ControlFlowTurn): string | undefined
 export async function* enforcedVerifiedStream(
   base: AsyncIterable<ChatStreamEvent>,
   verify: (done: DoneEvent) => Promise<EnforcedVerdict>,
-  adminLocale: string | undefined,
+  noticeLocale: string | undefined,
   finishDone: FinishDone = asIs,
   onWithheld: (turn: DoneEvent) => void = () => undefined,
 ): AsyncGenerator<ChatStreamEvent> {
@@ -648,7 +648,7 @@ export async function* enforcedVerifiedStream(
   } else {
     onWithheld(terminal);
     const finished = await finishDone(terminal, fromRetry);
-    const withheld = withheldDone(finished.done, summary, adminLocale);
+    const withheld = withheldDone(finished.done, summary, noticeLocale);
     yield { type: 'text_delta', text: withheld.notice };
     yield withheld.done;
   }

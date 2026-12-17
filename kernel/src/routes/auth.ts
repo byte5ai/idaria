@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
+import type { UserChatsPort } from '../auth/accountChats.js';
 import { createLoginDevices, usersTableEpochs } from '../auth/loginDevices.js';
 import {
   isOidcProvider,
@@ -147,6 +148,8 @@ interface AuthDeps {
    * `@idaria/fact-check`.
    */
   anthropicKeyConsumers?: readonly string[];
+  /** The deleted accounts' web chats, hidden before /setup or a first identity-provider sign-in creates an account (AUT-43). */
+  chats?: UserChatsPort;
   /**
    * #965 — session renewal (`POST /renew`, `renewable_until` on `/me`,
    * refresh-token forget on `/logout`). Optional so test harnesses that
@@ -367,6 +370,28 @@ export function createAuthRouter(deps: AuthDeps): Router {
       return;
     }
 
+    // A sign-in that creates the account (a first sign-in, or the subject
+    // of a deleted account signing in again) first hides the chats still
+    // keyed to its `sub`: they belong to a deleted account (AUT-43). A
+    // failure creates no account and mints no session.
+    if (deps.chats) {
+      try {
+        const existing = await deps.userStore.findByProviderUserId(provider.id, result.providerUserId);
+        if (!existing) {
+          const hidden = await deps.chats.retireChatsOf(result.providerUserId);
+          if (hidden > 0) {
+            console.warn(`[auth] ${provider.id} sign-in: hid ${String(hidden)} chat(s) of a deleted account with this subject`);
+          }
+        }
+      } catch (err) {
+        console.error(
+          `[auth] ${provider.id} sign-in refused: hiding the chats of a deleted account with this subject failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        res.status(500).send('auth.sign_in_chats_not_hidden');
+        return;
+      }
+    }
+
     // Upsert the IdP identity into the users-table so the /setup wizard
     // gate, admin-list views, and last_login tracking all see the user.
     // Without this, a pure-OIDC deployment would leave userStore.count()
@@ -585,6 +610,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
       ...(deps.anthropicKeyConsumers
         ? { anthropicKeyConsumers: deps.anthropicKeyConsumers }
         : {}),
+      ...(deps.chats ? { chats: deps.chats } : {}),
       // Auto-login the freshly-created admin so the administrator lands inside
       // the UI without a second round-trip. Mirrors the password login: the
       // session cookie plus a device cookie under the epoch of the password

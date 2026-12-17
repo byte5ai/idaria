@@ -39,6 +39,8 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *   DELETE /api/chat/sessions/:id        drop the file
  *   POST   /api/chat/sessions/:id/reset  the explicit clear: drops turns AND
  *                                        routine deliveries, stamps `resetAt`
+ *                                        (the agent's recall of this chat
+ *                                        starts there, CHN-45)
  *   POST   /api/chat/sessions/:id/re-snapshot  drop the pinned Agent snapshot
  *
  * Gated by `requireAuth` at mount time (see kernel/src/index.ts) —
