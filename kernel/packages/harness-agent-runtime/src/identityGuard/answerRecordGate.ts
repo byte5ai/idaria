@@ -33,6 +33,13 @@ export interface AnswerVerdict {
   readonly kept: boolean;
   /** Absent: the guard checked nothing (a system notice, the fact check's). */
   readonly guard?: TurnIdentityGuardVerdict;
+  /**
+   * The fact check withheld the answer before the guard saw it (the guard
+   * passed only its notice): the draft leaves the markdown transcript, which
+   * the `memory` tool reads. The graph turn and fact extraction are left to
+   * the fact check.
+   */
+  readonly factCheckWithheld?: true;
 }
 
 /** Rewrites one recorded row with the verdict. Expected not to throw. */

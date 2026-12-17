@@ -63,11 +63,13 @@ delivery in additively, skipped while a turn streams in that chat (the delivery 
 60-second poll and the focus and visibility re-reads stay as fallback. Notices the client renders itself (for example
 the degraded-turn warning) follow the UI language. The UI mirrors the browser's IANA zone into the non-secret `idaria-tz`
 cookie, and the `/bot-api` proxy forwards it ([TRN-28](turn-pipeline-origin.md#trn-28)). A diagram image or file chip
-whose signed link is expired at render, fails to load, or is clicked after expiry asks the kernel once
+whose signed link is expired at render or fails to load asks the kernel once
 (`POST /api/v1/files/renew`, [TLS-4](builtin-tools.md#tls-4)) and swaps in the fresh URL; a refusal shows a localized
-notice (too old, no longer available, failed). The chat's Connect card starts an MCP OAuth flow from the user's own
-session (`POST /api/v1/admin/mcp-servers/:id/authorize`) and shows the returned link; the prompt itself carries no
-URL ([MCP-22](mcp-oauth.md#mcp-22)).
+notice (too old, no longer available, download path not granted with the hint that an admin grants it on the plugin's
+page, failed). Every click on Download asks the same route first: `file_link.not_granted` closes the opened tab and
+shows that notice instead of the raw 404; any other refusal of a still-valid link opens the link as it is. The chat's
+Connect card starts an MCP OAuth flow from the user's own session (`POST /api/v1/admin/mcp-servers/:id/authorize`) and
+shows the returned link; the prompt itself carries no URL ([MCP-22](mcp-oauth.md#mcp-22)).
 *Source: ADR 0018; ADR 0175; ADR 0266; ADR 0276; ADR 0321; ADR 0332; ADR 0350.*
 
 <a id="wui-25"></a>**WUI-25** — The browser uploads each file as soon as it is attached (`POST /bot-api/chat/uploads`,
