@@ -470,8 +470,10 @@ function truncationNote(
   return `${counted} Die vollständige Liste gibt es als Excel-Datei — einfach danach fragen._`;
 }
 
-/** Envelope keys that carry the full match count of a paged tool result. */
-const ENVELOPE_TOTAL_KEYS = ['totalMatched', 'total'] as const;
+/** Envelope keys that carry the full match count of a paged tool result.
+ *  A grouped result's rows are its groups, so `totalGroups` comes before
+ *  `totalMatched`, which there counts the source rows. */
+const ENVELOPE_TOTAL_KEYS = ['totalGroups', 'totalMatched', 'total'] as const;
 
 /** #1848 — the number of rows the result is about. A tool that returns one
  *  page next to the full count (`{ rows, totalMatched }`) keeps that count

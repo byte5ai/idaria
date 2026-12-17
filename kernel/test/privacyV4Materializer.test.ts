@@ -419,6 +419,37 @@ describe('Materializer — chat row cap', () => {
     assert.ok(!r.text.includes('Excel'), 'a file would hold only the rows already shown');
   });
 
+  it('a grouped result counts its groups, not the source rows', () => {
+    const { store } = harness();
+    const groups = ['Nord', 'Sued', 'Ost', 'West'].map((key) => ({ key, value: 78_000 }));
+    const { datasetId } = store.internToolResult('query_dataset', {
+      groups,
+      totalGroups: 4,
+      totalMatched: 48,
+    });
+    const r = materialize(
+      store,
+      { datasetId, columns: cols('key', 'value'), format: 'table' },
+      { fileExportAvailable: true },
+    );
+    assert.equal(r.rowCount, 4);
+    assert.equal(r.renderedRowCount, 4);
+    assert.ok(!r.text.includes('weitere Zeile'), r.text);
+  });
+
+  it('a page of groups counts the groups in the footer', () => {
+    const { store } = harness();
+    const groups = Array.from({ length: 10 }, (_, i) => ({ key: `Gruppe ${String(i)}`, value: i }));
+    const { datasetId } = store.internToolResult('query_dataset', {
+      groups,
+      totalGroups: 25,
+      totalMatched: 3000,
+    });
+    const r = materialize(store, { datasetId, columns: cols('key', 'value'), format: 'table' });
+    assert.equal(r.rowCount, 25);
+    assert.ok(r.text.includes('… 15 weitere Zeilen nicht angezeigt (10 von 25)._'), r.text);
+  });
+
   it('ignores an envelope total smaller than the page', () => {
     const { store } = harness();
     const { datasetId } = store.internToolResult('x', { rows: manyRows(10), total: 3 });
