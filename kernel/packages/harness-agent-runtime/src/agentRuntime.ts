@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { assertKernelBuilt } from './kernelBuilt.js';
+import { DiagramLinkStreamFilter, withoutAttachedDiagramLinks } from './attachedDiagramLinks.js';
 import { retiredClarifyingQuestionKeyMessage, usesRetiredClarifyingQuestionKey } from './retiredClarifyingQuestionKey.js';
 import { uploadsWithheldFromModel, withoutUploadBlockRules, withUploadNamesMasked } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
@@ -538,6 +539,15 @@ function runTraceUserSpread(
     : runTraceOwnerId(input, ctx?.resolvedIdariaUserId);
   return userId ? { userId } : {};
 }
+
+/** One payload a native tool's attachment sink handed over. */
+interface TakenAttachment {
+  readonly kind: string;
+  readonly payload: unknown;
+}
+
+/** How long attachments taken before their turn ended wait for its drain. */
+const ATTACHMENTS_TAKEN_EARLY_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** A graph-tool view under which nothing is visible (members, unknown room). */
 const NOTHING_VISIBLE = { audienceOwners: null, agentScopePrefix: '' } as const;
@@ -4157,29 +4167,21 @@ export class AgentRuntime {
   }
 
   /**
-   * Collect the files and diagrams the current turn produced. Runs inside the
-   * turn's context: each sink returns only what this turn's tool calls filed
-   * under its turn id (#1961, ADR-0177), never a concurrent turn's output.
+   * What the plugin sinks hold for the current turn, taken out of them.
+   * Each native tool returns its pending attachments (if any) and resets its
+   * internal buffer; an empty or undefined return is the common case and
+   * cheap. A sink clears on read, so whatever is taken here must reach the
+   * turn's drain: {@link drainAttachments} directly, or through
+   * {@link attachmentsTakenEarly}.
+   *
+   * A fact check re-entry replays the first run's calls without running
+   * them, so their sinks stay empty: the ledger keeps what each tool
+   * attached in the first run and hands it back for the tools this pass
+   * replayed (`toolReplayLedger.ts`) — the same file, built once.
    */
-  private drainAttachments(): {
-    diagrams: DiagramAttachment[];
-    files: OutgoingFileAttachment[];
-  } {
-    const diagrams: DiagramAttachment[] = [];
-    const files: OutgoingFileAttachment[] = [];
-    // Plugin-contributed sinks. Each native tool returns its pending
-    // attachments (if any) and resets its internal buffer; an empty or
-    // undefined return is the common case and cheap. The sink can only be
-    // drained ONCE per turn (it clears on read), so we partition by kind in
-    // this single pass: `diagram` → inline image (render_diagram), `file` →
-    // downloadable document (@idaria/plugin-office).
-    //
-    // A fact check re-entry replays the first run's calls without running
-    // them, so their sinks stay empty: the ledger keeps what each tool
-    // attached in the first run and hands it back for the tools this pass
-    // replayed (`toolReplayLedger.ts`) — the same file, built once.
+  private takeSinkAttachments(): TakenAttachment[] {
     const ledger = turnContext.current()?.toolReplayLedger;
-    const collected: Array<{ readonly kind: string; readonly payload: unknown }> = [];
+    const collected: TakenAttachment[] = [];
     for (const entry of this.nativeTools.listWithHandler()) {
       if (!entry.attachmentSink) continue;
       const payloads = entry.attachmentSink();
@@ -4188,6 +4190,70 @@ export class AgentRuntime {
       collected.push(...payloads);
     }
     collected.push(...(ledger?.takeReplayedAttachments() ?? []));
+    return collected;
+  }
+
+  /**
+   * Attachments taken from the sinks before their turn ended, by turn id:
+   * the streamed preview has to know the turn's diagrams while the model
+   * still writes (TLS-16). {@link drainAttachments} hands them out with the
+   * rest and removes the entry; an entry no drain collected (a turn that
+   * threw past every drain) is dropped after {@link ATTACHMENTS_TAKEN_EARLY_TTL_MS}.
+   */
+  private readonly attachmentsTakenEarly = new Map<
+    string,
+    { readonly takenAt: number; readonly payloads: TakenAttachment[] }
+  >();
+
+  /**
+   * The diagrams the current turn has rendered so far, for the streamed
+   * preview. Moves what the sinks hold into {@link attachmentsTakenEarly}, so
+   * the turn's drain still delivers every one of them. Outside a turn it
+   * takes nothing (there is no turn to file them under) and returns none.
+   */
+  private diagramsRenderedSoFar(): DiagramAttachment[] {
+    const turnId = turnContext.currentTurnId();
+    if (turnId === undefined) return [];
+    const now = Date.now();
+    this.dropStaleAttachmentsTakenEarly(now);
+    const taken = this.takeSinkAttachments();
+    const entry = this.attachmentsTakenEarly.get(turnId);
+    const payloads = [...(entry?.payloads ?? []), ...taken];
+    if (payloads.length > 0) this.attachmentsTakenEarly.set(turnId, { takenAt: entry?.takenAt ?? now, payloads });
+    return payloads.filter((p) => p.kind === 'diagram').map((p) => p.payload as DiagramAttachment);
+  }
+
+  /** Drops the {@link attachmentsTakenEarly} entries older than {@link ATTACHMENTS_TAKEN_EARLY_TTL_MS}. */
+  private dropStaleAttachmentsTakenEarly(now: number): void {
+    for (const [id, entry] of this.attachmentsTakenEarly) {
+      if (now - entry.takenAt > ATTACHMENTS_TAKEN_EARLY_TTL_MS) this.attachmentsTakenEarly.delete(id);
+    }
+  }
+
+  /** {@link diagramsRenderedSoFar} for a subscription-CLI turn, called in its context. */
+  public cliTurnDiagramsSoFar(): readonly DiagramAttachment[] {
+    return this.diagramsRenderedSoFar();
+  }
+
+  /**
+   * Collect the files and diagrams the current turn produced. Runs inside the
+   * turn's context: each sink returns only what this turn's tool calls filed
+   * under its turn id (#1961, ADR-0177), never a concurrent turn's output.
+   * A sink can only be drained once per turn (it clears on read), so this
+   * single pass partitions by kind: `diagram` → inline image
+   * (render_diagram), `file` → downloadable document (@idaria/plugin-office).
+   */
+  private drainAttachments(): {
+    diagrams: DiagramAttachment[];
+    files: OutgoingFileAttachment[];
+  } {
+    const diagrams: DiagramAttachment[] = [];
+    const files: OutgoingFileAttachment[] = [];
+    const turnId = turnContext.currentTurnId();
+    const takenEarly = turnId !== undefined ? this.attachmentsTakenEarly.get(turnId) : undefined;
+    if (turnId !== undefined) this.attachmentsTakenEarly.delete(turnId);
+    this.dropStaleAttachmentsTakenEarly(Date.now());
+    const collected = [...(takenEarly?.payloads ?? []), ...this.takeSinkAttachments()];
     for (const p of collected) {
       if (p.kind === 'diagram') {
         diagrams.push(p.payload as DiagramAttachment);
@@ -8217,8 +8283,13 @@ export class AgentRuntime {
         answerText.addIteration(collectTextBlocks(response.content), toolNamesOf(response.content));
 
         if (response.stop_reason !== 'tool_use') {
-          const answer = finalAnswerText(answerText.parts(), response.stop_reason);
           const drainedAttachments = this.drainAttachments();
+          // The diagram reaches the user as the attachment; a copy of its link
+          // in the text would show it twice (TLS-16).
+          const answer = withoutAttachedDiagramLinks(
+            finalAnswerText(answerText.parts(), response.stop_reason),
+            drainedAttachments.diagrams,
+          );
           // Only force a retry on a PURE-TEXT end (no tool_use block). A
           // tool_use present with a non-'tool_use' stop_reason means the model
           // was mid-call (e.g. max_tokens truncation) — injecting a user
@@ -9797,6 +9868,9 @@ export class AgentRuntime {
             : undefined;
         // #1500 — preview characters this iteration streamed, for `text_retract`.
         let streamedChars = 0;
+        // A link to one of the turn's diagrams stays out of the preview as it
+        // stays out of `done.answer`: the attachment shows the image (TLS-16).
+        const diagramLinks = new DiagramLinkStreamFilter(() => this.diagramsRenderedSoFar());
         // ADR-0404 — what the stream throws is the turn's own model call failing.
         for await (const ev of markingModelFailures(streamMessageEvents({
           provider: turnExec.provider,
@@ -9824,9 +9898,11 @@ export class AgentRuntime {
           betas: [MEMORY_BETA_HEADER],
         }))) {
           if (ev.type === 'text_delta') {
-            streamedChars += ev.text.length;
-            previewChars += ev.text.length;
-            yield { type: 'text_delta', text: ev.text };
+            const shown = diagramLinks.push(ev.text);
+            if (shown.length === 0) continue;
+            streamedChars += shown.length;
+            previewChars += shown.length;
+            yield { type: 'text_delta', text: shown };
           } else if (ev.type === 'fallback') {
             // The hop happened before any output: the rest of this turn —
             // every further iteration — runs on the fallback, the receipt
@@ -9848,6 +9924,12 @@ export class AgentRuntime {
             finalMessage = ev.message;
           }
         }
+        const heldPreview = diagramLinks.flush();
+        if (heldPreview.length > 0) {
+          streamedChars += heldPreview.length;
+          previewChars += heldPreview.length;
+          yield { type: 'text_delta', text: heldPreview };
+        }
         if (!finalMessage) {
           throw new Error(
             '[agent-runtime] streamMessageEvents ended without a final message',
@@ -9866,8 +9948,12 @@ export class AgentRuntime {
         }
 
         if (finalMessage.stop_reason !== 'tool_use') {
-          const answer = finalAnswerText(answerText.parts(), finalMessage.stop_reason);
           const drainedAttachments = this.drainAttachments();
+          // See the non-streaming path (TLS-16).
+          const answer = withoutAttachedDiagramLinks(
+            finalAnswerText(answerText.parts(), finalMessage.stop_reason),
+            drainedAttachments.diagrams,
+          );
           // See the non-streaming path: only force a retry on a pure-text end,
           // never when a (possibly truncated) tool_use block is present.
           const responseHasToolUse = finalMessage.content.some(

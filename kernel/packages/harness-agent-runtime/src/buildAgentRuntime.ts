@@ -1256,6 +1256,8 @@ export function buildAgentRuntime(
           drainTurnCards: () => agentRuntime.drainCliTurnCards(),
           // #2303 (ADR-0177) — and the files and diagrams its tools produced.
           drainTurnAttachments: () => agentRuntime.drainCliTurnAttachments(),
+          // TLS-16 — the diagrams rendered so far, for the streamed preview.
+          turnDiagramsSoFar: () => agentRuntime.cliTurnDiagramsSoFar(),
           // #1582 — the AI disclosure, resolved and folded like an API-key turn.
           discloseAnswer: (answer, input) => agentRuntime.discloseCliAnswer(answer, input),
           // A refusal under IDARIA_PRIVACY_FORCE_SHIELDED is worded in the

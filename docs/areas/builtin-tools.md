@@ -8,7 +8,7 @@
 `of/{officeService,signing,documentsRouter,linkRenewer,ooxmlNormalize,provenance}.ts`, `src/routes/fileLinkRenew.ts`,
 `src/services/fileLinkRenewal.ts`, `src/plugins/bootstrap.ts`,
 `dg/{diagramTool,krokiClient,krokiEndpoint}.ts`, `of/{formulaPolicy,formulaText,xlsxRenderer}.ts`, `ws/`,
-`orch/tools/{queryDatasetTool,readAttachmentTool}.ts`
+`orch/tools/{queryDatasetTool,readAttachmentTool}.ts`, `orch/attachedDiagramLinks.ts`
 
 ## Storage
 
@@ -113,6 +113,25 @@ name, without DNS resolution; any other host is internal only when the administr
 (boolean, default `false`). Accepted by the owner: a wrong `kroki_internal` sends the diagram source, chart data
 included, to an outside renderer without the integration egress check.
 *Source: ADR 0298; ADR 0299.*
+
+<a id="tls-16"></a>**TLS-16** — A diagram reaches the user once, as the turn's attachment; the answer text carries no
+copy of its link. The tool description and the prompt text of `render_diagram` tell the model to write neither the URL
+nor a Markdown image, and the kernel enforces it: at the end of a turn, after the sinks are drained (in-process and
+CLI-backed), `withoutAttachedDiagramLinks` (`orch/attachedDiagramLinks.ts`) removes a Markdown image whose URL names
+one of the turn's diagrams, turns such a link into its label and drops such a bare URL, before the answer is persisted
+or sent. A URL names a diagram when origin and percent-decoded path match; expiry and signature are ignored. Other
+URLs stay, and so does the text: only the spot of a removed reference is tidied (a line left empty goes with one
+blank line beside it, a gap inside a line keeps at most one space). An answer that would be left empty becomes the
+first removed image's alt text, or stays unchanged when that is empty. The streamed preview leaves out the same
+references (in-process and CLI-backed): `DiagramLinkStreamFilter` holds back text that may still become one (an open
+`![`, `[` or a URL not yet ended) until the next chunks decide it, in the order of the final pass (an image inside a link label first, then the
+link, then a diagram URL left in a kept label); only the reference goes, untidied, since `done.answer` replaces the
+preview. To know the diagrams while the model writes, the runtime takes the sinks' content
+early and keeps it under the turn id until the turn's drain delivers it (dropped after 6 h if no drain comes; every drain and early take sweeps those). The
+tool result keeps the URL for callers without attachments (the public MCP endpoint, [TLS-1](#tls-1)).
+*Source: #3210 (no ADR).*
+Tested by: `test/attachedDiagramLinks.test.ts`, `test/diagramAnswerLinks.test.ts`,
+`test/cliBridge/cliTurnAttachments2303.test.ts`
 
 ## Office workbooks
 
