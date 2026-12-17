@@ -562,7 +562,10 @@ describe('Materializer — nested objects (#1542)', () => {
     assert.ok(!r.text.includes('[nested]'));
     assert.deepEqual(r.unrenderedColumns, ['Rohdaten']);
     assert.ok(r.text.includes('der Spalte „Rohdaten"'), r.text);
-    assert.ok(r.text.includes('Bypass'), 'the user learns how to get the content');
+    assert.ok(
+      r.text.includes('Datenschutzmodus des Plugins, das die Daten liefert, auf „Umgehen"'),
+      'the user learns where to get the content: the privacy mode is a plugin setting',
+    );
   });
 
   it('converts HTML to text: breaks kept, entities decoded, unknown entities left alone', () => {

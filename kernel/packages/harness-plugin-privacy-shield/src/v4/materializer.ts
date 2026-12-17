@@ -492,14 +492,16 @@ function resultTotal(dataset: Dataset): number {
 }
 
 /** #1542 — the user-facing note under a render with unrenderable cells: the
- *  content is not lost silently, and the user learns how to get it. */
+ *  content is not lost silently, and the user learns how to get it. The
+ *  privacy mode is a setting of the plugin that supplied the data (PRV-3),
+ *  named as the German admin UI names it. */
 function unrenderedNote(labels: readonly string[]): string {
   const named = labels.map((l) => `„${l}"`).join(', ');
   const which = labels.length === 1 ? `der Spalte ${named}` : `der Spalten ${named}`;
   return (
     `_Hinweis: Der Inhalt ${which} lässt sich in dieser geschützten Ansicht nicht ` +
-    `darstellen. Ein Administrator kann den Datenschutz-Modus des Agenten auf ` +
-    `„Bypass" stellen, dann wird er angezeigt._`
+    `darstellen. Ein Administrator kann den Datenschutzmodus des Plugins, das die ` +
+    `Daten liefert, auf „Umgehen" stellen, dann wird er angezeigt._`
   );
 }
 
