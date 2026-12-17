@@ -224,7 +224,7 @@ export class ToolReplayLedger {
   disclosureMarkerPrior: { scope: string; state: unknown } | undefined = undefined;
   /**
    * The live steers (`steeringBus`) a pass of this request folded into its
-   * conversation, in order, as the user wrote them. The route acknowledged
+   * model messages, in order, as the user wrote them. The route acknowledged
    * them as applied, so every later pass starts with them: the answer the
    * user gets follows them whichever pass it comes from.
    */

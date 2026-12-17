@@ -10,7 +10,7 @@
  * kernel) keeps draining its own registration but takes no new steers.
  *
  * Every steer is settled exactly once: `applied` when the turn folded it into
- * its conversation, `not_applied` when the registration closed first (the turn
+ * its model messages, `not_applied` when the registration closed first (the turn
  * ended with a card, an error, an abort or a quarantine), when the buffer cap
  * pushed it out, or when its sender withdrew it. The route answers only then,
  * so an acknowledged steer has reached the model and every other one is
@@ -76,7 +76,7 @@ export interface SteerEnqueueResult {
 /** A buffered steer handed to the turn. */
 export interface DrainedSteer {
   readonly text: string;
-  /** The turn folded the message into its conversation. */
+  /** The turn folded the message into its model messages. */
   applied(): void;
 }
 
