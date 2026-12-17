@@ -69,4 +69,4 @@ The rules that implement this decision: [TRN-3](../areas/turn-pipeline.md#trn-3)
 
 ## Changes
 
-- 2026-12-17, #3208: a card turn's files go out with the card, unchecked.
+- 2026-12-17, #3263 (#3208): a card turn's files go out with the card, unchecked.
