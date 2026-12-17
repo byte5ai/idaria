@@ -71,4 +71,4 @@ The rules that implement this decision: [PRV-5](../areas/privacy-shield.md#prv-5
 
 ## Changes
 
-- 2026-12-17, #3219: long-running start receipts exempt by the kernel's handler.
+- 2026-12-17, #3255 (#3219): long-running start receipts exempt by the kernel's handler.
