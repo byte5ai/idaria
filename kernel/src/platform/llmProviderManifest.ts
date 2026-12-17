@@ -231,6 +231,10 @@ function parseQuirks(raw: unknown): ProviderQuirks | undefined {
   }
   const extraBody = rec['extra_body'];
   if (extraBody !== undefined) asRecord(extraBody); // shape check only
+  const api = optString(rec, 'api');
+  if (api !== undefined && api !== 'chat-completions' && api !== 'responses') {
+    throw new Error("'quirks.api' must be 'chat-completions' or 'responses'");
+  }
   return {
     ...(maxTokensField !== undefined
       ? { maxTokensField: maxTokensField as 'max_tokens' | 'max_completion_tokens' }
@@ -240,6 +244,7 @@ function parseQuirks(raw: unknown): ProviderQuirks | undefined {
     ...(extraBody !== undefined
       ? { extraBody: extraBody as Record<string, unknown> }
       : {}),
+    ...(api !== undefined ? { api: api as 'chat-completions' | 'responses' } : {}),
   };
 }
 

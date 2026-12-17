@@ -84,10 +84,20 @@ const WebSearchInputSchema = z.object({
   include_content: z.boolean().optional(),
 });
 
+/**
+ * What the model does when the Privacy Shield hands it a digest instead of
+ * the hits. In the default privacy mode (`shielded`) title, URL, snippet and
+ * content are masked, so the model can neither state a fact from a hit nor
+ * cite its URL; the hits still reach the user through `v4_render_answer`.
+ */
+const WEB_SEARCH_DIGEST_GUIDANCE =
+  'If the result is a Privacy Shield digest instead of the hits (title, url, snippet and content masked, as in the default privacy mode "Shielded"), you cannot read the hits: state no fact from them and cite no URL. Show the hits to the user with v4_render_answer, including the title, url and snippet columns; say in one sentence that the answer and its sources are in that list.';
+
 export const searchToolSpec: NativeToolSpec = {
   name: WEB_SEARCH_TOOL_NAME,
   description:
-    'Live web search via the configured provider (Tavily by default, optionally Brave). Returns structured citation objects for the top results: title, URL, source hostname, snippet, and (when `include_content` is true and the provider supports it) the extracted page content. Use this when the answer requires up-to-date facts the model cannot know — recent news, current pricing, fresh release notes, today\'s weather, just-published research. Cite the URL field in your reply rather than paraphrasing without attribution. Avoid for evergreen knowledge the model already has reliably.',
+    'Live web search via the configured provider (Tavily by default, optionally Brave). Returns structured citation objects for the top results: title, URL, source hostname, snippet, and (when `include_content` is true and the provider supports it) the extracted page content. Use this when the answer requires up-to-date facts the model cannot know — recent news, current pricing, fresh release notes, today\'s weather, just-published research. Cite the URL field in your reply rather than paraphrasing without attribution. Avoid for evergreen knowledge the model already has reliably. ' +
+    WEB_SEARCH_DIGEST_GUIDANCE,
   input_schema: {
     type: 'object',
     properties: {
@@ -194,4 +204,4 @@ export function createWebSearchToolHandler(
   };
 }
 
-export const WEB_SEARCH_PROMPT_DOC = `\`web_search\`: Frische Web-Suche über den konfigurierten Provider (Tavily standardmäßig, optional Brave). Liefert strukturierte Zitate mit Titel, URL, Hostname, Snippet und — bei \`include_content: true\` und Tavily — extrahiertem Volltext. Nutze das Tool, wenn die Antwort tagesaktuelle Fakten braucht (Nachrichten, Preise, kürzliche Releases, Wetter), nicht für Allgemeinwissen, das das Modell ohnehin kennt. Zitiere die URLs aus dem Result direkt; paraphrasiere nicht ohne Quellenangabe. Halte \`query\` spezifisch — Provider sind Volltext-Engines, keine LLMs.`;
+export const WEB_SEARCH_PROMPT_DOC = `\`web_search\`: Frische Web-Suche über den konfigurierten Provider (Tavily standardmäßig, optional Brave). Liefert strukturierte Zitate mit Titel, URL, Hostname, Snippet und — bei \`include_content: true\` und Tavily — extrahiertem Volltext. Nutze das Tool, wenn die Antwort tagesaktuelle Fakten braucht (Nachrichten, Preise, kürzliche Releases, Wetter), nicht für Allgemeinwissen, das das Modell ohnehin kennt. Zitiere die URLs aus dem Result direkt; paraphrasiere nicht ohne Quellenangabe. Kommt statt der Treffer ein Digest des Privacy Shields (Titel, URL, Snippet und Inhalt maskiert, wie im Standard-Privacy-Mode „Geschützt“), kannst du die Treffer nicht lesen: nenne daraus keinen Fakt und zitiere keine URL. Zeige die Treffer mit \`v4_render_answer\` samt den Spalten \`title\`, \`url\` und \`snippet\` und sag in einem Satz, dass Antwort und Quellen in dieser Liste stehen. Halte \`query\` spezifisch — Provider sind Volltext-Engines, keine LLMs.`;

@@ -144,9 +144,11 @@ export const BUILTIN_LLM_PROVIDERS: ReadonlyArray<LlmProviderDescriptor> = [
     label: 'OpenAI',
     wireFormat: 'openai-compatible',
     baseURL: 'https://api.openai.com/v1',
-    // A baseURL is set, so the adapter treats this as openai-compatible and would
-    // emit the legacy `max_tokens`; GPT-5 / o-series require `max_completion_tokens`.
-    quirks: { maxTokensField: 'max_completion_tokens' },
+    // The Responses API takes a reasoning effort together with function tools;
+    // Chat Completions refuses some reasoning models' default effort with tools.
+    // `maxTokensField` matters only if `api` is switched back to Chat
+    // Completions: GPT-5 / o-series require `max_completion_tokens`.
+    quirks: { api: 'responses', maxTokensField: 'max_completion_tokens' },
     // Live discovery (`GET /v1/models`). OpenAI's list is id-only, so the
     // rules carry the caps. Family rules, generation-agnostic:
     //  - plain `gpt-N[.M]` / `-sol`: newest = frontier default, previous

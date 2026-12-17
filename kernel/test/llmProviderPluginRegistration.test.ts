@@ -155,3 +155,36 @@ test('effort_default must be among effort_levels', () => {
     /'effort_default' requires 'effort_levels'/,
   );
 });
+
+// ---------------------------------------------------------------------------
+// quirks.api — which OpenAI endpoint the adapter calls
+// ---------------------------------------------------------------------------
+
+function withApi(api: unknown): Record<string, unknown> {
+  const base = MINIMAX_MANIFEST.llm_provider;
+  return {
+    ...MINIMAX_MANIFEST,
+    llm_provider: {
+      ...base,
+      id: 'api-test',
+      quirks: { ...base.quirks, api },
+      models: [{ ...base.models[0], id: 'api-test:MiniMax-Text-01' }],
+    },
+  };
+}
+
+test('quirks.api lands on the descriptor', () => {
+  assert.equal(registerPluginLlmProvider(withApi('responses'), undefined, catalog)?.quirks?.api, 'responses');
+  assert.equal(
+    registerPluginLlmProvider(withApi('chat-completions'), undefined, catalog)?.quirks?.api,
+    'chat-completions',
+  );
+  assert.equal(registerPluginLlmProvider(MINIMAX_MANIFEST, undefined, catalog)?.quirks?.api, undefined);
+});
+
+test('an unknown quirks.api is a manifest error', () => {
+  assert.throws(
+    () => registerPluginLlmProvider(withApi('assistants'), undefined, catalog),
+    /'quirks.api' must be 'chat-completions' or 'responses'/,
+  );
+});

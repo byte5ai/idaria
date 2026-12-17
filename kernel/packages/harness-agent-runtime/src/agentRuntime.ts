@@ -481,6 +481,7 @@ import {
   turnContext,
   type TurnContextValue,
   type GraphReadScope,
+  type HelperMemoryHandler,
 } from './turnContext.js';
 
 /**
@@ -2168,6 +2169,22 @@ function maskedRowView(
         maskedView: { userMessage: wireUserMessage, assistantAnswer: wireAnswer },
         unprotected,
       };
+}
+
+/**
+ * The files and diagrams a turn that ends on a card delivers beside it. The
+ * tools already built and stored them, and every channel renders attachments
+ * apart from the card, so dropping them would leave the user without a file
+ * the agent believes it sent.
+ */
+function cardTurnAttachments(drained: {
+  diagrams: DiagramAttachment[];
+  files: OutgoingFileAttachment[];
+}): { attachments?: DiagramAttachment[]; fileAttachments?: OutgoingFileAttachment[] } {
+  return {
+    ...(drained.diagrams.length > 0 ? { attachments: drained.diagrams } : {}),
+    ...(drained.files.length > 0 ? { fileAttachments: drained.files } : {}),
+  };
 }
 
 /** What the session log records for a turn that ended on a choice card. */
@@ -4348,6 +4365,16 @@ export class AgentRuntime {
   }
 
   /**
+   * Discards the parked MCP tool call behind an input form the user never got:
+   * the fact check withheld the turn that carried it. Nobody holds its
+   * correlation id, so the record could only wait out its TTL.
+   */
+  discardMcpInputCard(correlationId: string): void {
+    const store = this.sharedMcpInput ? sharedMcpInputOf(this)?.store : this.pendingMcpInput;
+    store?.drop(correlationId);
+  }
+
+  /**
    * W2-1 (#544) — collect an MCP tool call that parked on
    * `resultType: "input_required"` during this tool batch.
    *
@@ -4832,7 +4859,8 @@ export class AgentRuntime {
       ? MEMORY_PROMPT_BLOCKS[turnMemory.memoryPrompt].trim()
       : '';
     return {
-      handler: turnMemory.handler,
+      // The CLI's writes pass the same memory row as the in-process loop's.
+      handler: this.discreetMemoryHandler(turnMemory.handler, turnMemory),
       instructions: tierBlock.length > 0 ? `${CLI_MEMORY_RULES}\n\n${tierBlock}` : CLI_MEMORY_RULES,
     };
   }
@@ -8834,7 +8862,8 @@ export class AgentRuntime {
 
         // Short-circuit after ask_user_choice. The turn ends here so the
         // channel adapter can render a Smart-Card; the button click fires a
-        // fresh turn. Any pending diagram from the same batch is dropped.
+        // fresh turn. Files and diagrams the batch built go out beside the
+        // card and are named in the turn record like a normal turn's.
         // OB-29-4 — same short-circuit applies when a plugin-tool returns
         // an in-band `_pendingClarifyingQuestion` payload (cf. extractToolEmittedClarifyingQuestion).
         // Sidecar scan: routine list smart-card may piggyback on any
@@ -8872,7 +8901,7 @@ export class AgentRuntime {
           turnId,
         );
         if (pendingClarifyingQuestion) {
-          this.drainAttachments();
+          const delivered = cardTurnAttachments(this.drainAttachments());
           // Follow-up suggestions are incompatible with a blocking choice
           // card — the user hasn't clarified the request yet, so offering
           // refinements of a non-existent answer would be confusing.
@@ -8901,7 +8930,11 @@ export class AgentRuntime {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
+                  assistantAnswer: appendToolDigest(
+                    choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
+                    delivered.attachments,
+                    delivered.fileAttachments,
+                  ),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -8910,7 +8943,11 @@ export class AgentRuntime {
                   ...maskedRowView(
                     privacyForPrompt,
                     wireUserMessage,
-                    choiceCardLogLine(answer, wireChoice?.question ?? ''),
+                    appendToolDigest(
+                      choiceCardLogLine(answer, wireChoice?.question ?? ''),
+                      delivered.attachments,
+                      delivered.fileAttachments,
+                    ),
                   ),
                 },
                 entityRefs: entityCollection?.drain() ?? [],
@@ -8923,6 +8960,7 @@ export class AgentRuntime {
             toolCalls,
             iterations,
             pendingClarifyingQuestion,
+            ...delivered,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(recalled ? { recalled } : {}),
@@ -8931,7 +8969,7 @@ export class AgentRuntime {
         // W2-1 (#544) — MCP input card. Same drain-and-terminate shape as the
         // choice card above; only reached when no choice card won.
         if (pendingMcpInputCard) {
-          this.drainAttachments();
+          const delivered = cardTurnAttachments(this.drainAttachments());
           this.drainFollowUps();
           this.drainPendingSlotCard();
           const card = toPendingMcpInputCard(pendingMcpInputCard);
@@ -8953,7 +8991,11 @@ export class AgentRuntime {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: mcpInputCardLogLine(restoredAnswer, card),
+                  assistantAnswer: appendToolDigest(
+                    mcpInputCardLogLine(restoredAnswer, card),
+                    delivered.attachments,
+                    delivered.fileAttachments,
+                  ),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -8962,7 +9004,11 @@ export class AgentRuntime {
                   ...maskedRowView(
                     privacyForPrompt,
                     wireUserMessage,
-                    mcpInputCardLogLine(answer, card),
+                    appendToolDigest(
+                      mcpInputCardLogLine(answer, card),
+                      delivered.attachments,
+                      delivered.fileAttachments,
+                    ),
                   ),
                 },
                 entityRefs: entityCollection?.drain() ?? [],
@@ -8975,6 +9021,7 @@ export class AgentRuntime {
             toolCalls,
             iterations,
             pendingMcpInput: card,
+            ...delivered,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(recalled ? { recalled } : {}),
@@ -9276,6 +9323,7 @@ export class AgentRuntime {
           input: turnInput,
           turnId,
           sessionId,
+          ...(parent?.steeringTicket ? { steeringTicket: parent.steeringTicket } : {}),
           mcpInputReply,
           callerInput,
           holdPrivacyFinalize,
@@ -9302,6 +9350,8 @@ export class AgentRuntime {
     readonly input: ChatTurnInput;
     readonly turnId: string;
     readonly sessionId: string;
+    /** The steering registration the caller opened for this turn. */
+    readonly steeringTicket?: string;
     readonly mcpInputReply: McpInputReply | undefined;
     /** The object the caller passed — the fact check hand-over key. */
     readonly callerInput: ChatTurnInput;
@@ -9351,9 +9401,11 @@ export class AgentRuntime {
     const toolNameById = new Map<string, string>();
     // #1502 — inner helper results per top-level call, for the hook payload.
     const subToolTally = new SubToolOutcomeTally();
-    // Set once this turn registered with the steering bus: `finally` ends
-    // only a registration this turn made.
-    let steeringLive = false;
+    // The turn's steering registration, once it has one. `finally` closes it
+    // only when this turn opened it; a registration the caller opened is
+    // the caller's to close.
+    let steerTicket: string | undefined;
+    let steerTicketOwned = false;
     // The recall started before `onBeforeTurn` (see below); the `finally`
     // waits for it on a stream that ends early, so its mask cannot re-create
     // the turn's prompt map after `closeUndeliveredPass` dropped it.
@@ -9437,12 +9489,21 @@ export class AgentRuntime {
         // (read in the hook): its card only to a room that may know them.
         if (planCards.length > 0 && !(await this.annotationsRefused())) yield* planCards;
       }
-      // Mid-turn steering — register this turn as live so `/chat/steer` can
-      // inject extra user messages keyed by the same session scope. The inner
-      // loop drains them at each iteration boundary; `endTurn` clears the
-      // buffer.
-      steeringBus.beginTurn(sessionId);
-      steeringLive = true;
+      // Mid-turn steering — the registration `/chat/steer` buffers into for
+      // this session. The chat route opens it before the turn starts, so a
+      // steer sent during the prelude already waits for this turn; a direct
+      // caller gets one opened here. The inner loop drains it at each
+      // iteration boundary.
+      steerTicket = steeringBus.attach(sessionId, args.steeringTicket);
+      if (steerTicket === undefined) {
+        steerTicket = steeringBus.open(sessionId);
+        steerTicketOwned = true;
+      }
+      // A fact check re-entry takes no new steers: its answer may not be the
+      // one delivered, so a steer it applied could be acknowledged and still
+      // be missing from what the user gets. It starts with the steers the
+      // earlier pass applied instead (see `chatStreamInner`).
+      if (toolReplayLedger.mode === 'replay') steeringBus.seal(steerTicket);
       // #361 — failure-closed prompt masking (streaming path): the inner
       // generator throws before any model call when masking cannot be
       // guaranteed; convert that into a graceful privacy-error `done` event
@@ -9450,7 +9511,15 @@ export class AgentRuntime {
       // A blocked screening mask takes the same exit before the model runs.
       const inner = screeningBlocked
         ? undefined
-        : this.chatStreamInner(input, turnId, observer, turnMemory, startedRecall);
+        : this.chatStreamInner(
+            input,
+            turnId,
+            observer,
+            turnMemory,
+            steerTicket,
+            toolReplayLedger,
+            startedRecall,
+          );
       const guardedInner = (async function* () {
         try {
           if (inner === undefined) throw screeningBlocked;
@@ -9650,7 +9719,9 @@ export class AgentRuntime {
         yield* await toolOutputs.pass(event);
       }
     } finally {
-      if (steeringLive) steeringBus.endTurn(sessionId);
+      // Whatever is still buffered is settled as not applied, so its sender
+      // hears that the turn ended without it.
+      if (steerTicket !== undefined && steerTicketOwned) steeringBus.close(steerTicket);
       this.clearTurnAuthContext();
       // A stream that ended without `done` (an `error`, a throw, a client
       // that left — in the prelude too) closes its pass here: state dropped,
@@ -9670,6 +9741,11 @@ export class AgentRuntime {
     turnId: string,
     observer: AskObserver | undefined,
     turnMemory: TurnMemoryBinding | undefined,
+    /** The turn's steering registration (`steeringBus`). */
+    steerTicket: string,
+    /** The ledger the turn scope carries: a re-entry starts with the
+     *  steers an earlier pass of the request applied. */
+    toolReplayLedger: ToolReplayLedger,
     /** The recall `chatStream` started before `onBeforeTurn`; absent when
      *  the caller did not start one (see `startPriorContextRecall`). */
     startedRecall?: Promise<PriorContextRecall>,
@@ -9857,9 +9933,14 @@ export class AgentRuntime {
     let obligationEscalationsUsed = 0;
     let forceObligationNext = false;
 
-    // Mid-turn steering — same key the route enqueues under (see chatStream:
-    // `sessionId`). Drained at the top of every iteration below.
-    const steerKey = input.sessionScope ?? turnId;
+    // Mid-turn steering — this turn's registration, drained at the top of
+    // every iteration below and sealed before the turn answers for good.
+    // What the turn's tools produced before a late steer sent the answer
+    // back for another round: the sinks clear on read, so the next answer
+    // delivers them.
+    let attachmentsBeforeSteer:
+      | { diagrams: DiagramAttachment[]; files: OutgoingFileAttachment[] }
+      | undefined;
     // Per-turn model routing (no-op unless configured) + #2051 working-mode
     // selection (no-op unless working modes are attached). Independent
     // classifier calls — run in parallel so mode selection adds no serial
@@ -9966,7 +10047,11 @@ export class AgentRuntime {
         // this iteration's call. Merging into the trailing user message (when
         // present — at iteration ≥1 it's the tool_results turn) keeps roles
         // strictly alternating; otherwise we append a fresh user turn.
-        for (const steerText of steeringBus.drain(steerKey)) {
+        // A forced last round takes no steers once it starts: no iteration
+        // follows that could apply them, so the route answers 409 instead of
+        // acknowledging a message the model never sees. What arrived while
+        // this drain was masking is drained before the seal holds.
+        const foldSteer = async (steerText: string): Promise<void> => {
           // #361 (codex review fix) — steered text is LLM-bound wire content
           // exactly like the original user message: mask it through the SAME
           // per-turn map before it is appended, so answer-side restore covers
@@ -9974,10 +10059,7 @@ export class AgentRuntime {
           // stream guard in chatStream converts it into a graceful privacy
           // `done` event). The `steer_applied` event below stays RAW — it is
           // user-facing echo, not wire content.
-          const wireSteerText = await maskPromptForWire(
-            privacyForPrompt,
-            steerText,
-          );
+          const wireSteerText = await maskPromptForWire(privacyForPrompt, steerText);
           const steerBlock = {
             type: 'text' as const,
             text: `[Live user steering — added mid-turn]: ${wireSteerText}`,
@@ -9991,7 +10073,23 @@ export class AgentRuntime {
           } else {
             messages.push({ role: 'user', content: [steerBlock] });
           }
-          yield { type: 'steer_applied', iteration, message: steerText };
+        };
+        // A fact check re-entry of the request starts with the steers an
+        // earlier pass applied: they were acknowledged, so the answer the user
+        // gets must follow them whichever pass delivers it. Their
+        // `steer_applied` went out with that pass.
+        if (iteration === 0 && toolReplayLedger.mode === 'replay') {
+          for (const steerText of [...toolReplayLedger.appliedSteers]) await foldSteer(steerText);
+        }
+        for (;;) {
+          for (const steer of steeringBus.drain(steerTicket)) {
+            const steerText = steer.text;
+            await foldSteer(steerText);
+            toolReplayLedger.appliedSteers.push(steerText);
+            steer.applied();
+            yield { type: 'steer_applied', iteration, message: steerText };
+          }
+          if (!finalizeThisIter || steeringBus.seal(steerTicket)) break;
         }
 
         let finalMessage: Message | undefined;
@@ -10131,6 +10229,10 @@ export class AgentRuntime {
 
         if (finalMessage.stop_reason !== 'tool_use') {
           const drainedAttachments = this.drainAttachments();
+          if (attachmentsBeforeSteer) {
+            drainedAttachments.diagrams.unshift(...attachmentsBeforeSteer.diagrams);
+            drainedAttachments.files.unshift(...attachmentsBeforeSteer.files);
+          }
           // See the non-streaming path (TLS-16).
           const answer = withoutAttachedDiagramLinks(
             finalAnswerText(answerText.parts(), finalMessage.stop_reason),
@@ -10223,6 +10325,22 @@ export class AgentRuntime {
             console.log(`[identity-guard] rewrite requested agent=${this.agentId} turn=${turnId}`);
             continue;
           }
+          // The turn answers for good from here: it stops taking steers. A
+          // steer that arrived while the model wrote this answer was
+          // acknowledged, so it must reach the model: the draft leaves the
+          // preview and the next iteration applies the steer. A forced last
+          // round was sealed before its model call, so it never comes here
+          // with a steer waiting.
+          if (!steeringBus.seal(steerTicket)) {
+            attachmentsBeforeSteer = drainedAttachments;
+            answerText.reset();
+            if (previewChars > 0) yield { type: 'text_retract', chars: previewChars };
+            previewChars = 0;
+            continue;
+          }
+          // Kept until here: a retry round above (`continue`) would
+          // otherwise lose what the tools built before the steer.
+          attachmentsBeforeSteer = undefined;
           const iterations = iteration + 1;
           const attachments =
             drainedAttachments.diagrams.length > 0
@@ -10579,7 +10697,7 @@ export class AgentRuntime {
 
         // Short-circuit after ask_user_choice. Mirror of chatInContext: the
         // turn ends here so the channel adapter can render a Smart-Card;
-        // diagram attachments from the same batch are dropped.
+        // files and diagrams from the same batch go out beside it.
         // OB-29-4 — same short-circuit applies when a plugin-tool returns
         // an in-band `_pendingClarifyingQuestion` payload (cf. extractToolEmittedClarifyingQuestion).
         // Sidecar scan: routine list smart-card may piggyback on any
@@ -10607,7 +10725,7 @@ export class AgentRuntime {
           turnId,
         );
         if (pendingClarifyingQuestion) {
-          this.drainAttachments();
+          const delivered = cardTurnAttachments(this.drainAttachments());
           // Follow-up suggestions are incompatible with a blocking choice
           // card — the user hasn't clarified the request yet, so offering
           // refinements of a non-existent answer would be confusing.
@@ -10632,7 +10750,11 @@ export class AgentRuntime {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
+                  assistantAnswer: appendToolDigest(
+                    choiceCardLogLine(restoredAnswer, pendingClarifyingQuestion.question),
+                    delivered.attachments,
+                    delivered.fileAttachments,
+                  ),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -10641,7 +10763,11 @@ export class AgentRuntime {
                   ...maskedRowView(
                     privacyForPrompt,
                     wireUserMessage,
-                    choiceCardLogLine(answer, wireChoice?.question ?? ''),
+                    appendToolDigest(
+                      choiceCardLogLine(answer, wireChoice?.question ?? ''),
+                      delivered.attachments,
+                      delivered.fileAttachments,
+                    ),
                   ),
                 },
                 entityRefs: entityCollection?.drain() ?? [],
@@ -10657,6 +10783,7 @@ export class AgentRuntime {
             iterations,
             model: turnExec.model,
             pendingClarifyingQuestion,
+            ...delivered,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(choiceAgentsConsulted && choiceAgentsConsulted.length > 0
@@ -10668,7 +10795,7 @@ export class AgentRuntime {
         }
         // W2-1 (#544) — MCP input card, streaming mirror.
         if (pendingMcpInputCard) {
-          this.drainAttachments();
+          const delivered = cardTurnAttachments(this.drainAttachments());
           this.drainFollowUps();
           this.drainPendingSlotCard();
           const card = toPendingMcpInputCard(pendingMcpInputCard);
@@ -10690,7 +10817,11 @@ export class AgentRuntime {
                 entry: {
                   scope: input.sessionScope,
                   userMessage: input.userMessage,
-                  assistantAnswer: mcpInputCardLogLine(restoredAnswer, card),
+                  assistantAnswer: appendToolDigest(
+                    mcpInputCardLogLine(restoredAnswer, card),
+                    delivered.attachments,
+                    delivered.fileAttachments,
+                  ),
                   toolCalls,
                   iterations,
                   ...(input.userId ? { userId: input.userId } : {}),
@@ -10699,7 +10830,11 @@ export class AgentRuntime {
                   ...maskedRowView(
                     privacyForPrompt,
                     wireUserMessage,
-                    mcpInputCardLogLine(answer, card),
+                    appendToolDigest(
+                      mcpInputCardLogLine(answer, card),
+                      delivered.attachments,
+                      delivered.fileAttachments,
+                    ),
                   ),
                 },
                 entityRefs: entityCollection?.drain() ?? [],
@@ -10715,6 +10850,7 @@ export class AgentRuntime {
             iterations,
             model: turnExec.model,
             pendingMcpInput: card,
+            ...delivered,
             ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
             ...(runTrace ? { runTrace } : {}),
             ...(mcpAgentsConsulted && mcpAgentsConsulted.length > 0
@@ -11959,10 +12095,8 @@ export class AgentRuntime {
       // Spec 2042 §5.11 — a write lands in a tier whose readers may all know
       // what the turn has read; the note then keeps the turn's labels
       // (`LabelledMemoryStore`).
-      if (!isMemoryViewCall(input)) {
-        const refusal = await guardMemoryEgress(this.discretion, await this.memoryTierReaders(turnMemory), 'memory');
-        if (refusal) return refuse(refusal);
-      }
+      const refusalText = await this.memoryWriteRefusal(input, () => this.memoryTierReaders(turnMemory));
+      if (refusalText) return refuse(refusalText);
       const result = await memoryHandler.handle(input);
       // Arm the Fresh-Check gate only on a read that actually DELIVERED a file.
       // Checked after the handler so a `view` of a missing/invalid path — which
@@ -12056,6 +12190,15 @@ export class AgentRuntime {
           `Error: tool \`${name}\` is unavailable — plugin \`${reg.agentId}\` has not completed its connection/auth setup.`,
         );
       }
+      // Spec 2042 §5.11 — the memory tool declares `side_effects: none`, so the
+      // integration egress leaves it alone and the memory row of the flow rule
+      // is its only check. That holds where a memory plugin's own handler
+      // serves the call too: it writes into the unscoped store, whose readers
+      // are not known.
+      if (name === MEMORY_TOOL_NAME) {
+        const refusalText = await this.memoryWriteRefusal(input, async () => UNKNOWN_READERS);
+        if (refusalText) return refuse(refusalText);
+      }
       // #2043 — the second argument tells the handler where the call comes
       // from; kernel-stated, never from `input`.
       return reg.handler(input, currentToolCallContext() ?? { agentSlug: this.agentId });
@@ -12134,7 +12277,9 @@ export class AgentRuntime {
       if (memoryHandler === undefined || ctx === undefined) {
         return domainTool.handle(input, observer);
       }
-      return turnContext.run({ ...ctx, helperMemoryHandler: memoryHandler }, () =>
+      // The helper's writes pass the same memory row as the parent's own.
+      const helperMemoryHandler = this.discreetMemoryHandler(memoryHandler, turnMemory);
+      return turnContext.run({ ...ctx, helperMemoryHandler }, () =>
         Promise.resolve(domainTool.handle(input, observer)),
       );
     }
@@ -13429,6 +13574,36 @@ export class AgentRuntime {
       return (await currentDiscretion()?.resolveReaders()) ?? UNKNOWN_READERS;
     }
     return UNKNOWN_READERS;
+  }
+
+  /**
+   * Spec 2042 §5.11 — the memory row of the flow rule for one `memory` call:
+   * a `view` passes, every other command is checked against the readers of
+   * the tier it lands in. Returns the refusal text, or undefined.
+   */
+  private async memoryWriteRefusal(
+    input: unknown,
+    readers: () => Promise<Readers>,
+  ): Promise<string | undefined> {
+    if (isMemoryViewCall(input)) return undefined;
+    return guardMemoryEgress(this.discretion, await readers(), 'memory');
+  }
+
+  /**
+   * Spec 2042 §5.11 — `handler` behind the memory row, for the paths that
+   * call a turn's memory handler outside this runtime's dispatch (a helper's
+   * `memory` tool, the subscription CLI's loopback tool). The readers are
+   * resolved per call, inside the turn the call runs in.
+   */
+  private discreetMemoryHandler(
+    handler: HelperMemoryHandler,
+    turnMemory: TurnMemoryBinding | undefined,
+  ): HelperMemoryHandler {
+    return {
+      handle: async (input: unknown): Promise<string> =>
+        (await this.memoryWriteRefusal(input, () => this.memoryTierReaders(turnMemory))) ??
+        handler.handle(input),
+    };
   }
 
   /** Spec 2042 §5.4 — recall in a consultation run: `discreet` + `members` only. */

@@ -59,19 +59,85 @@ describe('#1986 · generated-object registry', () => {
 
   it('keeps records pending when the producer is inactive or its delete fails', async () => {
     const store = new InMemoryGeneratedObjectStore();
+    const logs: string[] = [];
     const registry = createGeneratedObjectsRegistry({
       store: () => store,
       currentTurn: () => ({ ownerIdariaUserId: BEA, scope: 'c' }),
-      log: () => {},
+      log: (m) => logs.push(m),
     });
     await registry.record('@idaria/diagrams', 't/abc.png');
     assert.deepEqual(await registry.release({ all: true }), { deleted: 0, unreferenced: 0, pending: 1 });
+    assert.ok(logs.some((m) => m.includes('pending') && m.includes('@idaria/diagrams')), 'an inactive producer is logged');
     const off = registry.registerDeleter('@idaria/diagrams', () => Promise.reject(new Error('bucket says no')));
+    assert.deepEqual(await registry.retryReleased(), { deleted: 0, unreferenced: 0, pending: 1 });
     assert.deepEqual(await registry.release({ all: true }), { deleted: 0, unreferenced: 0, pending: 1 });
     off();
     registry.registerDeleter('@idaria/diagrams', () => Promise.resolve());
     assert.deepEqual(await registry.release({ all: true }), { deleted: 1, unreferenced: 0, pending: 0 });
+    await registry.retryReleased();
     assert.deepEqual(await store.select({ all: true }), []);
+  });
+
+  it('deletes the pending files of a deleted chat once the producer registers its deleter again', async () => {
+    const { registry, deleted, as, store } = setup();
+    // Office is active, Diagrams is not.
+    await as({ ownerIdariaUserId: BEA, scope: 'chat-1' }, 't/costs.xlsx');
+    await registry.recordFor('@idaria/diagrams', 't/chart.png', { ownerIdariaUserId: BEA, scope: 'chat-1' });
+    const chartDeleted: string[] = [];
+    assert.deepEqual(await registry.release({ scope: 'chat-1', ownerIdariaUserId: BEA }), {
+      deleted: 1,
+      unreferenced: 0,
+      pending: 1,
+    });
+    assert.deepEqual(deleted, ['t/costs.xlsx']);
+    // The pending row is marked and hidden from the live rows of the chat.
+    assert.deepEqual(
+      (await store.select({ released: true })).map((r) => r.producer),
+      ['@idaria/diagrams'],
+    );
+    assert.deepEqual(await registry.rows({ scope: 'chat-1' }), []);
+    registry.registerDeleter('@idaria/diagrams', (key) => {
+      chartDeleted.push(key);
+      return Promise.resolve();
+    });
+    // Registering starts the retry; a second call waits for it.
+    await registry.retryReleased('@idaria/diagrams');
+    assert.deepEqual(chartDeleted, ['t/chart.png']);
+    assert.deepEqual(await store.select({ all: true }), []);
+  });
+
+  it('a released row keeps no key alive; recording the same row again clears the mark', async () => {
+    const store = new InMemoryGeneratedObjectStore();
+    let turn: GeneratedObjectTurn | undefined;
+    const registry = createGeneratedObjectsRegistry({ store: () => store, currentTurn: () => turn, log: () => {} });
+    const as = async (t: GeneratedObjectTurn, key: string): Promise<void> => {
+      turn = t;
+      await registry.record('@idaria/diagrams', key);
+      turn = undefined;
+    };
+    await as({ ownerIdariaUserId: BEA, scope: 'chat-1' }, 't/same.png');
+    await as({ ownerIdariaUserId: ALI, scope: 'chat-2' }, 't/same.png');
+    await as({ ownerIdariaUserId: ALI, scope: 'chat-3' }, 't/again.png');
+    // Bea's chat goes while Diagrams is inactive: Ali still references the key.
+    assert.deepEqual(await registry.release({ scope: 'chat-1' }), { deleted: 0, unreferenced: 1, pending: 0 });
+    // Ali's chat 2 goes too: now pending and marked.
+    assert.deepEqual(await registry.release({ scope: 'chat-2' }), { deleted: 0, unreferenced: 0, pending: 1 });
+    assert.deepEqual(await registry.release({ scope: 'chat-3' }), { deleted: 0, unreferenced: 0, pending: 1 });
+    // The same chat writes the same file again: the row is live again.
+    await as({ ownerIdariaUserId: ALI, scope: 'chat-3' }, 't/again.png');
+    assert.equal((await registry.rows({ scope: 'chat-3' })).length, 1);
+
+    const deleted: string[] = [];
+    registry.registerDeleter('@idaria/diagrams', (key) => {
+      deleted.push(key);
+      return Promise.resolve();
+    });
+    await registry.retryReleased();
+    assert.deepEqual(deleted, ['t/same.png']);
+    assert.deepEqual(
+      (await store.select({ all: true })).map((r) => [r.storageKey, r.scope, r.released === true]),
+      [['t/again.png', 'chat-3', false]],
+    );
   });
 
   it('refuses a second deleter for the same producer', () => {
@@ -111,6 +177,33 @@ describe('#1986 · chat deletion releases its generated files', () => {
     const res = await invoke(app, 'DELETE', '/api/chat/sessions/chat-1');
     assert.equal(res.status, 200, 'a failed release never fails the delete');
     assert.deepEqual(calls, [['chat-1', BEA]]);
+  });
+
+  it('warns with generated_files_pending when files could not be deleted yet', async () => {
+    const app = express();
+    app.use((req, _res, next) => {
+      signIn(req, { idaria_user_id: BEA });
+      next();
+    });
+    const store = { fileExistsFor: () => Promise.resolve(false), delete: () => Promise.resolve() };
+    let pending = 2;
+    app.use(
+      '/api/chat',
+      createChatSessionsRouter({
+        getStore: () => store as never,
+        releaseGenerated: () => Promise.resolve({ pending }),
+      }),
+    );
+    const res = await invoke(app, 'DELETE', '/api/chat/sessions/chat-1');
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.text), {
+      ok: true,
+      routinesPaused: 0,
+      warnings: [{ code: 'generated_files_pending', params: { count: '2' } }],
+    });
+    pending = 0;
+    const clean = await invoke(app, 'DELETE', '/api/chat/sessions/chat-1');
+    assert.deepEqual(JSON.parse(clean.text), { ok: true, routinesPaused: 0 });
   });
 });
 
