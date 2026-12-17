@@ -10,11 +10,11 @@
 Agents read business records (ERP rows, calendar entries, uploaded tables) through tools, and a
 tool result normally becomes part of the next model request. Earlier slices masked that text on
 the wire: a named-entity sidecar replaced names with tokens and a restore pass mapped them back.
-Its recorded failure modes were partial-name leaks (a token followed by the surname it missed),
+Its failure modes were partial-name leaks (a token followed by the surname it missed),
 counter drift (one employee under two tokens in one result) and false-positive cascades (an
 ordinary word tagged as an address). The drivers: masking must not depend on a detector finding
 every name; filter, sort, join and count must stay exact; the user must read the real values; one
-implementation, generic over the shape of the data, with no per-instance tuning.
+implementation, generic over data shape, with no per-instance tuning.
 
 How does personal data from a data source stay out of a model request without depending on a
 probabilistic detector?
@@ -35,7 +35,7 @@ Chosen option: **A**, because it is deterministic: no detector decides what cros
 joins and sums do not depend on masking.
 
 The Privacy Shield plugin provides `privacy.redact@1`, and the kernel hands it every tool result of
-a turn, except the agent's own infrastructure tools. The raw rows stay in a
+a turn, except the fixed list of the agent's own infrastructure tools. The raw rows stay in a
 store that lives for one turn. The model gets a digest: only fields of a few value types (number,
 boolean, date, enum, id, label) may be clear, free text and unknown types are masked, and identity
 patterns such as e-mail, IBAN or phone can only add masking. Filtering, sorting, grouping,
@@ -56,8 +56,8 @@ results; masking what the user types is a separate, opt-in mechanism (ADR 0095).
 - 🔴 **Bad (accepted residual):** The model cannot read free text in a result; document-shaped
   sources need the administrator bypass ([ADR-0092](0092-privacy-postures-bypass-and-org-clamp.md)).
 - 🔴 **Bad (accepted residual):** The agent's own infrastructure tools (memory, stored processes,
-  follow-up suggestions, choice prompts, attachment reading, file producers, long-running start
-  receipts) are exempt; each lets a result reach the model as returned.
+  follow-up suggestions, choice prompts, attachment reading, file producers) are exempt by a fixed
+  list; each is a place where a result reaches the model as returned.
 - 🔴 **Bad (accepted residual):** The boundary covers a turn's own model requests. A plugin's
   `ctx.llm` request outside a turn goes out as built; inside a guarded turn it is masked through
   the turn's privacy handle. A subscription-CLI turn on a guarded instance runs only with a
@@ -66,9 +66,9 @@ results; masking what the user types is a separate, opt-in mechanism (ADR 0095).
 
 ## Rules
 
-The rules that implement this decision: [PRV-5](../areas/privacy-shield.md#prv-5),
+Implementing rules: [PRV-5](../areas/privacy-shield.md#prv-5),
 [PRV-6](../areas/privacy-shield.md#prv-6).
 
 ## Changes
 
-- 2026-12-17, #3255 (#3219): long-running start receipts exempt by the kernel's handler.
+- 2026-12-17, #3255 (#3219): start receipts reach the model as kernel-rebuilt copies.

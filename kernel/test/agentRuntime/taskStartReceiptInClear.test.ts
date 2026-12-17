@@ -1,7 +1,8 @@
 /**
  * What the REAL `AgentRuntime` with the REAL Privacy Shield hands the model
- * for a long-running helper's `<helper>_start`: the kernel-written receipt in
- * clear, so the model can read `status` and `phase` and the web chat can draw
+ * for a long-running helper's `<helper>_start`: the receipt as a copy the
+ * kernel rebuilds from its own values, so the model can read `status` and
+ * `phase` and the web chat can draw
  * its "started in the background" row. A same-named tool from any other
  * registration, and the `_status` of the same triple (it carries the helper's
  * answer), stay interned.

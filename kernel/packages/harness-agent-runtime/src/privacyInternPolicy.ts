@@ -195,46 +195,109 @@ export function fieldExemptModelCopy(toolName: string, result: string): string |
   return JSON.stringify(project(parsed));
 }
 
-/**
- * The `<tool>_start` handlers of long-running tools (`longRunningTool.ts`).
- * Such a handler answers with a receipt the kernel writes from the task
- * record (`status`, `taskId`, `tool`, `kind`, `phase`), never with the
- * tool's output or its input. Its name differs for every tool, so it cannot
- * sit in {@link INTERN_EXEMPT_TOOLS}; the exemption follows the handler
- * object instead, so a same-named tool from any other registration stays
- * interned. `<tool>_status` and `<tool>_list` are not recorded: they return
- * a finished task's result.
- */
-const taskStartHandlers = new WeakSet<object>();
-
-export function recordTaskStartHandler(handler: object): void {
-  taskStartHandlers.add(handler);
+/** What the kernel knows about a long-running tool's `<tool>_start` handler. */
+export interface TaskStartReceiptSource {
+  /** The `<tool>_start` name the kernel registered the handler under. */
+  readonly tool: string;
+  /** The task kind from the tool's definition. */
+  readonly kind: string;
 }
 
-/** True when `handler` is a long-running tool's kernel-written `_start` handler. */
+/** The status and phase every `<tool>_start` receipt carries. */
+export const TASK_START_STATUS = 'task_started';
+export const TASK_START_PHASE = 'queued';
+
+const TASK_START_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TASK_START_RECEIPT_KEYS = ['status', 'taskId', 'tool', 'kind', 'phase'] as const;
+
+/**
+ * The `<tool>_start` handlers of long-running tools (`longRunningTool.ts`),
+ * with the tool name and kind the kernel registered them with. Their names
+ * differ for every tool, so they cannot sit in {@link INTERN_FIELD_EXEMPT_TOOLS};
+ * the copy follows the handler object, so a same-named tool from any other
+ * registration stays interned. `<tool>_status` and `<tool>_list` are not
+ * recorded: they return a finished task's result.
+ */
+const taskStartHandlers = new WeakMap<object, TaskStartReceiptSource>();
+
+export function recordTaskStartHandler(handler: object, source: TaskStartReceiptSource): void {
+  taskStartHandlers.set(handler, { tool: source.tool, kind: source.kind });
+}
+
+function taskStartSource(handler: unknown): TaskStartReceiptSource | undefined {
+  if (typeof handler !== 'function' && (typeof handler !== 'object' || handler === null)) return undefined;
+  return taskStartHandlers.get(handler);
+}
+
+/** True when `handler` is a long-running tool's kernel `_start` handler. */
 export function isTaskStartHandler(handler: unknown): boolean {
-  return (typeof handler === 'function' || (typeof handler === 'object' && handler !== null))
-    && taskStartHandlers.has(handler);
+  return taskStartSource(handler) !== undefined;
+}
+
+/**
+ * The model copy of a `<tool>_start` receipt, rebuilt by the kernel: `status`,
+ * `tool`, `kind` and `phase` are the kernel's own values for that handler, and
+ * `taskId` passes only as a UUID (both task stores generate one). Nothing the
+ * handler returned goes out as returned. Undefined, so the result is interned
+ * as usual, when `handler` is not a recorded start handler or the result is
+ * not exactly that receipt (an `Error:` text, a different key, another value).
+ */
+export function taskStartReceiptModelCopy(handler: unknown, result: string): string | undefined {
+  const source = taskStartSource(handler);
+  if (source === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
+  const receipt = parsed as Record<string, unknown>;
+  const keys = Object.keys(receipt);
+  if (keys.length !== TASK_START_RECEIPT_KEYS.length) return undefined;
+  if (!TASK_START_RECEIPT_KEYS.every((key) => Object.hasOwn(receipt, key))) return undefined;
+  const taskId = receipt['taskId'];
+  if (
+    receipt['status'] !== TASK_START_STATUS ||
+    receipt['tool'] !== source.tool ||
+    receipt['kind'] !== source.kind ||
+    receipt['phase'] !== TASK_START_PHASE ||
+    typeof taskId !== 'string' ||
+    !TASK_START_ID.test(taskId)
+  ) {
+    return undefined;
+  }
+  return JSON.stringify({
+    status: TASK_START_STATUS,
+    taskId,
+    tool: source.tool,
+    kind: source.kind,
+    phase: TASK_START_PHASE,
+  });
+}
+
+/**
+ * The clear model copy a shielded dispatch seam hands over instead of a
+ * digest, or undefined to intern the result: a long-running start receipt
+ * rebuilt by the kernel when `servedHandler` is a recorded `_start` handler
+ * ({@link taskStartReceiptModelCopy}), else a field-exempt tool's projection
+ * ({@link fieldExemptModelCopy}). `servedHandler` is the handler the native
+ * tool registry stored for the call, `undefined` when none served it.
+ */
+export function kernelStateModelCopy(toolName: string, result: string, servedHandler?: unknown): string | undefined {
+  if (isTaskStartHandler(servedHandler)) return taskStartReceiptModelCopy(servedHandler, result);
+  return fieldExemptModelCopy(toolName, result);
 }
 
 /**
  * True when this call's result reaches the model in clear: the tool is
  * exempt as a whole, or the operation its input names is exempt
- * ({@link INTERN_EXEMPT_OPERATIONS}), or the handler that served it is a
- * long-running tool's `_start` ({@link isTaskStartHandler}). `servedBy` is the
- * plugin whose registration served the call (`NativeToolRegistration.agentId`),
- * `undefined` for a kernel tool or any other source; a plugin-provided exempt
- * tool is exempt only when its provider served it
- * ({@link PLUGIN_PROVIDED_EXEMPT_TOOLS}). `servedHandler` is the handler the
- * native tool registry stored for the call, `undefined` when none served it.
+ * ({@link INTERN_EXEMPT_OPERATIONS}). `servedBy` is the plugin whose
+ * registration served the call (`NativeToolRegistration.agentId`), `undefined`
+ * for a kernel tool or any other source; a plugin-provided exempt tool is
+ * exempt only when its provider served it ({@link PLUGIN_PROVIDED_EXEMPT_TOOLS}).
  */
-export function isInternExemptCall(
-  toolName: string,
-  input: unknown,
-  servedBy: string | undefined,
-  servedHandler?: unknown,
-): boolean {
-  if (servedHandler !== undefined && isTaskStartHandler(servedHandler)) return true;
+export function isInternExemptCall(toolName: string, input: unknown, servedBy: string | undefined): boolean {
   const provider = PLUGIN_PROVIDED_EXEMPT_TOOLS.get(toolName);
   if (provider !== undefined) return servedBy === provider;
   if (INTERN_EXEMPT_TOOLS.has(toolName)) return true;

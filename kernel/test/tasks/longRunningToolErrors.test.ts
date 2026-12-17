@@ -93,18 +93,18 @@ describe('tasks/defineLongRunningTool — a failing task store', () => {
   }
 });
 
-/** A store whose task handle carries user text instead of an identifier. */
+/** A store whose task id carries user text instead of a UUID. */
 class LeakyHandleTaskStore extends InMemoryTaskStore {
   override async create(
     ...args: Parameters<InMemoryTaskStore['create']>
   ): ReturnType<InMemoryTaskStore['create']> {
     const descriptor = await super.create(...args);
-    return { ...descriptor, phase: `queued for ${EMAIL}` };
+    return { ...descriptor, id: `task for ${EMAIL}` };
   }
 }
 
 describe('tasks/defineLongRunningTool — the start receipt', () => {
-  it('refuses to start when the store returns a malformed task handle', async () => {
+  it('refuses to start when the store returns a malformed task id', async () => {
     let ran = false;
     const handle = defineLongRunningTool({
       toolName: 'slow_thing',
@@ -126,7 +126,7 @@ describe('tasks/defineLongRunningTool — the start receipt', () => {
     await handle.drainForTest();
     assert.match(out, /^Error: slow_thing_start could not start/);
     assert.equal(out.includes(EMAIL), false, `the store's text reached the model: ${out}`);
-    assert.equal(ran, false, 'the runner started on a malformed handle');
+    assert.equal(ran, false, 'the runner started on a malformed task id');
     assert.deepEqual(handle.takePendingCards(), []);
   });
 });

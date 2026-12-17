@@ -162,8 +162,8 @@ each iteration; the bus is per process (multi-instance needs sticky sessions).
 
 <a id="trn-20"></a>**TRN-20** — A tool may opt in (`longRunningTool.ts`) and gets `<tool>_start`,
 `<tool>_status`, `<tool>_list`; the blocking `ask_<name>` helper stays beside it. `_start` returns `{
-"status":"task_started","taskId","tool","kind","phase":"queued" }` far inside the dispatch timeout (in clear under the
-shield, [PRV-6](privacy-shield.md#prv-6)), its doc
+"status":"task_started","taskId","tool","kind","phase":"queued" }` far inside the dispatch timeout (under the shield
+as a copy the kernel rebuilds from its own values, [PRV-6](privacy-shield.md#prv-6)), its doc
 says it does not answer the question, and the work runs in a detached runner on its own ledger; `_status`
 returns status, phase, result or error and recent events; `_list` returns tasks owner-scoped (callers without
 identity share the owner `unidentified`). Exactly four statuses: `working`, `input_required`, `completed`,

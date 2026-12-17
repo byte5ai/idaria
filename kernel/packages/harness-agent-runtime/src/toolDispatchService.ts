@@ -12,7 +12,7 @@
  */
 
 import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
-import { fieldExemptModelCopy, internFailedNotice, isInternExemptCall } from './privacyInternPolicy.js';
+import { internFailedNotice, isInternExemptCall, kernelStateModelCopy } from './privacyInternPolicy.js';
 import { capToolResultText } from './toolResultCap.js';
 import { remaskEchoedValues } from './promptSurrogateToolInput.js';
 import {
@@ -634,9 +634,7 @@ export class ToolDispatchService {
     // #2511 — the plugin whose registration served the call, as in
     // `dispatchInner` (a native handler wins over a domain tool).
     const served = this.deps.nativeTools.get(name);
-    if (
-      isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined, served?.handler)
-    ) {
+    if (isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined)) {
       if (isGuardedControlFlowResult(result, authPromptMint)) {
         return fromToolError(
           await guardControlFlowResult({
@@ -651,10 +649,11 @@ export class ToolDispatchService {
       // #1841 — a `memory` result is masked through this turn's map.
       return fromTool(cap(isMemoryNoteTool(name) ? await maskMemoryNoteResult(privacy, result, name) : result));
     }
-    // #1768 / ADR 0241 — field-level exemption (see the agent runtime seam).
+    // #1768 / ADR 0241 — field-level exemption and the rebuilt long-running
+    // start receipt (see the agent runtime seam).
     const fieldExempt = isGuardedControlFlowResult(result, authPromptMint)
       ? undefined
-      : fieldExemptModelCopy(name, result);
+      : kernelStateModelCopy(name, result, served?.handler);
     // #2860 — like the agent runtime and LocalHelper: the copy goes back with
     // this turn's masked prompt values as the placeholders the model wrote.
     if (fieldExempt !== undefined) return fromTool(cap(remaskEchoedValues(privacy, fieldExempt)));

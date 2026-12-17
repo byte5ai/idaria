@@ -299,10 +299,10 @@ import type {
 } from './cliTurnRecord.js';
 import { settledGate, type MemoryExtractionAllowed } from './autoMemoryGate.js';
 import {
-  fieldExemptModelCopy,
   internFailedNotice,
   isInternExemptCall,
   isPromptMaskedUploadCall,
+  kernelStateModelCopy,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
 import {
@@ -11235,12 +11235,7 @@ export class AgentRuntime {
       // #2511 — the plugin whose registration served the call: a native
       // handler wins over a domain tool of the same name (`dispatchToolInner`).
       const served = this.nativeTools.get(name);
-      const exempt = isInternExemptCall(
-        name,
-        input,
-        served?.handler !== undefined ? served.agentId : undefined,
-        served?.handler,
-      );
+      const exempt = isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined);
       const ownUpload =
         !exempt && isPromptMaskedUploadCall(name, input, turnContext.current()?.turnUploadKeys);
       if (exempt || ownUpload) {
@@ -11273,11 +11268,12 @@ export class AgentRuntime {
         );
       }
       // #1768 / ADR 0241 — a field-exempt tool's operational state in clear,
-      // its user-entered free text withheld. Its `Error:` text took the
-      // control-flow guard above like any tool's (not exempt there).
+      // its user-entered free text withheld; a long-running start receipt as
+      // the copy the kernel rebuilds from its own values. Its `Error:` text
+      // took the control-flow guard above like any tool's (not exempt there).
       const fieldExempt = isGuardedControlFlowResult(result, mcpAuthPromptMint)
         ? undefined
-        : fieldExemptModelCopy(name, result);
+        : kernelStateModelCopy(name, result, served?.handler);
       if (fieldExempt !== undefined) {
         return capToolResultText(remaskEchoedValues(privacy, fieldExempt), { keepDirectives: true });
       }
