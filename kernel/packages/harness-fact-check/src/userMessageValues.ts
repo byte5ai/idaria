@@ -8,8 +8,9 @@ import type { Claim } from './claimTypes.js';
  * turn made no Odoo call: the model stated live data it never fetched. A
  * value the user typed needs no fetching — "Ich habe die Rechnung
  * RG-2026-0815 über 1.234,56 € bekommen …" answered by a summary of exactly
- * those values recalls nothing. The message is the claim's evidence, so the
- * pipeline verifies the claim against it, with `user_message` as its source.
+ * those values recalls nothing. The pipeline still re-reads such a claim
+ * against its record; where the record cannot settle it, the message is the
+ * claim's evidence, with `user_message` as its source.
  *
  * A claim counts as given when
  *  - its text appears in the user message as a whole token sequence (case

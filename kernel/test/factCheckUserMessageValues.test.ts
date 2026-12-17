@@ -8,6 +8,7 @@ import {
   FactCheckPipeline,
   type Claim,
   type ClaimExtraction,
+  type ClaimVerdict,
   type ClaimExtractor,
   type DeterministicChecker,
   type EvidenceJudge,
@@ -31,18 +32,31 @@ const ID = claim({ id: 'c_001', text: 'RG-2026-0815', type: 'id', value: 'RG-202
 const AMOUNT = claim({ id: 'c_002', text: '1.234,56 Euro', type: 'amount', value: 1234.56, unit: '€' });
 const DATE = claim({ id: 'c_003', text: '15. Oktober 2026', type: 'date', value: '2026-10-15' });
 
-const pipeline = (claims: HardClaim[]): FactCheckPipeline =>
+type Check = (c: HardClaim) => ClaimVerdict;
+
+/** The record could not settle the claim: no anchor, no reader, no field. */
+const noRecord: Check = (c) => ({ status: 'unverified', claim: c, reason: 'amount claim without odoo id' });
+
+const pipeline = (
+  claims: Claim[],
+  check: Check = noRecord,
+  onExists: (c: Claim) => void = () => undefined,
+): FactCheckPipeline =>
   new FactCheckPipeline({
     extractor: {
       extract: (): Promise<ClaimExtraction> => Promise.resolve({ claims, gaps: [] }),
     } as unknown as ClaimExtractor,
     deterministic: {
-      checkAll: (cs: HardClaim[]) =>
-        Promise.resolve(cs.map((c) => ({ status: 'verified', claim: c, source: 'odoo' }))),
-      check: (c: HardClaim) => Promise.resolve({ status: 'verified', claim: c, source: 'odoo' }),
+      checkAll: (cs: HardClaim[]) => Promise.resolve(cs.map(check)),
+      check: (c: HardClaim) => Promise.resolve(check(c)),
+      checkRecordExists: (c: Claim) => {
+        onExists(c);
+        return Promise.resolve({ status: 'verified', claim: c, source: 'odoo' });
+      },
     } as unknown as DeterministicChecker,
     judge: {
-      checkAll: () => Promise.resolve([]),
+      checkAll: (cs: Claim[]) =>
+        Promise.resolve(cs.map((c) => ({ status: 'unverified', claim: c, reason: 'no excerpt' }))),
       check: () => Promise.reject(new Error('unused')),
     } as unknown as EvidenceJudge,
     log: () => undefined,
@@ -55,17 +69,79 @@ const input = (answer: string, userMessage = USER): FactCheckInput => ({
   domainToolsCalled: [],
 });
 
+const SUMMARY = 'Du musst die Rechnung RG-2026-0815 über 1.234,56 Euro bis zum 15. Oktober 2026 bezahlen.';
+
 describe('fact check verifies values from the user message against it', () => {
   it('confirms a summary of the user message, with the message as source', async () => {
-    const verdict = await pipeline([ID, AMOUNT, DATE]).verify(
-      input('Du musst die Rechnung RG-2026-0815 über 1.234,56 Euro bis zum 15. Oktober 2026 bezahlen.'),
-    );
+    const verdict = await pipeline([ID, AMOUNT, DATE]).verify(input(SUMMARY));
     assert.equal(verdict.status, 'approved');
     assert.ok(verdict.claims.every((c) => c.status === 'verified' && c.source === 'user_message'));
     const summary = summarise(verdict, 0, 'enforce');
     assert.equal(summary.withheldCause, undefined);
     assert.equal(summary.contradictionCount, 0);
     assert.equal(summary.unverifiedCount, 0);
+  });
+
+  it('re-reads the record and lets it decide where it can', async () => {
+    const verdict = await pipeline([ID, AMOUNT], (c) =>
+      c.type === 'id'
+        ? { status: 'verified', claim: c, source: 'odoo' }
+        : { status: 'unverified', claim: c, reason: 'x' },
+    ).verify(input(SUMMARY));
+    assert.equal(verdict.status, 'approved');
+    const bySource = new Map(verdict.claims.map((c) => [c.claim.id, c.status === 'verified' ? c.source : c.status]));
+    assert.equal(bySource.get('c_001'), 'odoo');
+    assert.equal(bySource.get('c_002'), 'user_message');
+  });
+
+  it('blocks a user-written value the record contradicts', async () => {
+    const asked = 'Ich habe 1.234,56 € überwiesen, wie hoch ist der offene Betrag von RG-2026-0815?';
+    const open = claim({
+      id: 'c_005',
+      text: '1.234,56 €',
+      type: 'amount',
+      value: 1234.56,
+      odooRecord: { model: 'account.move', id: 7 },
+    });
+    const verdict = await pipeline([open], (c) => ({
+      status: 'contradicted',
+      claim: c,
+      truth: 2469.12,
+      source: 'odoo',
+    })).verify(input('Der offene Betrag von RG-2026-0815 ist 1.234,56 €.', asked));
+    assert.equal(verdict.status, 'blocked');
+    const summary = summarise(verdict, 0, 'enforce');
+    assert.equal(summary.contradictionCount, 1);
+    assert.notEqual(summary.withheldCause, 'tool_not_called');
+  });
+
+  it('keeps a reference the user wrote that is not in Odoo', async () => {
+    const verdict = await pipeline([ID], (c) => ({
+      status: 'contradicted',
+      claim: c,
+      truth: null,
+      source: 'odoo',
+      detail: 'no account.move with name|ref="RG-2026-0815"',
+    })).verify(input(SUMMARY));
+    assert.equal(verdict.status, 'approved');
+    const [only] = verdict.claims;
+    assert.ok(only?.status === 'verified' && only.source === 'user_message');
+  });
+
+  it('still checks that the record of an anchored soft claim exists', async () => {
+    const paid: Claim = {
+      id: 'c_006',
+      text: 'RG-2026-0815 ist bezahlt',
+      type: 'qualitative',
+      expectedSource: 'odoo',
+      relatedEntities: [],
+      odooRecord: { model: 'account.move', ref: 'RG-2026-0815' },
+    };
+    const existence: string[] = [];
+    await pipeline([ID, paid], noRecord, (c) => existence.push(c.id)).verify(
+      input('RG-2026-0815 ist bezahlt.'),
+    );
+    assert.deepEqual(existence, ['c_006']);
   });
 
   it('still withholds a value the user never wrote', async () => {
@@ -81,7 +157,10 @@ describe('fact check verifies values from the user message against it', () => {
   });
 
   it('checks a claim as before when the turn read Odoo', async () => {
-    const verdict = await pipeline([ID]).verify({ ...input('RG-2026-0815'), domainToolsCalled: ['query_odoo_accounting'] });
+    const verdict = await pipeline([ID], (c) => ({ status: 'verified', claim: c, source: 'odoo' })).verify({
+      ...input('RG-2026-0815'),
+      domainToolsCalled: ['query_odoo_accounting'],
+    });
     assert.equal(verdict.status, 'approved');
   });
 });
