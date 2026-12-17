@@ -367,6 +367,21 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — OpenAI agents call the Responses API
+
+The built-in OpenAI provider now calls `POST /v1/responses` instead of `/v1/chat/completions`
+(ADR 0486). Agents on reasoning models such as `gpt-6.1-sol` failed every turn with a 400 on Chat
+Completions; they now answer with tools and the model's own reasoning. Requests are sent with
+`store: false`, so OpenAI keeps no copy of the conversation, as before. Mistral, Ollama, vLLM,
+Azure and plugin providers such as MiniMax keep Chat Completions.
+
+Nothing has to be done with an unrestricted OpenAI key. A **restricted** key (permissions set per
+endpoint in the OpenAI dashboard) needs write access to *Responses* (`/v1/responses`); without it
+every OpenAI turn fails with a 401 or 403, although the key still shows as verified, because the
+check only lists models. A provider plugin can pin an endpoint with `quirks.api`
+(`chat-completions` or `responses`) in its `llm_provider` block; one that registers under the id
+`openai` without it calls the Responses API too.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a
