@@ -247,7 +247,7 @@ import {
 // plugin via ctx.routes.register (see packages/harness-channel-teams/src/plugin.ts,
 // phase-3.1-4). No kernel-side attachment router import needed anymore.
 import { createChatSessionsRouter } from './routes/chatSessions.js';
-import { createChatUploadsRouter, WEB_CHAT_UPLOAD_PRODUCER } from './routes/chatUploads.js';
+import { createChatUploadsRouter, lockAccountUploads, WEB_CHAT_UPLOAD_PRODUCER } from './routes/chatUploads.js';
 import { ChatDeliveryBus } from './routes/chatDeliveryEvents.js';
 import { createChannelDeliveryContext } from './plugins/routines/routineDeliveryContext.js';
 import { soleAccountLegacyOwner, type LegacyChatOwner } from './routes/chatSessionAccess.js';
@@ -5362,12 +5362,14 @@ async function main(): Promise<void> {
       recordUpload: (key, owner, tx) => generatedObjects.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner, tx),
       // ADR 0482 — binding and ledger row in one step; both stores sit on the graph pool.
       ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
-      uploadsOf: async (owner) =>
-        (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }))
+      // Uploads of one account recount the cap one after the other, across replicas too.
+      ...(graphPool ? { lockAccount: (owner: string, tx: Transaction) => lockAccountUploads(tx.db, owner) } : {}),
+      uploadsOf: async (owner, tx) =>
+        (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }, tx))
           .filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
           .map((row) => row.storageKey),
-      accountUploadCount: async (ownerIdariaUserId) =>
-        (await generatedObjects.rows({ ownerIdariaUserId })).filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
+      accountUploadCount: async (ownerIdariaUserId, tx) =>
+        (await generatedObjects.rows({ ownerIdariaUserId }, tx)).filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
           .length,
       uploadsPerAccount: config.WEB_CHAT_UPLOADS_PER_ACCOUNT,
       releaseUpload: async (key, owner) => {

@@ -10,7 +10,7 @@ import type { AttachmentBindingStore, ChatSessionStore } from '@idaria/orchestra
 import { uploadContentMatches } from './chatUploadContent.js';
 import { chatSessionRefusal, chatSessionUse, type LegacyChatOwner } from './chatSessionAccess.js';
 import { sessionOf } from '../auth/requestIdentity.js';
-import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import type { Queryable, RunInTransaction, Transaction } from '../platform/transaction.js';
 
 /**
  * #2336 (ADR-0310) — file uploads of the web chat.
@@ -155,10 +155,17 @@ export interface ChatUploadDeps {
    * other.
    */
   transaction?: RunInTransaction;
-  /** The keys this account uploaded into this chat (ledger rows). */
-  uploadsOf: (owner: UploadOwner) => Promise<string[]>;
-  /** ADR-0333 — how many uploads this account holds across all its chats (ledger rows). */
-  accountUploadCount: (ownerIdariaUserId: string) => Promise<number>;
+  /**
+   * Takes the account's upload lock inside `tx` until the step ends, so that
+   * replicas admit one upload of the account at a time
+   * ({@link lockAccountUploads}). Absent without Postgres: the router's own
+   * per-account queue is the only serialization then.
+   */
+  lockAccount?: (ownerIdariaUserId: string, tx: Transaction) => Promise<void>;
+  /** The keys this account uploaded into this chat (ledger rows); with `tx` read in the step. */
+  uploadsOf: (owner: UploadOwner, tx?: Transaction) => Promise<string[]>;
+  /** ADR-0333 — how many uploads this account holds across all its chats (ledger rows); with `tx` read in the step. */
+  accountUploadCount: (ownerIdariaUserId: string, tx?: Transaction) => Promise<number>;
   /** ADR-0333 — the per-account cap; default {@link WEB_CHAT_UPLOADS_PER_ACCOUNT}. */
   uploadsPerAccount?: number;
   /** Deletes one upload of this account and chat now (file and ledger row). */
@@ -184,6 +191,37 @@ export interface WebChatUpload {
 
 type UploadRefusal = { status: number; code: string; message: string };
 
+/**
+ * The account's upload lock: a transaction-scoped advisory lock, released by
+ * the commit or rollback of the step that took it. Uploads that run at the
+ * same time, in this process or in another replica, recount the account's
+ * ledger rows one after the other and cannot all pass the cap.
+ */
+export async function lockAccountUploads(db: Queryable, ownerIdariaUserId: string): Promise<void> {
+  await db.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
+    WEB_CHAT_UPLOAD_PRODUCER,
+    ownerIdariaUserId,
+  ]);
+}
+
+/** Runs `work` for one account after every earlier `work` of the same account has ended. */
+type AccountQueue = <T>(ownerIdariaUserId: string, work: () => Promise<T>) => Promise<T>;
+
+function createAccountQueue(): AccountQueue {
+  const tails = new Map<string, Promise<unknown>>();
+  return async <T>(ownerIdariaUserId: string, work: () => Promise<T>): Promise<T> => {
+    const previous = tails.get(ownerIdariaUserId) ?? Promise.resolve();
+    const run = previous.then(work, work);
+    const tail = run.catch(() => undefined);
+    tails.set(ownerIdariaUserId, tail);
+    try {
+      return await run;
+    } finally {
+      if (tails.get(ownerIdariaUserId) === tail) tails.delete(ownerIdariaUserId);
+    }
+  };
+}
+
 function refuse(res: Response, refusal: UploadRefusal): void {
   res.status(refusal.status).json({ code: refusal.code, message: refusal.message });
 }
@@ -191,6 +229,7 @@ function refuse(res: Response, refusal: UploadRefusal): void {
 /** `POST /chat/uploads` (mounted under `/api`, behind the session gate). */
 export function createChatUploadsRouter(deps: ChatUploadDeps): Router {
   const router = Router();
+  const queue = createAccountQueue();
   const single = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: WEB_CHAT_UPLOAD_MAX_BYTES, files: 1, fields: 2 },
@@ -218,7 +257,7 @@ export function createChatUploadsRouter(deps: ChatUploadDeps): Router {
     },
     async (req: Request, res: Response) => {
       try {
-        const result = await storeUpload(req, deps);
+        const result = await storeUpload(req, deps, queue);
         if ('status' in result) {
           refuse(res, result);
           return;
@@ -270,7 +309,40 @@ async function removeUpload(req: Request, deps: ChatUploadDeps): Promise<UploadR
   return undefined;
 }
 
-async function storeUpload(req: Request, deps: ChatUploadDeps): Promise<WebChatUpload | UploadRefusal> {
+/**
+ * The cap refusal for one more upload of `uploadOwner`, or undefined. Read
+ * once before the bytes are stored, to refuse early, and again inside the
+ * account's lock right before the rows are written: only that second read
+ * holds against uploads of the same account that run at the same time.
+ */
+async function capRefusal(
+  deps: ChatUploadDeps,
+  uploadOwner: UploadOwner,
+  tx?: Transaction,
+): Promise<UploadRefusal | undefined> {
+  if ((await deps.uploadsOf(uploadOwner, tx)).length >= WEB_CHAT_UPLOADS_PER_CHAT) {
+    return {
+      status: 429,
+      code: 'chat_upload.chat_limit',
+      message: `a chat holds at most ${String(WEB_CHAT_UPLOADS_PER_CHAT)} uploads`,
+    };
+  }
+  const perAccount = deps.uploadsPerAccount ?? WEB_CHAT_UPLOADS_PER_ACCOUNT;
+  if ((await deps.accountUploadCount(uploadOwner.ownerIdariaUserId, tx)) >= perAccount) {
+    return {
+      status: 429,
+      code: 'chat_upload.account_limit',
+      message: `an account holds at most ${String(perAccount)} uploads; delete chats with uploads to free space`,
+    };
+  }
+  return undefined;
+}
+
+async function storeUpload(
+  req: Request,
+  deps: ChatUploadDeps,
+  queue: AccountQueue,
+): Promise<WebChatUpload | UploadRefusal> {
   const owner = sessionOf(req)?.idaria_user_id;
   if (typeof owner !== 'string' || owner === '') {
     return { status: 401, code: 'chat_upload.no_account', message: 'sign in with an account to upload' };
@@ -309,14 +381,6 @@ async function storeUpload(req: Request, deps: ChatUploadDeps): Promise<WebChatU
     return { status: 400, code: 'chat_upload.bad_request', message: 'sessionId is not a chat' };
   }
   const uploadOwner = { ownerIdariaUserId: owner, scope: sessionId };
-  if ((await deps.uploadsOf(uploadOwner)).length >= WEB_CHAT_UPLOADS_PER_CHAT) {
-    return {
-      status: 429,
-      code: 'chat_upload.chat_limit',
-      message: `a chat holds at most ${String(WEB_CHAT_UPLOADS_PER_CHAT)} uploads`,
-    };
-  }
-
   // ADR-0333 — the bytes must look like the type the extension claims.
   if (!uploadContentMatches(extensionOf(fileName), file.buffer)) {
     return {
@@ -325,34 +389,38 @@ async function storeUpload(req: Request, deps: ChatUploadDeps): Promise<WebChatU
       message: 'the file content does not match its extension',
     };
   }
+  const early = await capRefusal(deps, uploadOwner);
+  if (early) return early;
 
-  const perAccount = deps.uploadsPerAccount ?? WEB_CHAT_UPLOADS_PER_ACCOUNT;
-  if ((await deps.accountUploadCount(owner)) >= perAccount) {
-    return {
-      status: 429,
-      code: 'chat_upload.account_limit',
-      message: `an account holds at most ${String(perAccount)} uploads; delete chats with uploads to free space`,
-    };
-  }
   const storageKey = webChatUploadKey(sessionId, (deps.newUploadId ?? randomUUID)(), fileName);
   await store.put(storageKey, file.buffer, contentType);
-  const writeRows = async (tx?: Transaction): Promise<void> => {
+  // Recounted under the account's lock and written in the same step, so
+  // uploads of one account that run at the same time cannot all pass the cap.
+  const admit = async (tx?: Transaction): Promise<UploadRefusal | undefined> => {
+    if (tx && deps.lockAccount) await deps.lockAccount(owner, tx);
+    const refusal = await capRefusal(deps, uploadOwner, tx);
+    if (refusal) return refusal;
     // ADR-0178: bound at upload, to the chat, before any turn can name it.
     await deps.bindings.bindIfAbsent(storageKey, binding, undefined, tx);
     // ADR-0187: deleted with the chat or the person.
     await deps.recordUpload(storageKey, uploadOwner, tx);
+    return undefined;
   };
+  let refusal: UploadRefusal | undefined;
   try {
     // ADR 0482 — the binding row and the ledger row commit together: a failed
     // ledger write leaves no binding behind for a file that is deleted below.
-    if (deps.transaction) await deps.transaction((tx) => writeRows(tx));
-    else await writeRows();
+    refusal = await queue(owner, () => (deps.transaction ? deps.transaction((tx) => admit(tx)) : admit()));
   } catch (err) {
     // Without its binding the file is unreadable, without its record it is
     // never deleted: do not keep it. The object store is outside the
     // transaction, so the file written before the step is removed here.
     await store.delete?.(storageKey).catch(() => undefined);
     throw err;
+  }
+  if (refusal) {
+    await store.delete?.(storageKey).catch(() => undefined);
+    return refusal;
   }
   return { storageKey, fileName, contentType, sizeBytes: file.size };
 }

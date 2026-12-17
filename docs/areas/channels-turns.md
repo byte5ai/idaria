@@ -103,7 +103,10 @@ leading signature of every accepted extension (`ID3`/frame sync for mp3 and aac,
 must have no NUL byte in the first 8 KiB unless they start with a UTF-16 byte-order mark; an extension without a signature
 is refused (a test pins the two lists to each other); a mismatch is `415 chat_upload.content_mismatch` before anything is
 stored. An account holds at most `WEB_CHAT_UPLOADS_PER_ACCOUNT` uploads (default 200) across its chats, counted from its
-`web-chat-upload` ledger rows (`429 chat_upload.account_limit`); deleting a chat or removing a file frees rows. The
+`web-chat-upload` ledger rows (`429 chat_upload.account_limit`); deleting a chat or removing a file frees rows. Both
+this cap and the per-chat cap are counted again under the account's upload lock (a per-account queue in the process and,
+with Postgres, a transaction-scoped advisory lock) in the step that writes the binding and ledger rows, so uploads that run
+at the same time cannot pass together; one refused there deletes the bytes it stored. The
 extension still decides the stated content type. Accepted: a signature is not a format check; the cap counts files, not
 bytes.
 *Source: ADR 0333.*
