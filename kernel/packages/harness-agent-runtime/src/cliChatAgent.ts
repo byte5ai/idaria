@@ -1,6 +1,7 @@
 import { admitModelCall, ModelCallRefusedError } from '@idaria/llm-provider';
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
 import { isUnattendedWork } from './unattendedWork.js';
+import { withoutAttachedDiagramLinks } from './attachedDiagramLinks.js';
 import { modelCallHaltFor } from '@idaria/usage-telemetry';
 import { replayUserLine } from './recordingTranscript.js';
 
@@ -3111,6 +3112,15 @@ export class CliChatAgent implements ChatAgent {
             yield { type: 'text_delta', text: rest };
           }
         }
+        // Drained either way (the buffers must not wait for eviction); a
+        // withheld answer carries none of them. Drained before the answer is
+        // released and recorded: a link to one of the turn's diagrams leaves
+        // the text, the attachment shows the image (TLS-16).
+        const outputs = this.drainTurnOutputs(turnContext);
+        terminalDone = {
+          ...terminalDone,
+          answer: withoutAttachedDiagramLinks(terminalDone.answer, outputs.attachments),
+        };
         const wireAnswer = terminalDone.answer;
         let released: CliReleasedAnswer = { answer: terminalDone.answer };
         if (privacy !== undefined) {
@@ -3122,7 +3132,7 @@ export class CliChatAgent implements ChatAgent {
         // release the answer with what the record produced.
         const record = await this.recordCompletedTurn(input, turnContext, {
           turnId: cliTurnId,
-          answer: privacy !== undefined ? released.answer : parser.finalAnswer(),
+          answer: terminalDone.answer,
           ...(privacy !== undefined
             ? { wireView: { userMessage: wireInput.userMessage, answer: wireAnswer } }
             : {}),
@@ -3140,9 +3150,6 @@ export class CliChatAgent implements ChatAgent {
         // streamed preview taken back first; nothing derived from it (the
         // record's annotations, cards, excerpt, promotion) goes with it.
         const guarded = await this.guardTurnAnswer(terminalDone.answer, input, turnContext);
-        // #2303 — drained either way (the buffers must not wait for eviction);
-        // a withheld answer carries none of them.
-        const outputs = this.drainTurnOutputs(turnContext);
         // ADR-0195 — the receipt rides the `done`, withheld or not.
         let receipt: CliPrivacyReceiptFields = {};
         if (privacy !== undefined) {

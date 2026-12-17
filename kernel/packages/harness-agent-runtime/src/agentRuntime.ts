@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { assertKernelBuilt } from './kernelBuilt.js';
+import { withoutAttachedDiagramLinks } from './attachedDiagramLinks.js';
 import { retiredClarifyingQuestionKeyMessage, usesRetiredClarifyingQuestionKey } from './retiredClarifyingQuestionKey.js';
 import { uploadsWithheldFromModel, withoutUploadBlockRules, withUploadNamesMasked } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
@@ -8181,8 +8182,13 @@ export class AgentRuntime {
         answerText.addIteration(collectTextBlocks(response.content), toolNamesOf(response.content));
 
         if (response.stop_reason !== 'tool_use') {
-          const answer = finalAnswerText(answerText.parts(), response.stop_reason);
           const drainedAttachments = this.drainAttachments();
+          // The diagram reaches the user as the attachment; a copy of its link
+          // in the text would show it twice (TLS-16).
+          const answer = withoutAttachedDiagramLinks(
+            finalAnswerText(answerText.parts(), response.stop_reason),
+            drainedAttachments.diagrams,
+          );
           // Only force a retry on a PURE-TEXT end (no tool_use block). A
           // tool_use present with a non-'tool_use' stop_reason means the model
           // was mid-call (e.g. max_tokens truncation) — injecting a user
@@ -9830,8 +9836,12 @@ export class AgentRuntime {
         }
 
         if (finalMessage.stop_reason !== 'tool_use') {
-          const answer = finalAnswerText(answerText.parts(), finalMessage.stop_reason);
           const drainedAttachments = this.drainAttachments();
+          // See the non-streaming path (TLS-16).
+          const answer = withoutAttachedDiagramLinks(
+            finalAnswerText(answerText.parts(), finalMessage.stop_reason),
+            drainedAttachments.diagrams,
+          );
           // See the non-streaming path: only force a retry on a pure-text end,
           // never when a (possibly truncated) tool_use block is present.
           const responseHasToolUse = finalMessage.content.some(

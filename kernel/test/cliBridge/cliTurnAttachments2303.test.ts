@@ -103,4 +103,33 @@ describe('CLI turn delivers generated files (#2303)', () => {
     assert.equal(done.fileAttachments, undefined);
     assert.equal(drainedIn.length, 1);
   });
+
+  it('takes a link to one of the turn\'s diagrams out of the answer text', async () => {
+    const diagramUrl = 'https://example.test/diagrams/dl/default%2Fabc.png?exp=1&sig=x';
+    const recorded: string[] = [];
+    const agent = agentWith(
+      {
+        recordTurn: async (_input, turn) => {
+          recorded.push(turn.answer);
+          return {};
+        },
+        spawnFn: fakeSpawn(`Hier das Diagramm:\n\n![Ablauf](${diagramUrl})`),
+        drainTurnAttachments: () => ({
+          attachments: [
+            { kind: 'image', url: diagramUrl, altText: 'Ablauf', diagramKind: 'mermaid', cacheHit: false },
+          ],
+        }),
+      },
+      [],
+    );
+    const events: ChatStreamEvent[] = [];
+    await turnContext.run({ turnId: 'turn-d', turnDate: '2026-11-27' }, async () => {
+      for await (const event of agent.chatStream({ userMessage: 'Diagramm bitte' })) events.push(event);
+    });
+    const done = events.find((e) => e.type === 'done');
+    assert.ok(done && done.type === 'done');
+    assert.equal(done.answer, 'Hier das Diagramm:');
+    assert.deepEqual(recorded, ['Hier das Diagramm:']);
+    assert.equal(done.attachments?.length, 1);
+  });
 });
