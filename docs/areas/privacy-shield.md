@@ -6,12 +6,14 @@
 `…/harness-plugin-privacy-shield/src/v4/`, `…/harness-agent-runtime/src/{privacyInternPolicy,v4RenderSideChannel,promptSurrogateToolInput}.ts`,
 `kernel/src/platform/pluginLlmPrivacy.ts`, `kernel/sidecars/pii-detector/`
 **Decisions:** [ADR-0094](../adr/0094-privacy-shield-data-plane-boundary.md) the Privacy Shield,
+[ADR-0485](../adr/0485-a-helpers-prose-answer-is-read-masked.md) a helper's answer read masked,
 [ADR-0468](../adr/0468-the-privacy-shield-has-one-name-in-code-and-its-plugin-a-new-id.md) Privacy Shield names in code
 
 ## The data-plane boundary
 
 <a id="prv-5"></a>**PRV-5** — The provider publishes `privacy.redact@1`; the agent runtime's dispatch seams
-(agent runtime, `LocalHelper`, `ToolDispatchService`) hand it every tool result of a turn unless exempt. It stores the
+(agent runtime, `LocalHelper`, `ToolDispatchService`) hand it every tool result of a turn unless exempt (a helper's
+prose answer is read masked instead, [AGT-187](agent-model-runtime-agent.md#agt-187)). It stores the
 raw rows in a per-turn dataset store, dropped at `finalizeTurn`, and gives the model a digest: each field is
 `safe-cleartext` or `sensitive-masked`; only the types `number`, `boolean`, `date`, `enum`, `id` and `label` may be
 clear; free `string` and unknown types (arrays, objects, mixed, empty) are masked. The C0 identity types (e-mail, IBAN,

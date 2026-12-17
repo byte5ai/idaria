@@ -367,6 +367,21 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — under the Privacy Shield an agent reads its helpers' prose answers masked
+
+A helper that answers in prose, without interning a dataset or running a bypassed tool, used to reach
+the agent's model only as a `[privacy-shield-v4]` digest, so the agent could not read what the
+helper said or could not do. The agent's model now reads that answer as the helper's model wrote it,
+with the shield's free-text detectors (identity patterns, the administrator's deny-list, the name
+detector when it is wired) replacing every hit with `[masked:<type>]`, the same way a lead reads a
+team member's answer. This holds for agents on the `claude-cli` provider too, where every helper
+answer is read this way. The answer is still interned whole when it is longer than 12,000 characters
+or the shield cannot redact it; a long-running helper's deferred `_start`/`_status` tools are
+unchanged. The masking cannot be undone, so an answer that quotes such a value, for example an
+e-mail address the helper repeated, shows `[masked:email]` to the person. Nothing has to be done; a
+name the detectors miss can now reach the agent's model, so keep the deny-list current if helpers
+handle names you must keep out.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a

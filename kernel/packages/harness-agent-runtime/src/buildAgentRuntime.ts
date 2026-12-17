@@ -1219,6 +1219,8 @@ export function buildAgentRuntime(
       // #1585 — kernel natives (ask_user_choice, …) dispatch to THIS build's
       // instances, the ones `drainCliTurnCards` below reads.
       kernelNativeHandler: (name) => agentRuntime.kernelNativeHandler(name),
+      // A helper's prose answer is read masked, as in the in-process dispatch.
+      runsHelperModel: (name) => agentRuntime.runsHelperModel(name),
       // Issue #474 — this dispatcher bypasses `AgentRuntime.dispatchTool`
       // entirely (the CLI reaches tools over the loopback MCP server), so
       // the readiness gate must be repeated here too.
