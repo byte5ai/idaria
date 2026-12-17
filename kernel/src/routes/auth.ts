@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
+import type { UserChatsPort } from '../auth/accountChats.js';
 import { createLoginDevices, usersTableEpochs } from '../auth/loginDevices.js';
 import {
   isOidcProvider,
@@ -147,6 +148,8 @@ interface AuthDeps {
    * `@idaria/fact-check`.
    */
   anthropicKeyConsumers?: readonly string[];
+  /** The deleted accounts' web chats, hidden before /setup creates the first admin (AUT-43). */
+  chats?: UserChatsPort;
   /**
    * #965 — session renewal (`POST /renew`, `renewable_until` on `/me`,
    * refresh-token forget on `/logout`). Optional so test harnesses that
@@ -585,6 +588,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
       ...(deps.anthropicKeyConsumers
         ? { anthropicKeyConsumers: deps.anthropicKeyConsumers }
         : {}),
+      ...(deps.chats ? { chats: deps.chats } : {}),
       // Auto-login the freshly-created admin so the administrator lands inside
       // the UI without a second round-trip. Mirrors the password login: the
       // session cookie plus a device cookie under the epoch of the password
