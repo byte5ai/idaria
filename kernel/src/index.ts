@@ -39,6 +39,7 @@ import {
   ownStoreUrlMatcher,
 } from '@idaria/orchestrator';
 import { fieldClassesOfReaders, liveTurns } from '@idaria/orchestrator';
+import { applyInstanceTimeZone } from './scheduler/instanceTimeZone.js';
 import { routineAgentRuntimeOf } from './plugins/routines/routineAgentRuntime.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
@@ -1016,6 +1017,10 @@ async function main(): Promise<void> {
   // symptom surfaced much later as MCP calls dying on a generic
   // dispatch-deadline error. Config errors belong at startup.
   assertTimeoutHierarchy();
+
+  // ADR-0350 — a turn without the speaker's zone reads its clock in the
+  // instance zone its triggers and routines fall back to.
+  applyInstanceTimeZone(config.PROACTIVE_TIMEZONE);
 
   // Plugin-api registries. Created empty at boot; populated as plugins
   // register into them during the activation sequence further down. Today

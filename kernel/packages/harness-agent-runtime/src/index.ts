@@ -1018,6 +1018,8 @@ export {
   today,
   turnClock,
   TURN_TIME_ZONE,
+  instanceTimeZone,
+  setInstanceTimeZone,
   isTurnTimeZone,
   resolveTurnTimeZone,
   buildDateHeader,

@@ -174,8 +174,10 @@ and default `topK`, cache and cache-key shape live in the service. `permissions.
 logs and returns a no-op handle (capability not published, tool not registered) and reports Store status
 `needs_action`; saving the setup form with a key activates it. Accepted by the
 maintainers: one provider's quota or outage is a failed search; the cache is per process, lost on restart and paid
-per instance, with results up to ten minutes old.
-*Source: ADR 0147.*
+per instance, with results up to ten minutes old. The manifest declares `web_search` with
+`capabilities[].side_effects: "read"`, so a turn that recalled another chat can still search; the query may carry
+that context to the provider ([PRV-23](privacy-attachments.md#prv-23), ADR 0019).
+*Source: ADR 0147; ADR 0019.*
 
 <a id="tls-11"></a>**TLS-11** — Upstream text never enters an error message. Every error extends `WebSearchError`; a
 message names the provider id and an auth, quota or config hint (a provider failure also `HTTP <status>`); the upstream

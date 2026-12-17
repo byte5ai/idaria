@@ -22,6 +22,7 @@
 import type { LlmProvider } from '@idaria/llm-provider';
 import { collectText, textMessage } from '@idaria/llm-provider';
 import { renderUserLine } from './recordingTranscriptRender.js';
+import { formatRecallTime } from './recallTime.js';
 
 import type { OpenJobPrivacy } from './jobPrivacy.js';
 
@@ -36,6 +37,12 @@ export interface SessionSummaryInput {
     userMessage: string;
     assistantAnswer: string;
   }>;
+  /**
+   * The IANA zone of the requesting turn's clock. Each turn's stored UTC time
+   * is given to the summariser in this zone and names it, so a time the
+   * summary repeats is never bare UTC. Absent or invalid: labelled UTC.
+   */
+  timeZone?: string;
 }
 
 export interface SessionSummaryGenerator {
@@ -120,7 +127,7 @@ export function createHaikuSessionSummaryGenerator(
       const transcript = turns
         .map(
           (t) =>
-            `[${t.time}]\n${renderUserLine(t.userMessage, 600, 'User')}\nAssistant: ${truncate(t.assistantAnswer, 1200)}`,
+            `[${formatRecallTime(t.time, input.timeZone)}]\n${renderUserLine(t.userMessage, 600, 'User')}\nAssistant: ${truncate(t.assistantAnswer, 1200)}`,
         )
         .join('\n\n');
 

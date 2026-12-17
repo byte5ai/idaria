@@ -122,6 +122,29 @@ describe('createHaikuSessionSummaryGenerator', () => {
     assert.doesNotMatch(call.system, /German|max \d|\d+ chars/i);
   });
 
+  it('gives the summariser each turn time in the requested zone, never as bare UTC', async () => {
+    const { client, calls } = makeFakeAnthropic({ reply: '- ok' });
+    const gen = createHaikuSessionSummaryGenerator({ llm: client as never, log: () => {} });
+    await gen.generate({
+      scope: 's',
+      timeZone: 'Europe/Berlin',
+      turns: [{ time: '2026-12-11T08:28:00.000Z', userMessage: 'q', assistantAnswer: 'a' }],
+    });
+    const content = calls[0]?.userContent ?? '';
+    assert.ok(content.includes('[2026-12-11 09:28 (Europe/Berlin)]'), content);
+    assert.ok(!content.includes('2026-12-11T08:28'));
+  });
+
+  it('labels the turn times UTC when no zone is given', async () => {
+    const { client, calls } = makeFakeAnthropic({ reply: '- ok' });
+    const gen = createHaikuSessionSummaryGenerator({ llm: client as never, log: () => {} });
+    await gen.generate({
+      scope: 's',
+      turns: [{ time: '2026-12-11T08:28:00.000Z', userMessage: 'q', assistantAnswer: 'a' }],
+    });
+    assert.ok((calls[0]?.userContent ?? '').includes('[2026-12-11 08:28 (UTC)]'));
+  });
+
   it('returns empty string + does not throw when Haiku errors', async () => {
     const { client } = makeFakeAnthropic({ throwOnCall: true });
     const logs: string[] = [];

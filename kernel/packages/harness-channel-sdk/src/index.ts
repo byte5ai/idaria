@@ -198,6 +198,7 @@ export type {
   FastLaneDecisionUi,
   ChatStreamObserver,
   ChatTurnInput,
+  PriorTurn,
   ChatTurnAttachment,
   StoredTurnAttachment,
   ChatTurnResult,

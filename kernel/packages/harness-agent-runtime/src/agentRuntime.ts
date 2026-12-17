@@ -182,6 +182,11 @@ import {
   queryDatasetToolSpec,
 } from './tools/queryDatasetTool.js';
 import { sortByToolName } from './toolOrdering.js';
+import {
+  framedOtherSpeakerAnswer,
+  isOwnReplayedAnswer,
+  type ReplaySelf,
+} from './replayedTurnSpeaker.js';
 import { turnMayCarryUploads } from './attachmentToolAvailability.js';
 import {
   checkVisionEmbeddable,
@@ -383,6 +388,7 @@ import { chatContextKey, once, ownerContextKey, readersFromAudience } from './di
 import { withReplayedAnswerNote } from './replayedAnswerNote.js';
 import { announcesFileBuild } from './fileAnnouncement.js';
 import { redactReadableContribution } from './consultation/readableContribution.js';
+import { redactReadableHelperAnswer } from './helperReadableAnswer.js';
 import { noteReceivedContribution, shownContributionsReference } from './consultation/receivedContributions.js';
 import { isDeliberateSilence } from './factCheckDelivery.js';
 import {
@@ -477,6 +483,7 @@ import { MEMORY_TOOL_NAME } from './registry/helperMemoryTool.js';
 import {
   installAgentTurns,
   runGeneratorInAgentTurn,
+  resolveTurnTimeZone,
   turnClock,
   turnContext,
   type TurnContextValue,
@@ -1913,10 +1920,14 @@ async function maskReplayedAnswerForWire(
  *  `mask_user_prompt`, an answer whatever that flag says
  *  ({@link maskReplayedAnswerForWire}). Empty pairs are filtered so a failed
  *  prior turn can't poison context. Known AI-disclosure lines are stripped
- *  from replayed answers first (#2003). */
+ *  from replayed answers first (#2003). An answer whose stated speaker is
+ *  not `self` goes in as a framed `user` message naming that speaker
+ *  ({@link framedOtherSpeakerAnswer}), so the model does not take another
+ *  agent's answer for its own. */
 async function maskPriorTurnsForWire(
   privacy: PrivacyTurnHandle | undefined,
   priorTurns: ChatTurnInput['priorTurns'],
+  self: ReplaySelf,
 ): Promise<{
   readonly messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   /** #2341 — a replayed answer crossed the wire with masked spans. */
@@ -1937,7 +1948,13 @@ async function maskPriorTurnsForWire(
     if (answer.trim().length > 0) {
       const content = await maskReplayedAnswerForWire(privacy, answer);
       if (content !== answer) answersMasked = true;
-      pairs.push({ role: 'assistant', content });
+      // Another agent's (or the system's) answer is not the model's own turn:
+      // it goes in as a framed message that names who gave it.
+      if (t.speaker !== undefined && !isOwnReplayedAnswer(t.speaker, self)) {
+        pairs.push({ role: 'user', content: framedOtherSpeakerAnswer(t.speaker, content) });
+      } else {
+        pairs.push({ role: 'assistant', content });
+      }
     }
   }
   return { messages: pairs, answersMasked };
@@ -3866,6 +3883,14 @@ export class AgentRuntime {
    * knows no turn (the subscription-CLI loopback, see
    * {@link kernelNativeHandler}).
    */
+  /**
+   * Who this agent is when a channel replays answers with their speaker: its
+   * `agents.id` (the trace id of a registry-built agent) and its slug.
+   */
+  private replaySelf(): ReplaySelf {
+    return { agentId: this.traceAgentId, slug: this.agentId };
+  }
+
   private kernelNativeInstances(): KernelNativeInstances {
     return {
       // This handler knows no turn, so no user and no chat: it would
@@ -5399,6 +5424,8 @@ export class AgentRuntime {
       // boot), so agent_priorities entries apply under that id (#1820).
       const result = await this.contextRetriever.assembleForBudget({
         userMessage: input.userMessage,
+        // ADR-0350 — recalled turns name their time in this turn's clock zone.
+        timeZone: resolveTurnTimeZone(input.userTimeZone),
         ...(wireUserMessage !== undefined && wireUserMessage !== input.userMessage
           ? { judgeMessage: wireUserMessage }
           : {}),
@@ -5496,6 +5523,7 @@ export class AgentRuntime {
             scope: graphScopeFor(this.agentId, input.sessionScope),
             agentId: this.agentId,
             ...(input.userId ? { userId: input.userId } : {}),
+            timeZone: resolveTurnTimeZone(input.userTimeZone),
             ...(historyStartsAt !== undefined ? { historyStartsAt } : {}),
           });
           if (briefing.mode === 'briefing' && briefing.text.length > 0) {
@@ -8217,6 +8245,7 @@ export class AgentRuntime {
     const { messages: priorTurnMessages, answersMasked: priorAnswersMasked } = await maskPriorTurnsForWire(
       privacyForPrompt,
       input.priorTurns,
+      this.replaySelf(),
     );
     // #2341 — the model is told that placeholders in its own replayed
     // answers are the shield's, so it never "corrects" a correct answer.
@@ -9819,6 +9848,7 @@ export class AgentRuntime {
     const { messages: priorTurnMessages, answersMasked: priorAnswersMasked } = await maskPriorTurnsForWire(
       privacyForPrompt,
       input.priorTurns,
+      this.replaySelf(),
     );
     // #2341 — the model is told that placeholders in its own replayed
     // answers are the shield's, so it never "corrects" a correct answer.
@@ -11361,7 +11391,13 @@ export class AgentRuntime {
    * Shared by the in-process and the CLI loopback dispatch.
    */
   private toolKeepsSurrogates(name: string): boolean {
-    if (runsOnModelInput(name)) return true;
+    return runsOnModelInput(name) || this.runsHelperModel(name);
+  }
+
+  /** A domain tool whose answer a helper's model writes: not a top-level MCP
+   *  grant (it calls its server directly) and not the kernel's `consult`.
+   *  The CLI loopback dispatch reads it too (`ToolDispatchService`). */
+  runsHelperModel(name: string): boolean {
     const domainTool = this.domainToolsByName.get(name);
     return (
       domainTool !== undefined &&
@@ -11963,6 +11999,13 @@ export class AgentRuntime {
             noteReceivedContribution(received, contribution.header, readable);
             return `${contribution.header}\n\n${readable}`;
           }
+        }
+        // A helper's prose answer that bridged no dataset is read masked, like
+        // a team member's answer; interned whole when the shield cannot vouch
+        // for the text (`helperReadableAnswer.ts`).
+        if (helperSink.length === 0 && this.runsHelperModel(name)) {
+          const readable = await redactReadableHelperAnswer(privacy, name, result);
+          if (readable !== undefined) return readable;
         }
         const v4 = await privacy.internToolResultV4({
           toolName: name,
