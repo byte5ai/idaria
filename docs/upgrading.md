@@ -568,6 +568,16 @@ ran with it. A setting the kernel reads outside the schema is unchanged: a blank
   still cannot be enabled. To use Microsoft sign-in, set the three variables
   and restart. No schema change and no new environment variable.
 
+## Next release — Web Search recommends the privacy mode "Bypass"
+
+In the default privacy mode "Shielded" the Privacy Shield masks every web search hit, so an agent cannot name a fact
+from a hit or cite its source; it shows the hit list instead. The Web Search plugin (0.2.3) now recommends "Bypass"
+on its install form and tells the model to point to the hit list when it only gets a digest.
+
+Nothing changes on its own: an installed Web Search plugin keeps its privacy mode. If agents should answer research
+questions with facts and source links, open the Web Search plugin in the admin UI and set the privacy mode to
+"Bypass". The hits then reach the language model unmasked.
+
 ## Next release — a new sign-in account needs an address with a real domain
 
 - A new account is refused when the domain of its address has no dot or is not
