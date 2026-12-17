@@ -379,8 +379,19 @@ interface ServerTurn {
   telemetry?: { tool_calls: number; iterations: number };
   startedAt: number;
   finishedAt: number;
+  /**
+   * When the turn began (epoch ms). A turn that began before the session's
+   * last reset is not appended: the reset promised an empty chat. Absent
+   * when the caller does not know it; the turn is then appended.
+   */
+  beganAt?: number;
   /** #1896 — the agent answered NO_REPLY; `assistantMessage` is empty. */
   silent?: true;
+}
+
+/** The turn was running when the session was reset. */
+function startedBeforeReset(turn: ServerTurn, session: ChatSession): boolean {
+  return turn.beganAt !== undefined && session.resetAt !== undefined && turn.beganAt < session.resetAt;
 }
 
 export class ChatSessionStore {
@@ -822,6 +833,8 @@ export class ChatSessionStore {
    *   the id regex but was never a web chat — a canvas, routine or other
    *   channel chat — must not become one. Same rule as
    *   `appendProactiveMessage`.
+   * - If the turn began before the session's last reset, do nothing: the
+   *   user cleared the chat while it ran.
    * - If the last two messages already match this turn (user + assistant,
    *   identical content), skip — the client's own PUT has already landed.
    * - Otherwise append the user+assistant pair and bump updatedAt.
@@ -859,6 +872,10 @@ export class ChatSessionStore {
     };
 
     if (!existing) return;
+    if (startedBeforeReset(turn, existing)) {
+      console.log(`[chat-sessions] turn that began before the reset of ${id} is not written back`);
+      return;
+    }
 
     // Idempotency: if the client has already PUT this exact pair, don't dupe.
     // #1071 — routine deliveries are skipped: one that landed between the
