@@ -87,4 +87,4 @@ Implemented by: [AGT-73](../areas/agent-model-consultation.md#agt-73),
 ## Changes
 
 - 2026-12-14, #3032 (#2777): unlabelled instructions and skills accepted; nobody asked.
-- 2026-12-17, #PR (#3216): reads go unchecked; web search is a read.
+- 2026-12-17, #3285 (#3216): reads go unchecked; web search is a read.
