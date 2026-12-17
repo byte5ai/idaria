@@ -367,19 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — Stop in the web chat stops the turn on the server (#3172, #3173)
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-The web chat's Stop button now calls the new route `POST /api/chat/stop`: no further model or tool call runs, and
-the turn ends with its partial answer marked as stopped, in the chat and in the agent's memory. A closed connection
-(reload, closed tab) still lets the turn finish. Resetting a chat now stops a turn still running in it first. The
-Stop button needs an idaria Admin build that calls the route; an older UI keeps closing only its connection.
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
-Nothing has to be done on a single instance. With several kernel instances behind a load balancer, a stop reaches
-only the instance running the turn: route a chat's requests to one instance (sticky sessions), as steering already
-needs.
-
-Plugin authors: `@idaria/channel-sdk` 0.6.0 adds the optional `stopped: true` on the `done` stream event. A
-consumer that ignores it renders the partial answer as an ordinary one.
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -519,6 +516,20 @@ their plugin through the environment seeds, which never took a blank as a value 
 A blank on any other numeric setting of the config schema stopped the boot before, so nothing
 ran with it. A setting the kernel reads outside the schema is unchanged: a blank
 `MCP_RESCAN_INTERVAL_MS` is still 0 and turns the periodic MCP re-scan off.
+
+## Next release — Stop in the web chat stops the turn on the server (#3172, #3173)
+
+The web chat's Stop button now calls the new route `POST /api/chat/stop`: no further model or tool call runs, and
+the turn ends with its partial answer marked as stopped, in the chat and in the agent's memory. A closed connection
+(reload, closed tab) still lets the turn finish. Resetting a chat now stops a turn still running in it first. The
+Stop button needs an idaria Admin build that calls the route; an older UI keeps closing only its connection.
+
+Nothing has to be done on a single instance. With several kernel instances behind a load balancer, a stop reaches
+only the instance running the turn: route a chat's requests to one instance (sticky sessions), as steering already
+needs.
+
+Plugin authors: `@idaria/channel-sdk` 0.6.0 adds the optional `stopped: true` on the `done` stream event. A
+consumer that ignores it renders the partial answer as an ordinary one.
 
 ## Next release — a sign-in method without its settings is listed as not configured
 

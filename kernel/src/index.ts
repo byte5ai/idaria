@@ -248,7 +248,7 @@ import {
 // plugin via ctx.routes.register (see packages/harness-channel-teams/src/plugin.ts,
 // phase-3.1-4). No kernel-side attachment router import needed anymore.
 import { createChatSessionsRouter } from './routes/chatSessions.js';
-import { createChatUploadsRouter, WEB_CHAT_UPLOAD_PRODUCER } from './routes/chatUploads.js';
+import { createChatUploadsRouter, lockAccountUploads, WEB_CHAT_UPLOAD_PRODUCER } from './routes/chatUploads.js';
 import { ChatDeliveryBus } from './routes/chatDeliveryEvents.js';
 import { createChannelDeliveryContext } from './plugins/routines/routineDeliveryContext.js';
 import { soleAccountLegacyOwner, type LegacyChatOwner } from './routes/chatSessionAccess.js';
@@ -496,6 +496,7 @@ import {
   EntraProvider,
 } from './auth/providers/EntraProvider.js';
 import { runAuthBootstrap } from './auth/bootstrap.js';
+import { accountChatsPort } from './auth/accountChats.js';
 import { AdminAuditLog, auditActorFromLabel, groupChangeAuditEntry, systemAuditActor, webhookChangeAuditEntry, type AuditEntryInput } from './auth/adminAuditLog.js';
 import {
   PlatformSettingsStore,
@@ -4266,6 +4267,9 @@ async function main(): Promise<void> {
     );
   const getChatSessionStore = (): ChatSessionStore | undefined =>
     getChatAgentBundle()?.chatSessionStore;
+  // AUT-43 — hides a deleted account's web chats, also while no agent
+  // runtime is up (no LLM key yet, or a re-activation in progress).
+  const accountChats = accountChatsPort(getChatSessionStore, memoryStore);
   // sessionLogger is exposed on the bundle for future channel/route
   // consumers but no longer threaded through the kernel — graphBackfill
   // doesn't need it (uses memoryStore + KG directly), and the chat-API
@@ -5363,12 +5367,14 @@ async function main(): Promise<void> {
       recordUpload: (key, owner, tx) => generatedObjects.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner, tx),
       // ADR 0482 — binding and ledger row in one step; both stores sit on the graph pool.
       ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
-      uploadsOf: async (owner) =>
-        (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }))
+      // Uploads of one account recount the cap one after the other, across replicas too.
+      ...(graphPool ? { lockAccount: (owner: string, tx: Transaction) => lockAccountUploads(tx.db, owner) } : {}),
+      uploadsOf: async (owner, tx) =>
+        (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }, tx))
           .filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
           .map((row) => row.storageKey),
-      accountUploadCount: async (ownerIdariaUserId) =>
-        (await generatedObjects.rows({ ownerIdariaUserId })).filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
+      accountUploadCount: async (ownerIdariaUserId, tx) =>
+        (await generatedObjects.rows({ ownerIdariaUserId }, tx)).filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
           .length,
       uploadsPerAccount: config.WEB_CHAT_UPLOADS_PER_ACCOUNT,
       releaseUpload: async (key, owner) => {
@@ -5768,7 +5774,10 @@ async function main(): Promise<void> {
   app.use(
     '/api/v1/files',
     requireAuth,
-    createFileLinkRenewRouter({ registry: fileLinkRenewal }),
+    createFileLinkRenewRouter({
+      registry: fileLinkRenewal,
+      ungrantedPublicPrefix: (path) => publicPathGrants.resolveUngranted(path)?.prefix ?? null,
+    }),
   );
 
   app.use(
@@ -7973,6 +7982,7 @@ async function main(): Promise<void> {
       bootstrapPassword: config.ADMIN_BOOTSTRAP_PASSWORD,
       bootstrapDisplayName: config.ADMIN_BOOTSTRAP_DISPLAY_NAME,
       passwordPolicy,
+      chats: accountChats,
       log: (m) => console.log(m),
     });
     const requestedProviders = parseAuthProvidersEnv(config.AUTH_PROVIDERS);
@@ -8105,6 +8115,7 @@ async function main(): Promise<void> {
         // switched on later must not open a wizard this process holds no
         // token for.
         setupAllowed: setupWizardOpenAtBoot(setupWizardFacts),
+        chats: accountChats,
         sessions: sessionRevocation,
         ...(setupToken.token !== undefined ? { setupToken: setupToken.token } : {}),
         loginLimiter: loginGuard,
@@ -8278,6 +8289,8 @@ async function main(): Promise<void> {
               }
             : undefined;
         },
+        // A deleted account's web chats stay on disk, hidden from everyone.
+        chats: () => accountChats,
         sessions: sessionRevocation,
         loginLimiter: loginGuard.limiter,
         loginDevices: loginGuard.devices,
@@ -8747,6 +8760,7 @@ async function main(): Promise<void> {
         registry: installedRegistry,
         store: uploadedPackageStore,
         log: (msg) => console.log(msg),
+        ...(adminAudit ? { audit: adminAudit } : {}),
       }),
     );
     console.log(

@@ -2,15 +2,14 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import { ChatTurnError } from '@idaria/channel-sdk';
-import { CliIncompatibleError } from '@idaria/orchestrator';
-
 import {
+  CliIncompatibleError,
   classifyTurnError,
   getLastTurnOutcome,
   recordTurnFailure,
   recordTurnSuccess,
   resetLastTurnOutcome,
-} from '../../src/platform/lastTurnOutcome.js';
+} from '@idaria/orchestrator';
 import { createAdminLastTurnRouter } from '../../src/routes/adminLastTurn.js';
 
 /**

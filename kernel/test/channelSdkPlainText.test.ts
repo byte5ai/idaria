@@ -8,6 +8,8 @@ import {
   InMemoryDisclosureSeenStore,
   InMemoryPendingInteractiveStore,
   InMemorySpeakerHistoryStore,
+  PENDING_INTERACTIVE_TTL_MS,
+  rememberInteractive,
   resolveTypedInteractiveReply,
   answerDetailsText,
   applyAiDisclosure,
@@ -345,5 +347,16 @@ describe('criterion 30: a typed reply to an answer element becomes the chosen va
     );
     assert.equal(resolveTypedInteractiveReply(store, 'c1', '2').resolved, false);
     assert.equal(resolveTypedInteractiveReply(shown(choice), 'c1', '2', Date.now() + 25 * 3600_000).resolved, false);
+  });
+
+  it('criterion 30: a typed pick still resolves at the last moment of the lifetime of a shown element', () => {
+    const shownAt = Date.now();
+    const store = new InMemoryPendingInteractiveStore();
+    rememberInteractive(store, 'c1', choice, shownAt);
+    assert.deepEqual(
+      resolveTypedInteractiveReply(store, 'c1', '2', shownAt + PENDING_INTERACTIVE_TTL_MS),
+      { text: 'variante-b', resolved: true },
+    );
+    assert.equal(PENDING_INTERACTIVE_TTL_MS, 24 * 3600_000);
   });
 });

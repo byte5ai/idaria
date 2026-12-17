@@ -51,13 +51,22 @@ chat answer `404 not_found`; a request without an account saves and lists nothin
 resolves (`chatSessionUse`); an unstored lower-case id is allowed, others `400 non_canonical_id`. Routine deliveries
 reach only the owner's chat; kernel callers keep the unfiltered list. Legacy chats without owner belong to the
 instance's only active account (cached 30 s), resolved to that account's `providerUserId` so it matches its sessions'
-`sub`, else to nobody (hidden, not deleted); writing one stamps the resolved owner. A deleted account's chats stay hidden on disk. A debug `scope` or the default
+`sub`, else to nobody (hidden, not deleted); writing one stamps the resolved owner. A deleted account's chats stay on disk but belong to nobody: after the delete
+commits, every chat with its `sub` gets `ownerDeletedAt` (server-owned, never cleared, not assignable as legacy), so a
+later account with the same `sub` (a local account re-created with the address, an identity-provider account re-created
+for the subject) sees none of them. Every account creation (admin route, `/setup`, env seed, and an identity-provider
+sign-in that finds no account for its subject) first hides the chats still keyed to its `sub`; when that fails it creates
+nothing (`500 admin_users.chats_not_hidden`, `500 auth.setup_chats_not_hidden`, `500 auth.sign_in_chats_not_hidden`
+with no session; the seed leaves the wizard open). A failure at the delete is only logged. Without a running agent
+runtime the hide writes the chat tree through the kernel's memory store. A debug `scope` or the default
 bucket is keyed `http-<account>~<scope>`, so it is shared only between session-less API callers. Accepted by the owner:
 chats from before this rule are hidden on a multi-account instance until an administrator assigns them.
 *Source: ADR 0180; ADR 0330.*
 Tested by: `test/chatSessionsOwner.test.ts` › stamps the creating account on the first PUT and lists the chat only for it · a body cannot claim or move the owner, and GET does not return it · answers 404 for every route on another account’s chat and changes nothing · a request without an account saves nothing and lists nothing · a chat turn or steer into another account’s chat answers 404 · legacy chats (no owner) belong to the only account, or to nobody · is the account when there is exactly one, else nobody; failures hide · hands a legacy chat to the only account’s session, as the kernel wires it (#2845) · a turn or steer into an unreadable chat answers 404 for anyone but its legacy owner (#2875) · returns the confirmation of a selection that already changed · an unreadable chat file counts as a legacy chat: only its resolved owner may delete or overwrite it · a steer under a debug scope reaches only the same account’s turn
 Tested by: `test/memoryAccess/canaryHttp.test.ts` › ${who}: no forbidden canary in any response, apart from the known leaks
 Tested by: `test/chatSessionsDeleteRoutines.test.ts` › tells another account nothing about the chat's routines and pauses none
+Tested by: `test/chatSessionsDeletedAccount.test.ts` › a new account with a deleted account’s address starts without its chats, and they stay on disk · hides chats left from a deletion that could not hide them when the address is used again · creates no account when the chats could not be hidden, and the retry succeeds · keeps an account deleted when hiding its chats fails · creates the account without a running chat store · a hidden chat belongs to nobody, and hiding again keeps the first stamp · hides through the kernel’s memory store while no agent runtime is up · the env seed hides the chats before the first admin exists, and seeds nothing when that fails · the setup wizard hides the chats before the first admin exists, and creates nothing when that fails
+Tested by: `test/chatSessionsDeletedAccount.test.ts` › hides the chats before the account exists, and leaves another owner’s chats alone · hides nothing when the account already exists · creates no account and mints no session when the hide fails, and the retry succeeds
 Tested by: none running the production wiring of the legacy owner
 
 <a id="aut-44"></a>**AUT-44** — `PUT /api/v1/admin/agents/:slug/identity` (identity, personality, quality) takes an
