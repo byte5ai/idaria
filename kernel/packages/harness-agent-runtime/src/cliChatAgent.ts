@@ -4,6 +4,7 @@ import { isUnattendedWork } from './unattendedWork.js';
 import { DiagramLinkStreamFilter, withoutAttachedDiagramLinks, type AttachedDiagramLink } from './attachedDiagramLinks.js';
 import { modelCallHaltFor } from '@idaria/usage-telemetry';
 import { replayUserLine } from './recordingTranscript.js';
+import { framedOtherSpeakerAnswer, isOwnReplayedAnswer } from './replayedTurnSpeaker.js';
 
 import { assertCliProfileClean } from './cliProfile.js';
 import { ToolOutputHold } from './toolOutputHold.js';
@@ -11,7 +12,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { spawn as nodeSpawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import type { Contribution } from '@idaria/plugin-api';
+import type { Contribution, Speaker } from '@idaria/plugin-api';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1279,6 +1280,8 @@ export interface CliChatAgentDeps {
 export interface CliPriorTurn {
   readonly userMessage: string;
   readonly assistantAnswer: string;
+  /** Who gave the answer, when the channel said so (`PriorTurn.speaker`). */
+  readonly speaker?: Speaker;
 }
 
 /**
@@ -2319,15 +2322,20 @@ export class CliChatAgent implements ChatAgent {
       lines.push(`System Hint: ${neutralizeRoleMarkers(input.chatContextHint)}`);
     }
 
+    const agentSlug = this.deps.dispatch.agentSlug;
+    const self = agentSlug !== undefined ? { slug: agentSlug } : {};
     for (const turn of priorTurns) {
       // #1983 — a stored transcript chunk replays as quoted recording content.
       lines.push(
         replayUserLine(truncateReplay(turn.userMessage, REPLAY_USER_MAX_CHARS), neutralizeRoleMarkers),
       );
+      const answer = truncateReplay(turn.assistantAnswer, REPLAY_ASSISTANT_MAX_CHARS);
+      // Another agent's answer is not this agent's turn: a framed message
+      // that names who gave it, as on the in-process runtime.
       lines.push(
-        `Assistant: ${neutralizeRoleMarkers(
-          truncateReplay(turn.assistantAnswer, REPLAY_ASSISTANT_MAX_CHARS),
-        )}`,
+        turn.speaker !== undefined && !isOwnReplayedAnswer(turn.speaker, self)
+          ? `User: ${neutralizeRoleMarkers(framedOtherSpeakerAnswer(turn.speaker, answer))}`
+          : `Assistant: ${neutralizeRoleMarkers(answer)}`,
       );
     }
 
@@ -2491,7 +2499,11 @@ export class CliChatAgent implements ChatAgent {
           return { turns: [], available: false };
         }
         if (assistantAnswer !== turn.assistantAnswer) answersMasked = true;
-        masked.push({ userMessage, assistantAnswer });
+        masked.push({
+          userMessage,
+          assistantAnswer,
+          ...(turn.speaker !== undefined ? { speaker: turn.speaker } : {}),
+        });
       }
     } catch (error) {
       // A privacy provider that THROWS (service unreachable, adapter bug) must

@@ -317,8 +317,9 @@ whose label set is known (a failed lookup shows none); those labels join the rea
 [AGT-93](agent-model-teams.md#agt-93) applies to `viaTeam` sources. When the tail shows a wording, the judge gets it as one extra
 `teamKnowledge` piece ("Earlier message of <name> in this chat", newest first, cut at
 8,000 characters). A fact-check re-entry that replays `consult` adds the labels the first run added.
-Nothing else changes: no agent receives another agent's channel messages, and replayed
-`priorTurns` hold only the agent's own exchanges.
+Nothing else changes: no agent receives another agent's channel messages except as the chat history a
+channel replays, where an answer another agent gave is that agent's message, never the agent's own
+([CHN-47](channels-adapters.md#chn-47)).
 *Source: ADR 0390 items 4–7.*
 
 <a id="agt-116"></a>**AGT-116** — Accepted by the owner: the redacted wording stays in the lead's

@@ -182,6 +182,11 @@ import {
   queryDatasetToolSpec,
 } from './tools/queryDatasetTool.js';
 import { sortByToolName } from './toolOrdering.js';
+import {
+  framedOtherSpeakerAnswer,
+  isOwnReplayedAnswer,
+  type ReplaySelf,
+} from './replayedTurnSpeaker.js';
 import { turnMayCarryUploads } from './attachmentToolAvailability.js';
 import {
   checkVisionEmbeddable,
@@ -1904,10 +1909,14 @@ async function maskReplayedAnswerForWire(
  *  `mask_user_prompt`, an answer whatever that flag says
  *  ({@link maskReplayedAnswerForWire}). Empty pairs are filtered so a failed
  *  prior turn can't poison context. Known AI-disclosure lines are stripped
- *  from replayed answers first (#2003). */
+ *  from replayed answers first (#2003). An answer whose stated speaker is
+ *  not `self` goes in as a framed `user` message naming that speaker
+ *  ({@link framedOtherSpeakerAnswer}), so the model does not take another
+ *  agent's answer for its own. */
 async function maskPriorTurnsForWire(
   privacy: PrivacyTurnHandle | undefined,
   priorTurns: ChatTurnInput['priorTurns'],
+  self: ReplaySelf,
 ): Promise<{
   readonly messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   /** #2341 — a replayed answer crossed the wire with masked spans. */
@@ -1928,7 +1937,13 @@ async function maskPriorTurnsForWire(
     if (answer.trim().length > 0) {
       const content = await maskReplayedAnswerForWire(privacy, answer);
       if (content !== answer) answersMasked = true;
-      pairs.push({ role: 'assistant', content });
+      // Another agent's (or the system's) answer is not the model's own turn:
+      // it goes in as a framed message that names who gave it.
+      if (t.speaker !== undefined && !isOwnReplayedAnswer(t.speaker, self)) {
+        pairs.push({ role: 'user', content: framedOtherSpeakerAnswer(t.speaker, content) });
+      } else {
+        pairs.push({ role: 'assistant', content });
+      }
     }
   }
   return { messages: pairs, answersMasked };
@@ -3856,6 +3871,14 @@ export class AgentRuntime {
    * knows no turn (the subscription-CLI loopback, see
    * {@link kernelNativeHandler}).
    */
+  /**
+   * Who this agent is when a channel replays answers with their speaker: its
+   * `agents.id` (the trace id of a registry-built agent) and its slug.
+   */
+  private replaySelf(): ReplaySelf {
+    return { agentId: this.traceAgentId, slug: this.agentId };
+  }
+
   private kernelNativeInstances(): KernelNativeInstances {
     return {
       // This handler knows no turn, so no user and no chat: it would
@@ -8142,6 +8165,7 @@ export class AgentRuntime {
     const { messages: priorTurnMessages, answersMasked: priorAnswersMasked } = await maskPriorTurnsForWire(
       privacyForPrompt,
       input.priorTurns,
+      this.replaySelf(),
     );
     // #2341 — the model is told that placeholders in its own replayed
     // answers are the shield's, so it never "corrects" a correct answer.
@@ -9742,6 +9766,7 @@ export class AgentRuntime {
     const { messages: priorTurnMessages, answersMasked: priorAnswersMasked } = await maskPriorTurnsForWire(
       privacyForPrompt,
       input.priorTurns,
+      this.replaySelf(),
     );
     // #2341 — the model is told that placeholders in its own replayed
     // answers are the shield's, so it never "corrects" a correct answer.
