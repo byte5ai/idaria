@@ -19,6 +19,7 @@ import type { ToolReplayLedger } from './toolReplayLedger.js';
 import type { TurnHookRunner } from './turnHooks.js';
 import { fireFactCheckBlockedHook } from './factCheckBlockedHook.js';
 import {
+  carriesBuiltOutput,
   releasesWithoutVerification,
   shadowVerifiedStream,
   verdictLeavesUnconfirmed,
@@ -363,7 +364,9 @@ export class FactCheckService implements ChatAgent {
     // Clarification-request turns have no fact claims — skip verification.
     // The Smart-Card UX is the "answer" here; there is nothing to check.
     // `enforce` releases every control-flow result this way, as the stream
-    // does (`releasesWithoutVerification`).
+    // does (`releasesWithoutVerification`). A card turn that carries files or
+    // diagrams is judged like an answer: they go out only on a releasing
+    // verdict (`carriesBuiltOutput`).
     // #1877 — a turn that did not run (the `model_unavailable` notice) has
     // nothing to check either; the notice goes out as it is.
     // ADR-0404 — a degraded turn (a tool committed, a later step threw) is
@@ -375,7 +378,7 @@ export class FactCheckService implements ChatAgent {
       );
     }
     if (
-      first.result.pendingClarifyingQuestion ||
+      (first.result.pendingClarifyingQuestion && !carriesBuiltOutput(first.result)) ||
       first.result.systemNotice !== undefined ||
       (this.mode === 'enforce' && releasesWithoutVerification(first.result))
     ) {

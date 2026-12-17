@@ -68,15 +68,16 @@ on unless `false`).
 
 <a id="trn-5"></a>**TRN-5** — Released without a verdict: choice card, MCP input form, slot picker, OAuth
 consent, a degraded turn (not one with `answerSource: 'privacy-render'`), a bare `NO_REPLY`, system
-notices, the privacy refusal and the screening quarantine. A privacy-rendered answer is judged by the prose
+notices, the privacy refusal and the screening quarantine. A card turn that carries files or diagrams
+is judged like an answer: the card and its files go out only when the verdict releases it, and are
+withheld with it otherwise ([TRN-74](turn-pipeline-loop.md#trn-74)). A privacy-rendered answer is judged by the prose
 its model wrote; one with no prose is released as system data. An answer the fact check may not see behind a
 Privacy Shield is never sent to it and is withheld. The plugin always registers and publishes `factCheck@1`
 only with `fact_check_enabled=true`, a key for its provider, a provider other than `claude-cli`,
 `knowledgeGraph`, and a valid model config. `enforce` does not apply to agents on the subscription-CLI
 runtime or to routines. Accepted: `enforce` removes live streaming; an answer whose claims could not be
 confirmed still goes out with its badge (#1367); a turn without a strong signal is `skipped`; a claim the
-model omits from a list below the request limit is beyond any check. Files and diagrams built in a
-turn that ends on a choice card or MCP input form go out beside the card, unchecked ([TRN-74](turn-pipeline-loop.md#trn-74)).
+model omits from a list below the request limit is beyond any check.
 *Source: ADR 0070.*
 
 ## Stream events

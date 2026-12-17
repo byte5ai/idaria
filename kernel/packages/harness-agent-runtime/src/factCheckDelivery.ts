@@ -23,7 +23,8 @@ import { isAnswerWithheldText } from './discretion/disclosure.js';
  *
  * `shadow` observes ({@link shadowVerifiedStream}): every event goes out as the
  * agent runtime produces it, and the verdict follows as one trailing `fact-check`
- * event. Nothing is replaced; behind a Privacy Shield only the terminal `done`
+ * event. Nothing is replaced; a choice card with files or diagrams is judged
+ * like `enforce` judges it. Behind a Privacy Shield only the terminal `done`
  * waits, because the receipt it carries exists once the fact check is done.
  *
  * `enforce` is a delivery gate ({@link enforcedVerifiedStream}; the
@@ -109,6 +110,37 @@ export interface ControlFlowTurn {
   /** The turn's AI disclosure; a streamed `done` folds its block into
    *  `answer` on the first turn of a scope. */
   readonly aiDisclosure?: AiDisclosure;
+  /** Diagrams the turn's tools built, delivered with its answer. */
+  readonly attachments?: readonly unknown[];
+  /** Files the turn's tools built, delivered with its answer. */
+  readonly fileAttachments?: readonly unknown[];
+}
+
+/**
+ * Whether a turn carries files or diagrams its tools built. A card exempts
+ * the turn's question from the verdict, never what the turn built: a card turn
+ * that carries any of them is judged like an ordinary answer, and its files
+ * go out with the card only when the verdict releases the answer.
+ */
+export function carriesBuiltOutput(turn: ControlFlowTurn): boolean {
+  return (turn.attachments?.length ?? 0) > 0 || (turn.fileAttachments?.length ?? 0) > 0;
+}
+
+/** A turn that asks the user for input: a choice card, an MCP input form, a
+ *  slot picker or an OAuth consent prompt. */
+function asksForInput(turn: ControlFlowTurn): boolean {
+  return (
+    Boolean(turn.pendingClarifyingQuestion) ||
+    Boolean(turn.pendingMcpInput) ||
+    Boolean(turn.pendingSlotCard) ||
+    turn.pendingOAuthConsent === true
+  );
+}
+
+/** A card turn that carries nothing its tools built: its card, and the text
+ *  it rides on, need no verdict. */
+export function isBareCardTurn(turn: ControlFlowTurn): boolean {
+  return asksForInput(turn) && !carriesBuiltOutput(turn);
 }
 
 /**
@@ -137,6 +169,10 @@ export function isDeliberateSilence(answer: string): boolean {
  * prompt or a choice card the card-router pass attached, a complete answer —
  * which then goes out unchecked, without a verdict.
  *
+ * A card turn that carries files or diagrams its tools built is not released
+ * this way ({@link carriesBuiltOutput}): it is judged like any answer, and a
+ * verdict that withholds the answer withholds the card and its files with it.
+ *
  * A degraded turn whose answer Privacy Shield had already rendered
  * (`answerSource: 'privacy-render'`) is not exempt: it is a real answer, and
  * goes through the fact check's gate like any rendered answer — its prose
@@ -144,11 +180,8 @@ export function isDeliberateSilence(answer: string): boolean {
  */
 export function releasesWithoutVerification(turn: ControlFlowTurn): boolean {
   return (
-    Boolean(turn.pendingClarifyingQuestion) ||
+    isBareCardTurn(turn) ||
     turn.systemNotice !== undefined ||
-    Boolean(turn.pendingMcpInput) ||
-    Boolean(turn.pendingSlotCard) ||
-    turn.pendingOAuthConsent === true ||
     (turn.degraded === true && turn.answerSource !== 'privacy-render') ||
     isServerNotice(turn) ||
     isDeliberateSilence(turn.answer)
@@ -450,7 +483,12 @@ export async function* shadowVerifiedStream(
   for await (const event of base) {
     if (event.type === 'done') {
       terminal = event;
-      if (event.pendingClarifyingQuestion || event.degraded) skipVerification = true;
+      if (
+        (event.pendingClarifyingQuestion && !carriesBuiltOutput(event)) ||
+        event.degraded
+      ) {
+        skipVerification = true;
+      }
       held = hooks.holdDone(event);
       if (held) continue;
     }

@@ -162,9 +162,10 @@ each iteration; the bus is per process (multi-instance needs sticky sessions).
 The files and diagrams its tools built go out beside the card (`fileAttachments`, `attachments` on the turn result
 and on `done`), and the turn record goes through the same digest as a normal turn's: the `rendered_attachments` list
 of what was sent and, when the turn's tools rendered rows, the `rendered_table` provenance block, so a later turn
-knows what was sent. Follow-up chips and the slot picker of that batch are dropped while the card is pending. A card
-turn gets no fact-check verdict, so in `enforce` these files go out unchecked (accepted, [TRN-5](turn-pipeline.md#trn-5)).
-Tests: `test/agentRuntime/choiceCardKeepsFiles.test.ts`.
+knows what was sent. Follow-up chips and the slot picker of that batch are dropped while the card is pending. In
+`enforce` a card turn with files or diagrams is judged like an answer; the card and its files go out only on a
+releasing verdict ([TRN-5](turn-pipeline.md#trn-5)).
+Tests: `test/agentRuntime/choiceCardKeepsFiles.test.ts`, `test/factCheckServiceEnforceRelease.test.ts`.
 
 ## Long-running tools
 
