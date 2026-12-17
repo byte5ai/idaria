@@ -3,6 +3,7 @@ import {
   currentEmbeddingClient,
   type EmbeddingClientSource,
 } from '@idaria/embeddings';
+import { formatRecallTime } from '@idaria/orchestrator-extras';
 import {
   scopeBelongsToAgent,
   type KnowledgeGraph,
@@ -10,6 +11,7 @@ import {
   type SessionView,
 } from '@idaria/plugin-api';
 import { currentTurnIsShielded } from './turnProtection.js';
+import { turnContext } from './turnContext.js';
 
 const KnowledgeGraphInputSchema = z.object({
   query: z.enum([
@@ -239,18 +241,18 @@ export class KnowledgeGraphTool {
       case 'list_sessions': {
         if (!access.note) {
           const all = await this.graph.listSessions();
-          return JSON.stringify({ sessions: all.slice(0, args.limit) });
+          return JSON.stringify({ sessions: all.slice(0, args.limit).map(sessionInTurnZone) });
         }
         // Counts and dates from the VISIBLE turns: the stored summary would
         // tell how much was said before or without the people present.
         const sessions = (await this.visibleSessions(access)).map(({ summary, view }) => {
           const times = view.turns.map((t) => String(t.turn.props['time'] ?? '')).sort();
-          return {
+          return sessionInTurnZone({
             ...summary,
             turnCount: view.turns.length,
             firstAt: times[0] ?? summary.firstAt,
             lastAt: times.at(-1) ?? summary.lastAt,
-          };
+          });
         });
         return JSON.stringify({ sessions: sessions.slice(0, args.limit), ...noteField });
       }
@@ -287,7 +289,7 @@ export class KnowledgeGraphTool {
           hits: hits.map((h) => ({
             turnId: h.turnId,
             scope: h.scope,
-            time: h.time,
+            time: turnTime(h.time),
             rank: Number(h.rank.toFixed(3)),
             userMessage: truncateForOutput(h.userMessage, 240),
             assistantAnswer: truncateForOutput(h.assistantAnswer, 480),
@@ -327,7 +329,7 @@ export class KnowledgeGraphTool {
           hits: hits.map((h) => ({
             turnId: h.turnId,
             scope: h.scope,
-            time: h.time,
+            time: turnTime(h.time),
             similarity: Number(h.rank.toFixed(3)),
             userMessage: truncateForOutput(h.userMessage, 240),
             assistantAnswer: truncateForOutput(h.assistantAnswer, 480),
@@ -351,7 +353,7 @@ export class KnowledgeGraphTool {
           turns: session.turns.map((t) => ({
             // The citable source for this turn's content (`[ref:<turnId>]`).
             turnId: t.turn.id,
-            time: t.turn.props['time'],
+            time: turnTime(t.turn.props['time']),
             userMessage: t.turn.props['userMessage'],
             assistantAnswer: t.turn.props['assistantAnswer'],
             entities: t.entities.map((e) => ({
@@ -410,10 +412,24 @@ export class KnowledgeGraphTool {
         externalId: hit.node.props['externalId'],
         displayName: hit.node.props['displayName'],
         mentionedInTurns: hit.turns.length,
-        lastMentionedAt: hit.turns.sort().pop(),
+        lastMentionedAt: turnTime(hit.turns.sort().pop()),
       }));
     return { entities };
   }
+}
+
+/**
+ * A stored turn time as the model reads it: converted from UTC to the active
+ * turn's clock zone and named, like a recalled turn (ADR-0350). The ordering
+ * above runs on the stored UTC values; only the output is converted. A value
+ * that is not a string is passed through.
+ */
+function turnTime(stored: unknown): unknown {
+  return typeof stored === 'string' ? formatRecallTime(stored, turnContext.currentTurnTimeZone()) : stored;
+}
+
+function sessionInTurnZone(summary: SessionSummary): SessionSummary {
+  return { ...summary, firstAt: String(turnTime(summary.firstAt)), lastAt: String(turnTime(summary.lastAt)) };
 }
 
 function truncateForOutput(s: string, max: number): string {
