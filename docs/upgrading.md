@@ -371,8 +371,8 @@ bump: it holds the data volume, exactly as with the compose stack.
 
 After "Reset chat" the agent used to get up to ten turns from before the reset back from the
 knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
-`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns. Nothing
-has to be done.
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
 Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
 that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written

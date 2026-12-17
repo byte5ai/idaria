@@ -215,6 +215,43 @@ function startingAtReset(
   };
 }
 
+/** How many hits of the reset chat a search reads before it drops the earlier ones. */
+const RESET_CHAT_SEARCH_WINDOW = 50;
+
+interface SearchHitLike {
+  readonly scope: string;
+  readonly time: string;
+  readonly rank: number;
+}
+
+/**
+ * A turn search with the turn's own chat starting at its reset. Without a
+ * reset it is one search, filtered by scope. With one, the reset chat's
+ * earlier turns must not take the slots of the limit: the other chats are
+ * searched without that chat, the chat itself in a wider window of which only
+ * the turns written since the reset stay, and both merge by rank (an absolute
+ * score per turn, so the two lists compare).
+ */
+async function searchFromReset<H extends SearchHitLike>(
+  run: (extra: { limit: number; excludeScope?: string; agentScopePrefix?: string }) => Promise<H[]>,
+  limit: number,
+  access: ToolAccess,
+  history: OwnChatHistoryStart | undefined,
+): Promise<H[]> {
+  if (history === undefined) return (await run({ limit })).filter((h) => access.scopeAllowed(h.scope));
+  const own = access.scopeAllowed(history.scope)
+    ? (await run({ limit: RESET_CHAT_SEARCH_WINDOW, agentScopePrefix: history.scope })).filter(
+        (h) => h.scope === history.scope && writtenSince(h.time, history.startsAt),
+      )
+    : [];
+  const others = (await run({ limit, excludeScope: history.scope })).filter(
+    (h) => h.scope !== history.scope && access.scopeAllowed(h.scope),
+  );
+  return [...own, ...others]
+    .sort((a, b) => b.rank - a.rank || b.time.localeCompare(a.time))
+    .slice(0, limit);
+}
+
 /**
  * #2582 / ADR-0428 — a tail-only turn belongs to its own chat (the
  * agent's automatic memory was off, or the capture filter kept it as
@@ -277,9 +314,6 @@ export class KnowledgeGraphTool {
     // The whole-graph answers (`stats`, `list_sessions`) count the reset
     // chat's earlier turns, so a bounded read counts the visible sessions.
     const countVisible = access.note !== undefined || history !== undefined;
-    const hitVisible = (h: { scope: string; time: string }): boolean =>
-      access.scopeAllowed(h.scope) &&
-      (history === undefined || h.scope !== history.scope || writtenSince(h.time, history.startsAt));
 
     switch (args.query) {
       case 'stats': {
@@ -333,14 +367,19 @@ export class KnowledgeGraphTool {
         // Restricted: push the restriction down so the limit counts visible
         // turns, then re-check the scope (the prefix is a LIKE) and the
         // reset of the turn's own chat.
-        const hits = (
-          await this.graph.searchTurns({
-            query: args.text,
-            limit: Math.min(args.limit, 20),
-            ...access.searchOptions,
-            ...shieldedSearch(),
-          })
-        ).filter(hitVisible);
+        const text = args.text;
+        const hits = await searchFromReset(
+          (extra) =>
+            this.graph.searchTurns({
+              query: text,
+              ...access.searchOptions,
+              ...shieldedSearch(),
+              ...extra,
+            }),
+          Math.min(args.limit, 20),
+          access,
+          history,
+        );
         return JSON.stringify({
           query: args.text,
           mode: 'fts',
@@ -372,15 +411,19 @@ export class KnowledgeGraphTool {
         } catch (err) {
           return `Error: embedding failed — ${err instanceof Error ? err.message : String(err)}. Retry with \`search_turns\` for FTS.`;
         }
-        const hits = (
-          await this.graph.searchTurnsByEmbedding({
-            queryEmbedding: vector,
-            limit: Math.min(args.limit, 20),
-            minSimilarity: 0.25,
-            ...access.searchOptions,
-            ...shieldedSearch(),
-          })
-        ).filter(hitVisible);
+        const hits = await searchFromReset(
+          (extra) =>
+            this.graph.searchTurnsByEmbedding({
+              queryEmbedding: vector,
+              minSimilarity: 0.25,
+              ...access.searchOptions,
+              ...shieldedSearch(),
+              ...extra,
+            }),
+          Math.min(args.limit, 20),
+          access,
+          history,
+        );
         return JSON.stringify({
           query: args.text,
           mode: 'embedding',

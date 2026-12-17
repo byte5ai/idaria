@@ -8,10 +8,14 @@ import { strict as assert } from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
-import { KnowledgeGraphTool } from '@idaria/orchestrator';
+import { InMemoryMemoryStore } from '@idaria/memory';
+import { KnowledgeGraphTool, MemoryBinder } from '@idaria/orchestrator';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
+import type { TurnOrigin } from '../packages/harness-channel-sdk/src/turnOrigin.js';
+import { parseSessionScope } from '../packages/harness-channel-sdk/src/scopeId.js';
 import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { graphScopeFor } from '../packages/harness-agent-runtime/src/sessionLogger.js';
 import { REQUEST, scriptedModel, text, toolCalls, toolResultContents } from './_helpers/replayTurnFixture.js';
 import { AgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
@@ -84,6 +88,34 @@ describe('query_knowledge_graph after a reset', () => {
     const stats = parse(await tool.handle({ query: 'stats' }, undefined, history));
     assert.equal(stats['turns'], 2);
   });
+
+  it('under enforce-strict the own chat also starts at the reset', async () => {
+    const strict = { restrictToScope: OWN };
+    const out = parse(await tool.handle({ query: 'search_turns', text: 'Kranich' }, strict, history));
+    const messages = (out['hits'] as Array<{ userMessage: string }>).map((h) => h.userMessage);
+    assert.deepEqual(messages, ['Kranich nach dem Reset']);
+    const summary = parse(await tool.handle({ query: 'session_summary', scope: OWN }, strict, history));
+    assert.doesNotMatch(JSON.stringify(summary['turns']), /vor dem Reset/);
+  });
+
+  it('earlier turns of the reset chat take no slot of the search limit', async () => {
+    const g = await seed();
+    for (let i = 0; i < 6; i += 1) {
+      await g.ingestTurn({
+        scope: OWN,
+        userId: USER,
+        time: `2026-05-02T09:0${String(i)}:00.000Z`,
+        userMessage: 'Kranich Kranich Kranich vor dem Reset',
+        assistantAnswer: 'Kranich',
+        entityRefs: [],
+      });
+    }
+    const out = parse(
+      await new KnowledgeGraphTool(g).handle({ query: 'search_turns', text: 'Kranich', limit: 2 }, userView, history),
+    );
+    const messages = (out['hits'] as Array<{ userMessage: string }>).map((h) => h.userMessage).sort();
+    assert.deepEqual(messages, ['Kranich im anderen Chat', 'Kranich nach dem Reset']);
+  });
 });
 
 describe('agent runtime: the graph tool reads a reset chat from its reset', () => {
@@ -119,6 +151,48 @@ describe('agent runtime: the graph tool reads a reset chat from its reset', () =
 
     assert.ok(asked.includes(CHAT), 'the runtime asked for the reset of the turn’s chat');
     const result = toolResultContents(model.requests[1]).join('\n');
+    assert.match(result, /nach dem Reset/);
+    assert.doesNotMatch(result, /vor dem Reset/);
+  });
+
+  it('bounds the graph tool of an enforce-strict turn as well', async () => {
+    const agent = 'strict-agent';
+    const scope = 'telegram::-1009876543210';
+    const own = graphScopeFor(agent, scope);
+    const origin: TurnOrigin = { channelType: 'telegram', scope: parseSessionScope(scope) };
+    const graph = new InMemoryKnowledgeGraph();
+    for (const [time, userMessage] of [
+      ['2026-05-02T08:00:00.000Z', 'Kranich vor dem Reset'],
+      ['2026-05-04T08:00:00.000Z', 'Kranich nach dem Reset'],
+    ] as const) {
+      await graph.ingestTurn({ scope: own, userId: USER, time, userMessage, assistantAnswer: 'ok', entityRefs: [] });
+    }
+    const model = scriptedModel([
+      toolCalls(
+        ['query_knowledge_graph', { query: 'search_turns', text: 'Kranich' }],
+        ['query_knowledge_graph', { query: 'stats' }],
+      ),
+      text('fertig'),
+    ]);
+    const root = new InMemoryMemoryStore();
+    const agentRuntime = new AgentRuntime({
+      provider: model.provider,
+      model: 'test',
+      maxTokens: 1024,
+      maxToolIterations: 4,
+      domainTools: [],
+      nativeToolRegistry: new NativeToolRegistry(),
+      agentId: agent,
+      knowledgeGraph: graph,
+      memoryBinder: new MemoryBinder({ agentSlug: agent, root, mode: 'enforce-strict' }),
+      chatHistoryStartsAt: async (s: string) => (s === scope ? RESET_AT : undefined),
+    } as unknown as ConstructorParameters<typeof AgentRuntime>[0]);
+
+    await agentRuntime.runTurn({ userMessage: 'Was war mit Kranich?', sessionScope: scope, userId: USER, origin });
+
+    const result = toolResultContents(model.requests[1]).join('\n');
+    assert.match(result, /enforce-strict: only this chat is visible/, 'the turn ran under the strict view');
+    assert.match(result, /"turns":1\b/, 'stats count only the turn since the reset');
     assert.match(result, /nach dem Reset/);
     assert.doesNotMatch(result, /vor dem Reset/);
   });

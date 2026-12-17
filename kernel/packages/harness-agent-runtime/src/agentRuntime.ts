@@ -11678,12 +11678,18 @@ export class AgentRuntime {
     // binding carried no context) sees nothing; in `off` / `enforce` a turn
     // sees its user's own chats with this agent (`graphReadScopeFor`).
     if (name === KNOWLEDGE_GRAPH_TOOL_NAME && this.knowledgeGraphTool) {
-      // #2551 — the boundary and the chat from the kernel's record of this
-      // turn, not the scope's box, which a plugin handler earlier in the turn
-      // can rewrite.
+      // The boundary and the chat from the kernel's record of this turn, not
+      // the scope's box, which a plugin handler earlier in the turn can
+      // rewrite.
       const graphRead = kernelGraphReadView();
-      // A reset chat starts over for the tool as for the recall.
-      const history = await this.ownChatHistoryStart(graphRead?.sessionScope);
+      // A reset chat starts over for the tool as for the recall. Without the
+      // kernel's record an isolated turn still reads its chat (the isolation
+      // decides what it sees), so the bound falls back to the scope's chat:
+      // the bound only ever narrows a read, so a rewritten box can cost it,
+      // never widen one.
+      const history = await this.ownChatHistoryStart(
+        graphRead?.sessionScope ?? (turnMemory?.isolation ? turnContext.current()?.sessionScope : undefined),
+      );
       const isolation = turnMemory?.isolation;
       if (isolation) {
         return this.knowledgeGraphTool.handle(
