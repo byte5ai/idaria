@@ -201,7 +201,7 @@ export class FactCheckPipeline {
     // We fail it directly as `contradicted` — no need to even ask the
     // deterministic checker; the missing tool call IS the proof. A claim
     // that only repeats a value from the user's own message recalls
-    // nothing: it stays unconfirmed, never `tool_not_called`.
+    // nothing: the message is its evidence, so it is verified against it.
     const traceVerdicts: ClaimVerdict[] = [];
     const hardToActuallyCheck: HardClaim[] = [];
     let givenByUser = 0;
@@ -212,12 +212,7 @@ export class FactCheckPipeline {
       );
       if (replayVerdict && userMessageStates(claim, input.userMessage)) {
         givenByUser += 1;
-        traceVerdicts.push({
-          status: 'unverified',
-          claim,
-          reason: 'value from the user message; no tool fetched it',
-          cause: 'not_checked',
-        });
+        traceVerdicts.push({ status: 'verified', claim, source: 'user_message' });
       } else if (replayVerdict) {
         traceVerdicts.push(replayVerdict);
       } else {
@@ -226,7 +221,7 @@ export class FactCheckPipeline {
     }
     if (givenByUser > 0) {
       this.log(
-        `[fact-check/pipeline] ${String(givenByUser)} claim(s) repeat the user message, not checked`,
+        `[fact-check/pipeline] ${String(givenByUser)} claim(s) verified against the user message`,
       );
     }
 

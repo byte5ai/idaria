@@ -76,12 +76,12 @@ message.
 
 <a id="trn-76"></a>**TRN-76** — A hard claim with source `odoo` in a turn whose trace (`domainToolsCalled`) holds no
 `query_odoo_*`, `odoo_execute` or `odoo_query` call is `contradicted` with basis `tool_not_called`, unless it only
-repeats a value from the user's message (`userMessageStates`, on the real message, server-side): its text as a whole
-token sequence (case and whitespace runs ignored, never cut out of a longer reference, number or date), an id value as a token, an amount value as a number the message
-writes (German or English separators, not inside a reference), a date value as a `yyyy-mm-dd` or `dd.mm.yyyy` date.
-Such a claim is `unverified` with `cause: 'not_checked'`, so `enforce` releases the answer unconfirmed. An aggregate is
-never taken as given. A trace that is not known skips the cross-check. Accepted: an amount, date or reference the user
-asks about and the answer merely confirms goes out unconfirmed rather than withheld.
+repeats a value from the user's message of this turn (`userMessageStates`, on the real message, server-side): its text
+as a whole token sequence (case and whitespace runs ignored, never cut out of a longer reference, number or date), an
+id value as a token, an amount value as a number the message writes (German or English separators, not inside a
+reference), a date value as a `yyyy-mm-dd` or `dd.mm.yyyy` date. The message is then the claim's evidence: it is
+`verified` with source `user_message`, never `unverified`. An aggregate is never taken as given. A turn that read Odoo
+checks the claim against the record as before; a trace that is not known skips the cross-check.
 *Source: ADR 0070.*
 
 <a id="trn-50"></a>**TRN-50** — An injected verdict is held to its claims before anything uses it: `approved`,

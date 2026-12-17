@@ -27,6 +27,8 @@ happens when the fact check itself cannot run?
 - **C — Strict gate:** deliver only fully confirmed answers; the strongest guarantee, but lost
   because most answers contain something no check can confirm, so the product would withhold
   routinely.
+- **User-written values as unfetched data, or unconfirmed:** lost because withholding blocks
+  answers that repeat the user's own figures, and the evidence is at hand.
 
 ## Decision
 
@@ -34,7 +36,8 @@ Chosen option: **A**, because its states are honest, it fails closed where it ma
 lets administrators calibrate the fact check before it affects delivery.
 
 What is true now: hard claims are re-checked against the source system and soft claims are judged
-against the excerpts; contradictions found without extraction block on every path. A verdict is
+against the excerpts; an unfetched hard claim that only repeats a value from the user's message is
+verified against that message; contradictions found without extraction block on every path. A verdict is
 bound to its claims: `approved` only when nothing was left uncovered and every extracted claim is
 verified, `approved_with_disclaimer` when only part was checked, `skipped` when nothing could be
 checked, `unavailable` when extraction failed; the badge comes from the claims, not the status.
@@ -59,8 +62,6 @@ withheld. The fact-check capability is published only when enabled and configure
 - 🔴 **Bad (accepted residual):** Agents on the subscription-CLI runtime and routines are not gated.
 - 🔴 **Bad (accepted residual):** A claim the model leaves out of a list below the request limit is
   beyond any check.
-- 🔴 **Bad (accepted residual):** A claim that only repeats a value from the user's message goes out
-  unconfirmed in a turn that fetched nothing, even where the record says otherwise.
 
 ## Rules
 
@@ -69,5 +70,5 @@ The rules that implement this decision: [TRN-3](../areas/turn-pipeline.md#trn-3)
 
 ## Changes
 
-- 2026-12-17, #3261 (#3198): a claim that only repeats a value from the user's message is unconfirmed, not
-  withheld as data the run never fetched.
+- 2026-12-17, #3261 (#3198): a claim repeating a value from the user's message is verified against it,
+  not withheld as unfetched data.

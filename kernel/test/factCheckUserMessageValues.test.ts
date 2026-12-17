@@ -1,6 +1,6 @@
 // A value the user wrote in the message needs no fetching. The trace
 // cross-check must not withhold an answer as `tool_not_called` when its Odoo
-// claim only repeats such a value; the claim stays unconfirmed instead.
+// claim only repeats such a value; the message is its evidence instead.
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
@@ -55,16 +55,17 @@ const input = (answer: string, userMessage = USER): FactCheckInput => ({
   domainToolsCalled: [],
 });
 
-describe('fact check takes values from the user message as given', () => {
-  it('releases a summary of the user message unconfirmed, not withheld', async () => {
+describe('fact check verifies values from the user message against it', () => {
+  it('confirms a summary of the user message, with the message as source', async () => {
     const verdict = await pipeline([ID, AMOUNT, DATE]).verify(
       input('Du musst die Rechnung RG-2026-0815 über 1.234,56 Euro bis zum 15. Oktober 2026 bezahlen.'),
     );
-    assert.equal(verdict.status, 'approved_with_disclaimer');
-    assert.ok(verdict.claims.every((c) => c.status === 'unverified' && c.cause === 'not_checked'));
+    assert.equal(verdict.status, 'approved');
+    assert.ok(verdict.claims.every((c) => c.status === 'verified' && c.source === 'user_message'));
     const summary = summarise(verdict, 0, 'enforce');
-    assert.notEqual(summary.withheldCause, 'tool_not_called');
+    assert.equal(summary.withheldCause, undefined);
     assert.equal(summary.contradictionCount, 0);
+    assert.equal(summary.unverifiedCount, 0);
   });
 
   it('still withholds a value the user never wrote', async () => {
@@ -75,7 +76,7 @@ describe('fact check takes values from the user message as given', () => {
     assert.equal(verdict.status, 'blocked');
     assert.equal(summarise(verdict, 0, 'enforce').withheldCause, 'tool_not_called');
     const byId = new Map(verdict.claims.map((c) => [c.claim.id, c.status]));
-    assert.equal(byId.get('c_001'), 'unverified');
+    assert.equal(byId.get('c_001'), 'verified');
     assert.equal(byId.get('c_004'), 'contradicted');
   });
 

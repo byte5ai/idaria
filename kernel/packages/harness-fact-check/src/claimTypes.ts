@@ -129,11 +129,9 @@ export interface ClaimExtraction {
  * confirmed" (which carries no cause):
  *  - `not_checked`  — no check ran: no checker accepts the claim (an amount,
  *                     id, date or aggregate whose source is neither Odoo nor
- *                     the graph), it lies beyond the per-answer claim cap,
- *                     it only repeats a value from the user's message in a
- *                     turn that read no Odoo data, or it is a `coverage_gap`
- *                     entry for a part of the answer the extraction did not
- *                     cover.
+ *                     the graph), it lies beyond the per-answer claim cap, or
+ *                     it is a `coverage_gap` entry for a part of the answer
+ *                     the extraction did not cover.
  *  - `check_failed` — a check ran and could not finish: the re-query, the
  *                     evidence fetch, the judge call or its contradiction
  *                     recheck failed.
@@ -150,9 +148,18 @@ export interface ClaimExtraction {
  */
 export type UnverifiedCause = 'not_checked' | 'check_failed' | 'contradiction_unconfirmed';
 
+/**
+ * What confirmed a verified claim: the source system it names, or
+ * `user_message` — the claim only repeats a value the user wrote in the
+ * message the answer replies to, in a turn that read no record for it, so
+ * that message is its evidence. Never an extraction choice: the extractor
+ * picks from {@link ClaimSource} only.
+ */
+export type EvidenceSource = ClaimSource | 'user_message';
+
 /** Outcome for a single claim after checking. */
 export type ClaimVerdict =
-  | { status: 'verified'; claim: Claim; source: ClaimSource }
+  | { status: 'verified'; claim: Claim; source: EvidenceSource }
   | {
       status: 'contradicted';
       claim: Claim;
