@@ -14,6 +14,7 @@ unique across the parts. -->
 **Decisions:** [ADR-0005](../adr/0005-two-phase-confirmation-for-writes.md) two-phase confirmation for
 writes, [ADR-0040](../adr/0040-one-graph-read-boundary-per-turn.md) one graph read boundary per turn,
 [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md) the fact check,
+[ADR-0487](../adr/0487-the-citation-rule-rides-on-the-graph-result-that-carries-the-ids.md) the citation rule,
 [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
 [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code, [ADR-0475](../adr/0475-the-fast-lane-is-spelled-fast-lane-in-code-its-plugin-keeps-its-id.md) fast lane in code
 

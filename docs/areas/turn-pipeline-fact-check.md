@@ -5,10 +5,12 @@
 **Code:** `kernel/packages/harness-fact-check/src` (`plugin.ts`, `triggerRouter.ts`, `claimExtractor.ts`,
 `extractionRepair.ts`, `citationMarkers.ts`, `verdictBinding.ts`, `evidenceJudge.ts`, `graphEvidenceFetcher.ts`,
 `deterministicChecker.ts`, `turnRecords.ts`, `failureReplayDetector.ts`), `…/harness-agent-runtime/src`
-(`factCheckService.ts`, `factCheckVerdicts.ts`, `factCheckDelivery.ts`, `factCheckJudge.ts`),
+(`factCheckService.ts`, `factCheckVerdicts.ts`, `factCheckDelivery.ts`, `factCheckJudge.ts`, `knowledgeGraphTool.ts`,
+`knowledgeGraphRefs.ts`),
 `kernel/packages/harness-channel-sdk/src/toSemanticAnswer.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
-the fact check, [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code
+the fact check, [ADR-0487](../adr/0487-the-citation-rule-rides-on-the-graph-result-that-carries-the-ids.md)
+the citation rule, [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code
 
 ## Configuration
 
@@ -116,6 +118,21 @@ attachments, files, follow-ups, masked values, cards, excerpts, `data` and any l
 disclosure block rides on `done.answer` only. A withheld answer is still recorded (session log, graph turn); the gate
 acts on delivery. The correction retry runs only on `blocked`.
 *Source: ADR 0070.*
+
+<a id="trn-78"></a>**TRN-78** — The citation check runs on a turn that called `query_knowledge_graph`. When the
+results the turn's own model received name a citable source (the value of an `id` or `turnId` key,
+`knowledgeGraphRefsIn`), an answer without any `[ref:<id>]` marker is `citation_missing`. A marker naming none of the
+turn's citable sources (from its own results and those of its helpers' or consulted agents' runs) is
+`citation_unresolved`. With no citable source, or only ones a sub-run's model saw (`knowledgeGraphCitationRequired:
+false`), no marker is demanded. The rule reaches the model in the result, never in the system prompt:
+`query_knowledge_graph` puts a `citation` field first in every result that names a citable source (same keys,
+`withCitationRule`), with the marker format, one of that result's own ids as the example and the demand for at least
+one marker (an answer the results do not bear on says so and cites the ids checked); an error line or a result without
+one (counts, no hits) carries none. The tool description only says such a field may come. Behind a Privacy Shield the
+model gets a digest, so neither ids nor the rule reach it and nothing is demanded. Accepted: a model that ignores the
+rule costs one correction retry, or a withheld answer where no retry runs.
+*Source: ADR 0487.*
+Tested by: `test/knowledgeGraphTool.test.ts` › rides on exactly the results the fact check demands a marker for · comes first and names one of the result's own ids in the marker format the check reads; `test/factCheckHonestWithhold.test.ts` › demands a marker only when the turn model itself got a result naming an id · holds no marker against a model whose graph ids came from a sub-run
 
 ## Evidence
 

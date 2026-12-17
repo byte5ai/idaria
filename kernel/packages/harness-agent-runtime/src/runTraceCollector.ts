@@ -128,7 +128,7 @@ export class RunTraceCollector {
     output?: string,
   ): void {
     if (call.toolName === KNOWLEDGE_GRAPH_TOOL_NAME && output !== undefined) {
-      this.noteKnowledgeGraphOutput(output);
+      this.noteKnowledgeGraphOutput(output, { ownCall: true });
     }
     this.agentToolCalls.push({
       ...call,
@@ -140,14 +140,22 @@ export class RunTraceCollector {
    * Keeps the source ids a knowledge-graph result showed the model — the ids
    * a `[ref:…]` marker in the answer may name ({@link knowledgeGraphRefsOf}).
    * A replayed result passes through here exactly like an executed one.
+   *
+   * `ownCall` marks a result the turn's own model read, and with it the
+   * citation rule the result carries. A result inside a helper's or a
+   * consulted agent's run only makes its ids citable: the asking model never
+   * saw that rule, so it cannot be held to a marker for it.
    */
-  noteKnowledgeGraphOutput(output: string): void {
+  noteKnowledgeGraphOutput(output: string, opts?: { readonly ownCall?: boolean }): void {
     this.knowledgeGraphOutputSeen = true;
-    for (const ref of knowledgeGraphRefsIn(output)) this.knowledgeGraphRefs.add(ref);
+    const refs = knowledgeGraphRefsIn(output);
+    for (const ref of refs) this.knowledgeGraphRefs.add(ref);
+    if (opts?.ownCall === true && refs.length > 0) this.citationRuleShown = true;
   }
 
   private knowledgeGraphOutputSeen = false;
   private readonly knowledgeGraphRefs = new Set<string>();
+  private citationRuleShown = false;
 
   /**
    * `options.helper` (#2050) marks the run of one of the agent's own
@@ -275,6 +283,7 @@ export class RunTraceCollector {
     };
     if (this.knowledgeGraphOutputSeen) {
       KNOWLEDGE_GRAPH_REFS.set(payload, [...this.knowledgeGraphRefs].sort());
+      CITATION_RULE_SHOWN.set(payload, this.citationRuleShown);
     }
     TURN_EVIDENCE.set(payload, {
       ...(this.opts.turnId !== undefined ? { turnId: this.opts.turnId } : {}),
@@ -300,6 +309,19 @@ const KNOWLEDGE_GRAPH_REFS = new WeakMap<RunTracePayload, readonly string[]>();
  */
 export function knowledgeGraphRefsOf(trace: RunTracePayload): readonly string[] | undefined {
   return KNOWLEDGE_GRAPH_REFS.get(trace);
+}
+
+/** Held beside the payload like {@link KNOWLEDGE_GRAPH_REFS}. */
+const CITATION_RULE_SHOWN = new WeakMap<RunTracePayload, boolean>();
+
+/**
+ * Whether one of the turn model's own `query_knowledge_graph` results named
+ * a citable id, and so carried the citation rule to it. False when only a
+ * helper's or consulted agent's run reached the graph; undefined when the
+ * turn made no graph call (or the trace was not built by a collector).
+ */
+export function knowledgeGraphCitationRuleShownOf(trace: RunTracePayload): boolean | undefined {
+  return CITATION_RULE_SHOWN.get(trace);
 }
 
 /**

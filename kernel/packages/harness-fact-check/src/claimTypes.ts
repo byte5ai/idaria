@@ -371,6 +371,14 @@ export interface FactCheckInput {
    */
   knowledgeGraphRefs?: readonly string[];
   /**
+   * Whether the checked turn's own model got a knowledge-graph result that
+   * named a citable id, and with it the citation rule. False when only a
+   * helper's or consulted agent's run reached the graph: their ids stay
+   * citable, but no marker can be demanded of a model that never got the
+   * rule. Undefined ⇒ not known; a marker is then demanded as before.
+   */
+  knowledgeGraphCitationRequired?: boolean;
+  /**
    * Names of the calls in this turn that failed (`isError` in the run
    * trace). A claim of a failed or missing access needs one of them.
    * Undefined ⇒ not known; the detector then falls back to "any call ran".
