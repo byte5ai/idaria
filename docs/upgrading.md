@@ -367,17 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — generated files of a deleted chat are deleted later when they could not be at once
+## Next release — "Reset chat" now also clears the agent's view of the chat
 
-When a chat or a person is deleted while the plugin that made a generated file (Office, Diagrams) is
-inactive, or its bucket refuses the delete, the file stays as before, but its row in
-`generated_objects` is now marked (new column `released_at`, core migration 0163, applied on boot).
-The kernel retries such files when the plugin is active again, at boot and every 15 minutes, and logs a line
-for each producer that could not delete. `DELETE /api/chat/sessions/:id` answers with
-`warnings: [{ code: "generated_files_pending", params: { count } }]` when files are left pending.
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
 
-Nothing has to be done. Files left pending by a chat deleted before this release carry no mark;
-they go with a memory purge of the person, a second `DELETE` of the chat, or the bucket lifecycle rule.
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
 
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
@@ -449,6 +448,18 @@ Nothing has to be done. A leftover `IDARIA_VERSION` line in `kernel/.env` has no
 go; pin a release in the project-root `.env` or the shell. If you build your own kernel image,
 pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
 container starts no longer works, and the image reports `unknown`.
+
+## Next release — generated files of a deleted chat are deleted later when they could not be at once
+
+When a chat or a person is deleted while the plugin that made a generated file (Office, Diagrams) is
+inactive, or its bucket refuses the delete, the file stays as before, but its row in
+`generated_objects` is now marked (new column `released_at`, core migration 0163, applied on boot).
+The kernel retries such files when the plugin is active again, at boot and every 15 minutes, and logs a line
+for each producer that could not delete. `DELETE /api/chat/sessions/:id` answers with
+`warnings: [{ code: "generated_files_pending", params: { count } }]` when files are left pending.
+
+Nothing has to be done. Files left pending by a chat deleted before this release carry no mark;
+they go with a memory purge of the person, a second `DELETE` of the chat, or the bucket lifecycle rule.
 
 ## Next release — disabling a sign-in method signs out the sessions signed in with it (#2975)
 
