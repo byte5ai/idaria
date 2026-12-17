@@ -23,7 +23,7 @@
  *   accepted: `read` means the call changes nothing there, not that nothing
  *   leaves.
  * A refusal names its reason codes and the system, so the trace shows the
- * operator what to change; never a label key or any withheld content.
+ * administrator what to change; never a label key or any withheld content.
  */
 
 import { turnContext } from '../turnContext.js';
@@ -60,7 +60,7 @@ function effectOf(port: DiscretionPort | undefined, toolName: string, tool: Tool
 /**
  * The refusal text the model gets, and the trace shows: the reason, never the
  * withheld content. With a refused decision it also names the reason codes
- * and the system, which is what an operator needs to declare a readership.
+ * and the system, which is what an administrator needs to declare a readership.
  */
 export function integrationRefusal(toolName: string, system?: string, decision?: FlowDecision): string {
   const text =
@@ -69,7 +69,7 @@ export function integrationRefusal(toolName: string, system?: string, decision?:
     'Tell the user plainly that you cannot pass it on there, without quoting it.';
   if (system === undefined || !decision || decision.allowed) return text;
   const reasons = [...new Set(decision.violations.map((v) => v.reason))].sort();
-  return `${text} Reason for the operator: ${reasons.join(', ')} (system \`${system}\`).`;
+  return `${text} Reason for the administrator: ${reasons.join(', ')} (system \`${system}\`).`;
 }
 
 /**

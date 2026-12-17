@@ -378,7 +378,7 @@ carry what the turn recalled from that other chat (accepted, rule
 [PRV-23](areas/privacy-attachments.md#prv-23)).
 
 A tool call that is still refused now ends its error text, which the trace
-shows, with `Reason for the operator:`, the reason codes
+shows, with `Reason for the administrator:`, the reason codes
 (`integration_undeclared`, `integration_readership`, …) and the plugin or MCP
 server. Rule [AGT-75](areas/agent-model-consultation.md#agt-75) says which
 declared readership lets such a call through.

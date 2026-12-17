@@ -77,7 +77,7 @@ describe('a refused tool names its reason in the trace', () => {
 
   it('no readership declared: `integration_undeclared` and the system, never the label key', async () => {
     const refusal = (await guard(port(), 'crm_create_note', CRM)) ?? '';
-    assert.match(refusal, /Reason for the operator: integration_undeclared \(system `@acme\/crm`\)\.$/);
+    assert.match(refusal, /Reason for the administrator: integration_undeclared \(system `@acme\/crm`\)\.$/);
     assert.doesNotMatch(refusal, /telegram|4711/);
   });
 
@@ -88,6 +88,6 @@ describe('a refused tool names its reason in the trace', () => {
       acceptsClassifications: [],
     };
     const refusal = (await guard(port(everyone), 'crm_create_note', CRM)) ?? '';
-    assert.match(refusal, /Reason for the operator: integration_readership \(system `@acme\/crm`\)\.$/);
+    assert.match(refusal, /Reason for the administrator: integration_readership \(system `@acme\/crm`\)\.$/);
   });
 });

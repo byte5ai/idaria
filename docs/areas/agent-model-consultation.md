@@ -215,7 +215,7 @@ data and nothing from another chat that not everyone may read, a chat of the sam
 A declared readership lets another chat's context through only when its reader set lies within that
 chat's readers; to cover every person's own chats only an empty set (`{"kind":"set","ids":[]}`) does,
 and `everyone` is refused as `integration_readership`. A refused tool call's text, which the model and the trace see,
-ends with `Reason for the operator:`, its reason codes and the system; never a label key.
+ends with `Reason for the administrator:`, its reason codes and the system; never a label key.
 *Source: ADR 0019; ADR 0387 item 9.*
 Tested by: `test/discretion/webSearchEffect.test.ts` › no readership declared: `integration_undeclared` and the system, never the label key · a readership wider than the recalled chat: `integration_readership`
 
