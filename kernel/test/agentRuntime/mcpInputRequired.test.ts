@@ -559,6 +559,25 @@ describe('two-turn replay through the agent runtime (#544 W2-1)', () => {
     assert.ok(wire.includes('customerNumber'), 'field names should be listed');
   });
 
+  it('a discarded form can no longer be answered: its parked call is gone', async () => {
+    const h = harness([
+      toolCallStream([{ id: 'tu-1', name: MCP_TOOL_NAME, input: { subject: 'Drucker' } }]),
+      textStream('Antwort nach dem Verwerfen'),
+    ]);
+    const card = doneEvent(await runStream(h.agentRuntime, 'Ticket anlegen', 'sess-1', 'u1')).pendingMcpInput;
+    assert.ok(card);
+    assert.equal(h.store.size(), 1);
+    h.agentRuntime.discardMcpInputCard(card.correlationId);
+    assert.equal(h.store.size(), 0);
+    await runStream(
+      h.agentRuntime,
+      formatMcpInputReply({ correlationId: card.correlationId, inputResponses: { customerNumber: 'K-1' } }),
+      'sess-1',
+      'u1',
+    );
+    assert.equal(h.replayCalls.length, 0, 'a discarded call must not replay');
+  });
+
   it('MUTATION CHECK: a stale or foreign correlationId is refused, not looked up by id', async () => {
     const h = harness([textStream('kann ich nicht mehr')]);
     const events = await runStream(

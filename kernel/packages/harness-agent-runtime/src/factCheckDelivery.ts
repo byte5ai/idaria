@@ -57,8 +57,10 @@ import { isAnswerWithheldText } from './discretion/disclosure.js';
  *    — never reaches the fact check, so it is withheld as well
  *    ({@link privacyShieldVerdict}).
  *  - Control-flow terminals are released without a verdict, the same way
- *    ({@link releasesWithoutVerification}); a bare NO_REPLY releases its
- *    `done` and nothing else ({@link isDeliberateSilence}).
+ *    ({@link releasesWithoutVerification}), except a card turn that carries
+ *    files or diagrams: it is judged like an answer, and a withholding verdict
+ *    withholds the card with its files. A bare NO_REPLY releases its `done`
+ *    and nothing else ({@link isDeliberateSilence}).
  *  - A turn that fails (an `error` event, or no `done`) releases nothing it
  *    held; the `error` itself goes out.
  *  - A contradiction may buy one correction retry ({@link EnforcedRetry}):
@@ -139,7 +141,7 @@ function asksForInput(turn: ControlFlowTurn): boolean {
 
 /** A card turn that carries nothing its tools built: its card, and the text
  *  it rides on, need no verdict. */
-export function isBareCardTurn(turn: ControlFlowTurn): boolean {
+function isBareCardTurn(turn: ControlFlowTurn): boolean {
   return asksForInput(turn) && !carriesBuiltOutput(turn);
 }
 
@@ -595,12 +597,20 @@ function judgeableAnswer(turn: HeldTurn): DoneEvent | undefined {
 
 const asIs: FinishDone = (done) => Promise.resolve({ done, events: [] });
 
-/** `enforce`: the delivery gate described in the module comment. */
+/** The correlation id of the MCP input form a turn carries, if any. */
+export function mcpInputCorrelationId(turn: ControlFlowTurn): string | undefined {
+  const card = turn.pendingMcpInput as { correlationId?: unknown } | undefined;
+  return typeof card?.correlationId === 'string' ? card.correlationId : undefined;
+}
+
+/** `enforce`: the delivery gate described in the module comment. `onWithheld`
+ *  gets the turn a withholding verdict replaced with the notice. */
 export async function* enforcedVerifiedStream(
   base: AsyncIterable<ChatStreamEvent>,
   verify: (done: DoneEvent) => Promise<EnforcedVerdict>,
   adminLocale: string | undefined,
   finishDone: FinishDone = asIs,
+  onWithheld: (turn: DoneEvent) => void = () => undefined,
 ): AsyncGenerator<ChatStreamEvent> {
   const first = yield* holdTurn(base, false);
   if (first.failed || first.terminal === undefined) return;
@@ -636,6 +646,7 @@ export async function* enforcedVerifiedStream(
       await finishDone({ ...terminal, factCheck: summary }, fromRetry),
     );
   } else {
+    onWithheld(terminal);
     const finished = await finishDone(terminal, fromRetry);
     const withheld = withheldDone(finished.done, summary, adminLocale);
     yield { type: 'text_delta', text: withheld.notice };

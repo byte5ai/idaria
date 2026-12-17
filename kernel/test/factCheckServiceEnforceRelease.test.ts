@@ -156,8 +156,37 @@ describe('FactCheckService — a card turn that built files is judged before the
       assert.equal(out?.pendingClarifyingQuestion, undefined);
       assert.equal(out?.pendingMcpInput, undefined);
       assert.equal(JSON.stringify(events).includes(XLSX.url), false, 'the file leaked');
+      assert.deepEqual(
+        h.discardedMcpInputs,
+        'pendingMcpInput' in card ? [MCP_CARD.correlationId] : [],
+        'a withheld form leaves no parked call behind',
+      );
     });
   }
+
+  it('stream, MCP input form: a releasing verdict keeps its parked call', async () => {
+    const terminal = done({ pendingMcpInput: MCP_CARD, fileAttachments: [XLSX] } as Partial<DoneEvent>, PROSE);
+    const { h } = await runEnforced([approved()], turn(terminal));
+    assert.deepEqual(h.discardedMcpInputs, []);
+  });
+
+  it('chat(): a withheld MCP input form leaves no parked call behind', async () => {
+    const result = {
+      answer: PROSE,
+      toolCalls: 2,
+      iterations: 1,
+      pendingMcpInput: MCP_CARD,
+      fileAttachments: [XLSX],
+    };
+    const released = createFactCheckHarness({ mode: 'enforce', results: [result], verdicts: [approved()] });
+    await released.service.chat({ userMessage: 'Ticket bitte', sessionScope: 's-m1' });
+    assert.deepEqual(released.discardedMcpInputs, []);
+
+    const withheld = createFactCheckHarness({ mode: 'enforce', results: [result], verdicts: [unavailable()] });
+    const no = await withheld.service.chat({ userMessage: 'Ticket bitte', sessionScope: 's-m2' });
+    assert.equal(no.interactive, undefined);
+    assert.deepEqual(withheld.discardedMcpInputs, [MCP_CARD.correlationId]);
+  });
 
   it('stream: a diagram beside a choice card is judged the same way', async () => {
     const diagram = { url: '/files/diagrams/d.png', altText: 'Fahrten', diagramKind: 'mermaid', cacheHit: false };

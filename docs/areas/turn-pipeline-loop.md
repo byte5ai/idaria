@@ -164,8 +164,11 @@ and on `done`), and the turn record goes through the same digest as a normal tur
 of what was sent and, when the turn's tools rendered rows, the `rendered_table` provenance block, so a later turn
 knows what was sent. Follow-up chips and the slot picker of that batch are dropped while the card is pending. In
 `enforce` a card turn with files or diagrams is judged like an answer; the card and its files go out only on a
-releasing verdict ([TRN-5](turn-pipeline.md#trn-5)).
-Tests: `test/agentRuntime/choiceCardKeepsFiles.test.ts`, `test/factCheckServiceEnforceRelease.test.ts`.
+releasing verdict ([TRN-5](turn-pipeline.md#trn-5)). A withheld MCP input form's parked tool call is discarded
+(`AgentRuntime.discardMcpInputCard`), so it does not wait out its TTL. Like any withheld answer, the turn record
+still holds the card turn as the agent produced it.
+Tests: `test/agentRuntime/choiceCardKeepsFiles.test.ts`, `test/factCheckServiceEnforceRelease.test.ts`,
+`test/agentRuntime/mcpInputRequired.test.ts`.
 
 ## Long-running tools
 

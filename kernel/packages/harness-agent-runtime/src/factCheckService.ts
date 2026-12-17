@@ -26,7 +26,11 @@ import {
   verdictReleasesAnswer,
   withheldTurnResult,
 } from './factCheckDelivery.js';
-import { enforcedFactCheckStream, withCorrectionHint } from './factCheckEnforceStream.js';
+import {
+  discardWithheldMcpInput,
+  enforcedFactCheckStream,
+  withCorrectionHint,
+} from './factCheckEnforceStream.js';
 import { FactCheckJudge } from './factCheckJudge.js';
 import {
   EgressLedger,
@@ -579,6 +583,7 @@ export class FactCheckService implements ChatAgent {
       return toSemanticAnswer(withFactCheck(delivered, summary));
     }
     this.log(withheldLogLine(this.judge.runLabel(runId), verdict));
+    discardWithheldMcpInput(this.agentRuntime, delivered);
     return toSemanticAnswer(withheldTurnResult(delivered, summary, this.locale));
   }
 

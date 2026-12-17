@@ -4241,6 +4241,16 @@ export class AgentRuntime {
   }
 
   /**
+   * Discards the parked MCP tool call behind an input form the user never got:
+   * the fact check withheld the turn that carried it. Nobody holds its
+   * correlation id, so the record could only wait out its TTL.
+   */
+  discardMcpInputCard(correlationId: string): void {
+    const store = this.sharedMcpInput ? sharedMcpInputOf(this)?.store : this.pendingMcpInput;
+    store?.drop(correlationId);
+  }
+
+  /**
    * W2-1 (#544) — collect an MCP tool call that parked on
    * `resultType: "input_required"` during this tool batch.
    *

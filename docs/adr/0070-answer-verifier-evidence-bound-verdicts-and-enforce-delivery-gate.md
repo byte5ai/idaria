@@ -27,7 +27,7 @@ happens when the fact check itself cannot run?
 - **C — Strict gate:** deliver only fully confirmed answers; the strongest guarantee, but lost
   because most answers contain something no check can confirm, so the product would withhold
   routinely.
-- **Card turns release their files unchecked:** lost because the gate would pass unjudged output.
+- **D — Card turns release their files unchecked:** lost because the gate would pass unjudged output.
 
 ## Decision
 
@@ -43,10 +43,9 @@ checked, `unavailable` when extraction failed; the badge comes from the claims, 
 answer is held until the verdict, with only a closed list of progress and liveness events passing;
 a refuted answer or one that could not be checked is withheld and replaced by a notice. A
 contradiction buys at most one correction retry. Control-flow outputs (choice cards, forms, slot
-pickers, consent prompts, degraded turns) pass without a verdict, unless a card turn carries files
-or diagrams: then it is judged like an answer; a privacy-rendered answer is
-judged by its model's prose, and an answer the fact check may not see behind the Privacy Shield is
-withheld. The fact-check capability is published only when enabled and configured.
+pickers, consent prompts, degraded turns) pass without a verdict. A card turn that carries files or
+diagrams is judged like an answer and withheld whole. A privacy-rendered answer is judged by its
+model's prose; an answer the fact check may not see behind the Privacy Shield is withheld. The fact-check capability is published only when enabled and configured.
 
 ## Consequences
 
