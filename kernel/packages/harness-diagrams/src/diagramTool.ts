@@ -70,7 +70,7 @@ export const DIAGRAM_TOOL_NAME = 'render_diagram';
 export const diagramToolSpec = {
   name: DIAGRAM_TOOL_NAME,
   description:
-    'Rendere ein Diagramm und gib eine signierte PNG-URL zurück, die inline in der Antwort angezeigt wird. Nutze dieses Tool bei Visualisierungs-Wünschen (Flow, Ablauf, Org-Chart, Sequenz, Klasse, State, Abhängigkeiten) oder wenn Fachagent-Daten als Bild klarer werden (z.B. Umsatz-Chart, Top-Kunden-Balken).\n\nWähle `kind`:\n- `mermaid`: Flow/Sequenz/State/Gantt/Class/ER.\n- `graphviz`: dichte gerichtete Graphen, Abhängigkeits-Bäume.\n- `plantuml`: klassische UML (Sequence, Component, Deployment).\n- `vegalite`: **quantitative Charts** — Bar/Line/Pie/Scatter/Area aus tabellarischen Daten. Nutze das, wenn du Zahlen aus einem Fachagenten visualisierst (Umsatz-pro-Monat, Top-Kunden-Balken, Verteilungen, Zeitreihen). Die `source` ist ein kompletter Vega-Lite-JSON-Spec als String (beginnend mit `{"$schema":"https://vega.github.io/schema/vega-lite/v5.json",...}`). Encode deine Daten inline in `data.values`.\n\nDie `source` ist der rohe Diagramm-Text im jeweiligen Format (kein Code-Fence, kein Markdown-Wrapper). Halte Quellen unter 1 MB. Die Antwort enthält eine signierte URL — der Teams-Adapter rendert das Bild automatisch als Adaptive-Card-Image; zitiere die URL nicht wörtlich im Antworttext, formuliere stattdessen einen kurzen Satz wie "Hier das Diagramm:".\n\n**Brand-Asset-Einbettung (Logo):** Wenn der User "mit Branding", "mit unserem Logo" oder "mit Corporate Design" anfragt UND `/memories/_brand/logo.md` existiert, schreibe in die `source` den Platzhalter-URL `brand://logo` (z.B. Vega-Lite: `{"mark":"image","encoding":{"url":{"value":"brand://logo"}, ...}}`; Graphviz: `node [image="brand://logo"]`) UND übergib den `storage_key` aus der Memory-Datei als Parameter `brand_logo_storage_key`. Der Kernel fetcht das Logo intern aus Tigris und base64-inlined es in den Spec BEVOR Kroki ihn bekommt — so umgeht der Renderer sein Public-Egress-Limit. Ohne den Parameter bleibt `brand://logo` ungeändert und Kroki rendert die Bild-Stelle als Fehlbild.',
+    'Rendere ein Diagramm als PNG. Das Bild wird der Antwort automatisch als Anhang beigefügt; jeder Kanal (Web-Chat, Teams, Telegram) zeigt es von dort. Schreibe die URL aus dem Ergebnis nie in den Antworttext, weder als Link noch als Markdown-Bild (`![…](…)`), sonst erscheint das Bild doppelt; ein kurzer Satz wie "Hier das Diagramm:" genügt. Nutze dieses Tool bei Visualisierungs-Wünschen (Flow, Ablauf, Org-Chart, Sequenz, Klasse, State, Abhängigkeiten) oder wenn Fachagent-Daten als Bild klarer werden (z.B. Umsatz-Chart, Top-Kunden-Balken).\n\nWähle `kind`:\n- `mermaid`: Flow/Sequenz/State/Gantt/Class/ER.\n- `graphviz`: dichte gerichtete Graphen, Abhängigkeits-Bäume.\n- `plantuml`: klassische UML (Sequence, Component, Deployment).\n- `vegalite`: **quantitative Charts** — Bar/Line/Pie/Scatter/Area aus tabellarischen Daten. Nutze das, wenn du Zahlen aus einem Fachagenten visualisierst (Umsatz-pro-Monat, Top-Kunden-Balken, Verteilungen, Zeitreihen). Die `source` ist ein kompletter Vega-Lite-JSON-Spec als String (beginnend mit `{"$schema":"https://vega.github.io/schema/vega-lite/v5.json",...}`). Encode deine Daten inline in `data.values`.\n\nDie `source` ist der rohe Diagramm-Text im jeweiligen Format (kein Code-Fence, kein Markdown-Wrapper). Halte Quellen unter 1 MB.\n\n**Brand-Asset-Einbettung (Logo):** Wenn der User "mit Branding", "mit unserem Logo" oder "mit Corporate Design" anfragt UND `/memories/_brand/logo.md` existiert, schreibe in die `source` den Platzhalter-URL `brand://logo` (z.B. Vega-Lite: `{"mark":"image","encoding":{"url":{"value":"brand://logo"}, ...}}`; Graphviz: `node [image="brand://logo"]`) UND übergib den `storage_key` aus der Memory-Datei als Parameter `brand_logo_storage_key`. Der Kernel fetcht das Logo intern aus Tigris und base64-inlined es in den Spec BEVOR Kroki ihn bekommt — so umgeht der Renderer sein Public-Egress-Limit. Ohne den Parameter bleibt `brand://logo` ungeändert und Kroki rendert die Bild-Stelle als Fehlbild.',
   input_schema: {
     type: 'object' as const,
     properties: {
@@ -104,11 +104,11 @@ export const diagramToolSpec = {
  * the agent runtime can dispatch it alongside the memory + graph tools without
  * a special-case code path.
  *
- * Returns a compact JSON object: `{ url, kind, cacheHit, title? }`. The LLM
- * only needs the URL to mention the diagram by reference; the full RenderOutput
- * surfaces via {@link DiagramTool.takeRenders} so the agent runtime can attach
- * an Image element to the outgoing card without re-parsing the tool-result
- * string.
+ * Returns a compact JSON object: `{ url, kind, cacheHit, title? }`. The URL
+ * is for a caller that gets no attachment (the public MCP endpoint); in a
+ * chat turn the full RenderOutput surfaces via {@link DiagramTool.takeRenders}
+ * so the agent runtime attaches the image itself, and the kernel removes a
+ * copy of the URL from the answer text.
  *
  * #1961 (ADR-0177): one instance serves every turn, so renders are filed under
  * the id of the turn that made them and drained per turn — never handed to

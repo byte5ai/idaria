@@ -299,6 +299,46 @@ test('a claude-cli agent replays the chat session store as its tail (#1087)', as
 });
 
 /**
+ * The WIRING pin for "Reset chat" on the in-process path: the agent runtime
+ * reads where a web chat's history starts from the chat store this factory
+ * builds, keyed by the raw chat id, and never asks the store about a scope
+ * that is no web chat.
+ */
+test('an agent starts the recall of a reset web chat at its reset', async () => {
+  const built = buildAgentRuntime(
+    { agentId: 'api', model: 'm', maxTokens: 100, maxToolIterations: 4 },
+    { ...deps(), memoryStore: inMemoryMemoryStore() },
+  );
+  const startsAt = (
+    built.agentRuntime as unknown as {
+      chatHistoryStartsAt?: (scope: string) => Promise<number | undefined>;
+    }
+  ).chatHistoryStartsAt;
+  assert.ok(startsAt, 'the agent runtime must be handed the reset lookup');
+
+  const store = built.bundle.chatSessionStore;
+  for (const id of ['sess-reset', 'sess-kept']) {
+    await store.save({
+      id,
+      title: 'chat',
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [
+        { id: 'u1', role: 'user', content: 'Hallo', startedAt: 1 },
+        { id: 'a1', role: 'assistant', content: 'Hallo!', startedAt: 1 },
+      ],
+    });
+  }
+  const reset = await store.resetMessages('sess-reset');
+  assert.equal(typeof reset?.resetAt, 'number');
+
+  assert.equal(await startsAt('sess-reset'), reset?.resetAt);
+  assert.equal(await startsAt('sess-kept'), undefined, 'a chat never reset gets no bound');
+  assert.equal(await startsAt('sess-missing'), undefined);
+  assert.equal(await startsAt('teams-sess-reset'), undefined, 'a channel scope is no web chat');
+});
+
+/**
  * OM-104 / #1077 — the WIRING pin for the administrator-set CLI turn budget.
  *
  * The LLM-access page writes `cli_turn_seconds`; `buildAgentRuntime`

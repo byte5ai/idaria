@@ -39,7 +39,8 @@ export type GeneratedObjectFilter =
 export interface GeneratedObjectStore {
   /** ADR 0482 — with `tx` the row joins the caller's step. */
   insert(row: GeneratedObjectRow, tx?: Transaction): Promise<void>;
-  select(filter: GeneratedObjectFilter): Promise<GeneratedObjectRow[]>;
+  /** With `tx` the read runs in the caller's step. */
+  select(filter: GeneratedObjectFilter, tx?: Transaction): Promise<GeneratedObjectRow[]>;
   /** Keys (per producer) that keep a row outside `rows`. */
   stillReferenced(rows: readonly GeneratedObjectRow[]): Promise<Set<string>>;
   remove(rows: readonly GeneratedObjectRow[]): Promise<void>;
@@ -116,20 +117,21 @@ export class PostgresGeneratedObjectStore implements GeneratedObjectStore {
     );
   }
 
-  async select(filter: GeneratedObjectFilter): Promise<GeneratedObjectRow[]> {
+  async select(filter: GeneratedObjectFilter, tx?: Transaction): Promise<GeneratedObjectRow[]> {
+    const db = tx?.db ?? this.pool;
     const cols = 'storage_key, producer, owner_idaria_user_id, scope';
     if ('all' in filter) {
-      return (await this.pool.query<DbRow>(`SELECT ${cols} FROM generated_objects`)).rows.map(fromDb);
+      return (await db.query<DbRow>(`SELECT ${cols} FROM generated_objects`)).rows.map(fromDb);
     }
     if ('scope' in filter) {
-      const res = await this.pool.query<DbRow>(
+      const res = await db.query<DbRow>(
         `SELECT ${cols} FROM generated_objects
           WHERE scope = $1 AND ($2::text IS NULL OR owner_idaria_user_id = $2)`,
         [filter.scope, filter.ownerIdariaUserId ?? null],
       );
       return res.rows.map(fromDb);
     }
-    const res = await this.pool.query<DbRow>(
+    const res = await db.query<DbRow>(
       `SELECT ${cols} FROM generated_objects WHERE owner_idaria_user_id = $1`,
       [filter.ownerIdariaUserId],
     );
@@ -201,8 +203,8 @@ export interface GeneratedObjectsRegistry extends GeneratedObjectsService {
     filter: GeneratedObjectFilter,
     only?: (row: GeneratedObjectRow) => boolean,
   ): Promise<GeneratedObjectRelease>;
-  /** The rows a filter selects (#2336: the uploads of one chat). */
-  rows(filter: GeneratedObjectFilter): Promise<GeneratedObjectRow[]>;
+  /** The rows a filter selects (#2336: the uploads of one chat); with `tx` read in the caller's step. */
+  rows(filter: GeneratedObjectFilter, tx?: Transaction): Promise<GeneratedObjectRow[]>;
   /**
    * #2336 (ADR-0310) — file a key under an explicit person and chat, for a
    * kernel route that stores a file outside a turn (a web-chat upload).
@@ -289,9 +291,9 @@ export function createGeneratedObjectsRegistry(deps: GeneratedObjectsRegistryDep
       return { objects: orphans.size, shared: new Set(shared.map((r) => refKey(r.producer, r.storageKey))).size };
     },
 
-    async rows(filter) {
+    async rows(filter, tx) {
       const store = deps.store();
-      return store ? store.select(filter) : [];
+      return store ? store.select(filter, tx) : [];
     },
 
     async release(filter, only) {

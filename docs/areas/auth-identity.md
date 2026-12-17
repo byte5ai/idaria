@@ -37,7 +37,8 @@ Tested by: none for PKCE and `state`
 for `local`, the IdP's stable id for OIDC (Entra: `oid`); the same person through two providers is two rows, with no
 linking between sign-in providers; the session carries `provider` and `sub`. `ADMIN_ALLOWED_EMAILS` (environment,
 not vault) gates every provider except `local`: at sign-in an address off the list gets `401 auth.unknown_user`, no
-`users` row and no session; on every later evaluation `403 auth.not_whitelisted`.
+`users` row and no session; on every later evaluation `403 auth.not_whitelisted`. A sign-in that creates the row
+first hides old chats of its `sub` ([AUT-43](auth-ownership.md#aut-43)).
 Two address rules. A new `local` account (admin create, setup wizard, `ADMIN_BOOTSTRAP_EMAIL` seed) needs
 `isValidNewLoginEmail`: a domain of at least two dot-separated labels of letters, digits and hyphens (1 to 63
 characters, no hyphen at an edge), the last one at least two characters and not a number; a dotless domain, a bare IP

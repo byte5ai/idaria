@@ -328,6 +328,46 @@ describe('Agent runtime per-tool dispatch deadline (W0-2)', () => {
     assert.equal(probe.settledLate(), false, 'the hung tool must still be in flight');
   });
 
+  it('a write past the deadline has an unknown outcome: an identical repeat is refused, the tool runs once', async () => {
+    process.env['IDARIA_TOOL_DISPATCH_TIMEOUT_MS'] = String(DEADLINE_MS);
+    let starts = 0;
+    const helper: DomainTool = {
+      name: 'ask_seo_checker',
+      domain: 'test.slow',
+      spec: minimalSpec('ask_seo_checker') as unknown as DomainTool['spec'],
+      async handle(): Promise<string> {
+        starts += 1;
+        await sleep(DEADLINE_MS * 2);
+        return LATE_VALUE;
+      },
+    };
+    const agentRuntime = buildAgentRuntime(
+      fakeProvider([
+        toolCallResponse([{ id: 'use-1', name: 'ask_seo_checker' }]),
+        toolCallResponse([{ id: 'use-2', name: 'ask_seo_checker' }]),
+        textResponse('answered'),
+      ]),
+      fastToolRegistry(),
+      [helper],
+    );
+
+    const events: ChatStreamEvent[] = [];
+    for await (const ev of agentRuntime.chatStream({ userMessage: 'go' })) events.push(ev);
+
+    const results = events.filter((e) => e.type === 'tool_result');
+    const first = results.find((e) => e.type === 'tool_result' && e.id === 'use-1');
+    const second = results.find((e) => e.type === 'tool_result' && e.id === 'use-2');
+    assert.ok(first && first.type === 'tool_result');
+    assert.ok(second && second.type === 'tool_result');
+    // The deadline notice says the outcome is unknown and invites no retry.
+    assert.match(first.output, /^Error: tool `ask_seo_checker` was aborted after exceeding/);
+    assert.match(first.output, /whether it took effect is unknown/);
+    assert.doesNotMatch(first.output, /retry/);
+    // The identical repeat is refused before the handler runs.
+    assert.match(second.output, /^Error: tool `ask_seo_checker` was not called: an identical call/);
+    assert.equal(starts, 1, 'the abandoned tool must not be started a second time');
+  });
+
   it('honours a 0 deadline as "disabled" (legacy behaviour)', async () => {
     process.env['IDARIA_TOOL_DISPATCH_TIMEOUT_MS'] = '0';
     const probe = slowDomainTool('query_slow_agent', 60);

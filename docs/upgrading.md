@@ -367,6 +367,17 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — "Reset chat" now also clears the agent's view of the chat
+
+After "Reset chat" the agent used to get up to ten turns from before the reset back from the
+knowledge graph. It now starts at the reset, like a fresh chat, in its context and in its own
+`query_knowledge_graph` reads of that chat; memory and the graph keep the earlier turns, and a
+plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has to be done.
+
+Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
+that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
+before it.
+
 ## Next release — an agent reads its own memory in turns that carry another chat's context
 
 `@idaria/memory-postgres` and `@idaria/memory` now declare `side_effects: none` for their `memory`

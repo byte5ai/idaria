@@ -194,6 +194,8 @@ export interface ContextBuildInput {
   requireKnownPlanTurn?: boolean;
   /** See the field of the same name on {@link AssembleForBudgetInput}. */
   tailLimit?: number;
+  /** See the field of the same name on {@link AssembleForBudgetInput}. */
+  historyStartsAt?: number;
   /** External id of the turn currently being answered — excluded from hits. */
   currentTurnId?: string;
   /**
@@ -355,6 +357,14 @@ export interface AssembleForBudgetInput {
    * context rides the skeleton. Undefined ⇒ the configured `tailSize`.
    */
   tailLimit?: number;
+  /**
+   * Epoch ms where this chat's history starts: the session tail leaves out
+   * every turn written before it (a turn whose time does not parse as well).
+   * Set by the agent runtime when the user reset the chat; the reset empties
+   * the chat, while the graph keeps the earlier turns for memory and the
+   * cross-session legs. Undefined ⇒ the whole session is the tail's pool.
+   */
+  historyStartsAt?: number;
   /** Optional override; otherwise `defaultBudgetTokens` from ContextRetriever-Opts. */
   budget?: { tokens: number };
   /**
@@ -594,6 +604,17 @@ export function extractCandidateTerms(message: string): string[] {
 }
 
 /**
+ * Whether a turn stamped `time` (ISO) lies at or after `startsAt` (epoch ms).
+ * Without a bound every turn does; with one, a time that does not parse does
+ * not, so an unreadable stamp never carries a turn across a reset.
+ */
+export function writtenSince(time: string, startsAt: number | undefined): boolean {
+  if (startsAt === undefined) return true;
+  const at = Date.parse(time);
+  return Number.isFinite(at) && at >= startsAt;
+}
+
+/**
  * Retrieves conversational context for the current turn from the knowledge
  * graph and renders it as a single text block ready to be injected as a
  * cacheable system block. Combines three signals with decreasing priority:
@@ -737,6 +758,7 @@ export class ContextRetriever {
       ...(input.excludeUnprotected ? { excludeUnprotected: true } : {}),
       ...(input.requireKnownPlanTurn ? { requireKnownPlanTurn: true } : {}),
       ...(input.tailLimit !== undefined ? { tailLimit: input.tailLimit } : {}),
+      ...(input.historyStartsAt !== undefined ? { historyStartsAt: input.historyStartsAt } : {}),
       // Per-agent KG isolation is OPT-IN: only when the caller (the
       // agent runtime) passes an agent prefix do we constrain recall to that
       // Agent. Its `sessionScope` then already arrives qualified, so
@@ -1272,7 +1294,8 @@ export class ContextRetriever {
       .filter(
         (t) =>
           t.time.length > 0 &&
-          (t.userMessage.length > 0 || t.assistantAnswer.length > 0),
+          (t.userMessage.length > 0 || t.assistantAnswer.length > 0) &&
+          writtenSince(t.time, input.historyStartsAt),
       );
     // `tailLimit` only ever narrows the configured window. Computed as a
     // start index: `slice(-0)` would return the whole list.
