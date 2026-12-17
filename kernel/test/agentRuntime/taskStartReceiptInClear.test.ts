@@ -157,4 +157,18 @@ describe('the tool dispatch service hands out the same start receipt', () => {
     assert.equal((JSON.parse(start.content) as { status: string }).status, 'task_started');
     assert.equal(status.content, '[interned]', 'the status of the same triple stays interned');
   });
+
+  it('hands out the rebuilt receipt as built, not remasked like echoed prompt values', async () => {
+    const { registry, drain } = helperRegistry();
+    const remasking = {
+      ...internsEverything,
+      remaskPromptValues: (text: string) => text.replaceAll('seo_checker', '[NAME_1]'),
+    } as unknown as PrivacyTurnHandle;
+    const dispatcher = new ToolDispatchService({ nativeTools: registry, privacy: () => remasking });
+    const start = await dispatcher.dispatch('ask_seo_checker_start', { question: 'Check https://idaria.ai' });
+    await drain();
+    const receipt = JSON.parse(start.content) as { tool: string; kind: string };
+    assert.equal(receipt.tool, 'ask_seo_checker_start');
+    assert.equal(receipt.kind, 'helper.seo_checker');
+  });
 });

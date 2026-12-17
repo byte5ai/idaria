@@ -136,8 +136,9 @@ answer:
   user gave it, while `query_rows` stays interned. The receipt that a
   background helper's `<helper>_start` returns reaches the model in clear
   as a copy the kernel rebuilds from its own values (status, tool, kind,
-  phase and a task id that must be a UUID); anything else that call returns
-  is interned, and the helper's answer, which `<helper>_status` returns later, stays interned. A transcript that
+  phase and a task id that must be a UUID); an error that call returns is
+  redacted or withheld like any tool's error, anything else it returns is
+  interned, and the helper's answer, which `<helper>_status` returns later, stays interned. A transcript that
   `transcribe_recording` makes of a recording the user uploaded in the same
   turn is masked like text inlined from an upload instead of being interned
   (ADR-0198): the model reads it, and while prompt masking is on its PII

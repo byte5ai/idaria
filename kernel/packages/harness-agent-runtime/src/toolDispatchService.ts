@@ -12,7 +12,12 @@
  */
 
 import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
-import { internFailedNotice, isInternExemptCall, kernelStateModelCopy } from './privacyInternPolicy.js';
+import {
+  internFailedNotice,
+  isInternExemptCall,
+  isTaskStartHandler,
+  kernelStateModelCopy,
+} from './privacyInternPolicy.js';
 import { capToolResultText } from './toolResultCap.js';
 import { remaskEchoedValues } from './promptSurrogateToolInput.js';
 import {
@@ -656,7 +661,12 @@ export class ToolDispatchService {
       : kernelStateModelCopy(name, result, served?.handler);
     // #2860 — like the agent runtime and LocalHelper: the copy goes back with
     // this turn's masked prompt values as the placeholders the model wrote.
-    if (fieldExempt !== undefined) return fromTool(cap(remaskEchoedValues(privacy, fieldExempt)));
+    // The rebuilt start receipt holds only kernel values and is not remasked.
+    if (fieldExempt !== undefined) {
+      return fromTool(
+        cap(isTaskStartHandler(served?.handler) ? fieldExempt : remaskEchoedValues(privacy, fieldExempt)),
+      );
+    }
 
     // Administrator-owned per-plugin bypass (Slice 2.5). Raw passthrough, but the
     // receipt entry keeps it transparent.

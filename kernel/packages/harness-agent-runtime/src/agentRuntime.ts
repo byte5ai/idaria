@@ -302,6 +302,7 @@ import {
   internFailedNotice,
   isInternExemptCall,
   isPromptMaskedUploadCall,
+  isTaskStartHandler,
   kernelStateModelCopy,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
@@ -11275,7 +11276,10 @@ export class AgentRuntime {
         ? undefined
         : kernelStateModelCopy(name, result, served?.handler);
       if (fieldExempt !== undefined) {
-        return capToolResultText(remaskEchoedValues(privacy, fieldExempt), { keepDirectives: true });
+        // The rebuilt receipt holds only kernel values; remasking could
+        // rewrite its tool or kind after it was checked.
+        const copy = isTaskStartHandler(served?.handler) ? fieldExempt : remaskEchoedValues(privacy, fieldExempt);
+        return capToolResultText(copy, { keepDirectives: true });
       }
       // MCP → Knowledge-Graph ingestion (epic #459, opt-in per server). Runs
       // before masking so it sees the raw result; fire-and-forget so it never

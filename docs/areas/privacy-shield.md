@@ -45,8 +45,9 @@ Tested by: none for "no second path" and "no setting turns interning off"
 (`INTERN_FIELD_EXEMPT_TOOLS`) are separate lists; the match is exact and case-sensitive. The `<tool>_start` receipt of a
 long-running tool ([TRN-20](turn-pipeline-loop.md#trn-20)) is not exempt: the model gets a copy the kernel rebuilds
 from its own values (`status` `task_started`, the tool name and kind it registered the handler with, `phase` `queued`)
-plus the task id, which passes only as a UUID (a store that returns another id fails the start); a result that is not
-exactly that receipt, an `Error:` text included, is interned, nothing the handler returned goes out as returned, and the
+plus the task id, which passes only as a UUID (a store that returns another id fails the start and the task); the copy
+is not remasked; an `Error:` text takes the error guard like any tool's (redacted or withheld), any other result that
+is not exactly that receipt is interned, nothing the handler returned goes out as returned, and the
 copy follows the kernel handler, not the name, so a same-named tool another registration serves stays interned;
 `<tool>_status` and `<tool>_list` stay interned. Accepted: the model cannot read
 free text in a result (document-shaped sources need the administrator bypass); each exempt tool is a place where a result

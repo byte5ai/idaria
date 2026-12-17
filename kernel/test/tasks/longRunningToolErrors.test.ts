@@ -93,19 +93,54 @@ describe('tasks/defineLongRunningTool — a failing task store', () => {
   }
 });
 
-/** A store whose task id carries user text instead of a UUID. */
+/**
+ * A store whose task ids carry user text instead of a UUID; it keeps them
+ * consistent across its own calls, like a custom store would.
+ */
 class LeakyHandleTaskStore extends InMemoryTaskStore {
+  private readonly real = new Map<string, string>();
+  lastId: string | undefined;
+
+  private toReal(id: string): string {
+    return this.real.get(id) ?? id;
+  }
+  private toLeaky<T extends { id: string }>(descriptor: T): T {
+    for (const [leaky, real] of this.real) if (real === descriptor.id) return { ...descriptor, id: leaky };
+    return descriptor;
+  }
+
   override async create(
     ...args: Parameters<InMemoryTaskStore['create']>
   ): ReturnType<InMemoryTaskStore['create']> {
     const descriptor = await super.create(...args);
-    return { ...descriptor, id: `task for ${EMAIL}` };
+    const id = `task ${this.real.size} for ${EMAIL}`;
+    this.real.set(id, descriptor.id);
+    this.lastId = id;
+    return { ...descriptor, id };
+  }
+  override async claimNextPending(
+    lease: string,
+    kind?: string,
+    taskId?: string,
+  ): ReturnType<InMemoryTaskStore['claimNextPending']> {
+    const claimed = await super.claimNextPending(lease, kind, taskId === undefined ? undefined : this.toReal(taskId));
+    return claimed === null ? null : { ...claimed, descriptor: this.toLeaky(claimed.descriptor) };
+  }
+  override async finish(
+    ...[id, lease, patch]: Parameters<InMemoryTaskStore['finish']>
+  ): ReturnType<InMemoryTaskStore['finish']> {
+    return this.toLeaky(await super.finish(this.toReal(id), lease, patch));
+  }
+  override async get(id: string): ReturnType<InMemoryTaskStore['get']> {
+    const descriptor = await super.get(this.toReal(id));
+    return descriptor === null ? null : this.toLeaky(descriptor);
   }
 }
 
 describe('tasks/defineLongRunningTool — the start receipt', () => {
-  it('refuses to start when the store returns a malformed task id', async () => {
+  it('refuses to start when the store returns a malformed task id, and fails the row', async () => {
     let ran = false;
+    const store = new LeakyHandleTaskStore();
     const handle = defineLongRunningTool({
       toolName: 'slow_thing',
       longRunning: true,
@@ -114,7 +149,7 @@ describe('tasks/defineLongRunningTool — the start receipt', () => {
       startDescription: 'Start the slow thing.',
       inputProperties: { question: { type: 'string' } },
       requiredInput: ['question'],
-      store: new LeakyHandleTaskStore(),
+      store,
       execute: async () => {
         ran = true;
         return 'done';
@@ -128,5 +163,9 @@ describe('tasks/defineLongRunningTool — the start receipt', () => {
     assert.equal(out.includes(EMAIL), false, `the store's text reached the model: ${out}`);
     assert.equal(ran, false, 'the runner started on a malformed task id');
     assert.deepEqual(handle.takePendingCards(), []);
+    assert.ok(store.lastId);
+    assert.equal((await store.get(store.lastId))?.status, 'failed', 'the refused row stayed claimable');
+    assert.equal(await handle.resumeOne(), false, 'a resume sweep found the refused task');
+    assert.equal(ran, false, 'a resume sweep ran the refused task');
   });
 });
