@@ -81,6 +81,14 @@ permissions:
 
 integrations: []
 
+# What the `memory` tool does to its system: it keeps its notes inside the
+# instance, so it is no integration egress. A `view` reads; a write is checked
+# by the memory row of the flow rule against the readers of the target tier
+# (an undeclared tool would be checked like a write to an outside system).
+capabilities:
+  - id: "memory"
+    side_effects: "none"
+
 # Capabilities this plugin contributes to the kernel. The name matches the
 # kernel-service this plugin publishes via ServiceRegistry (`memoryStore`),
 # so consumers that `requires: ["memoryStore@^1"]` both pass the boot-time

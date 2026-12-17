@@ -1002,6 +1002,7 @@ describe('CliChatAgent chat memory (#1087)', () => {
       readonly sessionTailSize?: number;
       readonly sessionTailTimeoutMs?: number;
       readonly systemPrompt?: string;
+      readonly agentSlug?: string;
     } = {},
   ): {
     readonly agent: CliChatAgent;
@@ -1015,6 +1016,7 @@ describe('CliChatAgent chat memory (#1087)', () => {
     const agent = new CliChatAgent({
       dispatch: {
         listDispatchableToolSpecs: () => [],
+        ...(opts.agentSlug !== undefined ? { agentSlug: opts.agentSlug } : {}),
       } as unknown as CliChatAgentDeps['dispatch'],
       createLoopbackServer: () =>
         ({
@@ -1265,6 +1267,34 @@ describe('CliChatAgent chat memory (#1087)', () => {
     assert.equal(tailCalls, 0);
     assert.equal(prompt(), 'User: now');
     assert.match(systemPromptOf(argv()), /no transcript of earlier turns/i);
+  });
+
+  it('replays another agent\'s answer as a framed message, its own as Assistant', async () => {
+    const { agent, prompt } = makeAgent({ agentSlug: 'agent-a' });
+    const speakerOf = (slug: string, displayName: string) =>
+      ({ kind: 'agent', agentId: `id-${slug}`, slug, displayName }) as const;
+
+    await agent.chat({
+      userMessage: 'Und jetzt?',
+      sessionScope: 'sess-1',
+      priorTurns: [
+        { userMessage: 'Wer bist du?', assistantAnswer: 'Ich bin Anna.', speaker: speakerOf('agent-a', 'Anna') },
+        {
+          userMessage: 'Such im Web nach dem Wetter.',
+          assistantAnswer: 'Ich kann nicht im Web suchen.',
+          speaker: speakerOf('agent-b', 'Bert'),
+        },
+        { userMessage: 'Danke.', assistantAnswer: 'Gern.' },
+      ],
+    });
+
+    const lines = prompt().split('\n');
+    assert.ok(lines.includes('Assistant: Ich bin Anna.'), prompt());
+    assert.ok(lines.includes('Assistant: Gern.'), 'an answer without a speaker stays the agent\'s own');
+    assert.ok(!prompt().includes('Assistant: Ich kann nicht im Web suchen.'), prompt());
+    const framed = lines.findIndex((l) => l.startsWith('User: [') && l.includes('„Bert“'));
+    assert.ok(framed > 0, prompt());
+    assert.ok(lines.slice(framed).join('\n').includes('Ich kann nicht im Web suchen.'), prompt());
   });
 
   it('drops empty and half-finished prior turns instead of poisoning the prompt', async () => {

@@ -378,6 +378,25 @@ Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epo
 that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
 before it.
 
+## Next release — an agent reads its own memory in turns that carry another chat's context
+
+`@idaria/memory-postgres` and `@idaria/memory` now declare `side_effects: none` for their `memory`
+tool in the manifest. It used to declare nothing and was checked like a write to an outside system,
+so a `view` in a turn that pulled in a related turn from another chat was refused with
+`integration_undeclared`. Now a `view` reads the note, and no `discretion_flow_audit` row is written
+for the memory plugin. Every other memory command is still checked against the readers of the target
+tier, also when a plugin's own memory handler serves it. New: the `memory` tool of a helper an agent
+delegates to, and the `memory` tool of a subscription-CLI turn, get the same check. Before, they wrote
+without it; now such a write in a turn that carries another chat's context can be refused, with a
+`memory` row in `discretion_flow_audit`.
+
+Nothing has to be done. A readership declared for `@idaria/memory-postgres` or `@idaria/memory` only
+to get memory reads through no longer decides anything for the `memory` tool and can be removed
+(`DELETE /api/v1/admin/discretion/readerships/<plugin id>`, URL-encoded). Keep it if you declared the
+plugin `restricted`: that sensitivity still marks what the memory tool reads.
+A memory plugin of your own that registers `memory` is still checked like a write until its manifest
+declares `side_effects: "none"` for the `memory` capability.
+
 ## Next release — no setup token is printed while `local` is not an active sign-in method
 
 A fresh install without `local` in `AUTH_PROVIDERS` (or with `local` switched off) used to print a
@@ -391,6 +410,19 @@ fresh install, add `local` to `AUTH_PROVIDERS` and restart. If `local` is listed
 switched off under the sign-in methods in the admin UI, sign in with another configured method and
 switch it on. A wizard that was closed at boot stays closed until the next restart
 (`410 auth.setup_disabled`), also when `local` is switched on in between.
+
+## Next release — `POST /chat/steer` answers once the steer is applied
+
+`POST /api/chat/steer` used to answer 202 as soon as it buffered the message, and a turn that then ended with a
+card, an error or an abort dropped it without a word. The route now waits until the turn folded the message into
+its conversation (202, same body as before) or can no longer apply it (409 `no_active_turn`, as when no turn runs).
+The wait lasts until the turn's next iteration starts, usually the running model call and its tool calls
+([TRN-75](areas/turn-pipeline-steering.md#trn-75)).
+
+Nothing has to be done for the admin UI: its composer clears a steer at once, keeps taking further ones while it
+waits and puts the text back when the answer is 409. A script or integration that calls the route directly should
+allow for that wait and treat 409 as "send it as a new turn"; a caller that gives up before the answer withdraws the
+message.
 
 ## Next release — `NODE_ENV`, the master keys and the password policy in `kernel/.env` now take effect (#2971)
 
@@ -438,6 +470,24 @@ strict unless `AUTH_PASSWORD_POLICY` says otherwise. Remove such a line. An upda
 Admin → Update keeps the container's current environment; the new values apply at the next
 `docker compose up -d` with the updated compose file.
 
+## Next release — turns without a reported zone use `PROACTIVE_TIMEZONE`
+
+A turn whose channel reports no time zone (Slack, Discord, WhatsApp, Telegram, Teams when the client sends no
+`localTimezone`, API clients, the web chat without its `idaria-tz` cookie) used to read its date and clock time in the fixed zone `Europe/Berlin` until now, while the routines and
+triggers it created used `PROACTIVE_TIMEZONE`. The default fallback zone of such a turn is now `PROACTIVE_TIMEZONE`,
+so the answer and the routine name the same clock. An invalid `PROACTIVE_TIMEZONE` now means UTC for these turns too
+(as it already did for routines and triggers), and the kernel logs a warning at boot.
+
+The Teams and Telegram plugins stated `Europe/Berlin` for such turns themselves; their next releases leave the zone
+out, so update them as well to get the instance zone there.
+
+Earlier turns recalled into the context (the chat's recent turns, related turns, the session briefing) and the times
+in `query_knowledge_graph` results now show their time in the turn's zone with its name, for example `2026-12-11 09:28 (Europe/Berlin)`, instead of a bare UTC
+timestamp. Nothing is migrated: the stored times stay UTC.
+
+Nothing has to be done when `PROACTIVE_TIMEZONE` is unset or `Europe/Berlin`. With any other value, answers to
+turns without a reported zone now give the time in that zone; check that it is the zone your users are in.
+
 ## Next release — `IDARIA_VERSION` in `kernel/.env` no longer changes the reported version
 
 `/health` and Admin → Update now report the version stamped into the running kernel image,
@@ -448,6 +498,18 @@ Nothing has to be done. A leftover `IDARIA_VERSION` line in `kernel/.env` has no
 go; pin a release in the project-root `.env` or the shell. If you build your own kernel image,
 pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
 container starts no longer works, and the image reports `unknown`.
+
+## Next release — generated files of a deleted chat are deleted later when they could not be at once
+
+When a chat or a person is deleted while the plugin that made a generated file (Office, Diagrams) is
+inactive, or its bucket refuses the delete, the file stays as before, but its row in
+`generated_objects` is now marked (new column `released_at`, core migration 0163, applied on boot).
+The kernel retries such files when the plugin is active again, at boot and every 15 minutes, and logs a line
+for each producer that could not delete. `DELETE /api/chat/sessions/:id` answers with
+`warnings: [{ code: "generated_files_pending", params: { count } }]` when files are left pending.
+
+Nothing has to be done. Files left pending by a chat deleted before this release carry no mark;
+they go with a memory purge of the person, a second `DELETE` of the chat, or the bucket lifecycle rule.
 
 ## Next release — disabling a sign-in method signs out the sessions signed in with it (#2975)
 
@@ -467,6 +529,21 @@ Nothing has to be done. Know two things:
 
 A kernel started without Postgres has no sign-in methods and no accounts, so it checks neither: a session whose
 signature is still valid passes there, as before.
+
+## Next release — OpenAI agents call the Responses API
+
+The built-in OpenAI provider now calls `POST /v1/responses` instead of `/v1/chat/completions`
+(ADR 0486). Agents on reasoning models such as `gpt-6.1-sol` failed every turn with a 400 on Chat
+Completions; they now answer with tools and the model's own reasoning. Requests are sent with
+`store: false`, so OpenAI keeps no copy of the conversation, as before. Mistral, Ollama, vLLM,
+Azure and plugin providers such as MiniMax keep Chat Completions.
+
+Nothing has to be done with an unrestricted OpenAI key. A **restricted** key (permissions set per
+endpoint in the OpenAI dashboard) needs write access to *Responses* (`/v1/responses`); without it
+every OpenAI turn fails with a 401 or 403, although the key still shows as verified, because the
+check only lists models. A provider plugin can pin an endpoint with `quirks.api`
+(`chat-completions` or `responses`) in its `llm_provider` block; one that registers under the id
+`openai` without it calls the Responses API too.
 
 ## Next release — an empty numeric setting means its default, not 0 (#2970)
 
@@ -534,6 +611,16 @@ ran with it. A setting the kernel reads outside the schema is unchanged: a blank
   still cannot be enabled. To use Microsoft sign-in, set the three variables
   and restart. No schema change and no new environment variable.
 
+## Next release — Web Search recommends the privacy mode "Bypass"
+
+In the default privacy mode "Shielded" the Privacy Shield masks every web search hit, so an agent cannot name a fact
+from a hit or cite its source; it shows the hit list instead. The Web Search plugin (0.2.3) now recommends "Bypass"
+on its install form and tells the model to point to the hit list when it only gets a digest.
+
+Nothing changes on its own: an installed Web Search plugin keeps its privacy mode. If agents should answer research
+questions with facts and source links, open the Web Search plugin in the admin UI and set the privacy mode to
+"Bypass". The hits then reach the language model unmasked.
+
 ## Next release — a new sign-in account needs an address with a real domain
 
 - A new account is refused when the domain of its address has no dot or is not
@@ -551,6 +638,21 @@ ran with it. A setting the kernel reads outside the schema is unchanged: a blank
   signing in and keeps everything it owns. No schema change, no migration and
   no new environment variable.
 
+## Next release — under the Privacy Shield an agent reads its helpers' prose answers masked
+
+A helper that answers in prose, without interning a dataset or running a bypassed tool, used to reach
+the agent's model only as a `[privacy-shield-v4]` digest, so the agent could not read what the
+helper said or could not do. The agent's model now reads that answer as the helper's model wrote it,
+with the shield's free-text detectors (identity patterns, the administrator's deny-list, the name
+detector when it is wired) replacing every hit with `[masked:<type>]`, the same way a lead reads a
+team member's answer. This holds for agents on the `claude-cli` provider too, where every helper
+answer is read this way. The answer is still interned whole when it is longer than 12,000 characters
+or the shield cannot redact it; a long-running helper's deferred `_start`/`_status` tools are
+unchanged. The masking cannot be undone, so an answer that quotes such a value, for example an
+e-mail address the helper repeated, shows `[masked:email]` to the person. Nothing has to be done; a
+name the detectors miss can now reach the agent's model, so keep the deny-list current if helpers
+handle names you must keep out.
+
 ## Next release — the Claude CLI profile is always isolated (#2835)
 
 - Every Claude CLI spawn now runs in the isolated profile, also on a macOS
@@ -561,6 +663,22 @@ ran with it. A setting the kernel reads outside the schema is unchanged: a blank
   still parse and mean the same. Server images set `CLAUDE_CONFIG_DIR` and
   are unaffected.
 - No schema change and no new environment variable.
+
+## Next release — a replayed answer can name its speaker (`@idaria/channel-sdk` 0.6.0)
+
+`ChatTurnInput.priorTurns` entries are typed as the new `PriorTurn` and take an optional `speaker`
+(the `Speaker` the channel received with that answer). The agent runtime replays an answer whose
+speaker is another agent, or `system`, as that speaker's message instead of the answering agent's own
+turn ([CHN-47](areas/channels-adapters.md#chn-47)). The change is additive: an entry without a
+speaker is replayed as before, and an older kernel ignores the field. `ChatHistoryTurn` (both SDK
+history types) takes the same optional `speaker`. A new symbol makes this a minor release
+([PLG-35](areas/plugin-platform-services.md#plg-35)): a plugin that peers on `@idaria/channel-sdk`
+`^0.5.0` keeps working, but has to widen its range (for example `^0.5.0 || ^0.6.0`) to build
+against 0.6.0.
+
+Nothing has to be done on the server. A channel plugin that keeps one history per chat while the
+person switches agents (`/agent`) should store the speaker with each answer and pass it on; the
+Telegram plugin does from its next release.
 
 ## Next release — the published image no longer bundles the Claude CLI (#2944)
 
@@ -583,7 +701,7 @@ image is a licence risk.
 The "From earlier chats" block lists under "Open plans" an earlier plan of the same agent whose turn ended before every
 step ran, with its resume point at the first unreached step. Until now every completed turn closed such steps and the
 section stayed empty, so after the update plans already stored come back there when a message matches them. Nothing has
-to be done. `@idaria/plugin-api` 2.2.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and `isUnfinishedPlanStep`, and a
+to be done. `@idaria/plugin-api` 2.3.0 adds `PLAN_STEP_NOT_REACHED_EVIDENCE` and `isUnfinishedPlanStep`, and a
 graph provider's `listRecentPlans({ openOnly: true })` now also returns a plan with such a step; a plugin that ships its
 own graph provider follows that.
 
@@ -627,6 +745,30 @@ Render and your own host are unchanged; nothing to do there.
 > (only `/api/v1/operator/mcp-oauth/callback` stays), the manifest block is `blueprint`
 > (`blueprint.omits`), the service is `adminJobs@1`, the types are `PrivacyShieldService` and
 > `AgentRuntimeWorkingMode`, and the refusal code is `blueprint_omission`.
+
+## Next release — web search runs in turns that recalled another chat
+
+The bundled Web Search plugin (`@idaria/plugin-web-search` 0.2.3) declares
+`web_search` a read. Until now it declared nothing, so the discretion check
+treated it like a write and refused it in every turn that recalled another chat
+not everyone may read, including a Telegram or Teams chat of the same person.
+It now runs there. Its query goes to Tavily or Brave as before and can now
+carry what the turn recalled from that other chat (accepted, rule
+[PRV-23](areas/privacy-attachments.md#prv-23)).
+
+A tool call that is still refused now ends its error text, which the trace
+shows, with `Reason for the administrator:`, the reason codes
+(`integration_undeclared`, `integration_readership`, …) and the plugin or MCP
+server. Rule [AGT-75](areas/agent-model-consultation.md#agt-75) says which
+declared readership lets such a call through.
+
+Readerships can now be declared and removed in the admin UI: the pane
+"Readership" on an installed plugin's page (Capabilities › Plugins), which also
+explains which reader set allows what. Until now only the API could.
+
+Nothing has to be done. If you had declared a readership for
+`@idaria/plugin-web-search` only to get web search back (for example an empty reader set),
+you can remove it there or with `DELETE /api/v1/admin/discretion/readerships/%40idaria%2Fplugin-web-search`.
 
 ## Next release — the kernel's source lives in `kernel/` (ADR 0479)
 

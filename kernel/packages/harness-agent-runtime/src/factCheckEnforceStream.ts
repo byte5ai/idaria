@@ -3,7 +3,9 @@ import type { FactCheckBadge, FactCheckVerdict } from '@idaria/fact-check';
 import type { ChatStreamEvent, ChatTurnInput, AgentRuntime } from './agentRuntime.js';
 import type { ToolReplayLedger } from './toolReplayLedger.js';
 import {
+  type ControlFlowTurn,
   enforcedVerifiedStream,
+  mcpInputCorrelationId,
   privacyShieldVerdict,
   verdictLeavesUnconfirmed,
   verdictReleasesAnswer,
@@ -46,6 +48,19 @@ export function withCorrectionHint(input: ChatTurnInput, correction: string): Ch
     ...input,
     extraSystemHint: input.extraSystemHint ? `${input.extraSystemHint}\n\n${correction}` : correction,
   };
+}
+
+/**
+ * A withheld turn's MCP input form never reaches the user, so nobody can
+ * answer it: its parked tool call is discarded instead of waiting out its TTL.
+ * Feature-detected, like the privacy hand-over.
+ */
+export function discardWithheldMcpInput(agentRuntime: AgentRuntime, turn: ControlFlowTurn): void {
+  const correlationId = mcpInputCorrelationId(turn);
+  const runtime = agentRuntime as Partial<Pick<AgentRuntime, 'discardMcpInputCard'>>;
+  if (correlationId !== undefined && typeof runtime.discardMcpInputCard === 'function') {
+    runtime.discardMcpInputCard.call(agentRuntime, correlationId);
+  }
 }
 
 export interface EnforceStreamHost {
@@ -118,6 +133,9 @@ export async function* enforcedFactCheckStream(
         // each pass's, its fact check requests included.
         await passes.settleAll();
         return finishRequestDone(done, fromRetry ? retryPass : FIRST_PASS, ledger);
+      },
+      (withheld) => {
+        discardWithheldMcpInput(host.agentRuntime, withheld);
       },
     );
   } finally {

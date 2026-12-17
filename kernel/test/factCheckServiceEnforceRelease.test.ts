@@ -16,7 +16,7 @@ import { strict as assert } from 'node:assert';
 import type { ChatStreamEvent } from '../packages/harness-channel-sdk/src/chatAgent.js';
 import { createFactCheckHarness } from './_helpers/factCheckServiceHarness.js';
 import type { ScriptedVerdict } from './_helpers/factCheckServiceHarness.js';
-import { AMOUNT_TEXT, approved, blocked } from './_helpers/factCheckVerdictFixtures.js';
+import { AMOUNT_TEXT, approved, blocked, unavailable } from './_helpers/factCheckVerdictFixtures.js';
 import {
   ANSWER,
   DISCLOSURE,
@@ -111,6 +111,122 @@ describe('FactCheckService.chatStream — enforce releases without a verdict car
     assert.equal(JSON.stringify(events).includes(DISCARDED), false, 'the partial figure leaked');
     assert.deepEqual(deltasOf(events), [notice]);
     assert.equal(doneOf(events)?.answer, notice);
+  });
+});
+
+describe('FactCheckService — a card turn that built files is judged before they go out', () => {
+  const XLSX = {
+    kind: 'file' as const,
+    url: '/files/office/fahrten-oktober.xlsx',
+    altText: 'fahrten-oktober.xlsx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  };
+  const CHOICE = { question: 'Auch als Word?', options: [{ label: 'Ja', value: 'ja' }] };
+  const MCP_CARD = {
+    correlationId: 'corr-1',
+    serverId: 'srv-crm',
+    serverName: 'Kunden-CRM',
+    toolName: 'create_ticket',
+    fields: [{ name: 'ticketTitle', required: true }],
+  };
+  const PROSE = `Die Excel ist fertig, Summe ${AMOUNT_TEXT}.`;
+
+  for (const [label, card] of [
+    ['choice card', { pendingClarifyingQuestion: CHOICE }],
+    ['MCP input form', { pendingMcpInput: MCP_CARD }],
+  ] as const) {
+    it(`stream, ${label}: a releasing verdict delivers the card with its files and the badge`, async () => {
+      const terminal = done({ ...card, fileAttachments: [XLSX] } as Partial<DoneEvent>, PROSE);
+      const { events, h } = await runEnforced([approved()], turn(terminal));
+      assert.equal(h.verifyInputs.length, 1, 'judged like an answer');
+      assert.equal(h.verifyInputs[0]?.answer, PROSE);
+      const out = doneOf(events);
+      assert.deepEqual(out?.fileAttachments, [XLSX]);
+      assert.ok(out?.pendingClarifyingQuestion ?? out?.pendingMcpInput, 'the card goes out');
+      assert.ok(out?.factCheck, 'the verdict rides on done');
+    });
+
+    it(`stream, ${label}: a withholding verdict withholds the card and its files`, async () => {
+      const terminal = done({ ...card, fileAttachments: [XLSX] } as Partial<DoneEvent>, PROSE);
+      const { events, h } = await runEnforced([unavailable()], turn(terminal));
+      assert.equal(h.verifyInputs.length, 1);
+      const out = doneOf(events);
+      assert.equal(out?.answerSource, 'fact-check-blocked');
+      assert.equal(out?.fileAttachments, undefined);
+      assert.equal(out?.pendingClarifyingQuestion, undefined);
+      assert.equal(out?.pendingMcpInput, undefined);
+      assert.equal(JSON.stringify(events).includes(XLSX.url), false, 'the file leaked');
+      assert.deepEqual(
+        h.discardedMcpInputs,
+        'pendingMcpInput' in card ? [MCP_CARD.correlationId] : [],
+        'a withheld form leaves no parked call behind',
+      );
+    });
+  }
+
+  it('stream, MCP input form: a releasing verdict keeps its parked call', async () => {
+    const terminal = done({ pendingMcpInput: MCP_CARD, fileAttachments: [XLSX] } as Partial<DoneEvent>, PROSE);
+    const { h } = await runEnforced([approved()], turn(terminal));
+    assert.deepEqual(h.discardedMcpInputs, []);
+  });
+
+  it('chat(): a withheld MCP input form leaves no parked call behind', async () => {
+    const result = {
+      answer: PROSE,
+      toolCalls: 2,
+      iterations: 1,
+      pendingMcpInput: MCP_CARD,
+      fileAttachments: [XLSX],
+    };
+    const released = createFactCheckHarness({ mode: 'enforce', results: [result], verdicts: [approved()] });
+    await released.service.chat({ userMessage: 'Ticket bitte', sessionScope: 's-m1' });
+    assert.deepEqual(released.discardedMcpInputs, []);
+
+    const withheld = createFactCheckHarness({ mode: 'enforce', results: [result], verdicts: [unavailable()] });
+    const no = await withheld.service.chat({ userMessage: 'Ticket bitte', sessionScope: 's-m2' });
+    assert.equal(no.interactive, undefined);
+    assert.deepEqual(withheld.discardedMcpInputs, [MCP_CARD.correlationId]);
+  });
+
+  it('stream: a diagram beside a choice card is judged the same way', async () => {
+    const diagram = { url: '/files/diagrams/d.png', altText: 'Fahrten', diagramKind: 'mermaid', cacheHit: false };
+    const terminal = done(
+      { pendingClarifyingQuestion: CHOICE, attachments: [diagram] } as Partial<DoneEvent>,
+      PROSE,
+    );
+    const { events, h } = await runEnforced([blocked()], turn(terminal));
+    assert.ok(h.verifyInputs.length >= 1, 'judged like an answer');
+    assert.equal(doneOf(events)?.answerSource, 'fact-check-blocked');
+    assert.equal(JSON.stringify(events).includes(diagram.url), false, 'the diagram leaked');
+  });
+
+  it('chat(): a choice card with a file goes out only on a releasing verdict', async () => {
+    const result = {
+      answer: PROSE,
+      toolCalls: 2,
+      iterations: 1,
+      pendingClarifyingQuestion: CHOICE,
+      fileAttachments: [XLSX],
+    };
+    const released = createFactCheckHarness({ mode: 'enforce', results: [result], verdicts: [approved()] });
+    const ok = await released.service.chat({ userMessage: 'Excel bitte', sessionScope: 's-c1' });
+    assert.equal(released.verifyInputs.length, 1);
+    assert.equal(ok.attachments?.[0]?.url, XLSX.url);
+    assert.ok(ok.interactive, 'the card goes out');
+
+    const withheld = createFactCheckHarness({ mode: 'enforce', results: [result], verdicts: [unavailable()] });
+    const no = await withheld.service.chat({ userMessage: 'Excel bitte', sessionScope: 's-c2' });
+    assert.equal(withheld.verifyInputs.length, 1);
+    assert.equal(no.attachments, undefined);
+    assert.equal(no.interactive, undefined);
+  });
+
+  it('a choice card without files still needs no verdict', async () => {
+    const result = { answer: '', toolCalls: 1, iterations: 1, pendingClarifyingQuestion: CHOICE };
+    const h = createFactCheckHarness({ mode: 'enforce', results: [result], verdicts: [blocked()] });
+    const answer = await h.service.chat({ userMessage: 'Hallo', sessionScope: 's-c3' });
+    assert.equal(h.verifyInputs.length, 0);
+    assert.ok(answer.interactive);
   });
 });
 

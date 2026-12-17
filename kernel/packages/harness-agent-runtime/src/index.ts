@@ -889,7 +889,7 @@ export type { RunTracePayload } from '@idaria/channel-sdk';
 
 // Mid-turn steering bus — out-of-band user-message injection into a live turn.
 export { SteeringBus, steeringBus, MAX_STEER_LENGTH } from './steeringBus.js';
-export type { SteerEnqueueResult } from './steeringBus.js';
+export type { DrainedSteer, SteerEnqueueResult, SteerOutcome } from './steeringBus.js';
 
 // #648 — resolved AI-Act marking posture, published to the ServiceRegistry and
 // projected onto `/health` + the administrator dashboard.
@@ -1017,6 +1017,8 @@ export {
   today,
   turnClock,
   TURN_TIME_ZONE,
+  instanceTimeZone,
+  setInstanceTimeZone,
   isTurnTimeZone,
   resolveTurnTimeZone,
   buildDateHeader,

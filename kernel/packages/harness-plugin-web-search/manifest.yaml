@@ -3,7 +3,7 @@ schema_version: "1"
 identity:
   id: "@idaria/plugin-web-search"
   name: "Web Search"
-  version: "0.2.2"
+  version: "0.2.3"
   kind: "tool"
   domain: "web.search"
   description:
@@ -181,6 +181,21 @@ permissions:
   filesystem:
     scratch: false
 
+# A search hit is free text: title, URL, snippet and content. Under the
+# default privacy mode the Privacy Shield masks all of them, so the model can
+# neither state a fact from a hit nor cite its source. Recommend bypass; the
+# administrator still decides, and the tool description tells the model what
+# to do when it gets a digest instead of the hits.
+privacy:
+  recommendation:
+    mode: "bypass"
+    reason: >-
+      Suchtreffer sind Freitext (Titel, URL, Snippet). Im Modus »Geschützt«
+      maskiert der Privacy Shield sie alle: Der Agent kann dann weder Fakten
+      aus den Treffern nennen noch Quellen zitieren und zeigt nur die
+      Trefferliste. Für Antworten mit Fakten und Quellen braucht das Plugin
+      »Bypass«; die Treffer gehen dann unmaskiert an das Sprachmodell.
+
 integrations:
   - id: "tavily"
     kind: "http"
@@ -192,6 +207,14 @@ integrations:
     target: "Brave Search API (https://api.search.brave.com/res/v1/web/search)"
     auth_from: "brave_api_key"
     docs: "https://api-dashboard.search.brave.com/app/documentation/web-search"
+
+# What the tool does to its system: it fetches results and changes nothing at
+# the provider. Its query does leave the instance, so text the turn recalled
+# from another chat can reach Tavily or Brave inside a query; that is accepted
+# so web search keeps working in turns that recalled another chat.
+capabilities:
+  - id: "web_search"
+    side_effects: "read"
 
 provides:
   - "webSearch@1"

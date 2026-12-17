@@ -150,6 +150,57 @@ describe('SessionBriefingService.loadSessionBriefing', () => {
     assert.ok(/wo waren wir\?/.test(r.text));
   });
 
+  it('names resume turn times in the requested zone, not as bare UTC', async () => {
+    const recent = new Date(Date.now() - 5 * 60_000);
+    const { kg } = makeMockKg([
+      {
+        id: 'turn:s:t1',
+        time: recent.toISOString(),
+        userMessage: 'wo waren wir?',
+        assistantAnswer: 'beim deployment',
+      },
+    ]);
+    const svc = createSessionBriefingService({
+      kg,
+      summaryGenerator: new StubGenerator(''),
+      log: () => {},
+    });
+    const r = await svc.loadSessionBriefing({ scope: 's', agentId: 'agent-test', timeZone: 'America/New_York' });
+    const local = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .format(recent)
+      .replace(', ', ' ');
+    assert.ok(r.text.includes(`- [${local} (America/New_York)]`), r.text);
+    assert.ok(!r.text.includes(recent.toISOString()));
+  });
+
+  it('hands the requested zone to the summariser it regenerates the briefing with', async () => {
+    const { kg } = makeMockKg([
+      { id: 'turn:s:t1', time: ANCIENT, userMessage: 'q', assistantAnswer: 'a' },
+    ]);
+    const seen: Array<Parameters<SessionSummaryGenerator['generate']>[0]> = [];
+    const svc = createSessionBriefingService({
+      kg,
+      summaryGenerator: {
+        async generate(input) {
+          seen.push(input);
+          return '- Decision: done';
+        },
+      },
+      log: () => {},
+    });
+    await svc.loadSessionBriefing({ scope: 's', agentId: 'agent-test', timeZone: 'America/New_York' });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.timeZone, 'America/New_York');
+  });
+
   it('mode=briefing regenerates summary when newest turn is older than window AND no fresh summary', async () => {
     const { kg, ingests } = makeMockKg([
       {

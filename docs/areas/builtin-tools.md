@@ -174,8 +174,10 @@ and default `topK`, cache and cache-key shape live in the service. `permissions.
 logs and returns a no-op handle (capability not published, tool not registered) and reports Store status
 `needs_action`; saving the setup form with a key activates it. Accepted by the
 maintainers: one provider's quota or outage is a failed search; the cache is per process, lost on restart and paid
-per instance, with results up to ten minutes old.
-*Source: ADR 0147.*
+per instance, with results up to ten minutes old. The manifest declares `web_search` with
+`capabilities[].side_effects: "read"`, so a turn that recalled another chat can still search; the query may carry
+that context to the provider ([PRV-23](privacy-attachments.md#prv-23), ADR 0019).
+*Source: ADR 0147; ADR 0019.*
 
 <a id="tls-11"></a>**TLS-11** — Upstream text never enters an error message. Every error extends `WebSearchError`; a
 message names the provider id and an auth, quota or config hint (a provider failure also `HTTP <status>`); the upstream
@@ -186,6 +188,15 @@ and config errors a fixed plugin-worded text without one. Tool-error helpers of
 plugin-api 1.20.0 are read off the namespace at runtime and replaced by a fixed text on older hosts
 (`toolErrorCompat.ts`). Accepted by the maintainers: `toolErrorCompat.ts` is copied into each plugin that needs it.
 *Source: ADR 0147.*
+
+<a id="tls-17"></a>**TLS-17** — Web search under the Privacy Shield: the plugin stays `shielded` by default, and its manifest
+recommends `bypass` (`privacy.recommendation`), so the install form says above the privacy mode that facts and sources
+need Bypass. The tool description and the prompt doc tell the model that a digest instead of the hits (title, URL,
+snippet and content masked) means it states no fact from them and cites no URL, shows the hits with
+`v4_render_answer` (title, URL, snippet) and says that answer and sources are in that list; it does not send the user to
+an administrator, since the mode is the admin's call on the install form. Accepted by the maintainers: with the default mode a research question gets the hit list,
+not an answer with sources; Bypass sends the hits unmasked to the model ([PRV-6](privacy-shield.md#prv-6)).
+Tested by: `test/webSearchPlugin.test.ts` › the manifest recommends bypass on the install form and says why · the shield masks title, url and snippet of real hits and keeps one row per hit · the tool description tells the model what to do with a digest · the prompt doc says the same in German
 
 ## Dataset tools
 

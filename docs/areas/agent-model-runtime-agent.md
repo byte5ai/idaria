@@ -4,7 +4,8 @@
 
 **Code:** `…/harness-agent-runtime/src/management/agentSelection.ts`, `…/src/identityGuard`,
 `…/src/agentIdentityLayers.ts`, `…/src/workingModes.ts`, `…/src/tools/chatParticipantsTool.ts`,
-`…/src/answerDetailsRecall.ts`, `…/src/registry/{helperRules,helperTools}.ts`, `…/src/audienceFloorProvider.ts`,
+`…/src/answerDetailsRecall.ts`, `…/src/registry/{helperRules,helperTools}.ts`, `…/src/helperReadableAnswer.ts`,
+`…/src/audienceFloorProvider.ts`,
 `…/src/memberBaselineGrantStore.ts`, `kernel/src/routes/adminAgents.ts`, `kernel/src/agents/agentReach.ts`,
 `kernel/src/plugins/capabilityPlugins.ts`, `kernel/src/triggers`, `kernel/src/platform/systemNoticeOutbox.ts`,
 `kernel/src/plugins/routines`, `kernel/src/conductor/groupMembership.ts`
@@ -12,7 +13,8 @@
 [ADR-0013](../adr/0013-speaker-stamping-and-identity-guard.md) speaker and identity guard,
 [ADR-0016](../adr/0016-least-privilege-and-the-agent-envelope.md) least privilege,
 [ADR-0020](../adr/0020-proactive-agents-with-bounded-triggers.md) bounded triggers,
-[ADR-0021](../adr/0021-deterministic-first-side-channels-and-uncluttered-answers.md) deterministic first
+[ADR-0021](../adr/0021-deterministic-first-side-channels-and-uncluttered-answers.md) deterministic first,
+[ADR-0485](../adr/0485-a-helpers-prose-answer-is-read-masked.md) a helper's answer under the Privacy Shield
 
 ## Selection and addressing
 
@@ -101,6 +103,19 @@ the turn's privacy handle, an unknown name — is the agent's own work: it is re
 helper row in the run graph and is never listed in `agentsConsulted`.
 *Source: ADR 0016.*
 Tested by: `test/agentRuntime/consultedOwnTools.test.ts` › runTurn: no invocation, a flat tool call, no agentsConsulted · chatStream: no invocation, a flat tool call, no agentsConsulted · a registered domain tool still opens an invocation
+<a id="agt-187"></a>**AGT-187** — Under a Privacy Shield the agent's model reads a helper's prose answer masked, as
+the lead reads a member's ([AGT-89](agent-model-teams.md#agt-89)): the answer as the helper's model wrote it behind the
+same turn's shield, with the shield's free-text detectors replacing every hit irreversibly (`[masked:<type>]`). It is
+interned whole when the text exceeds 12,000 characters, the shield cannot redact or misses one of its detectors, or the
+text is no prose (a `_pending` directive, connect-prompt markup the dispatch did not mint). In the in-process dispatch a
+helper that interned a dataset is bridged by reference and one that ran a bypassed tool passes raw; the `claude-cli`
+loopback dispatch has neither, so it reads every helper answer this way. A top-level MCP grant and `consult` are no
+helper, and a long-running helper's `_start`/`_status` tools are native tools whose results are interned: that helper
+runs detached from the turn whose shield it ran under. No copy with the real values reaches the person, so the agent's
+answer shows `[masked:<type>]` where it quotes a masked value. Accepted: a name the detectors miss reaches the agent's
+model, as in a member's answer.
+*Source: ADR 0485.*
+Tested by: `test/agentRuntime/helperAnswerReadMasked.test.ts` › reaches the agent model as written, with the detector hits masked, not as a digest · MUTATION CHECK: is interned whole when the shield cannot vouch for the text · a plain tool result is still interned · keeps the unchanged paths: a bridged dataset, a bypassed helper, a top-level MCP grant · reaches the caller masked, as on the in-process dispatch · is interned whole when the shield cannot vouch for it, or the host names no helper · reads prose, never a kernel directive or connect-prompt markup
 
 ## Admin agent routes
 

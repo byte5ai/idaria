@@ -39,6 +39,7 @@ import {
   ownStoreUrlMatcher,
 } from '@idaria/orchestrator';
 import { fieldClassesOfReaders, liveTurns } from '@idaria/orchestrator';
+import { applyInstanceTimeZone } from './scheduler/instanceTimeZone.js';
 import { routineAgentRuntimeOf } from './plugins/routines/routineAgentRuntime.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
@@ -58,6 +59,7 @@ import {
   PostgresGeneratedObjectStore,
   type GeneratedObjectStore,
   provideGeneratedObjectsService,
+  GENERATED_OBJECTS_RETRY_INTERVAL_MS,
 } from './services/generatedObjects.js';
 import { FILE_LINK_RENEWAL_SERVICE_NAME, personPathForm } from '@idaria/plugin-api';
 import { createFileLinkRenewalRegistry } from './services/fileLinkRenewal.js';
@@ -1014,6 +1016,10 @@ async function main(): Promise<void> {
   // symptom surfaced much later as MCP calls dying on a generic
   // dispatch-deadline error. Config errors belong at startup.
   assertTimeoutHierarchy();
+
+  // ADR-0350 — a turn without the speaker's zone reads its clock in the
+  // instance zone its triggers and routines fall back to.
+  applyInstanceTimeZone(config.PROACTIVE_TIMEZONE);
 
   // Plugin-api registries. Created empty at boot; populated as plugins
   // register into them during the activation sequence further down. Today
@@ -3713,6 +3719,15 @@ async function main(): Promise<void> {
   generatedObjectStoreRef = graphPool
     ? new PostgresGeneratedObjectStore(graphPool)
     : (generatedObjectStoreRef ?? new InMemoryGeneratedObjectStore());
+  // MEM-24 — files a release could not delete (producer inactive, bucket
+  // refused) are retried on a timer as well as when their producer registers
+  // its deleter again: a failed delete with an active producer has no other trigger.
+  // Deleters registered at boot ran before the store was bound, so one pass now.
+  void generatedObjects.retryReleased();
+  const generatedRetryTimer = setInterval(() => {
+    void generatedObjects.retryReleased();
+  }, GENERATED_OBJECTS_RETRY_INTERVAL_MS);
+  generatedRetryTimer.unref();
   // ADR-0415 — the two upload settings (`platform_settings`), cached a minute.
   const turnUploadSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
   const readUploadSettings: () => Promise<TurnUploadSettings> = cachedTurnUploadSettings(() =>

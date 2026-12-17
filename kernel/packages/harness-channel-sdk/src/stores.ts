@@ -11,12 +11,19 @@
  * existence check at the call-site.
  */
 
+import type { Speaker } from '@idaria/plugin-api';
+
 /** A single round-trip: user message + assistant answer. */
 export interface ChatHistoryTurn {
   userMessage: string;
   assistantAnswer: string;
   /** Unix epoch ms. Stores MAY ignore absent values. */
   timestampMs?: number;
+  /**
+   * Who gave `assistantAnswer`, kept so a replay can name it
+   * (`PriorTurn.speaker`). Absent = the answering agent's own.
+   */
+  speaker?: Speaker;
 }
 
 /**

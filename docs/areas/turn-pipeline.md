@@ -4,8 +4,8 @@
 boundary, fact check, stream events, dispatch guards, fast lane), turn-pipeline-loop.md (tool loop,
 plans, tasks, prompt cache, timeouts, answers), turn-pipeline-origin.md (turn origin, unattended
 turns, running turns, errors, fact-check re-reads, rules other areas deferred here),
-turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding). Rule ids are
-unique across the parts. -->
+turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding),
+turn-pipeline-steering.md (steering a running turn). Rule ids are unique across the parts. -->
 
 **Code:** `kernel/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
 `factCheckDelivery.ts`, `factCheckService.ts`, `fastLaneAgent.ts`, `audienceFloorGuard.ts`,
@@ -68,7 +68,9 @@ on unless `false`).
 
 <a id="trn-5"></a>**TRN-5** — Released without a verdict: choice card, MCP input form, slot picker, OAuth
 consent, a degraded turn (not one with `answerSource: 'privacy-render'`), a bare `NO_REPLY`, system
-notices, the privacy refusal and the screening quarantine. A privacy-rendered answer is judged by the prose
+notices, the privacy refusal and the screening quarantine. A card turn that carries files or diagrams
+is judged like an answer: the card and its files go out only when the verdict releases it, and are
+withheld with it otherwise ([TRN-74](turn-pipeline-loop.md#trn-74)). A privacy-rendered answer is judged by the prose
 its model wrote; one with no prose is released as system data. An answer the fact check may not see behind a
 Privacy Shield is never sent to it and is withheld. The plugin always registers and publishes `factCheck@1`
 only with `fact_check_enabled=true`, a key for its provider, a provider other than `claude-cli`,
@@ -258,7 +260,8 @@ A result the shield does not intern (an administrator bypass, a helper's bypasse
 intern-exempt and field-exempt kernel tools under a shield, and the standalone `ToolDispatchService` path) is cut to
 `MAX_TOOL_RESULT_CHARS` (200 000, the shield's intern cap) with a notice telling the model it was cut
 (`capToolResultText`); an interned result keeps the shield's bound. A kernel or plugin tool's `_pending*` directive is left
-whole; an MCP server's text is never exempt. Accepted (neutral): native plugin tools on those paths are cut too.
+whole; an MCP server's text is never exempt. A helper's prose answer read masked
+([AGT-187](agent-model-runtime-agent.md#agt-187)) is not interned either and is bounded by its 12,000-character limit. Accepted (neutral): native plugin tools on those paths are cut too.
 *Source: ADR 0207.*
 
 <a id="trn-40"></a>**TRN-40** — An MCP tool whose server declares it `readOnlyHint` is one of the agent's own read tools
