@@ -34,11 +34,14 @@ lifecycle:
 # Two axes, do not conflate them:
 #   - WITHIN the plugin these three sources OVERRIDE each other, resolving to
 #     one block: AGENT.md `quality` frontmatter → `agent_overrides` → defaults.
-#   - That resolved block is then PREPENDED to every agent's prompt IN ADDITION
-#     to the boundaries the agent already carries from the Agent Builder /
-#     administrator "Grenzen" tab. Those two blocks STACK — neither replaces the
-#     other — so a prohibition set in both places appears twice, and a plugin
-#     default sycophancy plus a per-agent slider yield two anti-flattery blocks.
+#   - Per field, the agent's OWN setting wins over this plugin. The agent's own
+#     anti-flattery level and boundaries (agent editor "Boundaries" tab, AGENT.md
+#     `quality` frontmatter) are already in the agent's prompt, so for each field
+#     the agent sets, the agent runtime tells this plugin to add nothing
+#     (`responseGuardProfileFor`, #1570). Only the fields the agent leaves open
+#     resolve as above, and that block is PREPENDED to the agent's prompt. An
+#     agent with one boundary of its own therefore gets none of the default
+#     boundary presets or default custom boundaries.
 # ---------------------------------------------------------------------------
 setup:
   fields:
@@ -76,8 +79,8 @@ setup:
         en: "Default boundary presets (comma-separated)"
         de: "Default Boundary-Presets (komma-separiert)"
       help:
-        en: "IDs from the shared preset library that apply to ALL profiles — the same IDs as in the agent editor → Boundaries: no-financial-data, no-pii, no-medical-data, no-legal-advice, own-domain-only, no-code-execution, no-external-links, no-discount-authority, no-commitments, no-personnel-decisions, no-speculation, no-competitor-discussion. Still accepted (v0.1 plugin IDs, unchanged wording): no-financial-advice, no-medical-advice, internal-only, no-pii-collection, no-external-quotes, privacy-first, factual-only, no-reasoning-disclosure. Unknown IDs are logged at startup and ignored. These presets apply on top of each agent's own boundaries — both blocks land in the prompt, neither replaces the other. Set a prohibition in one place only."
-        de: "IDs aus der gemeinsamen Preset-Library, die für ALLE Profile gelten — dieselben IDs wie im Agent-Editor → Grenzen: no-financial-data, no-pii, no-medical-data, no-legal-advice, own-domain-only, no-code-execution, no-external-links, no-discount-authority, no-commitments, no-personnel-decisions, no-speculation, no-competitor-discussion. Weiterhin akzeptiert (Plugin-IDs aus v0.1, unveränderter Wortlaut): no-financial-advice, no-medical-advice, internal-only, no-pii-collection, no-external-quotes, privacy-first, factual-only, no-reasoning-disclosure. Unbekannte IDs werden beim Start protokolliert und ignoriert. Diese Presets gelten zusätzlich zu den agenteneigenen Grenzen — beide Blöcke landen im Prompt, keiner ersetzt den anderen. Ein Verbot also nur an einer Stelle setzen."
+        en: "IDs from the shared preset library that apply to ALL profiles — the same IDs as in the agent editor → Boundaries: no-financial-data, no-pii, no-medical-data, no-legal-advice, own-domain-only, no-code-execution, no-external-links, no-discount-authority, no-commitments, no-personnel-decisions, no-speculation, no-competitor-discussion. Still accepted (v0.1 plugin IDs, unchanged wording): no-financial-advice, no-medical-advice, internal-only, no-pii-collection, no-external-quotes, privacy-first, factual-only, no-reasoning-disclosure. Unknown IDs are logged at startup and ignored. These presets apply only to agents without boundaries of their own: as soon as an agent has one boundary of its own (agent editor → Boundaries, or AGENT.md `quality` frontmatter), its boundaries replace the default presets and the default custom boundaries. To keep a prohibition on such an agent, set it on the agent too."
+        de: "IDs aus der gemeinsamen Preset-Library, die für ALLE Profile gelten — dieselben IDs wie im Agent-Editor → Grenzen: no-financial-data, no-pii, no-medical-data, no-legal-advice, own-domain-only, no-code-execution, no-external-links, no-discount-authority, no-commitments, no-personnel-decisions, no-speculation, no-competitor-discussion. Weiterhin akzeptiert (Plugin-IDs aus v0.1, unveränderter Wortlaut): no-financial-advice, no-medical-advice, internal-only, no-pii-collection, no-external-quotes, privacy-first, factual-only, no-reasoning-disclosure. Unbekannte IDs werden beim Start protokolliert und ignoriert. Diese Presets gelten nur für Agenten ohne eigene Grenzen: Sobald ein Agent eine eigene Grenze hat (Agent-Editor → Grenzen oder AGENT.md-`quality`-Frontmatter), ersetzen seine Grenzen die Default-Presets und die Default-Custom-Boundaries. Soll ein Verbot auch für einen solchen Agenten gelten, es dort ebenfalls setzen."
       required: false
       default: ""
 
@@ -87,8 +90,8 @@ setup:
         en: "Default custom boundaries (one per line)"
         de: "Default Custom-Boundaries (newline-separiert)"
       help:
-        en: "Free-text boundaries, one per line. Added verbatim as bullet points to the system prompt, on top of each agent's own boundaries."
-        de: "Freitext-Boundaries, eine pro Zeile. Werden 1:1 als Bullet-Points in den System-Prompt gehängt, zusätzlich zu den agenteneigenen Grenzen."
+        en: "Free-text boundaries, one per line. Added verbatim as bullet points to the system prompt of every agent without boundaries of its own. An agent's own boundaries replace them, like the default presets."
+        de: "Freitext-Boundaries, eine pro Zeile. Werden 1:1 als Bullet-Points in den System-Prompt jedes Agenten ohne eigene Grenzen gehängt. Eigene Grenzen eines Agenten ersetzen sie, wie die Default-Presets."
       required: false
       default: ""
 
