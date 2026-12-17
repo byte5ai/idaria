@@ -5,6 +5,9 @@
  *
  * #3239: the model a turn ran on and its suggestion cards (nudges) are kept,
  * so a second device shows them too.
+ *
+ * idaria-admin#138: a title cut inside an emoji is stored as well-formed
+ * text, so a strict JSON parser can still read the session list.
  */
 import { strict as assert } from 'node:assert';
 import { after, before, beforeEach, describe, it } from 'node:test';
@@ -106,5 +109,21 @@ describe('PUT /sessions/:id keeps the display fields of a turn', () => {
     assert.equal(answer?.['content'], 'Antwort');
     assert.equal('model' in (answer ?? {}), false);
     assert.equal('nudges' in (answer ?? {}), false);
+  });
+
+  it('idaria-admin#138 — stores a title with a lone surrogate as well-formed text', async () => {
+    // The admin UI cut "… Kranich 🧾 …" after the emoji's high surrogate.
+    const cut = 'Bitte prüfe die Reisekosten vom März fürs Projekt Kranich \ud83e…';
+    const { title } = await putThenGet({}, cut);
+    assert.equal(title, 'Bitte prüfe die Reisekosten vom März fürs Projekt Kranich \uFFFD…');
+    assert.ok(!/[\uD800-\uDFFF]/u.test(title), 'no lone surrogate left');
+    const list = await fetch(`${base}/sessions`);
+    // A strict parser: a lone surrogate in the raw JSON would be `\ud83e` here.
+    assert.ok(!/\\ud83e/i.test(await list.text()));
+  });
+
+  it('idaria-admin#138 — keeps an emoji that is whole', async () => {
+    const { title } = await putThenGet({}, 'Projekt Kranich 🧾');
+    assert.equal(title, 'Projekt Kranich 🧾');
   });
 });

@@ -59,7 +59,7 @@ notice with a body for this reason; "Re-bind" drops the pin on the server (`POST
 and locally and resets the picked agent, "Delete" deletes the chat. A consulted agent's contribution shows as that
 agent's own message ([AGT-64](agent-model-consultation.md#agt-64)). The kernel keeps a turn's model and its suggestion
 cards (`model`, `nudges` without the card action) in the chat document, so every device shows them; hiding a card stays
-per browser. The web chat keeps one `EventSource` for the active
+per browser. It stores a chat title as well-formed text: each lone surrogate becomes U+FFFD. The web chat keeps one `EventSource` for the active
 chat (`GET /api/chat/sessions/:id/events`); a delivery signal re-reads `GET /api/chat/sessions/:id` and folds the
 delivery in additively, skipped while a turn streams in that chat (the delivery appears with the next re-read); the
 60-second poll and the focus and visibility re-reads stay as fallback. Notices the client renders itself (for example
@@ -71,7 +71,7 @@ notice (too old, no longer available, failed). The chat's Connect card starts an
 session (`POST /api/v1/admin/mcp-servers/:id/authorize`) and shows the returned link; the prompt itself carries no
 URL ([MCP-22](mcp-oauth.md#mcp-22)).
 *Source: ADR 0018; ADR 0175; ADR 0266; ADR 0276; ADR 0321; ADR 0332; ADR 0350.*
-Tested by: `test/chatSessionsPutFields.test.ts` › #3239 — keeps the model and the suggestion cards, without the card action · #3239 — drops a malformed model or nudge list, keeps the turn
+Tested by: `test/chatSessionsPutFields.test.ts` › #3239 — keeps the model and the suggestion cards, without the card action · #3239 — drops a malformed model or nudge list, keeps the turn · idaria-admin#138 — stores a title with a lone surrogate as well-formed text · idaria-admin#138 — keeps an emoji that is whole
 
 <a id="wui-25"></a>**WUI-25** — The browser uploads each file as soon as it is attached (`POST /bot-api/chat/uploads`,
 multipart `sessionId` and `file`, [CHN-22](channels-adapters.md#chn-22)); the composer refuses a file over 25 MiB before
