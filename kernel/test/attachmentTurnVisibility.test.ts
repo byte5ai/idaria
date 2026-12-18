@@ -201,7 +201,7 @@ describe('#1976 — read_attachment only where an upload can exist', () => {
     assert.equal(await inCliToolCall('a', turnOn('teams'), () => turnMayCarryUploads()), false);
     assert.equal(await inCliToolCall('a', turnOn('telegram'), () => turnMayCarryUploads()), false);
     const inTurn = (fields: object): boolean =>
-      turnContext.run({ turnId: 't', turnDate: today(), ...fields }, () => turnMayCarryUploads());
+      turnContext.runScoped({ turnId: 't', turnDate: today(), ...fields }, () => turnMayCarryUploads());
     assert.equal(inTurn({}), false);
     assert.equal(inTurn({ turnUploadKeys: new Set(['k']) }), true);
     assert.equal(inTurn({ chatHasStoredUpload: true }), true);
