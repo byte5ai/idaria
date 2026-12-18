@@ -138,7 +138,7 @@ Tested by: none for "kernel consumers see the real output"
 
 <a id="prv-26"></a>**PRV-26** — The disclosure line is composed in the first language that decides: the answer's
 detected language, then the user message's (a routine's prompt), then the administrator's `ai_disclosure_locale`, then German.
-`detectAnswerLocale` counts German and English function words outside code, links and markup: at least two of one
+`detectAnswerLocale` counts German and English function words outside code, links, markup and table rows: at least two of one
 language and none of the other decides (an English word needs two letters or more); otherwise one language must lead
 2:1 with at least three words; else undecided. Every answer path passes its answer (buffered, streaming, subscription CLI
 and fast lane, own-bot posts) and every turn path its `userMessage`; own-bot posts have none. The line stays
@@ -146,7 +146,7 @@ behind the model and costs no model call; `aiDisclosure.locale` states its langu
 locale rule. Accepted: only German and English lines exist and short shared words can tip another language; a heuristic
 can misjudge a short or mixed answer; two quoted English words in a German sentence count as English.
 *Source: ADR 0320; ADR 0331.*
-Tested by: `test/answerLanguageDisclosure.test.ts` › tells English and German prose apart · is undecided for data, names and too little text · ignores code, links and markup · is undecided for a text that mixes both evenly · decides a short text that shows only one language · the answer language wins over the administrator locale · an undecided answer keeps the administrator locale, else German · an undecided answer takes the language of the user message before the administrator locale · the answer language still wins over the user message · the short English routine answer gets the English line · an English answer gets the English line (buffered) · an English answer gets the English line (streaming)
+Tested by: `test/answerLanguageDisclosure.test.ts` › tells English and German prose apart · is undecided for data, names and too little text · ignores code, links and markup · is undecided for a text that mixes both evenly · decides a short text that shows only one language · the answer language wins over the administrator locale · an undecided answer keeps the administrator locale, else German · an undecided answer takes the language of the user message before the administrator locale · the answer language still wins over the user message · the short English routine answer gets the English line · an English answer gets the English line (buffered) · an English answer gets the English line (streaming) · ignores markdown table rows like code · a table-only answer and German prose with English hits get the German line
 Tested by: none for the CLI, fast-lane and own-bot languages
 
 <a id="prv-65"></a>**PRV-65** — A web-chat upload's file name (`sanitizeUploadFileName`) is NFC-normalised, cut to its last path

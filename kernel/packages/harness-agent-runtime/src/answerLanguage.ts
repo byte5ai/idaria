@@ -55,12 +55,15 @@ export function buildAnswerLanguageRule(
  * text shows neither clearly (too short, another language, only data).
  *
  * Deterministic and cheap: it counts frequent function words of each language
- * outside code, links and markup. No model call (ADR-0021).
+ * outside code, links, markup and table rows. No model call (ADR-0021).
+ * #3221 — table rows are data, not prose: company names ("Data at Rest GmbH") or
+ * English search hits under a German sentence must not decide the language.
  */
 export function detectAnswerLocale(text: string | undefined): 'de' | 'en' | undefined {
   if (!text) return undefined;
   const prose = text
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^[ \t]*\|.*$/gm, ' ')
     .replace(/`[^`\n]*`/g, ' ')
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/<[^>\n]+>/g, ' ')

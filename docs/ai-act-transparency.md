@@ -70,7 +70,7 @@ zusätzlich zur Textzeile eine maschinenlesbare Markierung.
 |---|---|---|
 | `.docx` | Custom Properties `AIGenerated` / `Generator` / `ProvenanceStandard`, dazu `description`, `keywords` (kein `category`) | `packages/harness-plugin-office/src/provenance.ts` (#645) |
 | `.xlsx` | nur Core Properties `description`, `keywords`, `category` | dito |
-| PNG-Diagramme | `iTXt`-Chunk mit Schlüssel `Provenance`, Wert `{"AIGenerated":true,"Generator":"idaria","ProvenanceStandard":"EU AI Act Art. 50"}` | `packages/harness-diagrams/src/pngTextChunk.ts` (#646) |
+| PNG-Diagramme | `iTXt`-Chunk mit Schlüssel `Provenance`, Wert `{"AIGenerated":true,"Generator":"idaria","ProvenanceStandard":"EU AI Act Art. 50"}`; nicht in Telegram, siehe §4 | `packages/harness-diagrams/src/pngTextChunk.ts` (#646) |
 | Public Chat API | Response-Header `X-AI-Generated: true` und `provenance: { aiGenerated: true }` am NDJSON-`done`-Event | `packages/harness-channel-sdk/src/provenance.ts` (#647) |
 | Public MCP Server | `_meta`-Schlüssel `idaria.ai/provenance` am `tools/call`-Ergebnis | dito, `src/mcp/publicMcpServer.ts:516` |
 
@@ -99,6 +99,11 @@ Kanäle bekommen die Textzeile — sichtbar für Menschen, nicht auswertbar für
 Das ist eine Grenze des Ökosystems, keine Entscheidung von idaria, aber die Folge ist
 dieselbe: wer eine maschinenlesbare Provenienz braucht, bekommt sie auf diesen Kanälen
 nicht.
+
+Diagramme in Telegram tragen den `iTXt`-Chunk ebenfalls nicht. Das Telegram-Plugin
+schickt Bilder als Foto, damit sie im Chat als Vorschau erscheinen. Telegram kodiert
+jedes Foto als JPEG neu und verwirft dabei die PNG-Metadaten. In diesen Chats kennzeichnet
+nur die sichtbare Textzeile die Antwort.
 
 ## 5. Was der Betreiber konfigurieren kann
 
@@ -222,7 +227,8 @@ Antwort, im MCP-Server als Metadatum am Ergebnis.
 Was wir nicht markieren, sagen wir genauso deutlich. Fließtext in Teams, Slack,
 Telegram und WhatsApp trägt nur die sichtbare Kennzeichnung für Menschen. Diese
 Formate bieten keinen Slot für Provenienz, und für reinen Text gibt es keinen
-Standard, den ein Empfänger auch auswerten würde. Bei Excel-Dateien ist die
+Standard, den ein Empfänger auch auswerten würde. Diagramme in Telegram verlieren
+die Markierung im PNG, weil Telegram Fotos als JPEG neu kodiert. Bei Excel-Dateien ist die
 Markierung gröber als bei Word. C2PA für Bilder haben wir nicht umgesetzt.
 
 idaria wird selbst gehostet. Der Betreiber kann die Kennzeichnung pro Kanal
@@ -253,7 +259,8 @@ answer on the public API, and a metadata entry on the result in the MCP server.
 We are equally clear about what we do not mark. Message text in Teams, Slack,
 Telegram and WhatsApp carries only the human-readable marking. Those formats have
 no slot for provenance, and for plain text there is no standard a recipient would
-actually read. Excel files are marked more coarsely than Word files. We have not
+actually read. Diagrams sent in Telegram lose the PNG marker, because Telegram
+re-encodes photos as JPEG. Excel files are marked more coarsely than Word files. We have not
 implemented C2PA for images.
 
 idaria is self-hosted. The administrator can reduce the marking per channel or switch

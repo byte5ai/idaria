@@ -121,11 +121,13 @@ export function buildDisclosureHealth(
     .map((c) => c.channel);
 
   const warnings: string[] = [];
-  if (posture.deviates) {
-    const changed = posture.channels
-      .filter((c) => c.deviates)
-      .map((c) => `${c.channel}=${c.level}`)
-      .join(', ');
+  // #3222 — `posture.deviates` also covers the frequency, which has its own warning
+  // below. The level warning names only what changed about the level.
+  const changed = posture.channels
+    .filter((c) => c.deviates)
+    .map((c) => `${c.channel}=${c.level}`)
+    .join(', ');
+  if (changed !== '' || posture.defaultLevel !== posture.shippedLevel) {
     warnings.push(
       `AI marking deviates from the delivered state (${posture.shippedLevel}): ${changed || `default=${posture.defaultLevel}`}`,
     );
