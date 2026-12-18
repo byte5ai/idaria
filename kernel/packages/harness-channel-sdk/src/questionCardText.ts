@@ -14,8 +14,22 @@ function optionLines(options: readonly CardOption[]): string[] {
   return options.map((option, index) => `${String(index + 1)}) ${option.label}`);
 }
 
+/** A number as the hint writes it: decimal comma, like the replies it reads. */
+function shownNumber(value: number): string {
+  return String(value).replace('.', ',');
+}
+
+function numberHint(question: Extract<CardQuestion, { kind: 'number' }>): string {
+  const { min, max } = question;
+  if (min !== undefined && max !== undefined) return `(eine Zahl von ${shownNumber(min)} bis ${shownNumber(max)})`;
+  if (min !== undefined) return `(eine Zahl ab ${shownNumber(min)})`;
+  if (max !== undefined) return `(eine Zahl bis ${shownNumber(max)})`;
+  return '(eine Zahl, z. B. 1.500 oder 12,5)';
+}
+
 function questionText(question: CardQuestion): string[] {
   const lines = [question.label];
+  if (question.help) lines.push(question.help);
   switch (question.kind) {
     case 'single_choice':
       lines.push(...optionLines(question.options));
@@ -34,9 +48,13 @@ function questionText(question: CardQuestion): string[] {
       if (question.candidates === 'chat_members') lines.push('(„ich“, wenn du es übernimmst)');
       else lines.push(question.allowVolunteer === true ? '(eine Nummer oder „ich“, wenn du es übernimmst)' : '(eine Nummer)');
       break;
-    case 'text':
     case 'number':
+      lines.push(numberHint(question));
+      break;
     case 'date':
+      lines.push('(Datum, z. B. 15.12.2026)');
+      break;
+    case 'text':
       break;
   }
   return lines;
@@ -55,6 +73,37 @@ export type CardReplyParse =
   | { readonly ok: false; readonly reason: string };
 
 const NUMBER_LIST = /^\s*\d+(\s*[,;]\s*\d+)*\s*$/;
+
+/** `1.500`, `1.500.000`, `1.500,50`: a dot before each group of three digits separates thousands. */
+const GROUPED_NUMBER = /^[+-]?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/;
+/** `1500`, `12,5`, `12.5`: one decimal separator, comma or dot. */
+const PLAIN_NUMBER = /^[+-]?\d+([.,]\d+)?$/;
+
+/**
+ * A typed number, read the German way: `1.500` is one thousand five hundred,
+ * not 1.5. `undefined` for anything else: a reply it cannot read stays a
+ * message instead of being stored as a different number.
+ */
+function readNumber(text: string): number | undefined {
+  if (GROUPED_NUMBER.test(text)) return Number(text.replaceAll('.', '').replace(',', '.'));
+  if (PLAIN_NUMBER.test(text)) return Number(text.replace(',', '.'));
+  return undefined;
+}
+
+const ISO_DATE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/;
+const GERMAN_DATE = /^(?<day>\d{1,2})\.(?<month>\d{1,2})\.(?<year>\d{4})$/;
+
+/** A typed date as `YYYY-MM-DD`, from `2026-12-15` or `15.12.2026`; `undefined` for a day the calendar does not have. */
+function readDate(text: string): string | undefined {
+  const parts = (ISO_DATE.exec(text) ?? GERMAN_DATE.exec(text))?.groups;
+  if (!parts) return undefined;
+  const year = Number(parts['year']);
+  const month = Number(parts['month']);
+  const day = Number(parts['day']);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
+  return `${String(year)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
 
 function pick(options: readonly CardOption[], raw: string): CardOption | undefined {
   const trimmed = raw.trim();
@@ -126,15 +175,16 @@ export function parseCardReply(question: CardQuestion, reply: string): CardReply
       return fail('answer yes or object');
     }
     case 'number': {
-      const value = Number(text.replace(',', '.'));
-      if (!Number.isFinite(value)) return fail('not a number');
+      const value = readNumber(text);
+      if (value === undefined) return fail('not a number');
       if (question.min !== undefined && value < question.min) return fail('below minimum');
       if (question.max !== undefined && value > question.max) return fail('above maximum');
       return { ok: true, value: { questionId: question.id, kind: 'number', value } };
     }
     case 'date': {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return fail('use YYYY-MM-DD');
-      return { ok: true, value: { questionId: question.id, kind: 'date', value: text } };
+      const value = readDate(text);
+      if (value === undefined) return fail('use DD.MM.YYYY or YYYY-MM-DD');
+      return { ok: true, value: { questionId: question.id, kind: 'date', value } };
     }
     case 'text': {
       if (text.length === 0) return fail('empty');

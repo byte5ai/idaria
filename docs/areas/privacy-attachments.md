@@ -30,7 +30,9 @@ from the key, never from the request. `POST /api/chat/uploads` binds the key to 
 object, written before it, is deleted. No floor check
 runs at upload (one-account room); reads keep it. The route appends the `[attachments-info]` note and sets
 `turnUploadKeys`, so ingest, masking, `read_attachment` and [PRV-19](privacy-exemptions.md#prv-19) apply as for a channel
-upload. Accepted: `http-default` callers read no attachment; without Postgres bindings and ledger rows are lost on
+upload. A stated recording (`isRecordingAttachment`) on a turn that offers `transcribe_recording` is left to that tool:
+the ingest neither reads it nor writes an `[attachment-not-ingested]` block for it; without the tool it gets the block.
+Accepted: `http-default` callers read no attachment; without Postgres bindings and ledger rows are lost on
 restart (the bucket lifecycle is the backstop); a binding is per chat, so group members read the group's uploads.
 *Source: ADR 0178; ADR 0310.*
 Tested by: `test/agentRuntimeVisionAttachmentIngest.test.ts` › ingests only adapter-stated uploads, never a block in the message text · binds each stated upload to the chat before reading it
@@ -38,7 +40,7 @@ Tested by: `test/agentRuntime/internExemptionsDispatch1866.test.ts` › a key ty
 Tested by: `test/webChatUploads2336.test.ts` › a key of another chat, a typed key or a key under a debug scope is refused before the turn · resolveTurnUploads without a binding store refuses · parses only its own layout · stores, binds to the chat and files the upload under account and chat · a turn states its uploads as storedAttachments, with the model block · without a bound ledger the upload is refused and not kept · the model block names file, type and key · a web turn that states uploads is offered them, one without is not
 Tested by: `test/attachmentScopeBinding.test.ts` › a read never binds — an unbound key (an Office report, a diagram) is refused · does not let a second room re-mint the handle for itself · reads a handle the adapter stated in this room, again and again · refuses the same handle in a different room · compares kind as well as reference · a shared, non-addressable scope neither mints nor reads · refuses a turn with no scope at all · refuses when the binding store throws
 Tested by: `test/attachmentBindingStore.pg.test.ts` › does NOT overwrite an existing binding · survives two rooms racing on the same key · removes Office and Diagrams rows and keeps uploads
-Tested by: `test/attachmentTurnVisibility.test.ts` › not found: no re-upload request, no internal markup
+Tested by: `test/attachmentTurnVisibility.test.ts` › not found: no re-upload request, no internal markup · with transcribe_recording offered: no block, and the ingest does not load the recording · without transcription the recording still gets the plain "not supported" block
 Tested by: `test/turnUploadsBinding.test.ts` › readByUrl refuses links into the own object store and non-http URLs · readByUrl checks every redirect hop: no own store, no internal host (S3) · the matcher matches nothing without an endpoint
 Tested by: `test/audienceFloorGuard.test.ts` › permits redemption when the whole room may read stored attachments
 Tested by: `test/privacyInternPolicy.test.ts` › exempts exactly the agent self/infra tools

@@ -6,8 +6,8 @@
 
 ## Context
 
-Agents delegated to hidden helpers that ran without identity and with the parent's scope. No
-setting named a target, so nothing was a permission for A to ask B, and a consulted agent could
+Agents delegated to hidden helpers without identity, with the parent's scope. No
+setting named a target, so nothing permitted A to ask B, and a consulted agent could
 hand A data A may not see. Asking a
 colleague must add skill and judgement, never access, and what B contributes must reach people as
 B's.
@@ -19,11 +19,10 @@ How may agents work together as colleagues without widening anyone's access?
 - **A — Directed consultation grants; access is the intersection; B answers through its own
   identity, to askers B is available to.**
 - **B — Free delegation with B's full access:** lost because any agent reaches any data through a
-  colleague, a hidden intermediary again.
-- **C — No agent-to-agent communication:** lost because it loses the team effect that makes
-  virtual employees worth having.
+  colleague.
+- **C — No agent-to-agent communication:** lost: no team effect, the reason for virtual employees.
 - **D — A's message carries B's contribution as an attributed block where B has no identity of
-  its own:** the original fallback and the only half ever built; lost (ADR 0379) because to the
+  its own:** lost (ADR 0379) because to the
   reader that is A speaking for B.
 - **E — B's answer through the shared bot with a name line:** lost because the sender the chat
   shows is not the speaker ([ADR 0013](0013-speaker-stamping-and-identity-guard.md)).
@@ -47,7 +46,8 @@ unaltered; A sees a masked view and may only refer to it. Availability
 decides first: with a person asking, `consult` offers and reaches only colleagues available to that
 person, and refusals reveal nothing about colleagues they may not address. Inside a team the
 assignment itself lets a lead ask its direct members, who answer with their own rights
-([ADR 0384](0384-an-agent-may-lead-a-team-of-agents.md)). Discretion is
+([ADR 0384](0384-an-agent-may-lead-a-team-of-agents.md)); its lead carries a member
+without its own identity ([ADR 0490](0490-a-lead-carries-the-answer-of-a-team-member-without-an-identity-of-its-own.md)). Discretion is
 [ADR 0019](0019-discretion-as-information-flow-control.md).
 
 ## Consequences
@@ -56,8 +56,8 @@ assignment itself lets a lead ask its direct members, who answer with their own 
 - 🔴 **Bad (accepted residual):** Intersection makes some consultations less useful; intended.
 - 🔴 **Bad (accepted residual):** Consultation depends on discretion labels and the audience
   provider.
-- 🔴 **Bad (accepted residual):** No consultation in a one-to-one messenger chat; the shared bot is
-  never an identity of its own, so an instance with one Teams bot has none in Teams.
+- 🔴 **Bad (accepted residual):** Outside a team: no consultation in a one-to-one messenger chat or
+  through the shared bot, which is never an identity of its own.
 - 🔴 **Bad (accepted residual):** B's message can appear although A's answer is withheld
   afterwards.
 - 🔴 **Bad (accepted residual):** In Slack B answers in the channel, not the thread; in a Teams
@@ -69,6 +69,8 @@ assignment itself lets a lead ask its direct members, who answer with their own 
 
 ## Rules
 
-The rules that implement this decision: [AGT-56](../areas/agent-model-consultation.md#agt-56), [AGT-57](../areas/agent-model-consultation.md#agt-57), [AGT-58](../areas/agent-model-consultation.md#agt-58), [AGT-59](../areas/agent-model-consultation.md#agt-59), [AGT-60](../areas/agent-model-consultation.md#agt-60), [AGT-61](../areas/agent-model-consultation.md#agt-61), [AGT-62](../areas/agent-model-consultation.md#agt-62), [AGT-63](../areas/agent-model-consultation.md#agt-63), [AGT-64](../areas/agent-model-consultation.md#agt-64), [AGT-65](../areas/agent-model-consultation.md#agt-65), [AGT-66](../areas/agent-model-consultation.md#agt-66), [AGT-67](../areas/agent-model-consultation.md#agt-67), [AGT-68](../areas/agent-model-consultation.md#agt-68), [CON-34](../areas/conductor-actions.md#con-34), [WUI-24](../areas/web-ui-chat.md#wui-24).
+The rules that implement this decision: [AGT-56](../areas/agent-model-consultation.md#agt-56), [AGT-57](../areas/agent-model-consultation.md#agt-57), [AGT-58](../areas/agent-model-consultation.md#agt-58), [AGT-59](../areas/agent-model-consultation.md#agt-59), [AGT-60](../areas/agent-model-consultation.md#agt-60), [AGT-61](../areas/agent-model-consultation.md#agt-61), [AGT-62](../areas/agent-model-consultation.md#agt-62), [AGT-63](../areas/agent-model-consultation.md#agt-63), [AGT-64](../areas/agent-model-consultation.md#agt-64), [AGT-65](../areas/agent-model-consultation.md#agt-65), [AGT-66](../areas/agent-model-consultation.md#agt-66), [AGT-67](../areas/agent-model-consultation.md#agt-67), [AGT-68](../areas/agent-model-consultation.md#agt-68), [AGT-188](../areas/agent-model-teams.md#agt-188), [CON-34](../areas/conductor-actions.md#con-34), [WUI-24](../areas/web-ui-chat.md#wui-24).
 
 ## Changes
+
+- 2026-12-18, #3288: a lead carries a team member without its own identity (ADR 0490).

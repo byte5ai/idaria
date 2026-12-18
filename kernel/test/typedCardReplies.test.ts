@@ -418,6 +418,54 @@ describe('the send service posts what the channel cannot show as text and keeps 
     assert.equal(sent.length, before, 'nothing was posted');
   });
 
+  it('a date question says what to type, and 15.12.2026 and 2026-12-15 are the same answer', async () => {
+    const open = new InMemoryOpenCardQuestionStore();
+    const { send, sent } = service(false, open);
+    const card: QuestionCard = { cardId: 'date-1', title: 'Termin', questions: [{ id: 'd', kind: 'date', label: 'Wann passt der Termin?' }] };
+    assert.equal((await send.sendToChat(input({ card }), ground)).outcome, 'delivered');
+    assert.match(sent[0]?.text ?? '', /Wann passt der Termin\?\n\(Datum, z\. B\. 15\.12\.2026\)/);
+    const asked = (await open.listOpen('telegram', CHAT, new Date()))[0]?.card.questions[0];
+    assert.ok(asked);
+    const day = { ok: true, value: { questionId: 'd', kind: 'date', value: '2026-12-15' } };
+    assert.deepEqual(parseCardReply(asked, '15.12.2026'), day);
+    assert.deepEqual(parseCardReply(asked, '2026-12-15'), day);
+    assert.deepEqual(parseCardReply(asked, '5.1.2027'), { ok: true, value: { questionId: 'd', kind: 'date', value: '2027-01-05' } });
+    // a day the calendar does not have is no answer, in either notation
+    assert.equal(parseCardReply(asked, '2026-02-31').ok, false);
+    assert.equal(parseCardReply(asked, '31.02.2026').ok, false);
+    assert.equal(parseCardReply(asked, '15.12.').ok, false);
+  });
+
+  it('a number question shows its help and range, and 1.500 is one thousand five hundred, never 1.5', async () => {
+    const open = new InMemoryOpenCardQuestionStore();
+    const { send, sent } = service(false, open);
+    const card: QuestionCard = {
+      cardId: 'num-1',
+      title: 'Budget',
+      questions: [{ id: 'n', kind: 'number', label: 'Wie hoch ist das Budget?', help: 'In Euro' }],
+    };
+    assert.equal((await send.sendToChat(input({ card }), ground)).outcome, 'delivered');
+    assert.match(sent[0]?.text ?? '', /Wie hoch ist das Budget\?\nIn Euro\n\(eine Zahl, z\. B\. 1\.500 oder 12,5\)/);
+    const asked = (await open.listOpen('telegram', CHAT, new Date()))[0]?.card.questions[0];
+    assert.ok(asked);
+    const number = (value: number) => ({ ok: true, value: { questionId: 'n', kind: 'number', value } });
+    assert.deepEqual(parseCardReply(asked, '1.500'), number(1500));
+    assert.deepEqual(parseCardReply(asked, '1.500,50'), number(1500.5));
+    assert.deepEqual(parseCardReply(asked, '1.250.000'), number(1_250_000));
+    assert.deepEqual(parseCardReply(asked, '1500'), number(1500));
+    assert.deepEqual(parseCardReply(asked, '12,5'), number(12.5));
+    assert.deepEqual(parseCardReply(asked, '12.5'), number(12.5));
+    assert.deepEqual(parseCardReply(asked, '0.500'), number(0.5));
+    assert.deepEqual(parseCardReply(asked, '-3'), number(-3));
+    for (const unreadable of ['1.50.0', '1e3', '0x10', '1.500.5', 'zwölf']) {
+      assert.equal(parseCardReply(asked, unreadable).ok, false, unreadable);
+    }
+    // a range replaces the example, written with a decimal comma
+    const ranged: QuestionCard = { cardId: 'num-2', title: 'T', questions: [{ id: 'n', kind: 'number', label: 'Anteil?', min: 0, max: 2.5 }] };
+    assert.equal((await send.sendToChat(input({ card: ranged }), ground)).outcome, 'delivered');
+    assert.match(sent[1]?.text ?? '', /Anteil\?\n\(eine Zahl von 0 bis 2,5\)$/);
+  });
+
   it('a close far in the future does not keep a question open for ever', async () => {
     const open = new InMemoryOpenCardQuestionStore();
     const { send } = service(false, open);

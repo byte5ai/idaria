@@ -367,6 +367,20 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a team lead answers for members that have no bot of their own in the chat
+
+A lead asking a member of its team in a messenger used to be refused wherever the member had no bot
+of its own in that chat: on a channel with one bot for all agents, in a one-to-one chat, or when the
+member's bot was not in the room. The person got an explanation instead of an answer. Now the member
+is asked there too, with its own rights as before, and the lead passes the answer on in its own
+message and says whose information it is. Nothing is posted in the member's name. A member with its
+own bot in the chat keeps answering as itself, and outside a team nothing changes.
+
+Nothing has to be done. To know before you update: in such a chat the person reads the lead's wording,
+not the member's, and a value the member's Privacy Shield keeps from models is not shown there (the
+lead says so); with a bot of its own for the member, or in the web chat, the member's message carries
+it. A member that runs without a Privacy Shield cannot be passed on and is reported as not answering.
+
 ## Next release — a team stores the consultation settings it implies (migration 0164)
 
 A lead may ask the members of its team because of the assignment alone. Nothing of that was stored, so

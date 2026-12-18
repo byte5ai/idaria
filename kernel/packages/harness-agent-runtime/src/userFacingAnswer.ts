@@ -4,7 +4,8 @@
  * rendered_table … -->`, #1543) in front and the attachment digest
  * (`<!-- agent-runtime:rendered_attachments … -->`) behind. The session log
  * keeps them (recall needs them); everything a person reads — the web-chat
- * mirror — gets the answer without them.
+ * mirror, and the turn hits of `query_knowledge_graph`, which an answer may
+ * show — gets the answer without them.
  */
 /**
  * The note is recognised by its shape (`<!-- <writer>:rendered_table|

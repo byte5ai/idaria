@@ -49,6 +49,11 @@ export type RecordedRowAmend = (verdict: AnswerVerdict) => Promise<void>;
 export interface ColleagueMessage {
   readonly name: string;
   readonly text: string;
+  /**
+   * Nobody posted this message: the colleague has no identity of its own in
+   * the chat, and the agent passes its content on in its own answer.
+   */
+  readonly carried?: true;
 }
 
 export class AnswerRecordGate {
@@ -92,8 +97,8 @@ export class AnswerRecordGate {
    * ADR-0387 — a colleague's message the agent could read and may build on
    * (a member of its team). The guard judges the answer against it.
    */
-  noteColleagueMessage(displayName: string, text: string): void {
-    this.#messages.push({ name: displayName, text });
+  noteColleagueMessage(displayName: string, text: string, carried = false): void {
+    this.#messages.push({ name: displayName, text, ...(carried ? { carried: true as const } : {}) });
   }
 
   /**

@@ -58,8 +58,9 @@ whose channel posts as a named identity (`supports.asChannelKey`), B has its own
 and that bot is in the chat (Teams: a row in `teams_chat_refs`; other channels: the
 bot can read the roster as itself). Everything else, and everything undeterminable, is not
 connected. The shared default bot is never an identity of its own; there is no consultation in a
-one-to-one messenger chat, and an instance with one Teams bot has none in Teams (accepted).
-*Source: ADR 0379 item 1.*
+one-to-one messenger chat, and an instance with one Teams bot has none in Teams (accepted). Inside a team
+none of this refuses, a one-to-one chat included ([AGT-188](agent-model-teams.md#agt-188)).
+*Source: ADR 0379 item 1; ADR 0490.*
 
 <a id="agt-62"></a>**AGT-62** — Refusals are typed `consult` results. `not_connected`,
 `not_consultable`, `no_grant` and `channel_not_granted` carry the reason and what the person can do

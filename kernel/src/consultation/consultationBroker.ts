@@ -27,7 +27,9 @@
  * ADR-0387 — inside a team (A leads B directly, and a person who may use A
  * asks) the team assignment is the permission: no switch and no grant row is
  * needed, B's own availability is not asked, B uses its own grants, and A's
- * model reads B's answer in B's masked wording. Everything else above holds.
+ * model reads B's answer in B's masked wording. Where B has no identity of its
+ * own in A's chat, B is asked all the same and nothing is posted for it: A
+ * passes on what it could read, in its own voice. Everything else above holds.
  *
  * Cost: B's model calls are recorded under B's own turn id; the call ledger
  * links it to A's turn.
@@ -49,6 +51,7 @@ import {
   decideDisclosure,
   existenceText,
   labelSummary,
+  MAX_READABLE_CONTRIBUTION_CHARS,
   outsideAgentTurn,
   turnContext,
   unionLabels,
@@ -92,6 +95,7 @@ import {
   createTeamConsultation,
   framePersonMessage,
   LEAD_READS_MEMBER_ANSWER,
+  leadCarries,
   NO_ORIGIN_CHANNEL,
   readThroughTeam,
   TEAM_CONSULTATION_TERMS,
@@ -222,6 +226,7 @@ export function consultationEnvelope(
 export function createConsultationBroker(deps: ConsultationBrokerDeps): ConsultationBroker {
   const log = deps.log ?? (() => undefined);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const leadReads = deps.leadReadsMemberAnswer ?? LEAD_READS_MEMBER_ANSWER;
   let pairs: readonly ActiveConsultationPair[] = [];
   let refreshedAt = 0;
   let refreshing: Promise<void> | undefined;
@@ -256,11 +261,14 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     from: AgentSpeaker,
     personMessage: string | undefined,
     inTeam: boolean,
+    carried: boolean,
   ): Promise<SemanticAnswer> {
     const parent = turnContext.current();
     const turn: ChatTurnInput = {
       userMessage:
-        personMessage !== undefined ? framePersonMessage(from, personMessage) : frameRequest(from, request.request, inTeam),
+        personMessage !== undefined
+          ? framePersonMessage(from, personMessage, carried)
+          : frameRequest(from, request.request, inTeam, carried),
       // B runs in A's chat and for A's audience. No `sessionScope`:
       // nothing of the run is logged, ingested or promoted. The user id only
       // with `discreet` memory, where recall needs it.
@@ -324,7 +332,12 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         to: ConsultRegistryEntry;
         grant: ConsultationTerms;
         channelType: string;
-        identity: ColleagueIdentity;
+        /**
+         * Where B speaks for itself. Undefined: B is a member of A's team
+         * without an identity of its own in this chat; nothing is posted for
+         * it and A passes on what it could read.
+         */
+        identity: ColleagueIdentity | undefined;
         delivery: ContributionDelivery;
         /** ADR-0387 — A leads B directly and a person who may use A is asking. */
         inTeam: boolean;
@@ -401,7 +414,10 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       ...(request.userId !== undefined ? { userId: request.userId } : {}),
       unattended: turnContext.current()?.mcpUnattended === true,
     });
-    if (!delivery || connection?.connected !== true) {
+    // Inside a team the lead carries the result instead: the person asked
+    // the lead, and a member without a bot of its own is still its team.
+    const carried = inTeam && connection?.connected === false && leadCarries(connection.cause, leadReads);
+    if (!delivery || (connection?.connected !== true && !carried)) {
       const cause = connection?.connected === false ? connection.cause : 'no_chat';
       return refusedAbout('not_connected', notConnectedMessage(cause, speakerOf(to).displayName));
     }
@@ -461,7 +477,8 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         ),
       };
     }
-    return { ok: true, from, to, grant, channelType, identity: connection.identity, delivery, inTeam, personMessage };
+    const identity = connection?.connected === true ? connection.identity : undefined;
+    return { ok: true, from, to, grant, channelType, identity, delivery, inTeam, personMessage };
   }
 
   return {
@@ -563,7 +580,6 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         writing !== undefined
           ? writing.kept
           : { ...request.labels, labels: request.labels.labels.filter((l) => l.kind === 'context' && l.key === request.contextKey) };
-      const leadReads = deps.leadReadsMemberAnswer ?? LEAD_READS_MEMBER_ANSWER;
       const attempt = async (allowed: ReadonlySet<string>, memoryAccess: 'none' | 'discreet') => {
         const scope: ConsultationRunScope = {
           agentSlug: to.agent.slug,
@@ -578,7 +594,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
           readers: request.readers,
           result: {},
         };
-        const answer = await runColleague(to, scope, request, fromSpeaker, personMessage, inTeam);
+        const answer = await runColleague(to, scope, request, fromSpeaker, personMessage, inTeam, identity === undefined);
         // Fail closed: a run that reported no labels counts as unreadable.
         const labels: LabelSet =
           scope.result.labels ?? { labels: [{ kind: 'context', key: 'unreadable', readers: { kind: 'unknown' } }] };
@@ -697,7 +713,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         };
       };
 
-      const stopTyping = delivery.startTyping(identity);
+      const stopTyping = identity ? delivery.startTyping(identity) : () => undefined;
       let said: Said;
       try {
         said = await ask();
@@ -716,7 +732,20 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       // A's answer, where the UI shows them as B's, elsewhere through B's bot
       // now. A post that fails takes them back entirely: A gets neither the
       // text nor its labels, and the person sees that B could not answer.
-      const post = identity.kind === 'channel' ? await delivery.post(identity, toSpeaker, said.ownText ?? said.text) : undefined;
+      // Without an identity of B's nothing is posted: only what A's model may
+      // read can reach the person, in A's own answer. Anything else (a kernel
+      // line in B's name, wording A's shield would intern whole) would have to
+      // go out under A as B's words, so it counts as B not answering.
+      const carried = identity === undefined;
+      const carries =
+        said.modelView?.kind === 'readable' && said.modelView.text.length <= MAX_READABLE_CONTRIBUTION_CHARS;
+      if (carried && said.status === 'delivered') {
+        said = carries
+          ? // Handed to A, not delivered to the person: whether it reaches them is A's answer.
+            { ...said, ledger: { ...said.ledger, outcome: 'carried' } }
+          : failure('withheld', 'unreadable', said.ledger.toTurnId);
+      }
+      const post = identity?.kind === 'channel' ? await delivery.post(identity, toSpeaker, said.ownText ?? said.text) : undefined;
       if (post === 'failed') said = failure('failed', 'undelivered', said.ledger.toTurnId);
       if (post === 'partial') {
         said = { ...failure('failed', 'undelivered_part', said.ledger.toTurnId), text: partialText(toSpeaker, locale) };
@@ -727,7 +756,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         contribution: { id, speaker: toSpeaker, text: said.text, status: said.status },
         labels: said.labels,
         ...(said.modelView ? { modelView: said.modelView } : {}),
-        via: post === 'delivered' ? 'own_message' : 'answer',
+        via: carried && said.status === 'delivered' ? 'lead' : post === 'delivered' ? 'own_message' : 'answer',
       };
     },
   };
