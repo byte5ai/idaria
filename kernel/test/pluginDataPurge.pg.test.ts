@@ -158,7 +158,10 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     const blueprint = createBlueprintDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: randomBytes(32) });
     const handle = await blueprint.ensure(PLUGIN);
     await handle.withMigrationPool((pool) =>
-      pool.query(`CREATE TABLE ${P}process (id int PRIMARY KEY); INSERT INTO ${P}process VALUES (1), (2);
+      // `text` and `jsonb` columns give the table a TOAST table and index in
+      // pg_toast, owned by the migration role: the purge has to drop those too.
+      pool.query(`CREATE TABLE ${P}process (id int PRIMARY KEY, note text, state jsonb);
+                  INSERT INTO ${P}process (id) VALUES (1), (2);
                   CREATE VIEW ${P}process_v AS SELECT id FROM ${P}process;`),
     );
     await blueprint.closeAll();
