@@ -6,10 +6,11 @@ import { parsePlanSteps } from './materializer.js';
  * #133 (plan-as-data) slice E4 — replanning.
  *
  * When a step fails (tool error — trigger (a)) or its exit-condition is unmet
- * (trigger (b)), we mark the offending step `failed`, supersede the remaining
- * not-yet-done steps as `skipped`, and ask the model to decompose the
- * REMAINDER into fresh sub-goals appended to the same Plan. Completed steps
- * are kept — the point is to recover, not redo.
+ * (trigger (b)), we mark the offending step `failed`, supersede the steps
+ * still open (`pending` / `in_progress`) as `skipped`, and ask the model to
+ * decompose the REMAINDER into fresh sub-goals appended to the same Plan.
+ * Completed steps are kept — the point is to recover, not redo — and so is
+ * the `failed` status of a step an earlier replan of the turn gave up on.
  */
 
 export const REPLAN_MODEL = 'claude-haiku-4-5';
@@ -66,6 +67,7 @@ const REPLAN_SYSTEM = [
   'fences) of objects:',
   '  {"goal": string, "exitCondition": string, "dependsOn": number[]}',
   'where dependsOn indices refer to earlier entries IN THIS new array.',
+  'Write `goal` and `exitCondition` in the language of the original request.',
 ].join('\n');
 
 function buildReplanPrompt(
@@ -105,7 +107,7 @@ export interface ReplanResult {
   newStepExternalIds: string[];
 }
 
-/** Mark the failed step + supersede the not-done remainder, then append a
+/** Mark the failed step + supersede the open remainder, then append a
  *  freshly-planned remainder. Returns the new step external ids (empty when
  *  the model offered no recovery path — caller then just abandons the plan). */
 export async function replanRemainder(
@@ -121,11 +123,13 @@ export async function replanRemainder(
   await input.kg.setPlanStepStatus(input.failedStepExternalId, 'failed', {
     resultSummary: input.failureReason.slice(0, 200),
   });
-  // Supersede every other not-yet-done step (the old tail is moot once we
-  // re-plan from the failure point).
+  // Supersede every other step still open (the old tail is moot once we
+  // re-plan from the failure point). `done`, `failed` and `skipped` are
+  // final: a step an earlier replan marked `failed` stays `failed`.
   for (const s of steps) {
     if (s.id === input.failedStepExternalId) continue;
-    if (s.props['status'] !== 'done') {
+    const status = s.props['status'];
+    if (status === 'pending' || status === 'in_progress') {
       await input.kg.setPlanStepStatus(s.id, 'skipped');
     }
   }

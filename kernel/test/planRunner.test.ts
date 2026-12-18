@@ -130,6 +130,28 @@ describe('#133 E2 — plan-runner gate + materializer', () => {
       assert.deepEqual(steps[1]!.props['dependsOn'], ['turn-xyz-s0']);
     });
 
+    // #3229 — the plan card shows the step goals next to the answer, so they
+    // follow the user's language like the answer does (TRN-22).
+    it('asks for the steps in the language of the request', async () => {
+      const systems: string[] = [];
+      const llm = {
+        complete: async (req: { system?: string }): Promise<LlmCompleteResult> => {
+          systems.push(req.system ?? '');
+          return fakeLlm('[{"goal":"Tabelle anlegen","dependsOn":[]}]').complete();
+        },
+      };
+      await materializePlan({
+        planId: 'turn-lang',
+        scope: 'sess-1',
+        userMessage: 'Leg eine Excel-Tabelle an.',
+        createdAt: NOW,
+        llm,
+        kg: new InMemoryKnowledgeGraph(),
+      });
+      assert.equal(systems.length, 1);
+      assert.match(systems[0]!, /`goal` and `exitCondition` in the language of the user request/);
+    });
+
     it('returns null when the model yields no usable steps', async () => {
       const kg = new InMemoryKnowledgeGraph();
       const result = await materializePlan({
