@@ -747,7 +747,8 @@ When the agent builds two diagrams or two Office files in one step, they used to
 finished, so the quicker one came first whatever the answer text said. They now arrive in the order the agent asked for
 them ([TLS-20](areas/builtin-tools.md#tls-20)). Nothing has to be done. `@idaria/plugin-api` 2.5.0 adds the optional
 `NativeToolCallContext.callSequence`; a plugin that collects outputs for its own attachment sink sorts them by it, and
-one that does not keeps the order in which its handlers finished, as before.
+one that does not keeps the order in which its handlers finished, as before. A file or diagram a helper agent built
+has no place among the agent's own calls and stays where it arrived.
 
 ## Next release — earlier chats show open plans again
 

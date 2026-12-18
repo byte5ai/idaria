@@ -97,10 +97,12 @@ calls, not in the order their handlers finished: the tool loop runs the calls of
 answer text announces the outputs in call order. Both tool loops number each call when they submit it
 (`runAsNextToolCall`, one rising process-wide counter), the handler gets the number as
 `NativeToolCallContext.callSequence` (plugin-api 2.5.0), and `PerTurnBuffer.drain` returns a turn's outputs sorted by
-it; outputs without a number keep arrival order and come last. The kernel delivers what a
-`NativeToolAttachmentSink` returns in the returned order, so a plugin with its own buffer sorts the same way. A call
-outside a numbered dispatch (the CLI path's `ToolDispatchService`, `ctx.tools.invoke`) is numbered when its handler
-starts. Diagrams and files stay two lists; a channel decides how it places one against the other.
+it. The kernel delivers what a `NativeToolAttachmentSink` returns in the returned order, so a plugin with its own buffer
+sorts the same way. The CLI path's `ToolDispatchService` runs outside a numbered dispatch and numbers a call when its
+handler starts. A handler started without a call context (a helper agent's tool, `ctx.tools.invoke`, a Conductor step)
+gets no number: its output keeps the place at which it arrived, so it is never moved behind an output of a later round;
+within one parallel round it stands where it finished. Diagrams and files stay two lists; a channel decides how it
+places one against the other.
 *Source: ADR 0177.*
 Tested by: `test/attachmentCallOrder.test.ts`, `test/agentRuntime/parallelTool.test.ts`
 

@@ -36,9 +36,14 @@ export function runAsNextToolCall<T>(dispatch: () => T): T {
 }
 
 /**
- * `context` with the number of the call this code runs in. A handler started
- * outside a numbered dispatch (the subscription-CLI bridge, a call a plugin
- * made itself) gets the next number: such calls are ordered by their start.
+ * `context` with the number of the call this code runs in. A dispatch outside
+ * a numbered one (the subscription-CLI bridge) gets the next number: such
+ * calls are ordered by their start.
+ *
+ * Only the two dispatch paths that build a call context use this. A handler
+ * started without a context (a helper agent's tool, `ctx.tools.invoke`, a
+ * Conductor step) gets no number, and a per-turn buffer leaves its output at
+ * the place it arrived.
  */
 export function withCallSequence(context: NativeToolCallContext): NativeToolCallContext {
   return { ...context, callSequence: sequences.getStore() ?? nextSequence() };

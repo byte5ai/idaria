@@ -29,13 +29,22 @@ describe('PerTurnBuffer — drain order', () => {
     assert.deepEqual(buf.drain('t'), ['first', 'second', 'third']);
   });
 
-  it('keeps arrival order without a sequence, after the sequenced outputs', () => {
+  it('leaves an output without a sequence at the place it arrived', () => {
     const buf = new PerTurnBuffer<string>();
     buf.push('t', 'a');
     buf.push('t', 'late call', 7);
     buf.push('t', 'b');
     buf.push('t', 'early call', 3);
-    assert.deepEqual(buf.drain('t'), ['early call', 'late call', 'a', 'b']);
+    assert.deepEqual(buf.drain('t'), ['a', 'early call', 'b', 'late call']);
+  });
+
+  it('does not move an unnumbered output of an earlier round behind a numbered one of a later round', () => {
+    const buf = new PerTurnBuffer<string>();
+    // Round 1: a helper agent builds a file; its handler got no call context.
+    buf.push('t', 'file X');
+    // Round 2: the model calls the tool itself.
+    buf.push('t', 'file Y', 12);
+    assert.deepEqual(buf.drain('t'), ['file X', 'file Y']);
   });
 
   it('keeps arrival order for outputs of the same call', () => {

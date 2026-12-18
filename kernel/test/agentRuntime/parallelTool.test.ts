@@ -34,8 +34,15 @@ function fakeStreamProvider(streams: ScriptedStream[]): LlmProvider {
   const provider = {
     id: 'anthropic',
     capabilities: providerCapabilities,
+    // The buffered loop reads the same script: the response of the next
+    // stream's terminal `final` event.
     complete: async (): Promise<LlmResponse> => {
-      throw new Error('fakeStreamProvider: complete() not scripted');
+      const final = streams[idx]?.events.find((ev) => ev.type === 'final');
+      if (final?.type !== 'final') {
+        throw new Error(`fakeStreamProvider: no scripted response for call ${String(idx + 1)}`);
+      }
+      idx += 1;
+      return final.response;
     },
     stream: (_req: LlmRequest): AsyncIterable<LlmStreamEvent> => {
       if (idx >= streams.length) {
@@ -249,6 +256,86 @@ describe('Agent runtime parallel tool dispatch', () => {
       ['bar-chart', 'flow-chart'],
     );
   });
+
+  /** A `draw` tool whose renders are collected per turn and handed out by its sink. */
+  function registryWithDrawTool(finished: string[]): {
+    registry: NativeToolRegistry;
+    draw: (input: unknown, call?: NativeToolCallContext) => Promise<string>;
+  } {
+    const registry = new NativeToolRegistry();
+    const renders = new PerTurnBuffer<string>();
+    const draw = async (input: unknown, call?: NativeToolCallContext): Promise<string> => {
+      const { title, ms } = input as { title: string; ms: number };
+      await new Promise((r) => setTimeout(r, ms));
+      finished.push(title);
+      renders.push(undefined, title, call?.callSequence);
+      return `${title} drawn`;
+    };
+    registry.register('draw', {
+      handler: draw,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      spec: minimalSpec('draw') as any,
+      attachmentSink: () =>
+        renders.drain(undefined)?.map((title) => ({
+          kind: 'diagram',
+          payload: { url: `https://x/${title}.png`, altText: title, diagramKind: 'mermaid', cacheHit: false },
+        })),
+    });
+    return { registry, draw };
+  }
+
+  it('buffered loop: delivers the diagrams of one round in call order', async () => {
+    const finished: string[] = [];
+    const { registry } = registryWithDrawTool(finished);
+    const round = streamWithTools([
+      { id: 'use-bar', name: 'draw', input: { title: 'bar-chart', ms: 120 } },
+      { id: 'use-flow', name: 'draw', input: { title: 'flow-chart', ms: 10 } },
+    ]);
+    const agentRuntime = buildAgentRuntime(fakeStreamProvider([round, finalTextStream]), registry);
+
+    const answer = await agentRuntime.chat({ userMessage: 'go' });
+
+    assert.deepEqual(finished, ['flow-chart', 'bar-chart'], 'the second call finished first');
+    assert.deepEqual(
+      answer.attachments?.map((a) => a.altText),
+      ['bar-chart', 'flow-chart'],
+    );
+  });
+
+  // A helper agent's tool handler is started without a call context, so its
+  // output carries no number. It arrived in an earlier round and stays first.
+  for (const loop of ['chatStream', 'chat'] as const) {
+    it(`${loop}: an unnumbered output of an earlier round stays before a numbered one of a later round`, async () => {
+      const finished: string[] = [];
+      const { registry, draw } = registryWithDrawTool(finished);
+      registry.register('delegate', {
+        handler: async (input: unknown): Promise<string> => `helper: ${await draw(input)}`,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        spec: minimalSpec('delegate') as any,
+      });
+      const provider = fakeStreamProvider([
+        streamWithTools([{ id: 'use-helper', name: 'delegate', input: { title: 'file-x', ms: 5 } }]),
+        streamWithTools([{ id: 'use-own', name: 'draw', input: { title: 'file-y', ms: 5 } }]),
+        finalTextStream,
+      ]);
+      const agentRuntime = buildAgentRuntime(provider, registry);
+
+      let attachments: Array<{ altText?: string }> | undefined;
+      if (loop === 'chat') {
+        attachments = (await agentRuntime.chat({ userMessage: 'go' })).attachments;
+      } else {
+        for await (const ev of agentRuntime.chatStream({ userMessage: 'go' })) {
+          if (ev.type === 'done') attachments = ev.attachments;
+        }
+      }
+
+      assert.deepEqual(finished, ['file-x', 'file-y']);
+      assert.deepEqual(
+        attachments?.map((a) => a.altText),
+        ['file-x', 'file-y'],
+      );
+    });
+  }
 
   it('regression: single-tool case still surfaces tool_use → tool_result → done', async () => {
     const registry = new NativeToolRegistry();
