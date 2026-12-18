@@ -33,13 +33,21 @@ scope and channel chips on every answer), `per_answer`, `per_chat` (the first an
 change, and after a pause, default 60 minutes); a publisher without the field counts as `channel_default`; any doubt (no
 scope, no store, a throwing store) shows the marker. A capability result's label carries the privacy field
 classification; a label is lowered only by a named deterministic transformation, Privacy Shield masking being one:
-masked fields add no classification label, and a turn whose shield let classified fields through (administrator bypass) gets
-`classification:personal`.
-*Source: ADR 0013; ADR 0019; ADR 0021.*
+masked fields add no classification label. A turn gets `classification:personal` when a result passed the shield raw
+(administrator bypass) and counts as personal data: the tool declares personal fields (`piiFields`, on its registration
+or its helper wrapper) or belongs to an MCP server, which cannot declare any. A bypassed plugin tool that declares none
+(Web Search) adds no classification label; the turn is still stored as unprotected ([PRV-3](privacy.md#prv-3)). The
+declaration decides, the result is not read; a privacy handle that cannot tell counts every bypass as personal. A tool
+call refused at the integration egress writes one log line `[discretion] refused` with the tool, the target system, the
+reason codes and the classification that was not accepted, never a context or scope label. Accepted
+([ADR-0492](../adr/0492-a-bypassed-result-is-personal-by-declaration.md)): personal data from a bypassed plugin tool
+without `piiFields` carries no classification label.
+*Source: ADR 0013; ADR 0019; ADR 0021; ADR 0492.*
 Tested by: `test/channelSdkPlainText.test.ts` › channel_default is today: line on the first answer, chip on every answer · per_answer marks every answer · per_chat marks the first answer, a speaker change and a pause
 Tested by: `test/aiDisclosure.test.ts` › the structured field rides EVERY turn, even when the line is not folded · AC2: off is honoured only through explicit administrator configuration
 Tested by: `test/aiDisclosureFrequencySetup.test.ts` › treats a publisher without the field as channel_default
 Tested by: `test/discretion/fieldRights.test.ts` › criterion 18: a classification label passes the people egress only with every reader's field right · criterion 18: under an administrator bypass the model gets the field only when every member may know it
+Tested by: `test/discretion/bypassedResultLabel.test.ts` › a plugin tool without declared personal fields is not personal; declared fields and MCP servers are · a bypass of an MCP server is marked as one; a plugin setting is not · the handle reports the bypass, and personal data only when a noted result was personal · a bypassed result without personal fields adds only the source label · a bypassed personal result adds classification:personal · a handle that cannot tell counts every bypass as personal · a bypassed web search leaves the turn without a classification label; declared fields add it · a refusal logs the tool, the target and the classification, never a context key
 
 ## The subscription-CLI runtime
 

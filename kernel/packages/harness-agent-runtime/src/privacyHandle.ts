@@ -28,6 +28,8 @@ import type {
   UnresolvedSurrogateCountOptions,
 } from '@idaria/plugin-api';
 
+import type { PrivacyBypassHit } from './privacyBypassResolver.js';
+
 /** Options for {@link PrivacyTurnHandle.maskUserPrompt}. */
 export interface PromptMaskOptions {
   /** Egress the text is bound for; absent ⇒ the turn's own model calls. */
@@ -77,7 +79,7 @@ export interface PrivacyTurnHandle {
    * `dispatchTool` and `LocalHelper.dispatchToolToTool` consult this
    * so a helper's inner tool calls honor the same per-plugin setting.
    */
-  checkBypass(toolName: string): { readonly pluginId: string } | undefined;
+  checkBypass(toolName: string): PrivacyBypassHit | undefined;
   /**
    * #1507 — did any tool of this turn bypass the shield (a `checkBypass` hit
    * or a recorded bypass)? Its answer then carries real values the model saw
@@ -85,6 +87,20 @@ export interface PrivacyTurnHandle {
    * Optional: a handle without it is read as "no bypass".
    */
   hasBypassed?(): boolean;
+  /**
+   * A result passed the shield raw. `personal` says whether it counts as
+   * personal data (`bypassedResultIsPersonal`). Every dispatch seam that
+   * applies a bypass calls it, replays included.
+   */
+  noteBypassedResult?(input: { readonly personal: boolean }): void;
+  /**
+   * Did a result that counts as personal data pass the shield raw this turn?
+   * Then the turn gets the discretion label `classification:personal`.
+   * Narrower than {@link hasBypassed}: a bypassed tool that declares no
+   * personal field (a web search) leaves it false. Optional: for a handle
+   * without it every bypass counts as personal.
+   */
+  hasBypassedPersonalData?(): boolean;
   /**
    * Record a tool error a dispatch seam withheld, redacted or passed this
    * turn; drained into the receipt's `toolErrors`. A no-op when the provider
@@ -256,7 +272,7 @@ export function createPrivacyTurnHandle(deps: {
    * `resolveEffectivePrivacyMode`; absent in tests/legacy hosts ⇒ no
    * tool ever bypasses (byte-identical pre-Slice-2.5 behaviour).
    */
-  readonly resolveBypass?: (toolName: string) => { pluginId: string } | undefined;
+  readonly resolveBypass?: (toolName: string) => PrivacyBypassHit | undefined;
   /**
    * The speaking agent's own names (display name, slug and identity name),
    * handed to the provider with every user-message, recalled-context and
@@ -268,6 +284,7 @@ export function createPrivacyTurnHandle(deps: {
   const ownNames =
     deps.ownNames !== undefined && deps.ownNames.length > 0 ? { ownNames: deps.ownNames } : {};
   let bypassed = false;
+  let bypassedPersonal = false;
   return {
     async internToolResultV4(input) {
       return deps.service.internToolResultV4({
@@ -300,6 +317,15 @@ export function createPrivacyTurnHandle(deps: {
 
     hasBypassed() {
       return bypassed;
+    },
+
+    noteBypassedResult(input) {
+      bypassed = true;
+      if (input.personal) bypassedPersonal = true;
+    },
+
+    hasBypassedPersonalData() {
+      return bypassedPersonal;
     },
 
     async recordToolError(input) {

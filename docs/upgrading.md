@@ -367,6 +367,20 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a bypassed tool labels its chat "personal" only when it declares personal fields
+
+With a plugin's privacy mode on "Bypass", every result that reached the model raw used to label the
+turn `classification:personal`. The label stays with the chat, so one bypassed web search made later
+tool calls of that chat fail with `classification_not_accepted`. Now the label is set only when the
+bypassed tool declares personal fields (`piiFields`) or belongs to an MCP server (ADR 0492). A
+refused tool call also writes a log line `[discretion] refused` with the tool, the target system
+and the reason codes.
+
+To know before you update: a plugin tool that returns personal data without declaring `piiFields`
+no longer gets the label under bypass, so its data can be written to a system whose readership
+does not accept personal data. Keep such a plugin on "Shielded", or have its author declare the
+fields. Chats labelled before the update keep their label; a new chat session starts without it.
+
 ## Next release — a team lead answers for members that have no bot of their own in the chat
 
 A lead asking a member of its team in a messenger used to be refused wherever the member had no bot
