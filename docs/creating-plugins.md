@@ -177,7 +177,7 @@ abschließendes `[N]` (Odoo-many2one `[id, label]`) maskiert die ganze Spalte.
 Tiefere Pfade ignoriert der Kernel. Die Option gibt es seit plugin-api 1.83.0, jeder
 2.x-Kernel liest sie; `compat.core: ">=2.0 <3.0"` genügt.
 
-Die Deklaration entscheidet auch, was ein Administrator-Bypass bedeutet (ADR 0492):
+Die Deklaration entscheidet auch, was ein Administrator-Bypass bedeutet (ADR 0494):
 Stellt der Administrator das Plugin auf „Bypass", bekommt der Turn das
 Discretion-Label `classification:personal` nur, wenn das Tool `piiFields`
 deklariert. Ein Tool mit Personendaten ohne Deklaration läuft dann ohne dieses

@@ -372,7 +372,7 @@ bump: it holds the data volume, exactly as with the compose stack.
 With a plugin's privacy mode on "Bypass", every result that reached the model raw used to label the
 turn `classification:personal`. The label stays with the chat, so one bypassed web search made later
 tool calls of that chat fail with `classification_not_accepted`. Now the label is set only when the
-bypassed tool declares personal fields (`piiFields`) or belongs to an MCP server (ADR 0492). A
+bypassed tool declares personal fields (`piiFields`) or belongs to an MCP server (ADR 0494). A
 refused tool call also writes a log line `[discretion] refused` with the tool, the target system
 and the reason codes.
 

@@ -1,4 +1,4 @@
-# 0492 — A result that bypasses the Privacy Shield is personal by the tool's declaration, not by the bypass
+# 0494 — A result that bypasses the Privacy Shield is personal by the tool's declaration, not by the bypass
 
 - **Date:** 2026-12-18
 - **Deciders:** idaria maintainers (issue #3211)

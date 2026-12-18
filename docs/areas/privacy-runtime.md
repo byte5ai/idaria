@@ -40,9 +40,9 @@ or its helper wrapper) or belongs to an MCP server, which cannot declare any. A 
 declaration decides, the result is not read; a privacy handle that cannot tell counts every bypass as personal. A tool
 call refused at the integration egress writes one log line `[discretion] refused` with the tool, the target system, the
 reason codes and the classification that was not accepted, never a context or scope label. Accepted
-([ADR-0492](../adr/0492-a-bypassed-result-is-personal-by-declaration.md)): personal data from a bypassed plugin tool
+([ADR-0494](../adr/0494-a-bypassed-result-is-personal-by-declaration.md)): personal data from a bypassed plugin tool
 without `piiFields` carries no classification label.
-*Source: ADR 0013; ADR 0019; ADR 0021; ADR 0492.*
+*Source: ADR 0013; ADR 0019; ADR 0021; ADR 0494.*
 Tested by: `test/channelSdkPlainText.test.ts` › channel_default is today: line on the first answer, chip on every answer · per_answer marks every answer · per_chat marks the first answer, a speaker change and a pause
 Tested by: `test/aiDisclosure.test.ts` › the structured field rides EVERY turn, even when the line is not folded · AC2: off is honoured only through explicit administrator configuration
 Tested by: `test/aiDisclosureFrequencySetup.test.ts` › treats a publisher without the field as channel_default
