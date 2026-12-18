@@ -120,6 +120,29 @@ describe('consultation and discretion stores (pg, migrations 0097–0099, 0112)'
     assert.equal(await consultation.getGrant(ids['anna']!, ids['ben']!), undefined);
   });
 
+  it('a team\'s grant is marked, leaves only while it is the team\'s own, and an edit makes it the administrator\'s', async () => {
+    const written = await consultation.ensureTeamGrant(ids['anna']!, ids['ben']!, 'op@example.test');
+    assert.ok(written);
+    assert.deepEqual(
+      [written.viaTeam, written.channelScope, written.allowedCapabilities, written.memoryAccess, written.maxCallsPerTurn, written.maxCallsPerDay],
+      [true, null, [], 'none', 2, 50],
+    );
+    // A pair that has a grant keeps it.
+    assert.equal(await consultation.ensureTeamGrant(ids['anna']!, ids['ben']!, 'op'), undefined);
+    const { after: edited } = await consultation.upsertGrant(ids['anna']!, ids['ben']!, { maxCallsPerDay: 5 }, 'op');
+    assert.equal(edited.viaTeam, false);
+    assert.equal(await consultation.deleteTeamGrant(ids['anna']!, ids['ben']!), undefined, 'the edited grant stays');
+    assert.ok(await consultation.getGrant(ids['anna']!, ids['ben']!));
+    await consultation.deleteGrant(ids['anna']!, ids['ben']!);
+    // An administrator's own grant is never the team's.
+    const { after: own } = await consultation.upsertGrant(ids['anna']!, ids['ben']!, {}, 'op');
+    assert.equal(own.viaTeam, false);
+    await consultation.deleteGrant(ids['anna']!, ids['ben']!);
+    assert.ok(await consultation.ensureTeamGrant(ids['anna']!, ids['ben']!, 'op'));
+    assert.equal((await consultation.deleteTeamGrant(ids['anna']!, ids['ben']!))?.viaTeam, true);
+    assert.equal(await consultation.getGrant(ids['anna']!, ids['ben']!), undefined);
+  });
+
   it('active pairs need the grant and both switches; a discussion needs both directions', async () => {
     await consultation.upsertGrant(ids['anna']!, ids['ben']!, {}, 'op');
     assert.deepEqual(await consultation.listActivePairs(), []);

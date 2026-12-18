@@ -9,7 +9,9 @@
 of agents, [ADR-0018](../adr/0018-consultation-instead-of-delegation.md) consultation instead of
 delegation, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md) discretion,
 [ADR-0490](../adr/0490-a-lead-carries-the-answer-of-a-team-member-without-an-identity-of-its-own.md) a lead carries
-a member's answer
+a member's answer,
+[ADR-0491](../adr/0491-a-team-assignment-stores-the-consultation-settings-it-implies.md) a team stores its
+consultation settings
 
 ## The team relation
 
@@ -94,8 +96,8 @@ room every person on the roster may use the lead, so a roster the channel cannot
 one, or a person without e-mail while the lead is not available to everyone means no team
 consultation; a turn without an origin counts as one person's own only on a channel without rooms
 (web chat, API); the lead is not the instance default; neither is a moderator. Otherwise the
-ordinary rules apply. The assignment is the permission: no switch and no grant row is needed or
-written, and removing the member ends it with the next call. `consult` is offered to the lead for
+ordinary rules apply. The assignment is the permission: no switch and no grant row is needed
+(what a team stores is AGT-189), and removing the member ends it with the next call. `consult` is offered to the lead for
 its direct members under the same conditions. A member of several teams is decided per edge: each
 lead may ask it, the person must be allowed to use the asking lead, budgets and the ledger are per
 pair, removing one edge ends it for that lead only.
@@ -212,6 +214,23 @@ unchanged.
 *Source: ADR 0490.*
 Tested by: `test/consultation/teamCarriedByLead.test.ts`
 
+<a id="agt-189"></a>**AGT-189** — Adding a member stores what the team permits, in the step of the edge:
+`may_consult` on the lead, `consultable` on the member, and a grant lead → member with the default terms
+of AGT-87 and `via_team = true`. A switch that is on and a pair that has a grant stay as they are. Each
+write that changes something is audited `agent.consultation_change` like the same change by hand (the
+grant on both agents); an audit row that cannot be written leaves none of it behind. The two agent rows
+are locked in id order. Removing the member deletes the grant only while `via_team` holds and audits it
+on both agents; the switches stay. An administrator's edit of the grant sets `via_team = false`: it then
+stays when the team is dissolved. The consultation routes report `viaTeam` on a grant. Adding a member
+that is one already writes nothing. The broker still decides a team consultation by the edge (AGT-86);
+the stored rows show it in the consultation settings and apply the ordinary rules where the team does
+not: in an unattended turn the lead may ask the member by the grant, within the intersection of
+[AGT-57](agent-model-consultation.md#agt-57) and with no capability (the grant names none). Nothing is
+stored while the lead is the instance default agent (AGT-80). Migration 0164 wrote the same for the teams
+that existed, without audit rows. A deleted agent's grants go with its purge.
+*Source: ADR 0491.*
+Tested by: `test/adminAgentTeamsRouter.test.ts` › adding a member stores what the team permits: both switches and a grant marked as the team's · a switch that is on and a grant that exists are left as they are, and not audited · removing a member takes the team's own grant with it; switches and an administrator's grant stay
+
 ## Accepted residual risks
 
 <a id="agt-96"></a>**AGT-96** — Accepted by the owner: the edge carries access, so everyone who may use
@@ -230,5 +249,8 @@ still name a team can mislead the model; a server-rendered answer exposes every 
 cell up to the render's row cap to one more model, and in a `redacted` consultation outside a team
 to the people; where the lead carries a member's answer (AGT-188) the person reads the lead's wording
 of it, never the member's own, a value the member's shield kept from the lead's model does not reach the
-person there, and an answer the lead may not read counts as none.
-*Source: ADR 0384; ADR 0387; ADR 0432; ADR 0490.*
+person there, and an answer the lead may not read counts as none;
+a team's stored grant and switches (AGT-189) let the lead ask the member by the
+ordinary rules where no team consultation applies, the switches outlive the team, and `consultable`
+on a member lets any agent an administrator later grants ask it.
+*Source: ADR 0384; ADR 0387; ADR 0432; ADR 0490; ADR 0491.*

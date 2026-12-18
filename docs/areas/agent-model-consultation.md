@@ -22,7 +22,7 @@ consulted.
 <a id="agt-57"></a>**AGT-57** — Outside a team ([AGT-86](agent-model-teams.md#agt-86)) a consultation
 needs both switches, `may_consult` on the asker and `consultable` on the target (both default off),
 and a directed grant `agent_consultation_grants (from_agent_id, to_agent_id, channel_scope,
-allowed_capabilities, memory_access, disclosure, max_calls_per_turn, max_calls_per_day)`. Grants are
+allowed_capabilities, memory_access, disclosure, max_calls_per_turn, max_calls_per_day, via_team)` ([AGT-189](agent-model-teams.md#agt-189)). Grants are
 administrator-managed, audited on both agents (`agent.consultation_change`) and read fresh per call, so
 a revocation takes effect on the next call. `allowed_capabilities` defaults to none; `memory_access`
 is `none` (default) or `discreet`. A moderator can neither hold nor be the target of a grant

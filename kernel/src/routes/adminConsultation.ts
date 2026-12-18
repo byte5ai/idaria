@@ -98,6 +98,7 @@ function grantView(grant: ConsultationGrant, slugs: ReadonlyMap<string, string>)
     createdAt: grant.createdAt.toISOString(),
     updatedBy: grant.updatedBy,
     updatedAt: grant.updatedAt.toISOString(),
+    viaTeam: grant.viaTeam,
   };
 }
 

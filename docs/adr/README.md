@@ -157,3 +157,4 @@ from an area spec, and that every redirect resolves.
 | 0488 | [A replayed answer of another agent is not the agent's own turn](0488-a-replayed-answer-of-another-agent-is-not-the-agents-own-turn.md) | 2026-12-17 | [channels](../areas/channels.md), [agent-model](../areas/agent-model.md) |
 | 0489 | [A failed turn keeps its plan's readers on the plan](0489-a-failed-turn-keeps-its-plans-readers-on-the-plan.md) | 2026-12-17 | [turn-pipeline](../areas/turn-pipeline.md), [privacy](../areas/privacy.md) |
 | 0490 | [A lead carries the answer of a team member without an identity of its own](0490-a-lead-carries-the-answer-of-a-team-member-without-an-identity-of-its-own.md) | 2026-12-18 | [agent-model](../areas/agent-model.md) |
+| 0491 | [A team assignment stores the consultation settings it implies](0491-a-team-assignment-stores-the-consultation-settings-it-implies.md) | 2026-12-18 | [agent-model](../areas/agent-model.md) |

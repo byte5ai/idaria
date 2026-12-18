@@ -189,6 +189,7 @@ describe('live turn origin: consultation', () => {
       createdAt: new Date(),
       updatedBy: null,
       updatedAt: new Date(),
+      viaTeam: false,
     };
     return {
       getSwitches: async () => ({ consultable: true, mayConsult: true }),

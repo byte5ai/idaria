@@ -47,6 +47,8 @@ describe('migration 0100: grants for configured discussions', { skip: !pgAvailab
     // ever runs before them (the CI re-apply pass skips it for that reason).
     const earlier = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql') && f < RENAMED_AFTERWARDS).sort();
     for (const f of earlier) await pool.query(await readFile(resolve(MIGRATIONS_DIR, f), 'utf8'));
+    // The store reads the grant as it is today; that one column came later.
+    await pool.query(`ALTER TABLE agent_consultation_grants ADD COLUMN IF NOT EXISTS via_team BOOLEAN NOT NULL DEFAULT false`);
     consultation = new ConsultationStore(() => pool);
     for (const slug of ['hr', 'sales', 'acct', 'fac', 'gone', 'solo']) {
       ids[slug] = (

@@ -122,6 +122,7 @@ const grant: ConsultationGrant = {
   createdAt: new Date(),
   updatedBy: null,
   updatedAt: new Date(),
+  viaTeam: false,
 };
 
 describe('labels persist through a summary (criterion 27)', () => {

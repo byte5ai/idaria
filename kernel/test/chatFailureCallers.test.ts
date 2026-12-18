@@ -175,6 +175,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
     const grant: ConsultationGrant = {
       fromAgentId: 'a', toAgentId: 'b', channelScope: null, allowedCapabilities: [], memoryAccess: 'none',
       disclosure: {}, maxCallsPerTurn: 2, maxCallsPerDay: 50, createdBy: 'op', createdAt: new Date(), updatedBy: null, updatedAt: new Date(),
+      viaTeam: false,
     };
     const store: ConsultationBrokerStore = {
       getSwitches: async () => ({ consultable: true, mayConsult: true }),
