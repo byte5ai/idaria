@@ -130,8 +130,9 @@ allowlist: `toolCalls`, `iterations`, `runTrace`, `turnId`, `receiptId`, `model`
 `agentsConsulted`, `answerVerbosity`, `privacyReceipt`, `captureDisclosure`, `contributions`, `correlationId`,
 `degraded`, `committedTools`;
 attachments, files, follow-ups, masked values, cards, excerpts, `data` and any later field are dropped; a folded
-disclosure block rides on `done.answer` only. A withheld answer is still recorded (session log, graph turn); the gate
-acts on delivery. The correction retry runs only on `blocked`.
+disclosure block rides on `done.answer` only. A withheld answer's row is committed and then loses its answer text, in
+the graph turn and the session transcript, and no facts are extracted from it
+([TRN-13](turn-pipeline-loop.md#trn-13)); the user's message stays. The correction retry runs only on `blocked`.
 *Source: ADR 0070.*
 
 <a id="trn-78"></a>**TRN-78** — The citation check runs on a turn that called `query_knowledge_graph`. When the

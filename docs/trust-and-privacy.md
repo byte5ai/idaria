@@ -239,7 +239,8 @@ answer:
   check that needs no extraction blocks it (a failure the answer reports
   without evidence from this turn, a tool result that broke its declared
   schema, missing citations for knowledge-graph evidence). A withheld answer
-  is still stored and can reach a later turn's context.
+  is stored without its text: the turn keeps the user's message, a later turn
+  cannot recall the draft, and no facts are learned from it.
   `enforce` gives a contradiction at most one correction retry, none on canvas
   streams or with `fact_check_max_retries` set to 0, and on the non-streaming
   path it gives a borderline answer a second sample. Both re-generate the

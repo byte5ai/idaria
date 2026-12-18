@@ -20,8 +20,13 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
+import type { ChatAgent } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmRequest } from '@idaria/llm-provider';
 import type { FactExtractor } from '@idaria/orchestrator-extras';
+import type { AgentSpeaker, TurnAmend } from '@idaria/plugin-api';
+
+import { IdentityGuard } from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { AgentAnswerEmitter } from '../packages/harness-agent-runtime/src/management/answerEmitter.js';
 
 import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
@@ -46,6 +51,7 @@ import {
   verifiedTurn,
 } from './_helpers/replayTurnFixture.js';
 import { approved, blocked, borderline } from './_helpers/factCheckVerdictFixtures.js';
+import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const INVOICE = { customer: 'K-1001', amount: 1200, currency: 'EUR' };
 const OTHER_INVOICE = { customer: 'K-1001', amount: 1250, currency: 'EUR' };
@@ -65,10 +71,15 @@ interface HookCall {
 /** Recording stand-ins for everything a turn persists or reports. */
 function recorders() {
   const logged: SessionLogEntry[] = [];
+  const amended: Array<{ turnId: string; amend: TurnAmend }> = [];
   const sessionLogger = {
     log(entry: SessionLogEntry) {
       logged.push(entry);
       return Promise.resolve({ turnExternalId: `turn:scope-c07:${String(logged.length)}` });
+    },
+    amendTurn(turnId: string, amend: TurnAmend) {
+      amended.push({ turnId, amend });
+      return Promise.resolve();
     },
   } as unknown as SessionLogger;
   const facts: Array<{ turnId: string; assistantAnswer: string }> = [];
@@ -87,6 +98,7 @@ function recorders() {
   };
   return {
     logged,
+    amended,
     facts,
     hooks,
     // ADR-0428 — the agent's automatic memory switch is on.
@@ -279,5 +291,63 @@ describe('commit-on-delivery: a delivered re-entry is the request’s record', (
     assert.equal(doneOf(events)?.turnId, 'turn:scope-c07:1', 'no ledger bound: the turn persists itself');
     assert.equal(rec.afterTurn()[0]?.payload.turnExternalId, 'turn:scope-c07:1');
     assert.equal(events.at(-1)?.type, 'fact-check', 'the verdict still trails the turn');
+  });
+});
+
+/** The identity guard as the kernel wraps it around the fact check. */
+function guarded(service: ChatAgent): ChatAgent {
+  const speaker: AgentSpeaker = { kind: 'agent', agentId: 'id-ada', slug: 'ada', displayName: 'Ada' };
+  const emitter = new AgentAnswerEmitter({
+    speaker,
+    guard: () =>
+      new IdentityGuard({
+        speaker,
+        directory: [{ agentId: 'id-ada', slug: 'ada', displayName: 'Ada' }],
+        judge: { judge: () => Promise.resolve({ verdict: 'pass' }) },
+      }),
+    locale: () => 'de',
+  });
+  return withIdentityGuard(service, emitter);
+}
+
+/** The record gate amends after the reply; it never delays it. */
+const settled = async (): Promise<void> => {
+  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+
+describe('enforce — a withheld answer stays out of the agent’s memory', () => {
+  const withheld = () => invoiceTurn(run(WRONG), [blocked()], { maxRetries: 0 });
+
+  it('chat: the committed row loses its answer and no facts are extracted', async () => {
+    const { rec, t } = withheld();
+
+    const sa = await guarded(t.service).chat(REQUEST);
+    await settled();
+
+    assert.equal(sa.answerSource, 'fact-check-blocked');
+    assert.deepEqual(rec.logged.map((e) => e.assistantAnswer), [WRONG], 'the row is written with the draft first');
+    assert.deepEqual(rec.amended, [{ turnId: 'turn:scope-c07:1', amend: { withholdAnswer: true } }]);
+    assert.deepEqual(rec.facts, []);
+  });
+
+  it('stream: the committed row loses its answer and no facts are extracted', async () => {
+    const { rec, t } = withheld();
+
+    const events = await drain(guarded(t.service).chatStream(REQUEST));
+    await settled();
+
+    assert.equal(doneOf(events)?.answerSource, 'fact-check-blocked');
+    assert.deepEqual(rec.amended, [{ turnId: 'turn:scope-c07:1', amend: { withholdAnswer: true } }]);
+    assert.deepEqual(rec.facts, []);
+  });
+
+  it('a delivered answer keeps its row and its facts', async () => {
+    const { rec, t } = invoiceTurn(run(CORRECTED), [approved()]);
+
+    await guarded(t.service).chat(REQUEST);
+    await settled();
+
+    assert.deepEqual(rec.amended.map((a) => a.amend.withholdAnswer), [undefined]);
+    assert.deepEqual(rec.facts.map((f) => f.assistantAnswer), [CORRECTED]);
   });
 });

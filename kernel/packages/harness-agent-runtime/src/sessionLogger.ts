@@ -270,7 +270,7 @@ export class SessionLogger {
       if (gate !== undefined && turnArgs.assistantAnswer.length > 0) {
         this.noteWithdrawable(earlyTurnId, virtualPath, turnArgs);
         gate.recorded((verdict) => {
-          if (verdict.kept && verdict.factCheckWithheld !== true) this.withdrawable.delete(earlyTurnId);
+          if (verdict.kept) this.withdrawable.delete(earlyTurnId);
           return Promise.resolve();
         });
       }
