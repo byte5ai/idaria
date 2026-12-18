@@ -3,11 +3,12 @@
 <!-- Part 3 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
 **Code:** `…/harness-agent-runtime/src` (`toolCallContext.ts`, `chatPrincipal.ts`, `toolsOffTurn.ts`,
-`turnContext.ts`, `liveTurns.ts`, `turnFailure.ts`, `kernelTurnIdentity.ts`, `unattendedWork.ts`,
+`turnContext.ts`, `turnStop.ts`, `liveTurns.ts`, `turnFailure.ts`, `kernelTurnIdentity.ts`, `unattendedWork.ts`,
 `fastLaneAgent.ts`, `factCheckJudge.ts`, `factCheckScope.ts`), `kernel/packages/harness-channel-sdk/src/chatTurnError.ts`,
 `kernel/src/routes/adminTurns.ts`
 **Decisions:** [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
-[ADR-0409](../adr/0409-a-turns-identity-is-the-kernels.md) a turn's identity is the kernel's
+[ADR-0409](../adr/0409-a-turns-identity-is-the-kernels.md) a turn's identity is the kernel's,
+[ADR-0484](../adr/0484-a-person-can-stop-a-web-chat-turn-and-it-keeps-its-partial-answer.md) stopping a turn
 
 ## Who is calling
 
@@ -88,12 +89,17 @@ header. It sits in the agent runtime's uncached date block, the uncached second 
 helper, or a leading CLI `System Hint:` line, never a cached block or `--system-prompt`; every model call
 of a turn sees the same header. The zone is `ChatTurnInput.userTimeZone` (web chat: the `idaria-tz` cookie
 when valid), kept by `resolveTurnTimeZone` only when it is at most 64 IANA-shaped characters `Intl` can use,
-else `TURN_TIME_ZONE` (`Europe/Berlin`); one zone per turn, the triggering person's; the value is the sender's own
+else the instance zone: `PROACTIVE_TIMEZONE` (default `Europe/Berlin`, an invalid value means UTC), which the kernel
+sets at boot (`setInstanceTimeZone`) so a turn without a reported zone and the trigger or routine it creates read one
+clock ([AGT-34](agent-model.md#agt-34), [AGT-36](agent-model.md#agt-36)); before boot the built-in `TURN_TIME_ZONE`
+(`Europe/Berlin`) applies; one zone per turn, the triggering person's; the value is the sender's own
 clock and grants nothing; turn-less fallbacks use
-`today()` in `TURN_TIME_ZONE`; routine and trigger turns name no zone. Accepted: a long turn names its start
+`today()` in the instance zone; routine and trigger turns name no zone. Recalled turns name their time in the same
+zone ([MEM-61](memory-recall.md#mem-61)). Accepted: a long turn names its start
 time; group members read an answer grounded in the speaker's clock; the zone is coarse location data in the
 uncached block.
 *Source: ADR 0340; ADR 0350.*
+Tested by: `test/agentRuntime/instanceTimeZone.test.ts` › a set zone is the fallback of the clock, the date and the header · a turn without a zone and the routine it creates read one clock · an invalid PROACTIVE_TIMEZONE means UTC for both, with a warning · the kernel applies it at boot
 
 <a id="trn-29"></a>**TRN-29** — Every notice the agent runtime writes into a turn instead of or next to the
 answer (model refusal, withheld answer, degraded turn, turn failed, the CLI refusal under
@@ -117,7 +123,7 @@ dispatches; a held-back result keeps its call open until the turn ends; reportin
 turn. `GET /api/v1/admin/turns` (session, `Cache-Control: no-store`) answers `running`, `recent` (ended
 within `linger_ms` = 15 s, at most 200), `linger_ms`, `generated_at`; an entry older than 60 minutes is
 dropped and not listed again. The list is a view: no limit, kill switch, routing or rights decision reads
-it. Accepted: an administrator sees one process's turns; a turn over 60 minutes disappears; a direct chat keyed by
+it; only the web chat mirror reads a turn's start ([TRN-31](#trn-31)). Accepted: an administrator sees one process's turns; a turn over 60 minutes disappears; a direct chat keyed by
 the person names it; the two paths can list a refused call differently.
 *Source: ADR 0368; ADR 0371; ADR 0442; ADR 0376 item 6.*
 
@@ -127,9 +133,10 @@ the engine process id; `null` for channel, web and consultation, and for a Condu
 id) and `asked_by_turn`. Precedence: a consultation run of this agent; then the stated origin
 (`runWithLiveTurnOrigin`, kernel start paths only, cleared inside a listed turn); then the channel. Each
 listed turn's id is held for the whole turn (`currentLiveTurnId()`), and the broker passes it as
-`askedByTurn`. The route adds both fields additively; no decision reads them. Accepted: a new start path
-must state its origin (with a test) or shows `null`; `asked_by_turn` names a turn of this process only; a
-wrong statement grants nothing.
+`askedByTurn`; its start is held with it (`currentLiveTurnStartedAt()`), which the web chat mirror reads
+([CHN-44](channels-turns.md#chn-44)). The route adds both fields additively; no decision reads them.
+Accepted: a new start path must state its origin (with a test) or shows `null`; `asked_by_turn` names a turn
+of this process only; a wrong statement grants nothing.
 *Source: ADR 0376.*
 
 <a id="trn-71"></a>**TRN-71** — `GET /api/v1/admin/execution` (session; `503 execution.unavailable` without a database)
@@ -164,6 +171,22 @@ as service `runTraceStats`, is shared by every session logger of the agent runti
 zero on a restart or a reactivation of the agent runtime; `/health` does not carry them.
 *Source: #684, #1082 (no ADR).*
 Tested by: `test/adminRunTraceRoute.test.ts` › requires the admin token · answers 503 while no agent runtime has published the tally
+
+<a id="trn-77"></a>**TRN-77** — A person stops a turn by aborting its turn-context `abortSignal` with a
+`TurnStoppedError`. From then on no model call and no tool call starts: the running model request is cancelled
+(no retry, no fallback model), a call not yet started answers `Error: the person stopped this turn; this tool did
+not run.`, and a call still running is signalled, its late result discarded, and it counts as possibly run. The turn
+ends with `done` marked `stopped: true` (channel SDK 0.6.0), not `error` and not degraded; its `answer` is the text
+shown until the stop, or empty with `keepText: false`. The turn row and the chat mirror keep that text; the memory
+text appends `[The person stopped this turn before the answer was finished. Tools that ran or may have run: …]`, and
+a stopped chat message replayed to the subscription CLI carries the same note, naming the tools its message shows as
+run. The subscription-CLI runtime starts no child after a stop, ends a running one and refuses later loopback calls;
+the fast lane runs no triage for a turn stopped before it began. The identity guard still checks the stopped text
+(its judge may call a model; it starts no turn step) and, when it withholds it, its notice stays `stopped`. The run
+trace records the stop as `error` "stopped by the person", as for a degraded turn. Any other abort reason (a routine
+timeout) still fails the turn. Accepted: a tool already running at the stop may still complete its side effect; a
+fast-lane triage already running finishes, and its answer goes out unmarked.
+*Source: ADR 0484.*
 
 ## Failed and degraded turns
 
@@ -204,7 +227,7 @@ with `correlationId` and `stage`. A degraded turn is a failure for the administr
 audit. A route that catches an error outside the turn (`/api/chat`, `/api/chat/stream`, the public API stream) answers
 with a `ChatTurnError`'s fixed sentence rebuilt from stage and reference (a branded error keeps its own, else a new one
 is minted and logged); the original reaches only the server log, `classifyTurnError` (reads the class on `cause`)
-and, on `/api/chat[/stream]`, with its first line `GET /api/v1/admin/last-turn`.
+and, for a top-level turn a person started in any channel and on `/api/chat[/stream]`, with its first line `GET /api/v1/admin/last-turn`.
 *Source: ADR 0404.*
 
 <a id="trn-69"></a>**TRN-69** — The subscription-CLI runtime keeps the same contract: a bridge tool counts as committed

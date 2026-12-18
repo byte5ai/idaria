@@ -470,8 +470,10 @@ function truncationNote(
   return `${counted} Die vollständige Liste gibt es als Excel-Datei — einfach danach fragen._`;
 }
 
-/** Envelope keys that carry the full match count of a paged tool result. */
-const ENVELOPE_TOTAL_KEYS = ['totalMatched', 'total'] as const;
+/** Envelope keys that carry the full match count of a paged tool result.
+ *  A grouped result's rows are its groups, so `totalGroups` comes before
+ *  `totalMatched`, which there counts the source rows. */
+const ENVELOPE_TOTAL_KEYS = ['totalGroups', 'totalMatched', 'total'] as const;
 
 /** #1848 — the number of rows the result is about. A tool that returns one
  *  page next to the full count (`{ rows, totalMatched }`) keeps that count
@@ -490,14 +492,16 @@ function resultTotal(dataset: Dataset): number {
 }
 
 /** #1542 — the user-facing note under a render with unrenderable cells: the
- *  content is not lost silently, and the user learns how to get it. */
+ *  content is not lost silently, and the user learns how to get it. The
+ *  privacy mode is a setting of the plugin that supplied the data (PRV-3),
+ *  named as the German admin UI names it. */
 function unrenderedNote(labels: readonly string[]): string {
   const named = labels.map((l) => `„${l}"`).join(', ');
   const which = labels.length === 1 ? `der Spalte ${named}` : `der Spalten ${named}`;
   return (
     `_Hinweis: Der Inhalt ${which} lässt sich in dieser geschützten Ansicht nicht ` +
-    `darstellen. Ein Administrator kann den Datenschutz-Modus des Agenten auf ` +
-    `„Bypass" stellen, dann wird er angezeigt._`
+    `darstellen. Ein Administrator kann den Datenschutzmodus des Plugins, das die ` +
+    `Daten liefert, auf „Umgehen" stellen, dann wird er angezeigt._`
   );
 }
 

@@ -8,7 +8,7 @@
 `of/{officeService,signing,documentsRouter,linkRenewer,ooxmlNormalize,provenance}.ts`, `src/routes/fileLinkRenew.ts`,
 `src/services/fileLinkRenewal.ts`, `src/plugins/bootstrap.ts`,
 `dg/{diagramTool,krokiClient,krokiEndpoint}.ts`, `of/{formulaPolicy,formulaText,xlsxRenderer}.ts`, `ws/`,
-`orch/tools/{queryDatasetTool,readAttachmentTool}.ts`
+`orch/tools/{queryDatasetTool,readAttachmentTool}.ts`, `orch/attachedDiagramLinks.ts`
 
 ## Storage
 
@@ -60,7 +60,9 @@ durable documents with real business data are served; the signing code is duplic
 session again: none is `401 file_link.session_required`. The producer's renewer must accept the signature over
 `<route prefix><key>.<exp>` with the expiry ignored, and the key must have the producer's layout, else
 `403 file_link.invalid_signature`. The original `exp` may be at most 30 days in the past
-(`FILE_LINK_RENEW_MAX_AGE_SEC`), else `410 file_link.too_old`. A malformed body is `400 file_link.bad_request`, a
+(`FILE_LINK_RENEW_MAX_AGE_SEC`), else `410 file_link.too_old`. A link whose path lies under a declared public prefix
+the administrator has not granted is `409 file_link.not_granted` (checked after signature and age), because a fresh
+link there would only answer `404 public_path.not_granted`. A malformed body is `400 file_link.bad_request`, a
 prefix no active plugin renews `404 file_link.unknown_route`, a failed signing `500 file_link.renew_failed`. Success is
 `200 { url, expiresAt }`: a link for the same key with the plugin's normal TTL; the object is not touched. The kernel
 service `fileLinkRenewal@1` takes `registerRenewer(routePrefix, { verifyIgnoringExpiry, sign })`, one renewer per
@@ -114,6 +116,25 @@ name, without DNS resolution; any other host is internal only when the administr
 included, to an outside renderer without the integration egress check.
 *Source: ADR 0298; ADR 0299.*
 
+<a id="tls-16"></a>**TLS-16** — A diagram reaches the user once, as the turn's attachment; the answer text carries no
+copy of its link. The tool description and the prompt text of `render_diagram` tell the model to write neither the URL
+nor a Markdown image, and the kernel enforces it: at the end of a turn, after the sinks are drained (in-process and
+CLI-backed), `withoutAttachedDiagramLinks` (`orch/attachedDiagramLinks.ts`) removes a Markdown image whose URL names
+one of the turn's diagrams, turns such a link into its label and drops such a bare URL, before the answer is persisted
+or sent. A URL names a diagram when origin and percent-decoded path match; expiry and signature are ignored. Other
+URLs stay, and so does the text: only the spot of a removed reference is tidied (a line left empty goes with one
+blank line beside it, a gap inside a line keeps at most one space). An answer that would be left empty becomes the
+first removed image's alt text, or stays unchanged when that is empty. The streamed preview leaves out the same
+references (in-process and CLI-backed): `DiagramLinkStreamFilter` holds back text that may still become one (an open
+`![`, `[` or a URL not yet ended) until the next chunks decide it, in the order of the final pass (an image inside a link label first, then the
+link, then a diagram URL left in a kept label); only the reference goes, untidied, since `done.answer` replaces the
+preview. To know the diagrams while the model writes, the runtime takes the sinks' content
+early and keeps it under the turn id until the turn's drain delivers it (dropped after 6 h if no drain comes; every drain and early take sweeps those). The
+tool result keeps the URL for callers without attachments (the public MCP endpoint, [TLS-1](#tls-1)).
+*Source: #3210 (no ADR).*
+Tested by: `test/attachedDiagramLinks.test.ts`, `test/diagramAnswerLinks.test.ts`,
+`test/cliBridge/cliTurnAttachments2303.test.ts`
+
 ## Office workbooks
 
 <a id="tls-8"></a>**TLS-8** — A formula in a generated workbook may only compute over cells of that workbook. Allowlist:
@@ -153,8 +174,10 @@ and default `topK`, cache and cache-key shape live in the service. `permissions.
 logs and returns a no-op handle (capability not published, tool not registered) and reports Store status
 `needs_action`; saving the setup form with a key activates it. Accepted by the
 maintainers: one provider's quota or outage is a failed search; the cache is per process, lost on restart and paid
-per instance, with results up to ten minutes old.
-*Source: ADR 0147.*
+per instance, with results up to ten minutes old. The manifest declares `web_search` with
+`capabilities[].side_effects: "read"`, so a turn that recalled another chat can still search; the query may carry
+that context to the provider ([PRV-23](privacy-attachments.md#prv-23), ADR 0019).
+*Source: ADR 0147; ADR 0019.*
 
 <a id="tls-11"></a>**TLS-11** — Upstream text never enters an error message. Every error extends `WebSearchError`; a
 message names the provider id and an auth, quota or config hint (a provider failure also `HTTP <status>`); the upstream
@@ -165,6 +188,15 @@ and config errors a fixed plugin-worded text without one. Tool-error helpers of
 plugin-api 1.20.0 are read off the namespace at runtime and replaced by a fixed text on older hosts
 (`toolErrorCompat.ts`). Accepted by the maintainers: `toolErrorCompat.ts` is copied into each plugin that needs it.
 *Source: ADR 0147.*
+
+<a id="tls-17"></a>**TLS-17** — Web search under the Privacy Shield: the plugin stays `shielded` by default, and its manifest
+recommends `bypass` (`privacy.recommendation`), so the install form says above the privacy mode that facts and sources
+need Bypass. The tool description and the prompt doc tell the model that a digest instead of the hits (title, URL,
+snippet and content masked) means it states no fact from them and cites no URL, shows the hits with
+`v4_render_answer` (title, URL, snippet) and says that answer and sources are in that list; it does not send the user to
+an administrator, since the mode is the admin's call on the install form. Accepted by the maintainers: with the default mode a research question gets the hit list,
+not an answer with sources; Bypass sends the hits unmasked to the model ([PRV-6](privacy-shield.md#prv-6)).
+Tested by: `test/webSearchPlugin.test.ts` › the manifest recommends bypass on the install form and says why · the shield masks title, url and snippet of real hits and keeps one row per hit · the tool description tells the model what to do with a digest · the prompt doc says the same in German
 
 ## Dataset tools
 
@@ -198,7 +230,8 @@ unless `hostEmail` names another person; attendees are only invited) with `durat
 `windowDays` 1–14 (default 5); `book_meeting` books a slot found before. Parameter defaults, limits and host logic live
 only in the tool description; the system prompt's calendar line carries only routing (meeting, slot and availability
 requests go to these tools), the name-to-address hop through a people agent, the one-sentence slot summary and the
-`consent_required` / `sso_unavailable` hint. A new tool follows the same split.
+`consent_required` / `sso_unavailable` hint. A new tool follows the same split. Both tools keep the caller's SSO
+context, the slot card and the consent flag per turn ([TRN-73](turn-pipeline-loop.md#trn-73)).
 *Source: #1214 (no ADR).*
 
 ## Office workbooks: no caller-supplied values

@@ -784,6 +784,9 @@ export function buildAgentRuntime(
           // the tools THIS Agent's agent runtime offers — the fast lane runs
           // nothing else (a per-Agent tool set is respected)
           permittedTools: () => agentRuntime.offeredToolNames(),
+          // …minus those this turn's dispatch guards would refuse (the
+          // audience floor of the room and its people)
+          refusedTools: (input, names) => agentRuntime.toolsRefusedForTurn(input, names),
           // …and their definitions: read tools of every plugin get a generic
           // planner spec (@idaria/fast-path genericToolSpecs.ts). #1876 —
           // only the agent's OWN read tools: a helper's inner tools
@@ -1051,6 +1054,12 @@ export function buildAgentRuntime(
         knowledgeGraph: deps.knowledgeGraph,
         ...(deps.contextRetriever ? { contextRetriever: deps.contextRetriever } : {}),
         ...(deps.sessionBriefing ? { sessionBriefing: deps.sessionBriefing } : {}),
+        // A reset web chat starts its recall at the reset; the store holds
+        // the stamp, the graph keeps the earlier turns.
+        chatHistoryStartsAt: async (sessionScope: string) =>
+          isChatSessionScope(sessionScope)
+            ? (await chatSessionStore.get(sessionScope))?.resetAt
+            : undefined,
         ...(deps.factExtractor ? { factExtractor: deps.factExtractor } : {}),
         ...(deps.excerptExtractor ? { excerptExtractor: deps.excerptExtractor } : {}),
         ...(deps.embeddingClient ? { embeddingClient: deps.embeddingClient } : {}),
@@ -1219,6 +1228,8 @@ export function buildAgentRuntime(
       // #1585 — kernel natives (ask_user_choice, …) dispatch to THIS build's
       // instances, the ones `drainCliTurnCards` below reads.
       kernelNativeHandler: (name) => agentRuntime.kernelNativeHandler(name),
+      // A helper's prose answer is read masked, as in the in-process dispatch.
+      runsHelperModel: (name) => agentRuntime.runsHelperModel(name),
       // Issue #474 — this dispatcher bypasses `AgentRuntime.dispatchTool`
       // entirely (the CLI reaches tools over the loopback MCP server), so
       // the readiness gate must be repeated here too.
@@ -1253,6 +1264,8 @@ export function buildAgentRuntime(
           drainTurnCards: () => agentRuntime.drainCliTurnCards(),
           // #2303 (ADR-0177) — and the files and diagrams its tools produced.
           drainTurnAttachments: () => agentRuntime.drainCliTurnAttachments(),
+          // TLS-16 — the diagrams rendered so far, for the streamed preview.
+          turnDiagramsSoFar: () => agentRuntime.cliTurnDiagramsSoFar(),
           // #1582 — the AI disclosure, resolved and folded like an API-key turn.
           discloseAnswer: (answer, input) => agentRuntime.discloseCliAnswer(answer, input),
           // A refusal under IDARIA_PRIVACY_FORCE_SHIELDED is worded in the
@@ -1277,6 +1290,8 @@ export function buildAgentRuntime(
           // #1102 — `memory` from the stack this turn is bound to, served by a
           // per-turn dispatch rather than the shared registry.
           bindTurnMemory: (input) => agentRuntime.bindCliTurnMemory(input),
+          // The caller's SSO context on the calendar tools, per turn.
+          bindTurnAuth: (input) => agentRuntime.bindCliTurnAuth(input),
           // Spec 2042 §5.11 / #2194 — the in-process turn's discretion state
           // and the people-egress check of its answer, for this path too.
           discretionTurnFields: (input) => agentRuntime.cliDiscretionTurnFields(input),
@@ -1389,9 +1404,8 @@ export function buildAgentRuntime(
       ...(deps.turnHookRegistry
         ? { turnHookRegistry: deps.turnHookRegistry }
         : {}),
-      // The notice for an answer `enforce` withholds is worded in the turn's
-      // disclosure locale; this is the fallback when the administrator turned the
-      // disclosure off (same rule as the turn-incomplete notice).
+      // Fall back to the administrator locale when the request has no
+      // detectable language, as for the turn-incomplete notice.
       ...(deps.aiDisclosure?.locale ? { locale: deps.aiDisclosure.locale } : {}),
     }));
   }

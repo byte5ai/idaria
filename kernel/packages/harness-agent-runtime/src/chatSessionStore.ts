@@ -5,6 +5,7 @@ import { withSessionLock } from './chatSessionLock.js';
 import { writeFileAndDropFile } from './memoryWriteAndDrop.js';
 import { mcpInputReplyLabel, parseMcpInputReply } from './mcp/pendingMcpInput.js';
 import { mergeServerProactiveMessages } from './chatSessionProactive.js';
+import { TOOL_RUNNING_AT_STOP, stoppedTurnMemoryText } from './turnStop.js';
 
 /**
  * Persisted chat sessions for the dev-UI chat tab. Each session is a
@@ -92,6 +93,8 @@ export interface ChatMessage {
   /** #1896 — a deliberate NO_REPLY turn: empty content, the chat shows no
    *  bubble for it. */
   silent?: true;
+  /** The person stopped the turn; `content` is the text shown until then. */
+  stopped?: true;
   /**
    * #1775 — the Privacy Shield receipt of the turn that produced this
    * message. Written by the server only for a routine delivery whose run
@@ -164,6 +167,7 @@ export interface ChatSession {
    * delivered" apart from "this browser's turn never reached the server".
    * Written only by `resetMessages`; a client PUT can neither set nor drop
    * it (`mergeServerProactiveMessages` carries the stored value over).
+   * The agent runtime's recall starts this chat's history at it.
    */
   resetAt?: number;
   /**
@@ -174,6 +178,14 @@ export interface ChatSession {
    * owner existed; see {@link chatSessionOwner} for how those resolve.
    */
   ownerUserId?: string;
+  /**
+   * Server clock of the deletion of the owning account. A chat with it set
+   * belongs to nobody: it stays on disk but is hidden from every account,
+   * also from a later account whose session carries the same `sub` (a local
+   * account re-created with the deleted one's e-mail address). Server-owned:
+   * set only by {@link ChatSessionStore.retireOwner}, never by a client.
+   */
+  ownerDeletedAt?: number;
 }
 
 /**
@@ -183,15 +195,16 @@ export interface ChatSession {
  * every account instead of shown to all of them.
  */
 export function chatSessionOwner(
-  session: Pick<ChatSession, 'ownerUserId'>,
+  session: Pick<ChatSession, 'ownerUserId' | 'ownerDeletedAt'>,
   legacyOwner: string | undefined,
 ): string | undefined {
+  if (session.ownerDeletedAt !== undefined) return undefined;
   return session.ownerUserId ?? legacyOwner;
 }
 
 /** Does `viewer` own `session`? No viewer owns nothing. */
 export function chatSessionOwnedBy(
-  session: Pick<ChatSession, 'ownerUserId'>,
+  session: Pick<ChatSession, 'ownerUserId' | 'ownerDeletedAt'>,
   viewer: string | undefined,
   legacyOwner: string | undefined,
 ): boolean {
@@ -329,6 +342,18 @@ export class ServerMirroredSessionError extends Error {
  *    cannot poison the next prompt. When two user messages arrive back to back
  *    the later one owns the answer.
  */
+/**
+ * The tools a stopped turn's message shows as run or possibly run: every call
+ * that did not fail, and one still running at the stop (its outcome unknown),
+ * as the agent's memory names them.
+ */
+function toolsRanOf(message: ChatMessage): string[] {
+  const names = (message.tools ?? [])
+    .filter((tool) => tool.isError !== true || tool.output === TOOL_RUNNING_AT_STOP)
+    .map((tool) => tool.name);
+  return [...new Set(names)];
+}
+
 export function chatSessionTailTurns(
   messages: readonly ChatMessage[],
   limit: number,
@@ -349,7 +374,10 @@ export function chatSessionTailTurns(
       continue;
     }
     if (pendingUser === undefined) continue;
-    if (
+    if (message.stopped === true && message.error !== true && pendingUser.trim().length > 0) {
+      // As in the transcript: the shown text with the stop marker.
+      turns.push({ userMessage: pendingUser, assistantAnswer: stoppedTurnMemoryText(message.content, toolsRanOf(message)) });
+    } else if (
       message.error !== true &&
       pendingUser.trim().length > 0 &&
       message.content.trim().length > 0
@@ -369,8 +397,21 @@ interface ServerTurn {
   telemetry?: { tool_calls: number; iterations: number };
   startedAt: number;
   finishedAt: number;
+  /**
+   * When the turn began (epoch ms). A turn that began before the session's
+   * last reset is not appended: the reset promised an empty chat. Absent
+   * when the caller does not know it; the turn is then appended.
+   */
+  beganAt?: number;
   /** #1896 — the agent answered NO_REPLY; `assistantMessage` is empty. */
   silent?: true;
+  /** The person stopped the turn; `assistantMessage` is the text shown until then. */
+  stopped?: true;
+}
+
+/** The turn was running when the session was reset. */
+function startedBeforeReset(turn: ServerTurn, session: ChatSession): boolean {
+  return turn.beganAt !== undefined && session.resetAt !== undefined && turn.beganAt < session.resetAt;
 }
 
 export class ChatSessionStore {
@@ -663,9 +704,10 @@ export class ChatSessionStore {
 
   /**
    * Reset a session: keep id / title / createdAt, drop all messages, bump
-   * updatedAt. Returns the updated session, or null when the session was
-   * not found. KG / Memory are NOT touched — the agent simply enters its
-   * next turn with an empty context window.
+   * updatedAt and stamp `resetAt`. Returns the updated session, or null when
+   * the session was not found. KG / Memory are NOT touched: the graph keeps
+   * the chat's earlier turns, and the agent runtime reads `resetAt` to leave
+   * them out of this chat's session tail and briefing.
    */
   async resetMessages(id: string): Promise<ChatSession | null> {
     if (!ID_RE.test(id)) throw new InvalidSessionIdError(id);
@@ -734,6 +776,7 @@ export class ChatSessionStore {
       const stamped: ChatSession = {
         ...merged,
         ...(ownerUserId !== undefined ? { ownerUserId } : {}),
+        ...(existing?.ownerDeletedAt !== undefined ? { ownerDeletedAt: existing.ownerDeletedAt } : {}),
       };
       await this.save(stamped);
       return stamped;
@@ -810,8 +853,15 @@ export class ChatSessionStore {
    *   the id regex but was never a web chat — a canvas, routine or other
    *   channel chat — must not become one. Same rule as
    *   `appendProactiveMessage`.
+   * - If the turn began before the session's last reset, do nothing: the
+   *   user cleared the chat while it ran.
    * - If the last two messages already match this turn (user + assistant,
    *   identical content), skip — the client's own PUT has already landed.
+   * - A stopped turn whose question the client already saved with a failed
+   *   answer (its connection was cut after the stop) replaces that answer
+   *   instead of adding the question again. A stopped turn that lands in a
+   *   chat cleared since and still empty of the person's messages (a reset
+   *   that outlasted its wait) is dropped: the person cleared it.
    * - Otherwise append the user+assistant pair and bump updatedAt.
    */
   async appendTurnFromServer(
@@ -844,9 +894,14 @@ export class ChatSessionStore {
       finishedAt: turn.finishedAt,
       ...(turn.telemetry ? { telemetry: turn.telemetry } : {}),
       ...(turn.silent ? { silent: true as const } : {}),
+      ...(turn.stopped ? { stopped: true as const } : {}),
     };
 
     if (!existing) return;
+    if (startedBeforeReset(turn, existing)) {
+      console.log(`[chat-sessions] turn that began before the reset of ${id} is not written back`);
+      return;
+    }
 
     // Idempotency: if the client has already PUT this exact pair, don't dupe.
     // #1071 — routine deliveries are skipped: one that landed between the
@@ -859,6 +914,25 @@ export class ChatSessionStore {
       tail[1]?.role === 'assistant' &&
       tail[1]?.content === turn.assistantMessage;
     if (alreadyPersisted) return;
+
+    if (turn.stopped) {
+      const [question, answer] = tail;
+      if (
+        tail.length === 2 &&
+        question?.role === 'user' &&
+        question.content === turn.userMessage &&
+        answer?.role === 'assistant' &&
+        answer.error === true
+      ) {
+        await this.save({
+          ...existing,
+          updatedAt: now,
+          messages: existing.messages.map((m) => (m === answer ? { ...assistantMsg, id: answer.id } : m)),
+        });
+        return;
+      }
+      if (existing.resetAt !== undefined && existing.messages.every((m) => m.proactive)) return;
+    }
 
     const updated: ChatSession = {
       ...existing,
@@ -902,6 +976,38 @@ export class ChatSessionStore {
       if (outcome === 'unreadable') unreadable += 1;
     }
     return { assigned, unreadable };
+  }
+
+  /**
+   * Hide every chat `owner` (a session `sub`) owns, because its account was
+   * deleted: stamps `ownerDeletedAt` and keeps the document on disk. A chat
+   * already hidden keeps its first stamp, so the call is idempotent.
+   * Unreadable files have no readable owner and are left as they are.
+   * Returns the ids it hid.
+   */
+  async retireOwner(owner: string, at: number = Date.now()): Promise<string[]> {
+    if (owner.length === 0) throw new Error('retireOwner: empty owner');
+    if (!(await this.store.directoryExists(DIR))) return [];
+    const retired: string[] = [];
+    for (const entry of await this.store.list(DIR)) {
+      if (entry.isDirectory || !entry.virtualPath.endsWith('.json')) continue;
+      const id = entry.virtualPath.slice(DIR.length + 1, -'.json'.length);
+      if (!ID_RE.test(id)) continue;
+      const hidden = await this.withLock(id, async () => {
+        let session: ChatSession | null;
+        try {
+          session = await this.get(id);
+        } catch (err) {
+          if (err instanceof SyntaxError) return false;
+          throw err;
+        }
+        if (!session || session.ownerUserId !== owner || session.ownerDeletedAt !== undefined) return false;
+        await this.save({ ...session, ownerDeletedAt: at });
+        return true;
+      });
+      if (hidden) retired.push(id);
+    }
+    return retired;
   }
 
   /** Is a document stored under `id` (readable or not)? */

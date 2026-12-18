@@ -3,7 +3,9 @@ import type { FactCheckBadge, FactCheckVerdict } from '@idaria/fact-check';
 import type { ChatStreamEvent, ChatTurnInput, AgentRuntime } from './agentRuntime.js';
 import type { ToolReplayLedger } from './toolReplayLedger.js';
 import {
+  type ControlFlowTurn,
   enforcedVerifiedStream,
+  mcpInputCorrelationId,
   privacyShieldVerdict,
   verdictLeavesUnconfirmed,
   verdictReleasesAnswer,
@@ -48,13 +50,26 @@ export function withCorrectionHint(input: ChatTurnInput, correction: string): Ch
   };
 }
 
+/**
+ * A withheld turn's MCP input form never reaches the user, so nobody can
+ * answer it: its parked tool call is discarded instead of waiting out its TTL.
+ * Feature-detected, like the privacy hand-over.
+ */
+export function discardWithheldMcpInput(agentRuntime: AgentRuntime, turn: ControlFlowTurn): void {
+  const correlationId = mcpInputCorrelationId(turn);
+  const runtime = agentRuntime as Partial<Pick<AgentRuntime, 'discardMcpInputCard'>>;
+  if (correlationId !== undefined && typeof runtime.discardMcpInputCard === 'function') {
+    runtime.discardMcpInputCard.call(agentRuntime, correlationId);
+  }
+}
+
 export interface EnforceStreamHost {
   readonly agentRuntime: AgentRuntime;
   /** The agent runtime's privacy hand-over surface (feature-detected). */
   readonly egressHost: PrivacyEgressHost;
   readonly judge: FactCheckJudge;
   readonly policy: ReentryPolicy;
-  readonly locale: string | undefined;
+  readonly noticeLocale: string | undefined;
   readonly log: (msg: string) => void;
   /** #133 (E6) — record a block on the turn's plan. */
   fireFactCheckBlocked(input: ChatTurnInput, verdict: FactCheckVerdict): void;
@@ -103,7 +118,8 @@ export async function* enforcedFactCheckStream(
             host.fireFactCheckBlocked(input, verdict);
           });
         }
-        const retry = ledger
+        // A stopped turn is released before any verdict; defensive all the same.
+        const retry = ledger && done.stopped !== true
           ? await streamRetry(host, runId, input, observer, ledger, verdict, first, passes)
           : undefined;
         if (retry) retryPass = retry.pass;
@@ -111,13 +127,16 @@ export async function* enforcedFactCheckStream(
           ? { summary: summarise(verdict, 0, 'enforce'), releases: false, retry }
           : deliver(host, runId, input, verdict, 0);
       },
-      host.locale,
+      host.noticeLocale,
       async (done, fromRetry) => {
         if (ledger === undefined) return { done: await first.finishDone(done), events: [] };
         // Every pass is finalized first: the request's receipt then holds
         // each pass's, its fact check requests included.
         await passes.settleAll();
         return finishRequestDone(done, fromRetry ? retryPass : FIRST_PASS, ledger);
+      },
+      (withheld) => {
+        discardWithheldMcpInput(host.agentRuntime, withheld);
       },
     );
   } finally {

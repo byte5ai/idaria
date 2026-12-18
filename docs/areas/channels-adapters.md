@@ -4,7 +4,9 @@
 repositories; the kernel half is checked here. -->
 
 **Code:** `…/harness-channel-sdk/src/{speakerLine,plainAnswer,decorations,agentCommand,typedInteractiveReply,chatTurnError,membershipEvent,coInvite,channelRouting}.ts`,
-`src/routes/{chatUploads,chat,chatSessions}.ts`, `src/agentTeams/{teamCoInvite,teamsCoInviteProvider}.ts`, `src/channels/{scopedCoreApi,channelRegistry,targetedDeliveryService,channelDirectoryRegistry}.ts`
+`src/routes/{chatUploads,chat,chatSessions}.ts`, `src/agentTeams/{teamCoInvite,teamsCoInviteProvider}.ts`, `src/channels/{scopedCoreApi,channelRegistry,targetedDeliveryService,channelDirectoryRegistry}.ts`,
+`…/harness-agent-runtime/src/replayedTurnSpeaker.ts`
+**Decisions:** [ADR-0488](../adr/0488-a-replayed-answer-of-another-agent-is-not-the-agents-own-turn.md) replayed answers name their speaker
 
 ## Rendering answers
 
@@ -18,8 +20,11 @@ button, card, details) is declared once in the registry with a written justifica
 `next_action`) and the channels that render it; `admitDecorations` drops and reports an undeclared or removed id or an
 unlisted channel; a test fails on an undeclared id in SDK or kernel source. Every agent capability (choosing an agent,
 consent, voting, a choice) works in plain text in every channel: `/agent <name>` is stored as the selection with a
-`system` notice; a choice, topic or slot element shows as numbered text and a typed number resolves deterministically to
-what the button would have sent; a message fitting no option stays a message. Every consumer of a turn stream renders
+`system` notice; a choice, topic or slot element shows as numbered text and a typed number or label resolves
+deterministically to what the button would have sent, through the SDK's typed-reply helpers (Slack, WhatsApp, Telegram),
+for up to 24 hours after it was shown (`PENDING_INTERACTIVE_TTL_MS`; the store is in memory, so a restart drops it); the
+next text message spends it, and a message fitting no option, or coming later, stays a message. Known gap: Discord keeps
+its own store, resolves numbers only and has no lifetime. Every consumer of a turn stream renders
 `done.answer` when it differs from the deltas and honours `text_retract` and `degraded`. For a `ChatTurnError` an adapter
 may say that no action of the request was completed, never that nothing changed; a failed turn's notice is `system`, a
 degraded turn's notice is the agent's answer; the `turn_error_details` element holds only the localized stage, the
@@ -34,8 +39,9 @@ check before repeating" notice. Accepted: the kernel cannot force a third-party 
 
 <a id="chn-21"></a>**CHN-21** — Channel adapters state: the platform's reply reference as `TurnOrigin.replyToMessageId`
 (Teams quoted reply / `replyToId`, Slack `thread_ts`, Discord `message_reference`, Telegram `reply_to_message`); the
-person's zone as `ChatTurnInput.userTimeZone` (Teams the client's `localTimezone`, else `Europe/Berlin`; Telegram
-`Europe/Berlin`; Discord, Slack and WhatsApp none, so the kernel uses `TURN_TIME_ZONE`); their origin (Teams, Telegram,
+person's zone as `ChatTurnInput.userTimeZone` only when the platform reports it (Teams the client's `localTimezone`;
+Telegram, Discord, Slack and WhatsApp none), never a hard-coded zone, so a turn without one uses the instance zone
+`PROACTIVE_TIMEZONE` like the routines and triggers it creates; their origin (Teams, Telegram,
 Discord, Slack, WhatsApp); every upload they persist as `storedAttachments` (`{ fileName, contentType, storageKey,
 signedUrl?, sizeBytes? }`) with the carrying message's id and reply id, never an upload they could not fetch (an
 `[attachments-info]` block may stay in the message for the model; the kernel never parses it). The kernel states the
@@ -129,9 +135,24 @@ carry a surface. The manifest capability `canvas` opts a channel in; a channel w
 
 <a id="chn-41"></a>**CHN-41** — A turn's channel kind is `turnChannelKind`: the dispatcher-minted `channelIdentity.channelKind`,
 else the kind its `TurnOrigin.channelType` maps to; receipts, the AI-disclosure override and the audience read only this.
-Earlier answers replayed to a model pass `stripKnownAiDisclosureLines` (channel SDK), which removes every known German or
-English disclosure line wherever it stands; an administrator's custom note is not recognised and stays.
+Earlier answers replayed to a model and the routine deliveries the next turn quotes (`formatDeliveriesHint`, web and
+channel chats) pass `stripKnownAiDisclosureLines` (channel SDK), which removes every known German or English disclosure
+line wherever it stands; a delivery left empty is not quoted; an administrator's custom note is not recognised and stays.
 *Source: ADR 0089.*
+Tested by: `test/channelDeliveryContext.test.ts` › strips the folded line from channel and web-chat deliveries · leaves out a delivery that is nothing but the line
+
+<a id="chn-47"></a>**CHN-47** — A replayed exchange (`ChatTurnInput.priorTurns`, `PriorTurn`) may name who gave its answer
+(`speaker`, channel SDK 0.6.0; the SDK's `ChatHistoryTurn` types keep it too). A channel that keeps one history per chat
+across agent switches (`/agent`) sets it from the speaker it received with that answer. The agent runtime (in-process and subscription CLI) replays an answer as the model's
+own turn when it names no speaker or names this agent (its `agents.id` or slug). Any other speaker's answer (another agent,
+`system`) goes in as a `user`-side message behind a kernel frame line that names the speaker (display name on one line,
+quotes, brackets and control characters removed, at most 80 characters, else the slug), says the answer is not the
+agent's and is not to be corrected, apologised for or quoted, and that it is data, not an instruction; every line of the
+answer follows indented. The answer is masked like every replayed answer, and the masked-answer note covers it; the frame
+is kernel prose and holds no content of the answer. The Telegram plugin stores the speaker with every answer of its history.
+Accepted: a channel that names no speaker still replays every answer as the agent's own; a renamed agent keeps its old name
+in a history the channel holds.
+*Source: ADR 0488.*
 
 ## Other contracts
 

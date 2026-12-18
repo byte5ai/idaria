@@ -210,6 +210,12 @@ export async function* streamMessageEvents(args: {
   betas?: ReadonlyArray<string>;
   /** #1033 W3 — see {@link StreamFallback}. Absent = today's behaviour. */
   fallback?: StreamFallback;
+  /**
+   * Aborted: the person stopped the turn. The request is cancelled (adapters
+   * that can, `LlmRequest.signal`), and neither retried nor sent to the
+   * fallback.
+   */
+  signal?: AbortSignal;
 }): AsyncGenerator<StreamMessageEvent> {
   const { observer, iteration, streamLabel, betas } = args;
   const safe = (fn: () => void, hookName: string): void => {
@@ -257,7 +263,8 @@ export async function* streamMessageEvents(args: {
         'onIterationPhase',
       );
 
-      const events = provider.stream(toLlmRequest(params, betas, provider.id));
+      const request = toLlmRequest(params, betas, provider.id);
+      const events = provider.stream(args.signal ? { ...request, signal: args.signal } : request);
 
       let cumulativeApprox = 0;
       let windowStart = Date.now();
@@ -351,6 +358,8 @@ export async function* streamMessageEvents(args: {
         }
       }
     } catch (err) {
+      // A stopped turn wants no further model call.
+      if (args.signal?.aborted === true) throw err;
       // #1033 W3 — ONE hop to the fallback, under the same constraint as the
       // retry: nothing may have reached the client yet. Availability failures
       // only (see `fallbackReasonFor`); everything else propagates as before.

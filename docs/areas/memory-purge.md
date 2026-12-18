@@ -36,9 +36,13 @@ both are bound to the calling plugin's own producer id. Storage is `generated_ob
 chat; a missing person or chat stored as `''`), in memory without a database. A chat deletion releases the caller's rows
 of that chat (all rows of the chat when the session carries no `idaria_user_id`); the memory purge releases the person's
 rows (`user`) or all rows (`all`), counted in the preview; the agent axis releases none. A key left without any row is
-deleted through its producer's deleter and only then loses its rows; an inactive producer or a failed delete keeps them
-(`generated_files_pending`) for the next release to retry; rows of a key still referenced elsewhere are dropped without
-deleting the object. Records written outside a turn and older files have no person; the bucket lifecycle rule is their
+deleted through its producer's deleter and only then loses its rows; an inactive producer (logged once per producer and
+release) or a failed delete keeps them marked as released (`released_at`) and counts them as pending: the purge answers
+`generated_files_pending`, and so does `DELETE /api/chat/sessions/:id` (`warnings: [{ code, params: { count } }]` next to
+`ok`, still 200). A released row keeps no key alive and is not listed by `rows`; it is retried when its producer
+registers a deleter again, once at boot and every 15 minutes for producers with a deleter (one retry at a time), and dropped with all
+released rows of its key once the object is gone; recording the same row again clears the mark. Rows of a key still
+referenced elsewhere are dropped without deleting the object. Records written outside a turn and older files have no person; the bucket lifecycle rule is their
 expiry and is required. Accepted: untracked older files go only by the lifecycle rule; deleting a dataset does not delete
 its exports.
 *Source: ADR 0187; ADR 0310; ADR 0408.*

@@ -19,6 +19,7 @@ const PLAN_SYSTEM = [
   '  {"goal": string, "exitCondition": string, "dependsOn": number[]}',
   'where `dependsOn` holds the 0-based indices of prerequisite steps earlier',
   'in the array (use [] when a step has no prerequisites).',
+  'Write `goal` and `exitCondition` in the language of the user request.',
 ].join('\n');
 
 export interface ParsedStep {

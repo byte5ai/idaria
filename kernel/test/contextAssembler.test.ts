@@ -500,7 +500,7 @@ describe('ContextRetriever.assembleForBudget — tailLimit + per-turn segments',
   }));
   const assemble = (
     turns: typeof tail,
-    extra: { tailLimit?: number } = {},
+    extra: { tailLimit?: number; timeZone?: string } = {},
   ): ReturnType<ContextRetriever['assembleForBudget']> =>
     new ContextRetriever(makeMockGraph({ tail: turns })).assembleForBudget({
       userMessage: 'hallo',
@@ -533,8 +533,8 @@ describe('ContextRetriever.assembleForBudget — tailLimit + per-turn segments',
     const segments: readonly string[] = result.segments;
     assert.equal(segments.join(''), result.text);
     for (const t of tail) {
-      const holding: readonly string[] = segments.filter((s) => s.includes(t.time));
-      assert.equal(holding.length, 1, `${t.time} sits in exactly one segment`);
+      const holding: readonly string[] = segments.filter((s) => s.includes(`Nutzer: ${t.userMessage}\n`));
+      assert.equal(holding.length, 1, `${t.userMessage} sits in exactly one segment`);
       assert.ok(holding[0]!.includes(`Nutzer: ${t.userMessage}`));
       assert.ok(holding[0]!.includes(`Assistent: ${t.assistantAnswer}`));
     }
@@ -547,6 +547,19 @@ describe('ContextRetriever.assembleForBudget — tailLimit + per-turn segments',
     assert.equal(shared.length, 4);
     for (const seg of shared) {
       assert.ok((after.segments ?? []).includes(seg), 'identical segment text next turn');
+    }
+  });
+
+  it('names each recalled turn time in the turn zone, never as bare UTC', async () => {
+    const result = await assemble(tail.slice(0, 1), { timeZone: 'Europe/Berlin' });
+    assert.ok(result.text.includes('- [2026-05-01 10:00 (Europe/Berlin)]'), result.text);
+    assert.ok(!result.text.includes('2026-05-01T08:00:00Z'));
+  });
+
+  it('labels the time as UTC when the turn has no zone or an invalid one', async () => {
+    for (const extra of [{}, { timeZone: 'Mars/Olympus' }]) {
+      const result = await assemble(tail.slice(0, 1), extra);
+      assert.ok(result.text.includes('- [2026-05-01 08:00 (UTC)]'), result.text);
     }
   });
 });

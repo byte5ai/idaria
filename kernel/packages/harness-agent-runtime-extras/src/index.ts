@@ -87,6 +87,7 @@ export type {
 } from './sessionSummaryGenerator.js';
 export { createSessionBriefingService } from './sessionBriefing.js';
 export type { SessionBriefingServiceOptions } from './sessionBriefing.js';
+export { formatRecallTime } from './recallTime.js';
 
 export { FactExtractor } from './factExtractor.js';
 export type {

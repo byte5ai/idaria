@@ -442,20 +442,22 @@ describe('S4 — class-ref LLM whitelist gate', () => {
     t.mock.method(globalThis, 'fetch', async () =>
       new Response(
         JSON.stringify({
-          id: 'chatcmpl_test',
-          object: 'chat.completion',
-          created: 0,
+          id: 'resp_test',
+          object: 'response',
+          status: 'completed',
           model: 'gpt-5.4-mini',
-          choices: [
+          output: [
             {
-              index: 0,
-              finish_reason: 'stop',
-              message: { role: 'assistant', content: 'Hallo Welt', refusal: null },
+              type: 'message',
+              id: 'msg_1',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: 'Hallo Welt', annotations: [] }],
             },
           ],
           usage: {
-            prompt_tokens: 3,
-            completion_tokens: 2,
+            input_tokens: 3,
+            output_tokens: 2,
             total_tokens: 5,
           },
         }),

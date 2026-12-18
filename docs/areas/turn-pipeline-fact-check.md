@@ -5,10 +5,12 @@
 **Code:** `kernel/packages/harness-fact-check/src` (`plugin.ts`, `triggerRouter.ts`, `claimExtractor.ts`,
 `extractionRepair.ts`, `citationMarkers.ts`, `verdictBinding.ts`, `evidenceJudge.ts`, `graphEvidenceFetcher.ts`,
 `deterministicChecker.ts`, `turnRecords.ts`, `failureReplayDetector.ts`), `…/harness-agent-runtime/src`
-(`factCheckService.ts`, `factCheckVerdicts.ts`, `factCheckDelivery.ts`, `factCheckJudge.ts`),
+(`factCheckService.ts`, `factCheckVerdicts.ts`, `factCheckDelivery.ts`, `factCheckJudge.ts`, `knowledgeGraphTool.ts`,
+`knowledgeGraphRefs.ts`),
 `kernel/packages/harness-channel-sdk/src/toSemanticAnswer.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
-the fact check, [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code
+the fact check, [ADR-0487](../adr/0487-the-citation-rule-rides-on-the-graph-result-that-carries-the-ids.md)
+the citation rule, [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code
 
 ## Configuration
 
@@ -74,6 +76,20 @@ run. The summary counts `uncheckedCount` (within `unverifiedCount`) and `uncover
 message.
 *Source: ADR 0070.*
 
+<a id="trn-76"></a>**TRN-76** — A hard claim with source `odoo` in a turn whose trace (`domainToolsCalled`) holds no
+`query_odoo_*`, `odoo_execute` or `odoo_query` call is `contradicted` with basis `tool_not_called`, unless it only
+repeats a value from the user's message of this turn (`userMessageStates`, on the real message, server-side): its text
+as a whole token sequence (case and whitespace runs ignored, never cut out of a longer reference, number or date), an
+id value as a token, an amount value as a number the message writes (German or English separators, not inside a
+reference), a date value as a `yyyy-mm-dd` or `dd.mm.yyyy` date. Such a claim is re-read against its record like any
+hard claim: the record confirms it (source `odoo`) or, carrying another value, refutes it (`contradicted`, basis
+`evidence`). Where the record cannot settle it (no anchor, reader or field, a failed read, a record not in Odoo), the
+message is its evidence: `verified` with source `user_message`, never `unverified`. That source means the value matches
+the message, not the record; the badge and the stored counts treat it as any verified claim, and an anchored soft
+claim on its record keeps its existence check. An aggregate is never taken as given. A turn that read Odoo
+checks the claim against the record as before; a trace that is not known skips the cross-check.
+*Source: ADR 0070.*
+
 <a id="trn-50"></a>**TRN-50** — An injected verdict is held to its claims before anything uses it: `approved`,
 `approved_with_disclaimer` or `blocked` over zero claims, an unknown status, entries that are not claim verdicts and a
 reason outside the closed codes become `unavailable`/`pipeline_error`, the raw value only in the server log; a
@@ -101,7 +117,8 @@ the error message, a verdict not taken as returned its raw value. No route reads
 ## Withholding
 
 <a id="trn-52"></a>**TRN-52** — The notice that replaces a withheld answer (`composeFactCheckBlockedText`, locale:
-the turn's disclosure, then `ai_disclosure_locale`, then `de`) states `summary.withheldCause`, derived from the claims
+the original user message's detected language, then `ai_disclosure_locale`, then `de`, as in ADR 0332) states
+`summary.withheldCause`, derived from the claims
 (`withheldCauseOf`); only `unavailable` (e.g. a pipeline that threw, no claims) is derived from status and reason:
 `not_checked` for `privacy_shield`, else `check_failed`. Causes: `contradicted` (only a claim a check refuted against
 its source, `ContradictionBasis` `evidence`; only these count in `contradictionCount` and earn `failed`), `tool_not_called`,
@@ -116,6 +133,21 @@ attachments, files, follow-ups, masked values, cards, excerpts, `data` and any l
 disclosure block rides on `done.answer` only. A withheld answer is still recorded (session log, graph turn); the gate
 acts on delivery. The correction retry runs only on `blocked`.
 *Source: ADR 0070.*
+
+<a id="trn-78"></a>**TRN-78** — The citation check runs on a turn that called `query_knowledge_graph`. When the
+results the turn's own model received name a citable source (the value of an `id` or `turnId` key,
+`knowledgeGraphRefsIn`), an answer without any `[ref:<id>]` marker is `citation_missing`. A marker naming none of the
+turn's citable sources (from its own results and those of its helpers' or consulted agents' runs) is
+`citation_unresolved`. With no citable source, or only ones a sub-run's model saw (`knowledgeGraphCitationRequired:
+false`), no marker is demanded. The rule reaches the model in the result, never in the system prompt:
+`query_knowledge_graph` puts a `citation` field first in every result that names a citable source (same keys,
+`withCitationRule`), with the marker format, one of that result's own ids as the example and the demand for at least
+one marker (an answer the results do not bear on says so and cites the ids checked); an error line or a result without
+one (counts, no hits) carries none. The tool description only says such a field may come. Behind a Privacy Shield the
+model gets a digest, so neither ids nor the rule reach it and nothing is demanded. Accepted: a model that ignores the
+rule costs one correction retry, or a withheld answer where no retry runs.
+*Source: ADR 0487.*
+Tested by: `test/knowledgeGraphTool.test.ts` › rides on exactly the results the fact check demands a marker for · comes first and names one of the result's own ids in the marker format the check reads; `test/factCheckHonestWithhold.test.ts` › demands a marker only when the turn model itself got a result naming an id · holds no marker against a model whose graph ids came from a sub-run
 
 ## Evidence
 

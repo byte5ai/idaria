@@ -10,8 +10,12 @@ import {
   isInternExemptCall,
   isInternExemptTool,
   isPromptMaskedUploadCall,
+  isTaskStartHandler,
+  kernelStateModelCopy,
   recordHelperToolProvider,
+  recordTaskStartHandler,
   runsOnModelInput,
+  taskStartReceiptModelCopy,
 } from '@idaria/orchestrator/dist/privacyInternPolicy.js';
 
 import { isPubliclyServableTool } from '../src/mcp/publicMcpPrivacy.js';
@@ -151,6 +155,72 @@ describe('privacyInternPolicy', () => {
         assert.equal(isInternExemptCall(name, {}, undefined), false, `${name} from no registration`);
         assert.equal(isInternExemptCall(name, {}, '@acme/other'), false, `${name} from another plugin`);
       }
+    });
+
+    it('rebuilds a long-running start receipt from kernel values, bound to the handler, never the name', () => {
+      const start = (): Promise<string> => Promise.resolve('{}');
+      const lookAlike = (): Promise<string> => Promise.resolve('{}');
+      recordTaskStartHandler(start, { tool: 'ask_hr_start', kind: 'helper.hr' });
+      const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+      const receipt = JSON.stringify({
+        status: 'task_started',
+        taskId: id,
+        tool: 'ask_hr_start',
+        kind: 'helper.hr',
+        phase: 'queued',
+      });
+      assert.equal(isTaskStartHandler(start), true);
+      assert.equal(isTaskStartHandler(lookAlike), false);
+      assert.equal(isTaskStartHandler(undefined), false);
+      assert.equal(taskStartReceiptModelCopy(start, receipt), receipt);
+      assert.equal(kernelStateModelCopy('ask_hr_start', receipt, start), receipt);
+      assert.equal(taskStartReceiptModelCopy(lookAlike, receipt), undefined);
+      assert.equal(kernelStateModelCopy('ask_hr_start', receipt, lookAlike), undefined);
+      assert.equal(kernelStateModelCopy('ask_hr_start', receipt), undefined);
+      // Never exempt as a whole: the only clear path is the rebuilt copy.
+      assert.equal(isInternExemptCall('ask_hr_start', {}, undefined), false);
+    });
+
+    it('interns a start result that is not exactly the kernel receipt', () => {
+      const start = (): Promise<string> => Promise.resolve('{}');
+      recordTaskStartHandler(start, { tool: 'ask_hr_start', kind: 'helper.hr' });
+      const base = {
+        status: 'task_started',
+        taskId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+        tool: 'ask_hr_start',
+        kind: 'helper.hr',
+        phase: 'queued',
+      };
+      const secret = 'kai.mueller@customer.example';
+      const variants: unknown[] = [
+        { ...base, note: secret },
+        { ...base, taskId: secret },
+        { ...base, phase: `queued for ${secret}` },
+        { ...base, tool: secret },
+        { ...base, kind: secret },
+        { ...base, status: secret },
+        { status: base.status, taskId: base.taskId, tool: base.tool, kind: base.kind },
+        [base],
+      ];
+      for (const variant of variants) {
+        assert.equal(taskStartReceiptModelCopy(start, JSON.stringify(variant)), undefined, JSON.stringify(variant));
+      }
+      assert.equal(taskStartReceiptModelCopy(start, `Error: ask_hr_start failed for ${secret}`), undefined);
+      assert.equal(taskStartReceiptModelCopy(start, 'not json'), undefined);
+    });
+
+    it('records the start handler of a long-running tool, not its status or list', async () => {
+      const { createLongRunningHelperTool } = await import('@idaria/orchestrator');
+      const handle = createLongRunningHelperTool({
+        baseToolName: 'ask_hr',
+        displayName: 'hr',
+        description: 'HR.',
+        agent: { ask: () => Promise.resolve('x') },
+      });
+      const byName = new Map(handle.registrations.map((r) => [r.name, r.handler]));
+      assert.equal(isTaskStartHandler(byName.get('ask_hr_start')), true);
+      assert.equal(isTaskStartHandler(byName.get('ask_hr_status')), false);
+      assert.equal(isTaskStartHandler(byName.get('ask_hr_list')), false);
     });
 
     it('leaves the kernel tools exempt as before', () => {

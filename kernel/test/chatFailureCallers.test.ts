@@ -15,7 +15,7 @@ import {
   type SemanticAnswer,
 } from '@idaria/channel-sdk';
 import type { Step } from '@idaria/conductor-core';
-import { unionLabels, type ConsultRequest, type AgentRuntimeRegistry, readersOf, turnContext } from '@idaria/orchestrator';
+import { classifyTurnError, unionLabels, type ConsultRequest, type AgentRuntimeRegistry, readersOf, turnContext } from '@idaria/orchestrator';
 import type { AgentSpeaker } from '@idaria/plugin-api';
 
 import {
@@ -33,7 +33,6 @@ import {
   type ConsultationBrokerStore,
 } from '../src/consultation/consultationBroker.js';
 import type { ConsultationGrant } from '../src/consultation/consultationStore.js';
-import { classifyTurnError } from '../src/platform/lastTurnOutcome.js';
 import { publishRoutineAnswer } from '../src/plugins/routines/routineRunner.js';
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';

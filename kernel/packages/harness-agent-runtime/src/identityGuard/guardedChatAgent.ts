@@ -78,6 +78,11 @@ function isAgentProse(answer: {
   return !(answer.degraded === true && answer.answerSource !== 'privacy-render');
 }
 
+/** The verdict's mark for an answer the fact check withheld (its notice is what the guard saw). */
+function factCheckWithheld(answer: { readonly answerSource?: string }): { factCheckWithheld?: true } {
+  return answer.answerSource === 'fact-check-blocked' ? { factCheckWithheld: true } : {};
+}
+
 function guardNotice(result: Exclude<IdentityGuardResult, { outcome: 'pass' }>, speaker: AgentSpeaker, locale?: string): SystemNotice {
   return buildSystemNotice(result.outcome === 'blocked' ? 'identity_guard_blocked' : 'identity_guard_unavailable', {
     agent: { slug: speaker.slug, displayName: speaker.displayName, agentId: speaker.agentId },
@@ -187,7 +192,7 @@ export function withIdentityGuard<A extends ChatAgent>(
     });
     const answer = await recordGatesFor(guarded).run(recordGate, () => inner.chat(input));
     if (answer.speaker?.kind === 'system' || !isAgentProse(answer)) {
-      void recordGate.resolve({ kept: true });
+      void recordGate.resolve({ kept: true, ...factCheckWithheld(answer) });
       return answer;
     }
     const text = proseToCheck(answer);
@@ -320,7 +325,7 @@ export function withIdentityGuard<A extends ChatAgent>(
         void recordGate.resolve(
           failure
             ? { kept: false, guard: withFirstDraft(recordedGuardVerdict(failure, latency()), firstDraft) }
-            : { kept: true },
+            : { kept: true, ...factCheckWithheld(event) },
         );
         yield event;
         continue;
@@ -381,6 +386,8 @@ export function withIdentityGuard<A extends ChatAgent>(
         ...(event.contributions ? { contributions: event.contributions } : {}),
         ...(system ? { speaker: SYSTEM_SPEAKER } : {}),
         systemNotice: notice,
+        // A stopped turn stays marked stopped when its text is withheld.
+        ...(event.stopped === true ? { stopped: true as const } : {}),
       };
     }
     yield* flush();

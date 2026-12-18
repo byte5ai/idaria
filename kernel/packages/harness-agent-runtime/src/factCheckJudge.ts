@@ -28,6 +28,7 @@ import {
 } from './factCheckPrivacyGate.js';
 import {
   extractFailedToolsCalled,
+  extractKnowledgeGraphCitationRequired,
   extractKnowledgeGraphRefs,
   extractKnowledgeGraphToolsCalled,
   extractPostconditionViolations,
@@ -249,6 +250,7 @@ export class FactCheckJudge {
     const toolPostconditionViolations = extractPostconditionViolations(runTrace);
     const knowledgeGraphToolsCalled = extractKnowledgeGraphToolsCalled(runTrace);
     const knowledgeGraphRefs = extractKnowledgeGraphRefs(runTrace);
+    const knowledgeGraphCitationRequired = extractKnowledgeGraphCitationRequired(runTrace);
     const failedToolsCalled = extractFailedToolsCalled(runTrace);
     const offeredToolNames = this.offeredTools();
     let returned: unknown;
@@ -266,6 +268,9 @@ export class FactCheckJudge {
           ? { knowledgeGraphToolsCalled }
           : {}),
         ...(knowledgeGraphRefs ? { knowledgeGraphRefs } : {}),
+        ...(knowledgeGraphCitationRequired !== undefined
+          ? { knowledgeGraphCitationRequired }
+          : {}),
         ...(failedToolsCalled ? { failedToolsCalled } : {}),
         ...(offeredToolNames ? { offeredToolNames } : {}),
         ...(turnRecords && turnRecords.length > 0 ? { turnRecords } : {}),

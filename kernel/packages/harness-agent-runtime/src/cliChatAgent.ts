@@ -1,8 +1,10 @@
 import { admitModelCall, ModelCallRefusedError } from '@idaria/llm-provider';
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
 import { isUnattendedWork } from './unattendedWork.js';
+import { DiagramLinkStreamFilter, withoutAttachedDiagramLinks, type AttachedDiagramLink } from './attachedDiagramLinks.js';
 import { modelCallHaltFor } from '@idaria/usage-telemetry';
 import { replayUserLine } from './recordingTranscript.js';
+import { framedOtherSpeakerAnswer, isOwnReplayedAnswer } from './replayedTurnSpeaker.js';
 
 import { assertCliProfileClean } from './cliProfile.js';
 import { ToolOutputHold } from './toolOutputHold.js';
@@ -10,7 +12,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { spawn as nodeSpawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import type { Contribution } from '@idaria/plugin-api';
+import type { Contribution, Speaker } from '@idaria/plugin-api';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,6 +50,14 @@ import type {
 } from './toolDispatchService.js';
 import type { PendingSlotCard } from './tools/findFreeSlotsTool.js';
 import { noteLiveTurnEvent } from './liveTurns.js';
+import {
+  TOOL_NOT_RUN_AFTER_STOP,
+  isTurnStoppedError,
+  onTurnStop,
+  stopOf,
+  stoppedTurnMemoryText,
+  type TurnStoppedError,
+} from './turnStop.js';
 import { LoopbackMcpServer } from './loopbackMcpServer.js';
 import {
   turnMemoryDispatch,
@@ -1059,6 +1069,14 @@ export interface CliChatAgentDeps {
    */
   readonly drainTurnAttachments?: () => CliTurnAttachments;
   /**
+   * The diagrams this turn's loopback tool calls have rendered so far, so the
+   * streamed preview leaves out a link to one of them (TLS-16). Called inside
+   * the turn's captured context; what it takes from the sinks still reaches
+   * {@link drainTurnAttachments}. Wired to
+   * `agentRuntime.cliTurnDiagramsSoFar()`; unset → the preview passes as is.
+   */
+  readonly turnDiagramsSoFar?: () => readonly AttachedDiagramLink[];
+  /**
    * #1582 — the AI disclosure (AI Act Art. 50) for this turn's answer: the
    * marking line folded in on the chat's first turn, and the
    * structured carrier for every turn. Wired by `buildAgentRuntime`
@@ -1137,6 +1155,7 @@ export interface CliChatAgentDeps {
    * else (no facts, excerpt, promotion or hooks: there is no answer). Wired
    * by `buildAgentRuntime` to `agentRuntime.recordCliDegradedTurn()`.
    * Must not reject; a rejection is logged and the notice still goes out.
+   * A stopped turn is persisted the same way (`CliCompletedTurn.stopped`).
    */
   readonly recordDegradedTurn?: (
     input: ChatTurnInput,
@@ -1174,6 +1193,15 @@ export interface CliChatAgentDeps {
    * `buildAgentRuntime` to `agentRuntime.bindCliTurnMemory()`.
    */
   readonly bindTurnMemory?: (input: ChatTurnInput) => Promise<CliTurnMemory | undefined>;
+  /**
+   * Install the caller's SSO context on the calendar tools for this turn and
+   * return the function that removes it again. Called inside the turn's
+   * captured context, before the loopback server starts; the returned
+   * function runs in the same context when the turn ends, on every path.
+   * Wired by `buildAgentRuntime` to `agentRuntime.bindCliTurnAuth()`; unset,
+   * a calendar call answers `sso_unavailable`.
+   */
+  readonly bindTurnAuth?: (input: ChatTurnInput) => () => void;
   /**
    * ADR-0393 — the grant check of the agent whose turns this backend runs
    * (the agent's `AgentRuntime`). With it every turn is that agent's own,
@@ -1261,6 +1289,8 @@ export interface CliChatAgentDeps {
 export interface CliPriorTurn {
   readonly userMessage: string;
   readonly assistantAnswer: string;
+  /** Who gave the answer, when the channel said so (`PriorTurn.speaker`). */
+  readonly speaker?: Speaker;
 }
 
 /**
@@ -1380,6 +1410,17 @@ interface CapturedTurnContext {
   readonly committedTools: CommittedToolLog;
 }
 
+/** After the person stopped the turn, a loopback call is refused instead of run. */
+function stoppableDispatch(base: LoopbackDispatch, signal: AbortSignal | undefined): LoopbackDispatch {
+  if (signal === undefined) return base;
+  return {
+    dispatch: (name, input, options) =>
+      stopOf(signal) !== undefined
+        ? Promise.resolve({ content: TOOL_NOT_RUN_AFTER_STOP, isError: true })
+        : base.dispatch(name, input, options),
+  };
+}
+
 /** #1535 — the answer of a CLI turn refused by the org policy, in German. */
 export const CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE =
   'Diese Nachricht wurde nicht verarbeitet. Deine Organisation verlangt für ' +
@@ -1453,7 +1494,7 @@ export const CLI_PRIVACY_SHIELD_ACTIVE_LOG =
  * #2376 — the clock a scope froze (`turnClock`), or a fresh one-reading clock
  * when it froze none: a date-only outer scope (a channel's) is not a clock.
  * #2379 / ADR-0350 — a fresh clock is read in the speaker's zone
- * (`userTimeZone`, else `TURN_TIME_ZONE`); a frozen one keeps its own zone.
+ * (`userTimeZone`, else the instance zone); a frozen one keeps its own zone.
  */
 function frozenClockOf(value: TurnContextValue | undefined, userTimeZone?: string): TurnClock {
   return value?.turnStartedAt !== undefined
@@ -1488,8 +1529,10 @@ function turnContributions(
   return contributions !== undefined && contributions.length > 0 ? { contributions: [...contributions] } : {};
 }
 
-/** The stream of a refused turn: one `done`, after clearing any card state a
- *  previous turn left behind (as `streamTurn` does). */
+/** The stream of a refused turn: one `done`, after the card drain `streamTurn`
+ *  also runs. It clears what a previous turn left on the shared tool instances
+ *  (slot picker, consent flag); the choice card and follow-ups are kept per
+ *  turn, and a refused turn has scheduled none. */
 async function* refusedTurnStream(
   answer: string,
   drainTurnCards: (() => CliTurnCards) | undefined,
@@ -1919,6 +1962,21 @@ export class CliChatAgent implements ChatAgent {
     }
   }
 
+  /** {@link CliChatAgentDeps.turnDiagramsSoFar} in the turn's context; none
+   *  when unwired or when it fails (the preview then keeps the link). */
+  private turnDiagramsSoFar(turnContext: CapturedTurnContext): readonly AttachedDiagramLink[] {
+    const peek = this.deps.turnDiagramsSoFar;
+    if (peek === undefined) return [];
+    try {
+      return turnContext.runInTurnContext(() => peek());
+    } catch (error) {
+      (this.deps.logger ?? consoleSpawnLogger).warn('CLI turn diagram lookup failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    }
+  }
+
   /** #1582 — {@link CliChatAgentDeps.discloseAnswer}; the answer unchanged
    *  when unwired. */
   private disclose(
@@ -2030,6 +2088,67 @@ export class CliChatAgent implements ChatAgent {
       },
       error,
     );
+  }
+
+  /**
+   * The `done` of a CLI turn the person stopped: the text the client was
+   * shown (none when the turn's text was held, `keepText`), marked
+   * `stopped`, recorded through {@link CliChatAgentDeps.recordDegradedTurn}
+   * with the stop marker for the agent's memory and the shown text for the
+   * chat, as in-process.
+   */
+  private async stoppedTurnDone(
+    input: ChatTurnInput,
+    turnContext: CapturedTurnContext,
+    stopped: {
+      readonly stop: TurnStoppedError;
+      readonly shownText: string;
+      readonly committed: readonly string[];
+      readonly parser: StreamJsonParser;
+      readonly toolTrace: CliToolTrace;
+      readonly wireUserMessage?: string;
+    },
+  ): Promise<Extract<ChatStreamEvent, { type: 'done' }>> {
+    const { parser, committed } = stopped;
+    const correlationId = turnContext.cliTurnId;
+    (this.deps.logger ?? consoleSpawnLogger).info('claude CLI turn stopped by the person', {
+      correlationId,
+      committedTools: [...committed],
+    });
+    const shown = stopped.stop.keepText ? stopped.shownText : '';
+    const wireShown = stopped.stop.keepText ? parser.finalAnswer() : '';
+    const traced = stopped.toolTrace.finish({
+      scope: input.sessionScope ?? correlationId,
+      ...(input.userId !== undefined ? { userId: input.userId } : {}),
+      iterations: parser.iterations(),
+      model: this.deps.model ?? DEFAULT_MODEL,
+    });
+    const record = await this.recordDegradedTurn(input, turnContext, {
+      turnId: correlationId,
+      answer: stoppedTurnMemoryText(shown, committed),
+      shownAnswer: shown,
+      stopped: true,
+      toolCalls: parser.toolCalls(),
+      iterations: parser.iterations(),
+      runTrace: { ...traced, status: 'error', error: 'stopped by the person' },
+      ...(turnContext.privacy !== undefined && stopped.wireUserMessage !== undefined
+        ? {
+            wireView: {
+              userMessage: stopped.wireUserMessage,
+              answer: stoppedTurnMemoryText(wireShown, committed),
+            },
+          }
+        : {}),
+    });
+    return {
+      type: 'done',
+      answer: shown,
+      toolCalls: parser.toolCalls(),
+      iterations: parser.iterations(),
+      model: this.deps.model ?? DEFAULT_MODEL,
+      stopped: true,
+      ...(record.turnId !== undefined ? { turnId: record.turnId } : {}),
+    };
   }
 
   /** The answer a `v4_render_answer` call of this turn rendered, if any. */
@@ -2196,7 +2315,9 @@ export class CliChatAgent implements ChatAgent {
           const cards = drainCards ? turnContext.runInTurnContext(() => drainCards()) : {};
           yield {
             ...step.value,
-            ...(this.withheldDones.has(step.value) || step.value.degraded === true ? {} : cards),
+            ...(this.withheldDones.has(step.value) || step.value.degraded === true || step.value.stopped === true
+              ? {}
+              : cards),
             answer: disclosed.answer,
             ...(disclosed.aiDisclosure ? { aiDisclosure: disclosed.aiDisclosure } : {}),
           };
@@ -2209,8 +2330,10 @@ export class CliChatAgent implements ChatAgent {
     } finally {
       if (!cardsDrained) {
         // Clear any card state a failed turn left behind; the result is
-        // discarded (there is no `done` event to carry it).
-        this.deps.drainTurnCards?.();
+        // discarded (there is no `done` event to carry it). In the turn's
+        // context: the choice card and follow-ups are kept per turn.
+        const drainCards = this.deps.drainTurnCards;
+        if (drainCards) turnContext.runInTurnContext(() => drainCards());
       }
       if (!finished) {
         await lifecycle.return(undefined);
@@ -2282,15 +2405,20 @@ export class CliChatAgent implements ChatAgent {
       lines.push(`System Hint: ${neutralizeRoleMarkers(input.chatContextHint)}`);
     }
 
+    const agentSlug = this.deps.dispatch.agentSlug;
+    const self = agentSlug !== undefined ? { slug: agentSlug } : {};
     for (const turn of priorTurns) {
       // #1983 — a stored transcript chunk replays as quoted recording content.
       lines.push(
         replayUserLine(truncateReplay(turn.userMessage, REPLAY_USER_MAX_CHARS), neutralizeRoleMarkers),
       );
+      const answer = truncateReplay(turn.assistantAnswer, REPLAY_ASSISTANT_MAX_CHARS);
+      // Another agent's answer is not this agent's turn: a framed message
+      // that names who gave it, as on the in-process runtime.
       lines.push(
-        `Assistant: ${neutralizeRoleMarkers(
-          truncateReplay(turn.assistantAnswer, REPLAY_ASSISTANT_MAX_CHARS),
-        )}`,
+        turn.speaker !== undefined && !isOwnReplayedAnswer(turn.speaker, self)
+          ? `User: ${neutralizeRoleMarkers(framedOtherSpeakerAnswer(turn.speaker, answer))}`
+          : `Assistant: ${neutralizeRoleMarkers(answer)}`,
       );
     }
 
@@ -2454,7 +2582,11 @@ export class CliChatAgent implements ChatAgent {
           return { turns: [], available: false };
         }
         if (assistantAnswer !== turn.assistantAnswer) answersMasked = true;
-        masked.push({ userMessage, assistantAnswer });
+        masked.push({
+          userMessage,
+          assistantAnswer,
+          ...(turn.speaker !== undefined ? { speaker: turn.speaker } : {}),
+        });
       }
     } catch (error) {
       // A privacy provider that THROWS (service unreachable, adapter bug) must
@@ -2630,6 +2762,13 @@ export class CliChatAgent implements ChatAgent {
     const toolTrace = new CliToolTrace();
     // ADR-0404 — the message as the child got it, for a degraded turn's row.
     let wireUserMessage: string | undefined;
+    /** The text the client was shown, for a stopped turn's answer. */
+    let shownText = '';
+    // The person's stop (the web chat's "Stop", a chat reset), set by the
+    // caller on the outer turn scope.
+    const stopSignal = turnContext.runInTurnContext(() => turnContextStore.current()?.abortSignal);
+    let removeStopListener: (() => void) | undefined;
+    let clearTurnAuth: (() => void) | undefined;
 
     const wakeReader = (): void => {
       if (lineWaiter === undefined) {
@@ -2688,6 +2827,9 @@ export class CliChatAgent implements ChatAgent {
     };
 
     try {
+      // A stop ends the child like a failure; the catch below turns it into
+      // the stopped `done`.
+      removeStopListener = onTurnStop(stopSignal, (stop) => failRuntime(stop));
       await this.turnSemaphore.acquire();
       permitAcquired = true;
 
@@ -2706,6 +2848,12 @@ export class CliChatAgent implements ChatAgent {
       // outright otherwise.
       // A tool-less turn binds no `memory` either: nothing could call it.
       const memory = toolsOff ? undefined : await this.bindMemory(input, turnContext);
+      // The calendar tools read the caller's SSO context per turn id, so it is
+      // installed in the turn's context, as an in-process turn does.
+      const bindTurnAuth = this.deps.bindTurnAuth;
+      if (!toolsOff && bindTurnAuth !== undefined) {
+        clearTurnAuth = turnContext.runInTurnContext(() => bindTurnAuth(input));
+      }
       let callerTools: readonly DispatchableToolSpec[] = [];
       if (!toolsOff) {
         if (memory !== undefined) {
@@ -2733,7 +2881,8 @@ export class CliChatAgent implements ChatAgent {
               : memoryDispatch;
         // ADR-0404 — outermost: a call counts as committed once it returned
         // to the child without an error, whatever the CLI prints afterwards.
-        const dispatch = committingDispatch(shieldedDispatch, turnContext.committedTools);
+        // Inside it: after a stop no further call runs.
+        const dispatch = committingDispatch(stoppableDispatch(shieldedDispatch, stopSignal), turnContext.committedTools);
 
         server = createLoopbackServer({
           dispatch,
@@ -2855,6 +3004,9 @@ export class CliChatAgent implements ChatAgent {
         toolNames: tools.map((tool) => tool.name),
       });
 
+      // A stop (or another failure) that came while the turn was waiting or
+      // setting up: no CLI child is started, so no model request goes out.
+      if (pendingFailure !== undefined) throw pendingFailure;
       // Spec 2042 §5.10 — the CLI runs in the kernel's profile, which holds
       // only the login; an instruction file in it refuses the spawn.
       assertCliProfileClean();
@@ -2950,6 +3102,7 @@ export class CliChatAgent implements ChatAgent {
 
       // #2342 / ADR-0316 — tool outputs wait for the answer's egress check.
       const toolOutputs = new ToolOutputHold(() => this.egressRefusesNow(turnContext));
+      const diagramLinks = new DiagramLinkStreamFilter(() => this.turnDiagramsSoFar(turnContext));
       while (true) {
         while (lineQueue.length > 0) {
           const line = lineQueue.shift();
@@ -2966,18 +3119,24 @@ export class CliChatAgent implements ChatAgent {
               continue;
             }
             toolTrace.observe(event);
-            if (streamRestorer !== undefined) {
-              // ADR-0195 — a surrogate split across chunks restores whole;
-              // held-back text goes out before any other event, in order.
-              const shown =
-                event.type === 'text_delta' ? streamRestorer.push(event.text) : streamRestorer.flush();
-              if (shown.length > 0) {
-                streamedChars += shown.length;
-                yield { type: 'text_delta', text: shown };
-              }
-              if (event.type === 'text_delta') continue;
+            // ADR-0195 — a surrogate split across chunks restores whole. A
+            // link to one of the turn's diagrams leaves the preview as it
+            // leaves the answer (TLS-16). Held-back text goes out before any
+            // other event, in order.
+            const restored =
+              event.type === 'text_delta'
+                ? (streamRestorer?.push(event.text) ?? event.text)
+                : (streamRestorer?.flush() ?? '');
+            const shown =
+              event.type === 'text_delta'
+                ? diagramLinks.push(restored)
+                : diagramLinks.push(restored) + diagramLinks.flush();
+            if (shown.length > 0) {
+              streamedChars += shown.length;
+              shownText += shown;
+              yield { type: 'text_delta', text: shown };
             }
-            if (event.type === 'text_delta') streamedChars += event.text.length;
+            if (event.type === 'text_delta') continue;
             yield* await toolOutputs.pass(event);
           }
           // #1581 — the CLI reports what it actually loaded before the first
@@ -3102,15 +3261,23 @@ export class CliChatAgent implements ChatAgent {
       });
 
       if (terminalDone !== undefined) {
-        // ADR-0195 — the rest of a split surrogate, then the answer the user
-        // gets: the server-rendered one if a `v4_render_answer` ran, restored.
-        if (streamRestorer !== undefined) {
-          const rest = streamRestorer.flush();
-          if (rest.length > 0) {
-            streamedChars += rest.length;
-            yield { type: 'text_delta', text: rest };
-          }
+        // ADR-0195 — the rest of a split surrogate and of a held-back link,
+        // then the answer the user gets: the server-rendered one if a
+        // `v4_render_answer` ran, restored.
+        const rest = diagramLinks.push(streamRestorer?.flush() ?? '') + diagramLinks.flush();
+        if (rest.length > 0) {
+          streamedChars += rest.length;
+          yield { type: 'text_delta', text: rest };
         }
+        // Drained either way (the buffers must not wait for eviction); a
+        // withheld answer carries none of them. Drained before the answer is
+        // released and recorded: a link to one of the turn's diagrams leaves
+        // the text, the attachment shows the image (TLS-16).
+        const outputs = this.drainTurnOutputs(turnContext);
+        terminalDone = {
+          ...terminalDone,
+          answer: withoutAttachedDiagramLinks(terminalDone.answer, outputs.attachments),
+        };
         const wireAnswer = terminalDone.answer;
         let released: CliReleasedAnswer = { answer: terminalDone.answer };
         if (privacy !== undefined) {
@@ -3122,7 +3289,7 @@ export class CliChatAgent implements ChatAgent {
         // release the answer with what the record produced.
         const record = await this.recordCompletedTurn(input, turnContext, {
           turnId: cliTurnId,
-          answer: privacy !== undefined ? released.answer : parser.finalAnswer(),
+          answer: terminalDone.answer,
           ...(privacy !== undefined
             ? { wireView: { userMessage: wireInput.userMessage, answer: wireAnswer } }
             : {}),
@@ -3140,9 +3307,6 @@ export class CliChatAgent implements ChatAgent {
         // streamed preview taken back first; nothing derived from it (the
         // record's annotations, cards, excerpt, promotion) goes with it.
         const guarded = await this.guardTurnAnswer(terminalDone.answer, input, turnContext);
-        // #2303 — drained either way (the buffers must not wait for eviction);
-        // a withheld answer carries none of them.
-        const outputs = this.drainTurnOutputs(turnContext);
         // ADR-0195 — the receipt rides the `done`, withheld or not.
         let receipt: CliPrivacyReceiptFields = {};
         if (privacy !== undefined) {
@@ -3201,6 +3365,17 @@ export class CliChatAgent implements ChatAgent {
       // then counts as committed, its outcome unknown (ADR-0078), so the
       // person is never told that nothing ran.
       const committed = await turnContext.committedTools.settle(FORCE_KILL_DELAY_MS);
+      if (isTurnStoppedError(error)) {
+        yield await this.stoppedTurnDone(input, turnContext, {
+          stop: error,
+          shownText,
+          committed,
+          parser,
+          toolTrace,
+          ...(wireUserMessage !== undefined ? { wireUserMessage } : {}),
+        });
+        return parser;
+      }
       if (committed.length === 0) throw error;
       yield await this.degradedTurnDone(input, turnContext, {
         error,
@@ -3211,6 +3386,7 @@ export class CliChatAgent implements ChatAgent {
       });
       return parser;
     } finally {
+      removeStopListener?.();
       // ADR-0195 — a failed or refused turn still drops its privacy state.
       if (!privacyFinalized && privacy !== undefined) {
         await turnContext.runInTurnContext(() => privacy.finalize(input.userMessage));
@@ -3277,6 +3453,12 @@ export class CliChatAgent implements ChatAgent {
 
       if (tempDir !== undefined) {
         await rm(tempDir, { recursive: true, force: true });
+      }
+
+      // After the child and the loopback server are gone: no tool call of
+      // this turn can still read the SSO context.
+      if (clearTurnAuth !== undefined) {
+        turnContext.runInTurnContext(clearTurnAuth);
       }
     }
   }

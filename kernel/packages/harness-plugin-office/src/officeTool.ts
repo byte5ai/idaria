@@ -1,8 +1,15 @@
-import type { NativeToolAttachment, NativeToolSpec } from '@idaria/plugin-api';
+import { inspect } from 'node:util';
+
+import {
+  toolErrorFromException,
+  type NativeToolAttachment,
+  type NativeToolSpec,
+} from '@idaria/plugin-api';
 import type { OfficeService } from './officeService.js';
 import { PerTurnBuffer } from '@idaria/diagrams';
 import {
   DocxDescriptorSchema,
+  OfficeRenderError,
   XlsxToolInputSchema,
   type CellValue,
   type ColumnSpec,
@@ -203,9 +210,7 @@ export class OfficeTool {
       this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.xlsx'));
       return compactResult(artifact);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.log(`[office] create_xlsx failed: ${message}`);
-      return `Error: ${message}`;
+      return this.failure(CREATE_XLSX_TOOL_NAME, err);
     }
   }
 
@@ -219,10 +224,29 @@ export class OfficeTool {
       this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.docx'));
       return compactResult(artifact);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.log(`[office] create_docx failed: ${message}`);
-      return `Error: ${message}`;
+      return this.failure(CREATE_DOCX_TOOL_NAME, err);
     }
+  }
+
+  /**
+   * The tool result for an exception from rendering or storing a file. An
+   * {@link OfficeRenderError} is this plugin's own refusal of the input
+   * (a formula, a cell value, a header), written for the model so it can fix
+   * the call. Any other exception (storage, a library, a bug) carries text
+   * this plugin did not write: the model gets the withheld notice, the full
+   * error goes to the log under its ref (PRV-27).
+   */
+  private failure(toolName: string, err: unknown): string {
+    if (err instanceof OfficeRenderError) {
+      this.log(`[office] ${toolName} refused the input: ${err.message}`);
+      return `Error: ${err.message}`;
+    }
+    return toolErrorFromException(toolName, err, {
+      site: 'office',
+      log: (line, e) => {
+        this.log(`${line} ${inspect(e, { depth: 4, breakLength: Infinity })}`);
+      },
+    });
   }
 
   /** Drains the files `turnId` produced and forgets them. Registered once

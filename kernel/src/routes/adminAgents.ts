@@ -4441,6 +4441,10 @@ export function createAdminAgentsRouter(
         // on, not a provisioning failure three screens later.
         const derived = await deriveAgentAvatar(req.body);
         const identity = await deps.store.setAvatar(agent.id, derived);
+        // #2045 — the avatar is part of the speaker every answer carries, and
+        // the agent directory reads it from the registry: same reload contract
+        // as the identity save, the diff rebuilds the agent.
+        await live.registry.reload();
         const republish = await republishTeamsPackage(
           options.getTeamsIdentity?.(),
           agent,
@@ -4478,6 +4482,8 @@ export function createAdminAgentsRouter(
       }
       const before = await deps.store.getByAgentId(agent.id);
       const identity = await deps.store.clearAvatar(agent.id);
+      // #2045 — as for the upload: answers and the directory drop the picture.
+      await live.registry.reload();
       const republish = await republishTeamsPackage(
         options.getTeamsIdentity?.(),
         agent,

@@ -4,8 +4,8 @@
 boundary, fact check, stream events, dispatch guards, fast lane), turn-pipeline-loop.md (tool loop,
 plans, tasks, prompt cache, timeouts, answers), turn-pipeline-origin.md (turn origin, unattended
 turns, running turns, errors, fact-check re-reads, rules other areas deferred here),
-turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding). Rule ids are
-unique across the parts. -->
+turn-pipeline-fact-check.md (fact-check configuration, extraction, badges, evidence, withholding),
+turn-pipeline-steering.md (steering a running turn). Rule ids are unique across the parts. -->
 
 **Code:** `kernel/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
 `factCheckDelivery.ts`, `factCheckService.ts`, `fastLaneAgent.ts`, `audienceFloorGuard.ts`,
@@ -14,6 +14,7 @@ unique across the parts. -->
 **Decisions:** [ADR-0005](../adr/0005-two-phase-confirmation-for-writes.md) two-phase confirmation for
 writes, [ADR-0040](../adr/0040-one-graph-read-boundary-per-turn.md) one graph read boundary per turn,
 [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md) the fact check,
+[ADR-0487](../adr/0487-the-citation-rule-rides-on-the-graph-result-that-carries-the-ids.md) the citation rule,
 [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
 [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code, [ADR-0475](../adr/0475-the-fast-lane-is-spelled-fast-lane-in-code-its-plugin-keeps-its-id.md) fast lane in code
 
@@ -67,8 +68,11 @@ on unless `false`).
 *Source: ADR 0070.*
 
 <a id="trn-5"></a>**TRN-5** — Released without a verdict: choice card, MCP input form, slot picker, OAuth
-consent, a degraded turn (not one with `answerSource: 'privacy-render'`), a bare `NO_REPLY`, system
-notices, the privacy refusal and the screening quarantine. A privacy-rendered answer is judged by the prose
+consent, a degraded turn (not one with `answerSource: 'privacy-render'`), a bare `NO_REPLY`, a stopped turn
+([TRN-77](turn-pipeline-origin.md#trn-77); empty under `enforce`, no retry), system notices, the privacy refusal
+and the screening quarantine. A card turn that carries files or diagrams
+is judged like an answer: the card and its files go out only when the verdict releases it, and are
+withheld with it otherwise ([TRN-74](turn-pipeline-loop.md#trn-74)). A privacy-rendered answer is judged by the prose
 its model wrote; one with no prose is released as system data. An answer the fact check may not see behind a
 Privacy Shield is never sent to it and is withheld. The plugin always registers and publishes `factCheck@1`
 only with `fact_check_enabled=true`, a key for its provider, a provider other than `claude-cli`,
@@ -94,7 +98,7 @@ closed allowlist. Helper traffic is `sub_iteration`, `sub_tool_use`, `sub_tool_r
 `parentId`; `tool_use` and `tool_result` carry `foreign` for a CLI built-in tool that slipped through.
 Accepted: a client that only concatenates deltas or ignores `degraded` shows wrong text; `done` is wide and
 documented only in its type.
-*Source: ADR 0072; ADR 0404.*
+*Source: ADR 0072; ADR 0404; ADR 0484.*
 
 <a id="trn-56"></a>**TRN-56** — With `factCheck@1` active exactly one `fact-check { summary }` event follows `done`;
 none follows a turn released without a verdict or a degraded first pass. In `shadow` deltas stream live; behind a
@@ -158,7 +162,10 @@ retries) and inputs carrying hints (`routeHint`, `planHint`, `fastLaneCall`, `to
 kernel wrapper never takes a canvas turn (the canvas runs the service through its own composer). Only read
 tools the wrapped agent offers its model now, from the configured `fast_lane_tools` and, with
 `fast_lane_generic_tools`, generic read tools of other plugins; an unknown tool set means no fast lane;
-write tools never. The agent's boundary check runs on every plan, new or cached, before the fetch, and on
+write tools never. Minus the tools the turn's dispatch guards would refuse: the audience floor the agent's turn
+would install is resolved once before the triage, and a tool it refuses leaves the triage's tool set, its
+definitions and its grant check, so the turn misses to the agent, whose dispatch refuses it ([TRN-7](#trn-7)); a
+floor that cannot be resolved refuses every tool, a check that throws means no fast lane. The agent's boundary check runs on every plan, new or cached, before the fetch, and on
 the summary template and column labels. Administrator controls: `fast_lane_channels`, `fast_lane_tools`,
 `fast_lane_generic_tools` and the decision-model switches.
 *Source: ADR 0074.*
@@ -176,7 +183,7 @@ value needs 0.85, a learned plan may then run without the planner, any failure f
 query and renders a templated summary plus a table; the wrapper streams `text_delta` + `done`, records the
 turn through the session logger (`logSession`), and the inner agent is never called; under a Privacy Shield
 the recorded turn gets an empty masked view and `unprotected: false`. A hit is not verified. Miss before any call (service absent, channel
-filtered, privacy refusal, boundary, invalid plan, tool not permitted): the inner agent runs byte-for-byte.
+filtered, privacy refusal, boundary, invalid plan, tool not permitted or refused by the dispatch guards): the inner agent runs byte-for-byte.
 Miss after the query ran (`tool-error`, `truncated`, `unmappable`, `empty-result`,
 `summary-unresolvable`; a planned column no returned record fills is `unmappable`, booked as a plan failure,
 and the cache is not written): the executed call goes to the agent as `ChatTurnInput.fastLaneCall` (output
@@ -255,7 +262,8 @@ A result the shield does not intern (an administrator bypass, a helper's bypasse
 intern-exempt and field-exempt kernel tools under a shield, and the standalone `ToolDispatchService` path) is cut to
 `MAX_TOOL_RESULT_CHARS` (200 000, the shield's intern cap) with a notice telling the model it was cut
 (`capToolResultText`); an interned result keeps the shield's bound. A kernel or plugin tool's `_pending*` directive is left
-whole; an MCP server's text is never exempt. Accepted (neutral): native plugin tools on those paths are cut too.
+whole; an MCP server's text is never exempt. A helper's prose answer read masked
+([AGT-187](agent-model-runtime-agent.md#agt-187)) is not interned either and is bounded by its 12,000-character limit. Accepted (neutral): native plugin tools on those paths are cut too.
 *Source: ADR 0207.*
 
 <a id="trn-40"></a>**TRN-40** — An MCP tool whose server declares it `readOnlyHint` is one of the agent's own read tools

@@ -20,11 +20,13 @@ import {
   type RecalledProcess,
   type TurnSearchHit,
   isEvidencedPlanStepDone,
+  isUnfinishedPlanStep,
   MEMORY_CORRECTED_AT_PROP,
   sessionNodeId,
   type TurnColleagueContribution,
 } from '@idaria/plugin-api';
 import { parseRecordingTranscript, renderUserLine } from './recordingTranscriptRender.js';
+import { formatRecallTime } from './recallTime.js';
 import {
   parseColleagueContributions,
   renderColleagueContributions,
@@ -194,8 +196,12 @@ export interface ContextBuildInput {
   requireKnownPlanTurn?: boolean;
   /** See the field of the same name on {@link AssembleForBudgetInput}. */
   tailLimit?: number;
+  /** See the field of the same name on {@link AssembleForBudgetInput}. */
+  historyStartsAt?: number;
   /** External id of the turn currently being answered — excluded from hits. */
   currentTurnId?: string;
+  /** See the field of the same name on {@link AssembleForBudgetInput}. */
+  timeZone?: string;
   /**
    * Per-agent KG isolation — the `<agentSlug>::` prefix that selects
    * the recalling Agent's own turns/plans. Forwarded to every scope-filtered
@@ -289,6 +295,13 @@ export interface AssembleForBudgetInput {
   userId?: string;
   /** External id of the turn currently being answered — excluded from hits. */
   currentTurnId?: string;
+  /**
+   * ADR-0350 — the IANA zone of the recalling turn's clock. Each recalled
+   * turn's stored UTC time is shown in this zone and names it, so the context
+   * never mixes local time (date header) with bare UTC (history). Absent or
+   * invalid: shown and labelled as UTC.
+   */
+  timeZone?: string;
   /** Who is asking — driver for agent_priorities lookup. */
   agentId: string;
   /**
@@ -343,9 +356,10 @@ export interface AssembleForBudgetInput {
   excludeUnprotected?: boolean;
   /**
    * Spec 2042 §5.11 / #2198 — the plan leg leaves out a plan whose writing
-   * turn is not known (`plan.props.turnId` missing): the turn's labels are
-   * the plan's, so without one nothing says who may read it. Set by an
-   * agent runtime that keeps discretion labels.
+   * turn is not known (neither `plan.props.turnId` nor, for a turn that
+   * failed before writing its Turn, `plan.props.failedTurnId`): the turn's
+   * labels are the plan's, so without one nothing says who may read it. Set
+   * by an agent runtime that keeps discretion labels.
    */
   requireKnownPlanTurn?: boolean;
   /**
@@ -355,6 +369,14 @@ export interface AssembleForBudgetInput {
    * context rides the skeleton. Undefined ⇒ the configured `tailSize`.
    */
   tailLimit?: number;
+  /**
+   * Epoch ms where this chat's history starts: the session tail leaves out
+   * every turn written before it (a turn whose time does not parse as well).
+   * Set by the agent runtime when the user reset the chat; the reset empties
+   * the chat, while the graph keeps the earlier turns for memory and the
+   * cross-session legs. Undefined ⇒ the whole session is the tail's pool.
+   */
+  historyStartsAt?: number;
   /** Optional override; otherwise `defaultBudgetTokens` from ContextRetriever-Opts. */
   budget?: { tokens: number };
   /**
@@ -594,6 +616,29 @@ export function extractCandidateTerms(message: string): string[] {
 }
 
 /**
+ * The id a plan's writing turn keeps its discretion labels under: the Turn's
+ * external id, or for a turn that failed before writing its Turn, the run id
+ * it stamped on the plan. Undefined when the writing turn is unknown.
+ */
+function planLabelTurnId(plan: GraphNode): string | undefined {
+  const turnId = plan.props['turnId'];
+  if (typeof turnId === 'string') return turnId;
+  const failedTurnId = plan.props['failedTurnId'];
+  return typeof failedTurnId === 'string' ? failedTurnId : undefined;
+}
+
+/**
+ * Whether a turn stamped `time` (ISO) lies at or after `startsAt` (epoch ms).
+ * Without a bound every turn does; with one, a time that does not parse does
+ * not, so an unreadable stamp never carries a turn across a reset.
+ */
+export function writtenSince(time: string, startsAt: number | undefined): boolean {
+  if (startsAt === undefined) return true;
+  const at = Date.parse(time);
+  return Number.isFinite(at) && at >= startsAt;
+}
+
+/**
  * Retrieves conversational context for the current turn from the knowledge
  * graph and renders it as a single text block ready to be injected as a
  * cacheable system block. Combines three signals with decreasing priority:
@@ -680,6 +725,7 @@ export class ContextRetriever {
       relatedEntities,
       memoryHits,
       maxChars: this.opts.maxChars,
+      ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
     });
 
     // Structured one-liner so we can diagnose "follow-up forgot its context"
@@ -737,6 +783,7 @@ export class ContextRetriever {
       ...(input.excludeUnprotected ? { excludeUnprotected: true } : {}),
       ...(input.requireKnownPlanTurn ? { requireKnownPlanTurn: true } : {}),
       ...(input.tailLimit !== undefined ? { tailLimit: input.tailLimit } : {}),
+      ...(input.historyStartsAt !== undefined ? { historyStartsAt: input.historyStartsAt } : {}),
       // Per-agent KG isolation is OPT-IN: only when the caller (the
       // agent runtime) passes an agent prefix do we constrain recall to that
       // Agent. Its `sessionScope` then already arrives qualified, so
@@ -1070,6 +1117,7 @@ export class ContextRetriever {
       const chars = renderHitChunk(
         tailNewestFirst[i] as CandidateHit,
         compactMode,
+        input.timeZone,
       ).length;
       // The single most-recent turn (i === 0) is ALWAYS reserved — it is the
       // one piece of state a follow-up cannot do without, even if it is large.
@@ -1093,7 +1141,7 @@ export class ContextRetriever {
     const included: AssembledHit[] = [];
     let turnTokensUsed = 0;
     for (const c of selectionOrder) {
-      const chunk = renderHitChunk(c, compactMode);
+      const chunk = renderHitChunk(c, compactMode, input.timeZone);
       const chunkChars = chunk.length;
       const chunkTokens = Math.ceil(chunkChars / charsPerToken);
       if (turnTokensUsed + chunkTokens > turnBudgetTokens) {
@@ -1116,7 +1164,7 @@ export class ContextRetriever {
       if (chunkChars > turnBudgetChars) break;
     }
 
-    const turnSegments = renderAssembledSegments(fillOrder, included, compactMode);
+    const turnSegments = renderAssembledSegments(fillOrder, included, compactMode, input.timeZone);
     const turnText = turnSegments.join('');
     const text =
       recallBlocksText.length > 0
@@ -1272,7 +1320,8 @@ export class ContextRetriever {
       .filter(
         (t) =>
           t.time.length > 0 &&
-          (t.userMessage.length > 0 || t.assistantAnswer.length > 0),
+          (t.userMessage.length > 0 || t.assistantAnswer.length > 0) &&
+          writtenSince(t.time, input.historyStartsAt),
       );
     // `tailLimit` only ever narrows the configured window. Computed as a
     // start index: `slice(-0)` would return the whole list.
@@ -1351,7 +1400,7 @@ export class ContextRetriever {
         (p) =>
           p.props['scope'] !== input.sessionScope &&
           // #2198 — no known writing turn, no known readers: not recalled.
-          (!input.requireKnownPlanTurn || typeof p.props['turnId'] === 'string'),
+          (!input.requireKnownPlanTurn || planLabelTurnId(p) !== undefined),
       );
       // One round-trip for every candidate's steps instead of a serial
       // getPlanSteps per plan (the old loop was up to ~24 sequential Neon
@@ -1384,7 +1433,9 @@ export class ContextRetriever {
             if (!isEvidencedPlanStepDone(s.props) && s.props['sideEffecting'] !== true) continue;
             doneCount += 1;
             if (goal.length > 0) completedStepGoals.push(goal);
-          } else if (status === 'pending' || status === 'in_progress') {
+          } else if (isUnfinishedPlanStep(s.props)) {
+            // Includes a step its turn ended before reaching: closed
+            // `skipped`, but the work is still to do.
             if (goal.length > 0) openStepGoals.push(goal);
             if (!firstOpenSeen) {
               firstOpenSeen = true;
@@ -1400,12 +1451,13 @@ export class ContextRetriever {
         // Drop topically-unrelated plans (no shared term). `terms` is
         // guaranteed non-empty here (early return above).
         if (score === 0) continue;
+        const labelTurnId = planLabelTurnId(p);
         scored.push({
           hit: {
             planId: p.id,
             scope: String(p.props['scope'] ?? ''),
             // #2194 — the writing turn, whose discretion labels the plan has.
-            ...(typeof p.props['turnId'] === 'string' ? { turnId: p.props['turnId'] } : {}),
+            ...(labelTurnId !== undefined ? { turnId: labelTurnId } : {}),
             ...(typeof p.props['strategy'] === 'string'
               ? { strategy: p.props['strategy'] }
               : {}),
@@ -1762,6 +1814,8 @@ interface RenderInput {
   /** Slice 7 — curated-memory hits to render in their own section. */
   memoryHits: MemoryRecallHit[];
   maxChars: number;
+  /** Zone the turn times are shown in (`formatRecallTime`). */
+  timeZone?: string;
 }
 
 function renderContext(input: RenderInput): string {
@@ -1778,7 +1832,7 @@ function renderContext(input: RenderInput): string {
   if (input.verbatimTurns.length > 0) {
     push(RECALL_HEADINGS.tail);
     for (const t of input.verbatimTurns) {
-      const chunk = `- [${t.time}]\n  ${renderUserLine(t.userMessage, 600, 'Nutzer')}\n  Assistent: ${truncate(t.assistantAnswer, 1200)}`;
+      const chunk = `- [${formatRecallTime(t.time, input.timeZone)}]\n  ${renderUserLine(t.userMessage, 600, 'Nutzer')}\n  Assistent: ${truncate(t.assistantAnswer, 1200)}`;
       if (!push(chunk)) break;
     }
   }
@@ -1794,7 +1848,7 @@ function renderContext(input: RenderInput): string {
       const header = `- ${label} (${system}:${model})`;
       if (!push(header)) break;
       for (const t of hit.turns) {
-        const chunk = `  • [${t.time}] Frage: ${truncate(t.userMessage, 400)}\n    Antwort: ${truncate(t.assistantAnswer, 800)}`;
+        const chunk = `  • [${formatRecallTime(t.time, input.timeZone)}] Frage: ${truncate(t.userMessage, 400)}\n    Antwort: ${truncate(t.assistantAnswer, 800)}`;
         if (!push(chunk)) break;
       }
     }
@@ -1803,7 +1857,7 @@ function renderContext(input: RenderInput): string {
   if (input.ftsHits.length > 0 && budget > 500) {
     push(`\n${RECALL_HEADINGS.relatedTurns}`);
     for (const h of input.ftsHits) {
-      const chunk = `- [${h.time}] (rank ${h.rank.toFixed(2)})\n  Frage: ${truncate(h.userMessage, 400)}\n  Antwort: ${truncate(h.assistantAnswer, 800)}`;
+      const chunk = `- [${formatRecallTime(h.time, input.timeZone)}] (rank ${h.rank.toFixed(2)})\n  Frage: ${truncate(h.userMessage, 400)}\n  Antwort: ${truncate(h.assistantAnswer, 800)}`;
       if (!push(chunk)) break;
     }
   }
@@ -2016,8 +2070,8 @@ const COMPACT_ASSISTANT_CHARS = 40;
  * when the candidate pool > compactModeThreshold; otherwise the usual
  * tail format with a truncate cap at 600/1200 chars (analogous to `renderContext`).
  */
-function renderHitChunk(hit: CandidateHit, compactMode: boolean): string {
-  const time = hit.time;
+function renderHitChunk(hit: CandidateHit, compactMode: boolean, timeZone?: string): string {
+  const time = formatRecallTime(hit.time, timeZone);
   if (compactMode) {
     const recording = parseRecordingTranscript(hit.userMessage);
     const u =
@@ -2056,8 +2110,9 @@ function renderAssembledSegments(
   fillOrder: ReadonlyArray<CandidateHit>,
   included: ReadonlyArray<AssembledHit>,
   compactMode: boolean,
+  timeZone?: string,
 ): string[] {
-  return renderAssembledParts(fillOrder, included, compactMode).map((part, i) =>
+  return renderAssembledParts(fillOrder, included, compactMode, timeZone).map((part, i) =>
     i === 0 ? part : `\n${part}`,
   );
 }
@@ -2066,6 +2121,7 @@ function renderAssembledParts(
   fillOrder: ReadonlyArray<CandidateHit>,
   included: ReadonlyArray<AssembledHit>,
   compactMode: boolean,
+  timeZone?: string,
 ): string[] {
   if (included.length === 0) return [];
   const includedIds = new Set(included.map((h) => h.turnId));
@@ -2083,7 +2139,7 @@ function renderAssembledParts(
   if (tail.length > 0) {
     parts.push(RECALL_HEADINGS.tail);
     for (const o of tail) {
-      parts.push(renderHitChunk(o.candidate, compactMode));
+      parts.push(renderHitChunk(o.candidate, compactMode, timeZone));
     }
   }
   if (recall.length > 0) {
@@ -2093,7 +2149,7 @@ function renderAssembledParts(
         : `\n${RECALL_HEADINGS.relatedTurns}`,
     );
     for (const o of recall) {
-      parts.push(renderHitChunk(o.candidate, compactMode));
+      parts.push(renderHitChunk(o.candidate, compactMode, timeZone));
     }
   }
   return parts;

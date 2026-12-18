@@ -912,8 +912,23 @@ test('a native reasoning model gets the effort and drops a non-default temperatu
   }
 });
 
-test('isOpenAiReasoningModel: o-series and GPT-5, not gpt-4o / gpt-4.1', () => {
-  for (const m of ['o1', 'o3', 'o3-mini', 'o4-mini', 'gpt-5', 'gpt-5.4', 'gpt-5-mini', 'gpt-5.6-sol', 'openai/gpt-5']) {
+test('isOpenAiReasoningModel: o-series and GPT-5 onwards, not gpt-4o / gpt-4.1', () => {
+  for (const m of [
+    'o1',
+    'o3',
+    'o3-mini',
+    'o4-mini',
+    'gpt-5',
+    'gpt-5.4',
+    'gpt-5-mini',
+    'gpt-5.6-sol',
+    'openai/gpt-5',
+    'gpt-6',
+    'gpt-6.1-sol',
+    'gpt-6-astra',
+    'gpt-7.2-mini',
+    'gpt-10',
+  ]) {
     assert.equal(isOpenAiReasoningModel(m), true, m);
   }
   for (const m of [
@@ -929,6 +944,9 @@ test('isOpenAiReasoningModel: o-series and GPT-5, not gpt-4o / gpt-4.1', () => {
     'o1-preview',
     'gpt-5-chat-latest',
     'gpt-5.1-chat-latest',
+    'gpt-6-chat-latest',
+    'gpt-3.5-turbo',
+    'gpt-60x',
   ]) {
     assert.equal(isOpenAiReasoningModel(m), false, m);
   }
