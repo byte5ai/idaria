@@ -7,7 +7,9 @@
 `kernel/src/agents/broadReachGate.ts`, `kernel/test/agentTeams.test.ts`
 **Decisions:** [ADR-0384](../adr/0384-an-agent-may-lead-a-team-of-agents.md) an agent may lead a team
 of agents, [ADR-0018](../adr/0018-consultation-instead-of-delegation.md) consultation instead of
-delegation, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md) discretion
+delegation, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md) discretion,
+[ADR-0490](../adr/0490-a-lead-carries-the-answer-of-a-team-member-without-an-identity-of-its-own.md) a lead carries
+a member's answer
 
 ## The team relation
 
@@ -25,7 +27,8 @@ member, but as a lead it gets no team consultation.
 (b) co-invitation ([AGT-99](agent-model-rooms.md#agt-99)); (c) a lead may ask its direct members
 (AGT-86). It is not a reporting line (the lead cannot instruct a member, start its turn, read its
 memory or chats, or see more than any other agent), not delegation (a member never acts for
-the lead, and the lead never answers for a member), not a grant of systems (the lead gains no tool
+the lead, and the lead never answers in a member's place; it passes on only what the member answered,
+AGT-188), not a grant of systems (the lead gains no tool
 or module of a member; a member cannot ask its lead, members cannot ask each other, a lead does not
 reach members of a member, unless a consultation grant says so), and not availability outside the
 room of (b). Routing, the default-agent table, grants, reach, triggers, execution scopes and the
@@ -111,7 +114,7 @@ directly still needs it, except in the room of [AGT-103](agent-model-rooms.md#ag
 own team; a person reaches a sub-team only through its lead); member → lead, member ↔ member and
 lead → member-of-member are ordinary consultations; budgets, timeout, ledger and audit on both
 agents; the audience floor of the asking turn bounds the member's tools and field rights; delivery
-as the member's own message; the request reaches the member only when it may receive what the
+as the member's own message where it has an identity of its own (otherwise AGT-188); the request reaches the member only when it may receive what the
 lead's turn holds ([AGT-79](agent-model-consultation.md#agt-79)). Outside a team a colleague's existence is not told and grants work as
 before. Unattended turns get no team consultation.
 *Source: ADR 0387.*
@@ -184,6 +187,31 @@ second place in the prompt; unattended turns get no team list; a member's reques
 "leads a team you are a member of". Instructions should not name team members.
 *Source: ADR 0387 item 12.*
 
+<a id="agt-188"></a>**AGT-188** — A team consultation is not refused `not_connected` when the member
+cannot post in the chat as itself for the causes `no_own_bot`, `channel_without_identities`, `not_in_chat`
+or `direct_chat` ([AGT-61](agent-model-consultation.md#agt-61)): the lead carries the answer. The member
+runs as in AGT-87 and AGT-88 and is told that its lead reads the answer and passes it on; nothing is posted
+or typed in its name. The `consult` result is `via: 'lead'` and joins neither `SemanticAnswer.contributions`
+nor the turn's kept colleague messages; its header tells the lead that the person has not seen the answer,
+to give the facts asked for in its own voice and say whose they are, to say where a needed value is a
+placeholder that it cannot show that value in this chat, not to copy the message and not to answer
+`NO_REPLY`. A silent turn end is asked about once, as an answer the person still lacks. Only the readable
+view of AGT-89 is carried, ledger `delivered` with outcome `carried` (handed to the lead; whether it
+reaches the person is the lead's answer). An answer the lead's model may not read (a member without a
+shield, a possible surrogate, more than 12,000 characters, a disclosure capped at `existence`) is a failed
+contribution (ledger `withheld`, outcome `unreadable`); its failure line goes out with the lead's answer and
+none of its labels join the turn. When the lead's own shield cannot redact it, the lead's model gets no
+wording and is told to say that it could not get the member's answer. A fact-check re-entry reads from the
+replayed result that the person still lacks the answer. With
+`LEAD_READS_MEMBER_ANSWER` off and for the cause `no_chat` the refusal stays. A member with its own bot in
+the chat answers as itself. The identity judge is told that the person has not seen the message: it passes
+the lead stating what the message contains when it names the member, and blocks an attribution the message
+does not contain; the notice of a withheld lead answer does not say that colleagues' messages stand. The
+lead's answer passes the people egress with the member's labels (AGT-93). Outside a team AGT-61 holds
+unchanged.
+*Source: ADR 0490.*
+Tested by: `test/consultation/teamCarriedByLead.test.ts`
+
 ## Accepted residual risks
 
 <a id="agt-96"></a>**AGT-96** — Accepted by the owner: the edge carries access, so everyone who may use
@@ -200,5 +228,7 @@ people saw stays seen, and thread history handed to a model is outside the label
 lookup makes knowledge unavailable; the judge compares with what the lead kept; instructions that
 still name a team can mislead the model; a server-rendered answer exposes every `safe-cleartext`
 cell up to the render's row cap to one more model, and in a `redacted` consultation outside a team
-to the people.
-*Source: ADR 0384; ADR 0387; ADR 0432.*
+to the people; where the lead carries a member's answer (AGT-188) the person reads the lead's wording
+of it, never the member's own, a value the member's shield kept from the lead's model does not reach the
+person there, and an answer the lead may not read counts as none.
+*Source: ADR 0384; ADR 0387; ADR 0432; ADR 0490.*

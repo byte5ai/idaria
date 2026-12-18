@@ -186,9 +186,10 @@ export class IdentityGuard {
       const masked = await this.masked(text);
       const checkFrom = await this.maskedCheckFrom(text, masked, segment);
       const messages = await Promise.all(
-        colleagueMessages.map(async ({ name, text: message }) => ({
+        colleagueMessages.map(async ({ name, text: message, carried }) => ({
           name,
           text: (await this.masked(message)).slice(0, MAX_COLLEAGUE_MESSAGE_CHARS),
+          ...(carried ? { carried } : {}),
         })),
       );
       const knowledge = await Promise.all(

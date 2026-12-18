@@ -17,12 +17,9 @@
 
 import type { PrivacyTurnHandle } from '../privacyHandle.js';
 
-/**
- * Longest contribution that is redacted. The regex baseline is superlinear on
- * long unbroken runs (see `MAX_REDACTABLE_TOOL_ERROR_CHARS`); an answer worth
- * building on fits well below this.
- */
-export const MAX_READABLE_CONTRIBUTION_CHARS = 12_000;
+import { MAX_READABLE_CONTRIBUTION_CHARS } from './consultTool.js';
+
+export { MAX_READABLE_CONTRIBUTION_CHARS };
 
 export async function redactReadableContribution(
   privacy: Pick<PrivacyTurnHandle, 'redactToolErrorText'>,

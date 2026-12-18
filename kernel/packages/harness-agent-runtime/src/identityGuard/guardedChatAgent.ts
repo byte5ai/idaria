@@ -119,7 +119,9 @@ export function withColleaguesNote(
   contributions: readonly { readonly status: string }[] | undefined,
 ): SystemNotice {
   const delivered =
-    recordGate.colleagueMessages.length > 0 || (contributions ?? []).some((c) => c.status === 'delivered');
+    // A message nobody posted (the agent was to pass it on) does not stand in the chat.
+    recordGate.colleagueMessages.some((message) => message.carried !== true) ||
+    (contributions ?? []).some((c) => c.status === 'delivered');
   if (!delivered || notice.code !== 'identity_guard_blocked') return notice;
   const note = notice.locale.toLowerCase().startsWith('de')
     ? 'Die Beiträge der Kolleginnen und Kollegen in dieser Unterhaltung stehen für sich und sind davon nicht betroffen.'

@@ -351,7 +351,9 @@ import {
   createConsultTool,
   failedContributionsField,
   createConsultationTurnState,
+  carriedContributionOf,
   splitContributionModelText,
+  unreadCarriedText,
   silenceRecheck,
   type ConsultationPort,
 } from './consultation/consultTool.js';
@@ -7730,8 +7732,9 @@ export class AgentRuntime {
    */
   private silenceRecheckFor(answer: string): string | undefined {
     if (answer.trim() !== '' && !isDeliberateSilence(answer)) return undefined;
-    const readableFrom = turnContext.current()?.consultation?.readableFrom ?? [];
-    return readableFrom.length > 0 ? silenceRecheck(readableFrom) : undefined;
+    const state = turnContext.current()?.consultation;
+    const readableFrom = state?.readableFrom ?? [];
+    return readableFrom.length > 0 ? silenceRecheck(readableFrom, state?.carriedFrom) : undefined;
   }
 
   /**
@@ -11759,7 +11762,15 @@ export class AgentRuntime {
     // shield then does with the wording (before any early return below).
     if (this.isKernelConsult(name)) {
       const delivered = splitContributionModelText(result);
-      if (delivered) noteReceivedContribution(turnContext.current()?.consultation?.received, delivered.header, undefined);
+      const state = turnContext.current()?.consultation;
+      if (delivered) noteReceivedContribution(state?.received, delivered.header, undefined);
+      // A fact check re-entry replays `consult` without its handler: that the
+      // person still lacks a carried answer is read off the result itself.
+      const carried = delivered ? carriedContributionOf(delivered.header) : undefined;
+      if (carried !== undefined && state?.carriedFrom?.includes(carried.speaker) === false) {
+        state.carriedFrom.push(carried.speaker);
+        if (!state.readableFrom.includes(carried.speaker)) state.readableFrom.push(carried.speaker);
+      }
     }
     // Recorded only now, after the late-result firewall: a re-entry must get
     // exactly what this pass used, never a result the first run discarded.
@@ -12074,6 +12085,10 @@ export class AgentRuntime {
             noteReceivedContribution(received, contribution.header, readable);
             return `${contribution.header}\n\n${readable}`;
           }
+          // An answer the agent was to carry and cannot read reaches nobody:
+          // the header above would still tell the model to pass it on.
+          const carried = carriedContributionOf(contribution.header);
+          if (carried !== undefined) return unreadCarriedText(carried);
         }
         // A helper's prose answer that bridged no dataset is read masked, like
         // a team member's answer; interned whole when the shield cannot vouch
