@@ -183,6 +183,20 @@ export function audienceGuardedAttachmentReader(
             await bindings.bindIfAbsent(storageKey, withheld ? { ...current, withheldFromModels: true } : current, upload);
             if (withheld) await bindings.markWithheldFromModels?.(storageKey);
           },
+          async chatHasReadableUpload(sessionScope: string | undefined): Promise<boolean> {
+            const room = bindingForRawScope(sessionScope);
+            if (!room) return false;
+            try {
+              return (await bindings.hasReadableBinding?.(room)) ?? false;
+            } catch (err) {
+              // A store that cannot answer refuses every read by key, so the
+              // tools would have nothing to return either.
+              console.warn(
+                `[harness-agent-runtime] attachment binding lookup failed: ${err instanceof Error ? err.message : String(err)}`,
+              );
+              return false;
+            }
+          },
         }
       : {}),
   };

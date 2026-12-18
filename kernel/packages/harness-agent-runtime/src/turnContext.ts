@@ -448,6 +448,13 @@ export interface TurnContextValue {
    */
   turnUploadKeys?: ReadonlySet<string>;
   /**
+   * `true` when the turn's chat already held a readable upload when the turn
+   * started (`AttachmentReader.chatHasReadableUpload`). With
+   * {@link turnUploadKeys} it decides whether `read_attachment` and
+   * `transcribe_recording` are offered. Absent ⇒ no.
+   */
+  chatHasStoredUpload?: boolean;
+  /**
    * #1543 — the provenance notes of this turn's Privacy Shield renders
    * (`PrivacyV4ToolResult.renderProvenance`): source tool, verb chain, row
    * counts, column labels — never a value. Appended to the persisted answer

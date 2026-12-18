@@ -1233,6 +1233,12 @@ export interface CliChatAgentDeps {
    */
   readonly bindStatedUpload?: (storageKey: string, stated?: StatedUpload) => Promise<void>;
   /**
+   * Does the chat of this session scope already hold a readable upload
+   * (`AttachmentReader.chatHasReadableUpload`)? Unset: only a turn that
+   * states uploads is offered the tools that read one by key.
+   */
+  readonly chatHasReadableUpload?: (sessionScope: string | undefined) => Promise<boolean>;
+  /**
    * Spec 2042 §5.11 / #2194 — the people-egress check of a CLI turn's answer,
    * as the in-process `done` gets it: `withheld` with the honest line as the
    * answer when a reader of the chat may not know what the turn read.
@@ -1787,6 +1793,38 @@ export class CliChatAgent implements ChatAgent {
       });
     }
     return refusal;
+  }
+
+  /**
+   * Put on the turn scope what decides the offer of `read_attachment` and
+   * `transcribe_recording` (`turnMayCarryUploads`): the uploads this turn
+   * states, and whether its chat already holds a readable one. Runs after
+   * the stated uploads are bound and before the tools are listed.
+   */
+  private async noteStoredUploads(input: ChatTurnInput, turnContext: CapturedTurnContext): Promise<void> {
+    const current =
+      turnContext.scope.value ?? turnContext.runInTurnContext(() => turnContextStore.current());
+    const stated = (input.storedAttachments ?? []).map((upload) => upload.storageKey);
+    let held = false;
+    if (stated.length === 0 && this.deps.chatHasReadableUpload !== undefined) {
+      try {
+        held = await this.deps.chatHasReadableUpload(current?.sessionScope ?? input.sessionScope);
+      } catch {
+        held = false;
+      }
+    }
+    if (stated.length === 0 && !held) return;
+    const agentSlug = this.deps.dispatch.agentSlug;
+    turnContext.scope.value = {
+      ...(current ?? {
+        ...(agentSlug !== undefined ? { agentSlug } : {}),
+      }),
+      ...turnContext.clock,
+      turnId: current?.turnId || turnContext.cliTurnId,
+      graphReadScope: current?.graphReadScope ?? {},
+      ...(stated.length > 0 ? { turnUploadKeys: new Set(stated) } : {}),
+      ...(held ? { chatHasStoredUpload: true } : {}),
+    };
   }
 
   /** #1960 — {@link CliChatAgentDeps.bindStatedUpload} for every stated upload. */
@@ -2711,9 +2749,7 @@ export class CliChatAgent implements ChatAgent {
     // an mcp-config without servers, nothing pre-approved. The init check
     // below then expects exactly zero idaria tools.
     const toolsOff = isToolsOffTurn(input);
-    let tools = toolsOff ? [] : this.deps.dispatch.listDispatchableToolSpecs();
-    // #1770 / ADR 0242 — an unattended turn offers no interactive tool here either.
-    if (isUnattendedTurn(input)) tools = tools.filter((t) => !UNATTENDED_DROPPED_TOOLS.has(t.name));
+    let tools: readonly DispatchableToolSpec[] = [];
     const bearer = randomUUID();
     // #1098 — the cost-ledger turn key. Minted per turn (at the public entry,
     // ADR-0195: the privacy handle is keyed by it) so two turns of one session
@@ -2843,6 +2879,12 @@ export class CliChatAgent implements ChatAgent {
       // as the in-process ingest does, so the loopback `read_attachment` can
       // read them. A failure leaves them unreadable, never readable elsewhere.
       await this.bindStatedUploads(input, turnContext);
+      await this.noteStoredUploads(input, turnContext);
+      // Listed inside the turn scope, once it holds what a per-turn
+      // `isAvailable` reads (the upload facts above).
+      if (!toolsOff) tools = turnContext.runInTurnContext(() => this.deps.dispatch.listDispatchableToolSpecs());
+      // #1770 / ADR 0242 — an unattended turn offers no interactive tool here either.
+      if (isUnattendedTurn(input)) tools = tools.filter((t) => !UNATTENDED_DROPPED_TOOLS.has(t.name));
 
       // #1102 — `memory` only with a handler bound to THIS turn; refused
       // outright otherwise.

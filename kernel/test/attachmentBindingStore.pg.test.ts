@@ -111,6 +111,59 @@ describe('#575 PostgresAttachmentBindingStore', { skip: !pgAvailable }, () => {
   });
 });
 
+describe('PostgresAttachmentBindingStore.hasReadableBinding', { skip: !pgAvailable }, () => {
+  let pool: Pool;
+  let retentionDays: number | null = null;
+  let store: PostgresAttachmentBindingStore;
+  const mark = randomUUID().slice(0, 8);
+  const room = (name: string) => ({ scopeKind: 'chat', scopeRef: `teams::${mark}-${name}` });
+
+  before(async () => {
+    pool = new Pool({ connectionString: PG_URL, max: 2 });
+    await pool.query(SCHEMA);
+    await pool.query(readFileSync(new URL('../migrations/0148_turn_uploads.sql', import.meta.url), 'utf8'));
+    await applyChatRename(pool);
+    await pool.query(
+      readFileSync(new URL('../migrations/0165_attachment_bindings_room_index.sql', import.meta.url), 'utf8'),
+    );
+    store = new PostgresAttachmentBindingStore(pool, () => Promise.resolve(retentionDays));
+  });
+
+  after(async () => {
+    await pool.query(`DELETE FROM attachment_scope_bindings WHERE storage_key LIKE $1`, [`%${mark}%`]);
+    await pool.end();
+  });
+
+  it('is true only for the room that holds a live binding', async () => {
+    assert.equal(await store.hasReadableBinding(room('live')), false);
+    await store.bindIfAbsent(`att/${mark}/live.pdf`, room('live'));
+    assert.equal(await store.hasReadableBinding(room('live')), true);
+    assert.equal(await store.hasReadableBinding(room('other')), false);
+    assert.equal(await store.hasReadableBinding({ ...room('live'), scopeKind: 'personal' }), false);
+  });
+
+  it('does not count a released, withheld or expired binding', async () => {
+    await store.bindIfAbsent(`att/${mark}/released.pdf`, room('released'));
+    await pool.query(`UPDATE attachment_scope_bindings SET released_at = now() WHERE storage_key = $1`, [
+      `att/${mark}/released.pdf`,
+    ]);
+    assert.equal(await store.hasReadableBinding(room('released')), false);
+
+    await store.bindIfAbsent(`att/${mark}/withheld.pdf`, { ...room('withheld'), withheldFromModels: true });
+    assert.equal(await store.hasReadableBinding(room('withheld')), false);
+
+    await store.bindIfAbsent(`att/${mark}/old.pdf`, room('old'));
+    await pool.query(
+      `UPDATE attachment_scope_bindings SET bound_at = now() - interval '10 days' WHERE storage_key = $1`,
+      [`att/${mark}/old.pdf`],
+    );
+    assert.equal(await store.hasReadableBinding(room('old')), true);
+    retentionDays = 7;
+    assert.equal(await store.hasReadableBinding(room('old')), false);
+    retentionDays = null;
+  });
+});
+
 describe('#1960 migration 0114 drops bindings of generated outputs', { skip: !pgAvailable }, () => {
   let pool: Pool;
   const mark = randomUUID().replace(/-/g, '').slice(0, 8);

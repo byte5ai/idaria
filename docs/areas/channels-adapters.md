@@ -73,9 +73,12 @@ account cap per [CHN-15](channels-turns.md#chn-15). `DELETE /api/chat/uploads?se
 own upload of that chat at once (`204`; anything else `404 not_found`). A web chat message may be empty when it carries
 uploads (at most 10); a whitespace-only `message` without attachments is `400`; the stored message keeps name, type and
 size of each upload (at most 10), never the storage key. `read_attachment` and `transcribe_recording` are offered on a
-turn that states its own uploads or came through a messaging channel, not on a web, API or timer turn without uploads.
+turn that states its own uploads (`storedAttachments`) or whose chat already holds a readable bound upload (asked once
+when the turn starts; released, expired and withheld uploads do not count), on every channel alike; a channel that never
+states a stored file is never offered them.
 Accepted: no upload rate limit beyond the session gate and the caps.
 *Source: ADR 0310; ADR 0333.*
+Tested by: `test/attachmentTurnVisibility.test.ts` › a channel turn without a stored upload is not offered the attachment tools · a later turn in a chat that holds a readable upload is offered them again · a subscription-CLI turn lists its tools with the same facts
 
 ## Membership and co-invites
 
