@@ -960,6 +960,13 @@ export {
   isValidSessionId,
   scrubMcpInputEnvelopes,
 } from './chatSessionStore.js';
+export {
+  ChatMirrorTrace,
+  currentChatMirrorTrace,
+  runGeneratorWithChatMirrorTrace,
+  runWithChatMirrorTrace,
+} from './chatMirrorTrace.js';
+export type { ChatMirrorShown } from './chatMirrorTrace.js';
 export type {
   ChatHelperEvent,
   ChatToolEvent,
