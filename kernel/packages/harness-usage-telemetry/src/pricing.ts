@@ -249,15 +249,34 @@ function weightedCacheWrites(usage: Pick<UsageTokens, 'cacheCreationTokens' | 'c
   return fiveMinute * CACHE_WRITE_MULTIPLIER + oneHour * CACHE_WRITE_1H_MULTIPLIER;
 }
 
+type PromptUsage = Pick<UsageTokens, 'inputTokens' | 'cacheReadTokens' | 'cacheCreationTokens'>;
+
+/** Every prompt token of a call: uncached input, cache reads and cache writes.
+ *  The reads are added only where the provider's input count leaves them out
+ *  (Anthropic); OpenAI's input already contains them. */
+function promptTokensAt(price: ModelPrice, usage: PromptUsage): number {
+  return (
+    (price.cacheIncludedInInput ? usage.inputTokens : usage.inputTokens + usage.cacheReadTokens) +
+    usage.cacheCreationTokens
+  );
+}
+
+/**
+ * The prompt tokens of a model's calls (or of their sums), counted the way
+ * the model's provider reports input. A model without a price is counted with
+ * the Anthropic convention, the default of {@link ModelPrice.cacheIncludedInInput},
+ * and logs nothing.
+ */
+export function promptTokens(model: string, usage: PromptUsage): number {
+  return promptTokensAt(lookupPrice(model.trim().toLowerCase()) ?? UNKNOWN_PRICE, usage);
+}
+
 /** The price a call bills at: the long-context tier when its prompt is over
  *  the model's threshold, else the base price. */
 function tierFor(price: ModelPrice, usage: UsageTokens): ModelPrice {
   const tier = price.longContext;
   if (!tier) return price;
-  const promptTokens =
-    (price.cacheIncludedInInput ? usage.inputTokens : usage.inputTokens + usage.cacheReadTokens) +
-    usage.cacheCreationTokens;
-  return promptTokens > tier.abovePromptTokens ? { ...price, ...tier.price } : price;
+  return promptTokensAt(price, usage) > tier.abovePromptTokens ? { ...price, ...tier.price } : price;
 }
 
 /**
