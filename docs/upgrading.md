@@ -367,7 +367,7 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — a routine created in a messenger chat runs in that chat (routines migration 0018)
+## Next release — a routine created in a one-to-one messenger chat runs in that chat (routines migration 0018)
 
 A routine a person set up in a messenger chat (Telegram, Teams, Slack, …) ran as the raw channel id of that
 person, not as the person. Where the channel identity is linked to an account, everything the run read from the
@@ -376,8 +376,8 @@ discretion notice ("… nicht alle hier diese Informationen kennen dürfen") ins
 recorded as `ok`.
 
 Routines migration 0018 adds `routines.chat_origin`; it runs with the update and nothing has to be done for it. A
-routine created from now on keeps the chat it was created in and runs there as the same person as a chat turn: the
-account link is read at every run, so removing the link takes effect at the next run.
+routine created from now on in a one-to-one chat with the agent keeps that chat and runs there as the same person as
+a chat turn: the account link is read at every run, so removing the link takes effect at the next run.
 
 To know before you update:
 
@@ -387,7 +387,9 @@ To know before you update:
 - **A withheld run is now a failed run.** The chat still gets the notice, but the run history and the routine's last
   run show `error` with "the answer was withheld by discretion", and it counts towards the routine's circuit breaker,
   which pauses a routine that keeps failing. Routines that silently delivered only the notice will show up there.
-- In a group chat a run does not know the roster: what it read from a narrower chat stays withheld there.
+- **Routines created in a group chat or channel are unchanged.** A run has no roster of the chat, so it keeps running
+  as before, as the raw channel id of its creator: it uses its tools, and where that identity is linked to an account,
+  what it reads from the account's own chats is withheld (now recorded as a failed run, see above).
 
 ## Next release — a team lead answers for members that have no bot of their own in the chat
 

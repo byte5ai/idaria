@@ -1160,7 +1160,7 @@ export type {
 // ADR-0415 — the kernel's record of a turn that answers a person.
 export { uploadTurnFactsOf } from './uploadTurnFacts.js';
 // The chat a person's turn came from, on the kernel's record of the turn.
-export { chatOriginOf } from './chatOrigin.js';
+export { chatOriginOf, isOneReaderChat } from './chatOrigin.js';
 export { turnChatOriginOf } from './turnChatOrigin.js';
 export {
   attestationOf,

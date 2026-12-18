@@ -2,8 +2,9 @@
  * The chat a person's turn came from, for the kernel's record of the turn
  * (`AgentTurnIdentity.chatOrigin`).
  *
- * A routine created in a channel chat runs later, with nobody present, and
- * has to be the same person in the same room as the turn that created it:
+ * A routine created in a channel's one-to-one chat runs later, with nobody
+ * present, and has to be the same person in the same room as the turn that
+ * created it (a chat more than one person reads is not kept by the routine):
  * the channel names its sender only through `origin` + `userId`
  * (`resolveTurnOwnerIdentity`), and the room's readers follow from the
  * origin's scope (`resolveTurnAudience`). The kernel therefore keeps, where it

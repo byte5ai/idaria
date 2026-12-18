@@ -77,3 +77,14 @@ export function chatOriginOf(raw: unknown): TurnOrigin | undefined {
     ...(channelChatId !== undefined ? { channelChatId } : {}),
   });
 }
+
+/**
+ * Whether a chat origin names a chat exactly one person reads: a personal
+ * scope in a chat the channel does not call a group. Every reader of a turn
+ * agrees on such a chat without a roster (the tool floor, member-scoped
+ * memory, the answer's readers). A `chat`, `group` or `org` scope needs the
+ * roster a live turn's channel installs.
+ */
+export function isOneReaderChat(origin: Pick<TurnOrigin, 'scope' | 'chatType'>): boolean {
+  return origin.scope.kind === 'personal' && origin.chatType !== 'group';
+}

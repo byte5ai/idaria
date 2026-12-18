@@ -11,6 +11,7 @@ import { isChatTurnError, toSemanticAnswer } from '@idaria/channel-sdk';
 import {
   carriedScopedData,
   isAnswerWithheldText,
+  isOneReaderChat,
   runWithLiveTurnOrigin,
   turnContext,
   today,
@@ -89,13 +90,17 @@ export interface JobSchedulerLike {
  * the web chat it was created in: its `userId` is the session's canonical
  * idaria id (`httpRoutineContext`).
  *
- * A channel routine runs in the chat it was created in, with the chat origin
- * the kernel recorded for the creating turn: the channel names a sender only
- * through origin and user id, so without it the run would take the raw
- * channel id for its owner and for the chat's only reader, and an account the
- * identity is linked to would never be among the readers. A routine without a
- * recorded chat (created before it was stored, or delivering to another
- * person) keeps running without an origin.
+ * A routine created in a channel's one-to-one chat runs in that chat, with
+ * the chat origin the kernel recorded for the creating turn: the channel names
+ * a sender only through origin and user id, so without it the run would take
+ * the raw channel id for its owner and for the chat's only reader, and an
+ * account the identity is linked to would never be among the readers.
+ *
+ * A routine without a recorded chat (created in a group chat, created before
+ * it was stored, or delivering to another person) keeps running without an
+ * origin. A stored chat that more than one person reads is not applied
+ * either: a run installs no roster, so it would be a shared room with unknown
+ * readers and no tools.
  */
 export function routineOrigin(
   routine: Pick<Routine, 'channel' | 'userId'> & Partial<Pick<Routine, 'chatOrigin'>>,
@@ -103,7 +108,7 @@ export function routineOrigin(
   if (routine.userId.length === 0) return {};
   if (routine.channel === WEB_ROUTINE_CHANNEL) return { origin: webAccountOrigin(routine.userId) };
   const chat = routine.chatOrigin;
-  return chat && sameChannel(chat.channelType, routine.channel) ? { origin: chat } : {};
+  return chat && isOneReaderChat(chat) && sameChannel(chat.channelType, routine.channel) ? { origin: chat } : {};
 }
 
 /** Whether an origin's channel type is the channel a routine is filed under. */

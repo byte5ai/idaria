@@ -62,8 +62,8 @@ export interface Routine {
   /**
    * The chat the routine was created in, from the kernel's record of the
    * creating turn (migration 0018). Its runs carry it as their origin. `null`
-   * = none on record: a web routine, a delivery to another person, or a
-   * routine from before the column.
+   * = none on record: a web routine, a delivery to another person, a chat
+   * more than one person reads, or a routine from before the column.
    */
   chatOrigin?: TurnOrigin | null;
 }

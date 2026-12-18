@@ -1,5 +1,5 @@
 import type { TurnOrigin } from '@idaria/channel-sdk';
-import { currentAgentTurn, currentOriginatorCandidate } from '@idaria/orchestrator';
+import { currentAgentTurn, currentOriginatorCandidate, isOneReaderChat } from '@idaria/orchestrator';
 import {
   JobValidationError,
   buildEmailColdStartTarget,
@@ -46,7 +46,13 @@ function originScopeFor(channel: string, deliversHere: boolean): string | undefi
  * when the record names the routine's own owner on the routine's own channel:
  * the run resolves its sender from `(origin.channelType, routine.userId)`, so
  * an origin of another channel or another sender's turn would name somebody
- * else. Without one the routine runs without an origin.
+ * else.
+ *
+ * Only a chat one person reads is kept. A run has nobody present and no
+ * channel that installs a roster: with a group chat as its origin it would be
+ * a shared room whose readers nobody can name, and the audience floor would
+ * refuse every tool. Without a stored chat the routine runs without an
+ * origin, as its owner alone.
  */
 function chatOriginFor(ctx: ManageRoutineContext, deliversHere: boolean): TurnOrigin | undefined {
   if (!deliversHere || ctx.channel === WEB_ROUTINE_CHANNEL) return undefined;
@@ -54,6 +60,7 @@ function chatOriginFor(ctx: ManageRoutineContext, deliversHere: boolean): TurnOr
   const origin = identity?.chatOrigin;
   if (origin === undefined || identity?.userId === undefined) return undefined;
   if (identity.userId.trim() !== ctx.userId.trim()) return undefined;
+  if (!isOneReaderChat(origin)) return undefined;
   return sameChannel(origin.channelType, ctx.channel) ? origin : undefined;
 }
 

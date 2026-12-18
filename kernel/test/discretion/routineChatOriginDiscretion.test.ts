@@ -1,5 +1,6 @@
 /**
- * A routine created in a channel DM, through a real turn: the run carries the
+ * A routine created in a channel DM, through a real turn opened the way a
+ * routine run opens it (unattended, as scheduled work): the run carries the
  * chat the routine was created in, so it is the linked account in its own
  * one-person room, and what that person said there flows back to it.
  *
@@ -7,21 +8,28 @@
  * and for the only reader: the account that reads the DM is not covered, and
  * the answer is refused as a whole.
  *
- * Real `AgentRuntime`, scripted model, fake retriever and stores.
+ * Real `AgentRuntime` with the audience floor installed, scripted model, a
+ * tool that reads what the person said earlier, fake stores.
  */
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { InMemoryGrantStore } from '@idaria/channel-sdk';
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { ChatTurnInput, TurnOrigin } from '../../packages/harness-channel-sdk/src/index.js';
 import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import { type AgentRuntimeOptions } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import { chatOriginOf } from '../../packages/harness-agent-runtime/src/chatOrigin.js';
-import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import { readersOf, unionLabels } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
 import type { DiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
-import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
+import { addTurnLabels } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { MemberBaselineGrantStore } from '../../packages/harness-agent-runtime/src/memberBaselineGrantStore.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { runAsUnattendedWork } from '../../packages/harness-agent-runtime/src/unattendedWork.js';
+import { scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
+import { runWithCallAudience } from '../_helpers/kernelBootHandlesSrc.js';
 import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const NOTE = 'Die Rechnung von Müller & Co. über 480 € ist noch offen';
@@ -48,9 +56,27 @@ interface Audit {
   readonly violations: readonly string[];
 }
 
+const READ_TOOL = 'read_earlier_notes';
+
 function build(link: 'linked' | 'unlinked' = 'linked') {
-  const model = scriptedModel([text(`Erinnerung: ${NOTE}.`)]);
+  const model = scriptedModel([toolCalls([READ_TOOL, {}]), text(`Erinnerung: ${NOTE}.`)]);
   const audits: Audit[] = [];
+  // An unattended turn recalls nothing by itself: the run reads what the
+  // person said earlier through a tool, with the labels that data carries.
+  let reads = 0;
+  const registry = new NativeToolRegistry();
+  registry.register(READ_TOOL, {
+    handler: async () => {
+      reads += 1;
+      addTurnLabels(unionLabels([dmLabel, webLabel]));
+      return NOTE;
+    },
+    spec: {
+      name: READ_TOOL,
+      description: 'reads what the person said earlier',
+      input_schema: { type: 'object' as const, properties: {}, required: [] },
+    } as never,
+  });
   const resolved: string[] = [];
   const knowledgeGraph = new Proxy(
     {
@@ -65,8 +91,7 @@ function build(link: 'linked' | 'unlinked' = 'linked') {
   ) as unknown as KnowledgeGraph;
   const discretion: DiscretionPort = {
     declarationOf: async () => undefined,
-    labelsOf: async (_kind, ids) =>
-      new Map(ids.filter((id) => id === 'turn-old').map((id): [string, LabelSet] => [id, unionLabels([dmLabel, webLabel])])),
+    labelsOf: async () => new Map(),
     persistLabels: async () => undefined,
     audit: (entry) => {
       audits.push(entry as unknown as Audit);
@@ -78,53 +103,55 @@ function build(link: 'linked' | 'unlinked' = 'linked') {
     maxTokens: 1024,
     maxToolIterations: 4,
     domainTools: [],
-    nativeToolRegistry: new NativeToolRegistry(),
+    nativeToolRegistry: registry,
     agentId: 'mira',
     knowledgeGraph,
     discretion,
-    contextRetriever: {
-      assembleForBudget: async () => ({
-        text: `\n[früherer Turn] ${NOTE}`,
-        included: [{ turnId: 'turn-old', score: 1, chars: 10, reason: 'fts', origin: 'fts' }],
-        excluded: [],
-        recalled: { plans: [], processes: [], insights: [] },
-        stats: { candidatePool: 1, compactMode: false, tokensUsed: 10 },
-      }),
-    },
+    // The audience floor, as a default configuration installs it.
+    audienceGrants: new MemberBaselineGrantStore(new InMemoryGrantStore()),
     sessionLogger: {
       log: async () => ({ turnExternalId: 'turn-new' }),
     },
   } as unknown as AgentRuntimeOptions);
-  return { agentRuntime, audits, resolved };
+  return { agentRuntime, audits, resolved, reads: () => reads };
 }
 
 /**
- * A routine run's turn: the routine's owner and session, and the origin the
- * runner states. Not marked unattended here: an unattended turn recalls
- * nothing, and the retriever stands in for what a run reads through its tools.
+ * A routine run's turn, opened as the runner opens it: the routine's owner
+ * and session, the origin the runner states, marked unattended, inside a
+ * fresh unattended scope and stated as scheduled work.
  */
-const run = (origin?: TurnOrigin): ChatTurnInput =>
-  ({
+function run(agentRuntime: AgentRuntime, origin?: TurnOrigin): Promise<{ answer: string }> {
+  const input = {
     userMessage: 'Erinnere an die offene Rechnung',
     userId: TG_USER,
     sessionScope: 'routine:r-1',
+    unattended: true,
     ...(origin ? { origin } : {}),
-  }) as ChatTurnInput;
+  } as ChatTurnInput;
+  return runAsUnattendedWork(() =>
+    turnContext.run({ turnId: '', turnDate: '2026-12-18', mcpUnattended: true }, () =>
+      runWithCallAudience({ kind: 'unattended', run: 'schedule', ref: 'r-1' }, () => agentRuntime.runTurn(input)),
+    ),
+  );
+}
 
 describe('a channel routine runs as the same person in the chat it was created in', () => {
   it('with the recorded chat the reminder reaches the DM of the linked account', async () => {
-    const { agentRuntime, audits, resolved } = build();
-    const answer = await agentRuntime.chat(run(CHAT));
-    assert.match(answer.text, /Müller & Co\./);
+    const { agentRuntime, audits, resolved, reads } = build();
+    const result = await run(agentRuntime, CHAT);
+    assert.equal(reads(), 1, 'the run used its tool with the audience floor on');
+    assert.match(result.answer, /Müller & Co\./);
     assert.ok(resolved.includes(`telegram/${TG_USER}`), 'the sender is resolved through the channel identity');
     assert.equal(audits.some((a) => a.allowed === false), false);
   });
 
   it('without it the raw channel id is the only reader and the answer is refused', async () => {
-    const { agentRuntime, audits } = build();
-    const answer = await agentRuntime.chat(run());
-    assert.equal(answer.text.includes('Müller'), false);
-    assert.match(answer.text, /nicht alle hier|not everyone here/);
+    const { agentRuntime, audits, reads } = build();
+    const result = await run(agentRuntime);
+    assert.equal(reads(), 1);
+    assert.equal(result.answer.includes('Müller'), false);
+    assert.match(result.answer, /nicht alle hier|not everyone here/);
     const refusal = audits.find((a) => a.allowed === false);
     assert.equal(refusal?.target, `owner:${TG_USER}`);
     assert.deepEqual(
@@ -135,7 +162,7 @@ describe('a channel routine runs as the same person in the chat it was created i
 
   it('an identity that is no longer linked does not read what the account was told', async () => {
     const { agentRuntime } = build('unlinked');
-    const answer = await agentRuntime.chat(run(CHAT));
-    assert.equal(answer.text.includes('Müller'), false, 'the link is read at the run, not at creation');
+    const result = await run(agentRuntime, CHAT);
+    assert.equal(result.answer.includes('Müller'), false, 'the link is read at the run, not at creation');
   });
 });

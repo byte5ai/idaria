@@ -1,5 +1,6 @@
 /**
- * A routine created in a channel chat runs in that chat: the kernel keeps
+ * A routine created in a channel's one-to-one chat runs in that chat (a group
+ * chat: `routineGroupChatRun.test.ts`): the kernel keeps
  * the chat part of the creating turn's origin on its record of the turn,
  * `manage_routine` stores it with the routine, and the runner carries it on
  * every run. Without it a channel routine runs as the raw channel id, in a

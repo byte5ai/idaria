@@ -192,16 +192,19 @@ Tested by: `test/routineRunner.test.ts` › touches the scheduler only after the
 Tested by: `test/routineTriggers.pg.test.ts` › a deadline cleared after the sweep read it does not pause the routine or end its trigger
 
 <a id="agt-149"></a>**AGT-149** — A web routine (`channel = 'web'`) runs its turns with the account origin built from
-`routine.userId`. A channel routine runs with `routines.chat_origin` (routines migration 0018): the chat part of the
-creating turn's origin (channel type, scope, container, chat type, channel chat id; no message id, speaker or Entra
-tenant), taken at `manage_routine` `create` from the kernel's record of the turn (`AgentTurnIdentity.chatOrigin`), never
-from the turn scope or the model. The record has one only for a turn a person started in a channel (not unattended, not
-a consultation or engine turn), and it is stored only when the routine writes back into that chat (not with
-`targetEmail`) and the record names the routine's own `userId` and channel. The run is then the same person in the same
-room as a chat turn there: the sender, an account link included, and the readers are resolved at each run. Without a
-stored chat origin (also when its channel type is not the routine's channel) the run has no origin: its owner and only
-reader is the raw `routine.userId`. Accepted: routines created before migration 0018 have none until deleted and created
-again; a group chat's roster is not known to a run, so there its readers are unknown and labelled data is withheld.
+`routine.userId`. A routine created in a channel's one-to-one chat runs with `routines.chat_origin` (routines migration
+0018): the chat part of the creating turn's origin (channel type, scope, container, chat type, channel chat id; no
+message id, speaker or Entra tenant), taken at `manage_routine` `create` from the kernel's record of the turn
+(`AgentTurnIdentity.chatOrigin`), never from the turn scope or the model. The record has one only for a turn a person
+started in a channel (not unattended, not a consultation or engine turn), and it is stored only when the routine writes
+back into that chat (not with `targetEmail`), the record names the routine's own `userId` and channel, and one person
+reads the chat (`personal` scope, chat type not `group`). The run is then the same person in the same room as a chat
+turn there: the sender, an account link included, is resolved at each run. A run installs no roster, so a chat more
+than one person reads is never its origin, neither stored nor applied: as a shared room without a roster the audience
+floor ([AGT-170](agent-model-runtime-agent.md#agt-170)) would refuse every tool. Without an applied chat origin (also when its channel
+type is not the routine's channel) the run has no origin: its owner and only reader is the raw `routine.userId`.
+Accepted: routines created in a group chat, and those created before migration 0018 until deleted and created again,
+run that way; such a run keeps its tools, and what it reads from chats of a linked account is withheld.
 `routines.origin_scope` (routines migration 0013): a
 `manage_routine` `create` stores the creating turn's `sessionScope` only for a routine that writes back into that
 chat on a channel (not `web`, not with `targetEmail`); the delivery lookup of [AGT-41](agent-model.md#agt-41) reads
@@ -209,6 +212,7 @@ it. Accepted: routines created before have no `origin_scope` and get no delivery
 the run's answer, not a template routine's card.
 *Source: ADR 0182; ADR 0279; ADR 0019; ADR 0020.*
 Tested by: `test/routineChatOrigin.test.ts` › keeps what names the chat and drops what belongs to one message · not when the record names another sender or another channel than the routine · not for a routine that delivers to another person
+Tested by: `test/routineGroupChatRun.test.ts` › a routine created in a group chat stores no chat and keeps using its tools · a group chat on a stored row is not applied either · a routine created in a one-to-one chat runs in that chat and uses its tools
 Tested by: `test/discretion/routineChatOriginDiscretion.test.ts` › with the recorded chat the reminder reaches the DM of the linked account · without it the raw channel id is the only reader and the answer is refused · an identity that is no longer linked does not read what the account was told
 
 <a id="agt-150"></a>**AGT-150** — A routine records the creating turn's `mcpUserKey` (the session's OAuth key or the
