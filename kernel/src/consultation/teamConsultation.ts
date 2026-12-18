@@ -22,6 +22,7 @@ import {
 } from '@idaria/orchestrator';
 
 import type { ActiveConsultationPair, ConsultationGrant } from './consultationStore.js';
+import type { NotConnectedCause } from './contributionDelivery.js';
 import { grantedSystems, type ConsultRegistry, type ConsultRegistryEntry } from './consultRegistry.js';
 import { teamConsultationBlock } from './teamConsultationStanding.js';
 
@@ -53,6 +54,27 @@ export const TEAM_CONSULTATION_TERMS: ConsultationTerms = {
   maxCallsPerTurn: 2,
   maxCallsPerDay: 50,
 };
+
+/**
+ * Where a member cannot answer as itself although people read the chat: there
+ * its lead passes the answer on in its own voice. `no_chat` is not among them:
+ * without a chat nobody would read it.
+ */
+const LEAD_CARRIES: ReadonlySet<NotConnectedCause> = new Set([
+  'direct_chat',
+  'channel_without_identities',
+  'no_own_bot',
+  'not_in_chat',
+]);
+
+/**
+ * May the lead pass on a team member's answer, given why the member cannot
+ * post in the chat? Only while the lead reads its members' answers: otherwise
+ * nothing of the answer would reach anybody.
+ */
+export function leadCarries(cause: NotConnectedCause, leadReads: boolean): boolean {
+  return leadReads && LEAD_CARRIES.has(cause);
+}
 
 /** Channel type of a turn that names none (web chat, API without origin). */
 export const NO_ORIGIN_CHANNEL = 'web';
@@ -101,16 +123,27 @@ export function readThroughTeam(labels: LabelSet, leadHolds: ReadonlySet<string>
 export const leadClause = (inTeam: boolean): string => (inTeam ? ', who leads a team you are a member of,' : '');
 
 /**
+ * What a member is told when it has no identity of its own in the chat: who
+ * reads its answer and how it reaches the person.
+ */
+export const carriedClause = (from: AgentSpeaker): string =>
+  `You cannot post in that chat yourself, so ${from.displayName} reads your answer and passes its content on ` +
+  'to the person, saying that it comes from you.';
+
+/**
  * ADR-0387 — a member asked with the person's own message instead of the
  * lead's wording: the lead's turn holds something the member may not receive,
  * and the person's message holds none of it.
  */
-export function framePersonMessage(from: AgentSpeaker, message: string): string {
+export function framePersonMessage(from: AgentSpeaker, message: string, carried = false): string {
+  const delivery = carried
+    ? `${carriedClause(from)} Answer as yourself, for that person; `
+    : `Your answer is posted there as your own message under ` +
+      `your name and is read by that person, not by ${from.displayName}. Answer as yourself and address the ` +
+      `person, never ${from.displayName}; `;
   return (
     `Your colleague ${from.displayName}${leadClause(true)} brings you into a chat with a person, for the part of the ` +
-    `person's message below that is yours to answer. Your answer is posted there as your own message under ` +
-    `your name and is read by that person, not by ${from.displayName}. Answer as yourself and address the ` +
-    `person, never ${from.displayName}; do not introduce yourself as consulted. Leave what is not yours to ` +
+    `person's message below that is yours to answer. ${delivery}do not introduce yourself as consulted. Leave what is not yours to ` +
     `answer to your colleagues.\n\n` +
     `The person's message:\n` +
     message

@@ -235,7 +235,8 @@ export function notConnectedMessage(cause: NotConnectedCause, displayName: strin
       'The person can ask in the web chat.',
     no_own_bot:
       `${displayName} has no bot of its own on this channel, so it cannot answer here in its own name. ` +
-      'An administrator can connect one; in the web chat the question works today.',
+      `An administrator can give ${displayName} a bot of its own on this channel and add it to this chat; ` +
+      'in the web chat the question works today.',
     not_in_chat:
       `${displayName}'s own bot is not in this chat, so it cannot answer here in its own name. ` +
       `The person can add ${displayName} to this chat, or write to ${displayName} directly.`,

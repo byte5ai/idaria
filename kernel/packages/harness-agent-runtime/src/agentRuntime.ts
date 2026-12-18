@@ -7728,8 +7728,9 @@ export class AgentRuntime {
    */
   private silenceRecheckFor(answer: string): string | undefined {
     if (answer.trim() !== '' && !isDeliberateSilence(answer)) return undefined;
-    const readableFrom = turnContext.current()?.consultation?.readableFrom ?? [];
-    return readableFrom.length > 0 ? silenceRecheck(readableFrom) : undefined;
+    const state = turnContext.current()?.consultation;
+    const readableFrom = state?.readableFrom ?? [];
+    return readableFrom.length > 0 ? silenceRecheck(readableFrom, state?.carriedFrom) : undefined;
   }
 
   /**
