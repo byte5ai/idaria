@@ -1799,14 +1799,19 @@ export class CliChatAgent implements ChatAgent {
    * Put on the turn scope what decides the offer of `read_attachment` and
    * `transcribe_recording` (`turnMayCarryUploads`): the uploads this turn
    * states, and whether its chat already holds a readable one. Runs after
-   * the stated uploads are bound and before the tools are listed.
+   * the stated uploads are bound and before the tools are listed. A turn
+   * without tools lists none, so its chat is not asked.
    */
-  private async noteStoredUploads(input: ChatTurnInput, turnContext: CapturedTurnContext): Promise<void> {
+  private async noteStoredUploads(
+    input: ChatTurnInput,
+    turnContext: CapturedTurnContext,
+    toolsOff: boolean,
+  ): Promise<void> {
     const current =
       turnContext.scope.value ?? turnContext.runInTurnContext(() => turnContextStore.current());
     const stated = (input.storedAttachments ?? []).map((upload) => upload.storageKey);
     let held = false;
-    if (stated.length === 0 && this.deps.chatHasReadableUpload !== undefined) {
+    if (!toolsOff && stated.length === 0 && this.deps.chatHasReadableUpload !== undefined) {
       try {
         held = await this.deps.chatHasReadableUpload(current?.sessionScope ?? input.sessionScope);
       } catch {
@@ -2879,7 +2884,7 @@ export class CliChatAgent implements ChatAgent {
       // as the in-process ingest does, so the loopback `read_attachment` can
       // read them. A failure leaves them unreadable, never readable elsewhere.
       await this.bindStatedUploads(input, turnContext);
-      await this.noteStoredUploads(input, turnContext);
+      await this.noteStoredUploads(input, turnContext, toolsOff);
       // Listed inside the turn scope, once it holds what a per-turn
       // `isAvailable` reads (the upload facts above).
       if (!toolsOff) tools = turnContext.runInTurnContext(() => this.deps.dispatch.listDispatchableToolSpecs());

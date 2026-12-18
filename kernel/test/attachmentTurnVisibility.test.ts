@@ -226,6 +226,30 @@ describe('#1976 — read_attachment only where an upload can exist', () => {
     assert.equal(await listedWith({ storedAttachments: stated }, false), true);
   });
 
+  it('a subscription-CLI turn without tools does not ask its chat', async () => {
+    let asked = 0;
+    let listed = 0;
+    // Such a turn has no loopback server, which is all the helper waits for.
+    await assert.rejects(
+      cliTurnToolCallContext(
+        'a',
+        { userMessage: 'x', sessionScope: 'offer-cli', toolsOff: true } as never,
+        {
+          chatHasReadableUpload: () => {
+            asked += 1;
+            return Promise.resolve(true);
+          },
+        },
+        () => {
+          listed += 1;
+        },
+      ),
+      /built no loopback server/,
+    );
+    assert.equal(listed, 0);
+    assert.equal(asked, 0);
+  });
+
   it('not found: no re-upload request, no internal markup', async () => {
     const tool = new ReadAttachmentTool(reader({}));
     const result = await tool.handle({ storage_key: 'gibtesnicht.txt' });
