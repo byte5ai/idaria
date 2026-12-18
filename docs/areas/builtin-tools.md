@@ -135,7 +135,7 @@ tool result keeps the URL for callers without attachments (the public MCP endpoi
 Tested by: `test/attachedDiagramLinks.test.ts`, `test/diagramAnswerLinks.test.ts`,
 `test/cliBridge/cliTurnAttachments2303.test.ts`
 
-<a id="tls-18"></a>**TLS-18** — Numbers in a Vega-Lite chart follow the language of the answer. `render_diagram` takes
+<a id="tls-19"></a>**TLS-19** — Numbers in a Vega-Lite chart follow the language of the answer. `render_diagram` takes
 an optional `locale` (BCP 47 tag, 2–35 characters); tool description and prompt text tell the model to pass the language
 of its answer with every `vegalite` call. The tool then sets `config.locale.number` in the spec before rendering
 (`withVegaNumberLocale`): decimal and group separator from the runtime's locale data with Latin digits, a space-like
