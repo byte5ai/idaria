@@ -6372,25 +6372,26 @@ export class AgentRuntime {
     }
 
     const pairs = bundleProvenance(input);
+    // Nothing the human did not author: no judge is asked, so this is not a
+    // screening attempt. Counting it as an allowed one would end a streak of
+    // unscreenable turns and hide a screener that is down.
+    if (!hasScreenableContent(pairs)) return { action: 'proceed', input };
     const sourceTags = screenedSourceTags(pairs);
     const screener = this.securityScreener?.();
     let outcome: ScreenOutcome;
     if (screener) {
       // The screener is an egress like the model call, so it gets the turn's
-      // masked text — masked only when it is called at all. A blocked mask
-      // fails the turn closed before anything is sent. The audit's
-      // `sourceTags` stay raw: they are a server-side record.
-      let screened = pairs;
-      if (hasScreenableContent(pairs)) {
-        try {
-          screened = await screeningBundleForWire(opts.privacy, input);
-        } catch (err) {
-          if (err instanceof PromptMaskBlockedError) return { action: 'blocked', error: err };
-          throw err;
-        }
+      // masked text. A blocked mask fails the turn closed before anything is
+      // sent. The audit's `sourceTags` stay raw: they are a server-side record.
+      let screened: Awaited<ReturnType<typeof screeningBundleForWire>>;
+      try {
+        screened = await screeningBundleForWire(opts.privacy, input);
+      } catch (err) {
+        if (err instanceof PromptMaskBlockedError) return { action: 'blocked', error: err };
+        throw err;
       }
       outcome = await screenProvenance(screener, screened);
-    } else if (hasScreenableContent(pairs)) {
+    } else {
       // Screening is ON and there is non-human content, but no screener is
       // wired → UNSCREENABLE. Fail open with evidence, never silently clear.
       outcome = {
@@ -6398,13 +6399,12 @@ export class AgentRuntime {
         reason: 'no screener configured',
         cause: 'not-configured',
       };
-    } else {
-      outcome = { status: 'allow' };
     }
 
-    // #749 — count every resolved attempt before acting on it. The fail-open
-    // policy below is unchanged; this only makes its exercise visible, so a
-    // screener that fails on EVERY turn stops looking like one that failed once.
+    // #749 — count every attempt that had something to screen before acting on
+    // it. The fail-open policy below is unchanged; this only makes its exercise
+    // visible, so a screener that fails on EVERY turn stops looking like one
+    // that failed once.
     recordScreenOutcome(
       outcome.status,
       outcome.status === 'unscreenable' ? outcome.cause : undefined,
