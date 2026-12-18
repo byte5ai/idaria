@@ -1992,11 +1992,28 @@ async function screeningBundleForWire(
       att.name === undefined ? att : { ...att, name: await maskPromptForWire(privacy, att.name) },
     );
   }
+  const storedAttachments: NonNullable<ChatTurnInput['storedAttachments']> = [];
+  for (const stored of input.storedAttachments ?? []) {
+    storedAttachments.push({ ...stored, fileName: await maskPromptForWire(privacy, stored.fileName) });
+  }
   return bundleProvenance({
     userMessage: await maskPromptForWire(privacy, input.userMessage),
     priorTurns,
     attachments,
+    storedAttachments,
   });
+}
+
+/**
+ * The input the inbound screener bundles. A turn that keeps uploads from its
+ * model still carries its stored uploads (they are bound to the chat), but
+ * their names reach no model, the judge included: they are left out, like
+ * the channel attachments such a turn has already dropped.
+ */
+function screenableTurnInput(input: ChatTurnInput): ChatTurnInput {
+  if (!uploadsWithheldFromModel() || input.storedAttachments === undefined) return input;
+  const { storedAttachments: _withheld, ...rest } = input;
+  return rest;
 }
 
 /**
@@ -6371,7 +6388,8 @@ export class AgentRuntime {
       return { action: 'proceed', input };
     }
 
-    const pairs = bundleProvenance(input);
+    const screenable = screenableTurnInput(input);
+    const pairs = bundleProvenance(screenable);
     const sourceTags = screenedSourceTags(pairs);
     const screener = this.securityScreener?.();
     let outcome: ScreenOutcome;
@@ -6383,7 +6401,7 @@ export class AgentRuntime {
       let screened = pairs;
       if (hasScreenableContent(pairs)) {
         try {
-          screened = await screeningBundleForWire(opts.privacy, input);
+          screened = await screeningBundleForWire(opts.privacy, screenable);
         } catch (err) {
           if (err instanceof PromptMaskBlockedError) return { action: 'blocked', error: err };
           throw err;

@@ -367,6 +367,20 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — uploads in the web chat and in Teams are screened like Telegram photos
+
+The inbound security screener checked the name and type of a file only when the channel handed it over
+inline, as Telegram does with photos. A file the channel stores first (the web chat, Teams) was never
+shown to it, and such a turn counted as `allowed`. Now every upload is screened by name and type,
+whichever way it arrives.
+
+Nothing has to be done. To know before you update: under the default posture (`auto`) a turn with an
+upload in these channels now makes one screening call to the agent's own model, or to your screening
+proxy, with the file name masked like the turn's model call. In `enforce` mode a flagged upload is
+answered with the screening notice instead of an answer, and an unreachable screener shows up as
+`unscreenable` in `GET /api/admin/security/screening` and in the `[security-audit]` log. An agent with
+upload ingest off sends no file name to the screener.
+
 ## Next release — a team lead answers for members that have no bot of their own in the chat
 
 A lead asking a member of its team in a messenger used to be refused wherever the member had no bot

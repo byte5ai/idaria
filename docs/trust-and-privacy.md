@@ -152,7 +152,8 @@ answer:
   Under the default security posture (`auto`), the inbound security screener
   sends the user's message, the user messages a channel replays and the names
   and types of attached files to the agent's own model, or to a screening
-  proxy the administrator configured, on every turn that carries an upload. It gets
+  proxy the administrator configured, on every turn that carries an upload (on any
+  channel; never for an agent that keeps uploads from its model). It gets
   them masked like the turn's own model call: the messages and the file names
   go through the turn's prompt masking, so they arrive as typed while
   `mask_user_prompt` is off, and a turn whose masking fails is refused before
