@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { assertKernelBuilt } from './kernelBuilt.js';
 import { DiagramLinkStreamFilter, withoutAttachedDiagramLinks } from './attachedDiagramLinks.js';
 import { retiredClarifyingQuestionKeyMessage, usesRetiredClarifyingQuestionKey } from './retiredClarifyingQuestionKey.js';
@@ -3151,6 +3151,27 @@ interface ToolDispatchMeta {
    *  `_pendingRoutineList` sidecar, so the card never reads the model-facing
    *  `tool_result`. */
   routineList?: PendingRoutineList;
+  /** Fingerprint of the text the tool returned, before the Privacy Shield
+   *  replaced it. The loop guard compares results by it: the digest of an
+   *  interned result names a new dataset id on every call, so the model copy
+   *  of two equal results never matches. Unset when the call produced no
+   *  result (thrown, discarded after its deadline). */
+  resultFingerprint?: string;
+}
+
+/** A batch's results as the loop guard reads them: each with the fingerprint
+ *  its dispatch took, where there is one. */
+function loopGuardResults(
+  toolResults: readonly ContentBlock[],
+  metas: ReadonlyArray<ToolDispatchMeta | undefined>,
+): Array<{ content: unknown; fingerprint?: string }> {
+  return toolResults.map((block, i) => {
+    const fingerprint = metas[i]?.resultFingerprint;
+    return {
+      content: (block as { content?: unknown }).content,
+      ...(fingerprint !== undefined ? { fingerprint } : {}),
+    };
+  });
 }
 
 /**
@@ -8941,7 +8962,7 @@ export class AgentRuntime {
         // Round-loop guard. A `nudge` steer is appended to THIS iteration's
         // tool-result user message (keeping a single well-formed user turn);
         // a `stop` latches finalize so the next pass answers tools-disabled.
-        const loopDecision = loopGuard.record(toolUses, toolResults);
+        const loopDecision = loopGuard.record(toolUses, loopGuardResults(toolResults, metas));
         // #1920 / ADR-0272 — images ride the wire copy only; every scan above
         // and below reads the text. Earlier iterations' images go back to text
         // and this request's share one budget.
@@ -10777,7 +10798,7 @@ export class AgentRuntime {
         // to the UI as a `nudge` event; on `stop` finalize latches.
         const loopDecision = loopGuard.record(
           slots.map((s: ParallelSlot) => s.use),
-          toolResults,
+          loopGuardResults(toolResults, slots.map((s: ParallelSlot) => s.meta)),
         );
         // #1920 / ADR-0272 — mirror of chatInContextInner.
         stripModelImages(messages);
@@ -11753,6 +11774,9 @@ export class AgentRuntime {
         `[agentRuntime.dispatchTool:${name}] result arrived after the dispatch deadline — discarded.`,
       );
       return TOOL_DISPATCH_DISCARDED;
+    }
+    if (meta !== undefined) {
+      meta.resultFingerprint = `sha256:${createHash('sha256').update(result).digest('hex')}`;
     }
     // #2312 / ADR-0301 — a connect prompt this dispatch minted names a server
     // the user must connect; channels without tool output (Teams) render it

@@ -152,10 +152,11 @@ block is prepended to the stable prompt; for every quality field the agent sets 
 ## Loop bounds
 
 <a id="trn-18"></a>**TRN-18** — The iteration cap is at least 100 (`DEFAULT_MAX_ITERATIONS`; a smaller stored
-`max_tool_iterations` is raised to it). The loop guard hashes each iteration's batch of calls (name and
-canonical input, order-independent) with its results; an identical batch with identical results is the
-signal: at 3 repeats the model gets one steer per signature, at 5 tool use stops; different arguments never
-trip it. When the cap is reached, the guard stops or the wall-clock budget (`max_turn_seconds`, default 0 =
+`max_tool_iterations` is raised to it). The loop guard hashes each iteration's calls (name and canonical
+input, order-independent) with the results the tool returned (not the Privacy Shield's digest); identical
+calls and results are the signal: at 3 repeats the model gets one steer per signature, at 5 tool use stops;
+other arguments never trip it. When the cap is reached, the guard stops or the wall-clock budget
+(`max_turn_seconds`, default 0 =
 off) is exceeded, the last request must end in text: a provider with `toolChoiceNone` keeps the tool list
 with `tool_choice: none`, others get `tools: []`; the directive rides in the per-turn hint. Accepted: an
 administrator cannot lower the cap below 100; a loop that varies its input runs to the cap.

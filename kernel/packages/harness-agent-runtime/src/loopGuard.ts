@@ -11,6 +11,10 @@
  * emitted (tool name + canonical-JSON of its input, order-independent) and the
  * **results** that batch produced. The strongest loop signal is *identical
  * arguments AND identical results*: the model learned nothing and is spinning.
+ * A result is compared by what the tool returned, not by the copy the model
+ * reads: a copy that names a fresh id on every call (the Privacy Shield's
+ * digest of an interned result) would otherwise never repeat. The tool loops
+ * pass that as `fingerprint`.
  * A paginated / parametrised tool called with *different* args yields a
  * different signature and never trips, so honest multi-step work keeps its full
  * iteration headroom.
@@ -36,6 +40,9 @@ export interface ToolResultLike {
   /** Result payload — string in both agent runtime loops, but typed loosely. */
   readonly content: unknown;
   readonly isError?: boolean;
+  /** Stands in for `content` in the signature when set: a fingerprint of what
+   *  the tool returned, for a result whose model copy differs per call. */
+  readonly fingerprint?: string;
 }
 
 export interface LoopGuardOptions {
@@ -101,7 +108,7 @@ function comboSignature(
   return toolUses
     .map((u, i) => {
       const result = toolResults[i];
-      const out = result ? contentToString(result.content) : '';
+      const out = result ? (result.fingerprint ?? contentToString(result.content)) : '';
       return `${u.name}(${canonicalize(u.input)})⇒${out}`;
     })
     .sort()
