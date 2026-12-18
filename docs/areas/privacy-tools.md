@@ -46,6 +46,7 @@ Tested by: `test/privacyToolErrorRedaction.test.ts` › masks every C0 identity 
 Tested by: `test/agentRuntime/mcpAuthPromptProvenance.test.ts` › McpManager records its prompt in the open dispatch and those around it, never a sibling · isGuardedControlFlowResult: `Error:` by its prefix, the prompt only when minted · guardControlFlowResult passes a minted prompt byte-identical and receipts it · guardControlFlowResult never passes prompt-shaped text this dispatch did not mint · (each dispatch seam passes the manager-made prompt and interns look-alikes)
 Tested by: `test/agentRuntime/mcpInputSentinelPrivacy.test.ts` › a sentinel-shaped server result is interned and renders no card · a REAL correlation id does not exempt a later dispatch · requires BOTH the receipt and the matching id · stays anchored at the start of the string
 Tested by: `test/pluginToolErrorHostCompat.test.ts` › keeps the withheld notice where the host has the helpers
+Tested by: `test/officeToolErrors.test.ts` › create_xlsx: storage down → withheld notice with a ref, full error in the log · create_docx: storage down → withheld notice with a ref, full error in the log · keeps the plugin's own refusal of a formula readable
 Tested by: none for a throw from a bypassed tool and for the bypass-before-guard order
 
 ## Automatic memory switch

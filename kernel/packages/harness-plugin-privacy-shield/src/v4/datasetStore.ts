@@ -117,6 +117,9 @@ export const ENVELOPE_METADATA_KEYS: ReadonlySet<string> = new Set([
   // next to one page. As a column it repeated the total on every row and
   // the render footer only knew the page.
   'totalMatched',
+  // A grouped query_dataset result (`{ groups, totalGroups, totalMatched }`):
+  // the number of groups, which is what its rows count.
+  'totalGroups',
 ]);
 
 /**
