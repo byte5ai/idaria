@@ -8,7 +8,7 @@
 `of/{officeService,signing,documentsRouter,linkRenewer,ooxmlNormalize,provenance}.ts`, `src/routes/fileLinkRenew.ts`,
 `src/services/fileLinkRenewal.ts`, `src/plugins/bootstrap.ts`,
 `dg/{diagramTool,krokiClient,krokiEndpoint}.ts`, `of/{formulaPolicy,formulaText,xlsxRenderer}.ts`, `ws/`,
-`orch/tools/{queryDatasetTool,readAttachmentTool}.ts`, `orch/attachedDiagramLinks.ts`
+`orch/tools/{queryDatasetTool,readAttachmentTool}.ts`, `orch/{attachedDiagramLinks,toolCallSequence}.ts`
 
 ## Storage
 
@@ -91,6 +91,18 @@ agents too (`drainCliTurnAttachments`). Accepted by the maintainers: the model c
 produced and works from the data it used; calls without a turn id (routine runners with a placeholder id) share one
 bucket; a sink with an instance-wide buffer breaks the contract without a type error.
 *Source: ADR 0177; ADR 0178.*
+
+<a id="tls-18"></a>**TLS-18** — The diagrams and files of one answer are delivered in the order of the model's tool
+calls, not in the order their handlers finished: the tool loop runs the calls of a round at the same time, and the
+answer text announces the outputs in call order. Both tool loops number each call when they submit it
+(`runAsNextToolCall`, one rising process-wide counter), the handler gets the number as
+`NativeToolCallContext.callSequence` (plugin-api 2.5.0), and `PerTurnBuffer.drain` returns a turn's outputs sorted by
+it; outputs without a number keep arrival order and come last. The kernel delivers what a
+`NativeToolAttachmentSink` returns in the returned order, so a plugin with its own buffer sorts the same way. A call
+outside a numbered dispatch (the CLI path's `ToolDispatchService`, `ctx.tools.invoke`) is numbered when its handler
+starts. Diagrams and files stay two lists; a channel decides how it places one against the other.
+*Source: ADR 0177.*
+Tested by: `test/attachmentCallOrder.test.ts`, `test/agentRuntime/parallelTool.test.ts`
 
 ## Diagrams
 

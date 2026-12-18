@@ -8,6 +8,8 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
+import { PerTurnBuffer } from '@idaria/diagrams';
+import type { NativeToolCallContext } from '@idaria/plugin-api';
 import { NativeToolRegistry } from '@idaria/orchestrator';
 import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
@@ -206,6 +208,45 @@ describe('Agent runtime parallel tool dispatch', () => {
     assert.ok(
       startTimes.slow_tool! < endTimes.fast_tool!,
       `slow_tool dispatch must overlap fast_tool dispatch; got slow_start=${String(startTimes.slow_tool)} fast_end=${String(endTimes.fast_tool)}`,
+    );
+  });
+
+  it('delivers the diagrams of one round in call order, not in the order they were finished', async () => {
+    const registry = new NativeToolRegistry();
+    const renders = new PerTurnBuffer<string>();
+    const finished: string[] = [];
+    registry.register('draw', {
+      handler: async (input: unknown, call?: NativeToolCallContext): Promise<string> => {
+        const { title, ms } = input as { title: string; ms: number };
+        await new Promise((r) => setTimeout(r, ms));
+        finished.push(title);
+        renders.push(undefined, title, call?.callSequence);
+        return `${title} drawn`;
+      },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      spec: minimalSpec('draw') as any,
+      attachmentSink: () =>
+        renders.drain(undefined)?.map((title) => ({
+          kind: 'diagram',
+          payload: { url: `https://x/${title}.png`, altText: title, diagramKind: 'mermaid', cacheHit: false },
+        })),
+    });
+
+    const stream0 = streamWithTools([
+      { id: 'use-bar', name: 'draw', input: { title: 'bar-chart', ms: 120 } },
+      { id: 'use-flow', name: 'draw', input: { title: 'flow-chart', ms: 10 } },
+    ]);
+    const agentRuntime = buildAgentRuntime(fakeStreamProvider([stream0, finalTextStream]), registry);
+
+    let done: Extract<ChatStreamEvent, { type: 'done' }> | undefined;
+    for await (const ev of agentRuntime.chatStream({ userMessage: 'go' })) {
+      if (ev.type === 'done') done = ev;
+    }
+
+    assert.deepEqual(finished, ['flow-chart', 'bar-chart'], 'the second call finished first');
+    assert.deepEqual(
+      done?.attachments?.map((a) => a.altText),
+      ['bar-chart', 'flow-chart'],
     );
   });
 

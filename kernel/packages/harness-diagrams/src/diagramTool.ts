@@ -136,7 +136,12 @@ export class DiagramTool {
     private readonly currentTurnId: () => string | undefined = () => undefined,
   ) {}
 
-  async handle(input: unknown): Promise<string> {
+  /**
+   * `callSequence` is the place of this call among the turn's tool calls
+   * (`NativeToolCallContext.callSequence`); the turn's renders are handed out
+   * in that order.
+   */
+  async handle(input: unknown, callSequence?: number): Promise<string> {
     const parsed = DiagramInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid diagram input — ${parsed.error.issues
@@ -173,7 +178,7 @@ export class DiagramTool {
       }
 
       const output = await this.service.render(renderInput);
-      this.renders.push(this.currentTurnId(), output);
+      this.renders.push(this.currentTurnId(), output, callSequence);
       return JSON.stringify({
         kind: output.kind,
         url: output.url,

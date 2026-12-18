@@ -113,7 +113,7 @@ export async function activate(ctx: PluginContext): Promise<OfficePluginHandle> 
 
   const disposeXlsx = ctx.tools.register(
     createXlsxToolSpec,
-    (input) => tool.handleXlsx(input),
+    (input, call) => tool.handleXlsx(input, call?.callSequence),
     {
       promptDoc: SYSTEM_PROMPT_DOC,
       // Single drain for BOTH tools — see OfficeTool doc. The kernel calls
@@ -126,7 +126,7 @@ export async function activate(ctx: PluginContext): Promise<OfficePluginHandle> 
   );
   const disposeDocx = ctx.tools.register(
     createDocxToolSpec,
-    (input) => tool.handleDocx(input),
+    (input, call) => tool.handleDocx(input, call?.callSequence),
   );
 
   const router = createDocumentsRouter({ store, secret: signingSecret });
