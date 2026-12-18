@@ -11,7 +11,7 @@
  *  7. First turn captures the snapshot (subsequent reads see the pin)
  *
  * Uses a hand-rolled fake ChatSessionStore so we don't drag the real
- * MemoryStore in; the router only needs `get` + `captureSnapshot`.
+ * MemoryStore in; the router only needs `get`, `deletionSeenBy` + `openForTurn`.
  */
 
 import { strict as assert } from 'node:assert';
@@ -27,6 +27,7 @@ import type {
   ChatSessionStore,
   ChatTurnInput,
   ChatTurnResult,
+  ChatTurnOpening,
   SessionConfigSnapshot,
 } from '@idaria/orchestrator';
 import { listenLoopback } from './_helpers/listenLoopback.js';
@@ -47,21 +48,26 @@ function fakeChatAgent(label: string): ChatAgent {
   } as unknown as ChatAgent;
 }
 
-class FakeStore implements Pick<ChatSessionStore, 'get' | 'captureSnapshot'> {
+class FakeStore implements Pick<ChatSessionStore, 'get' | 'deletionSeenBy' | 'openForTurn'> {
   sessions = new Map<string, ChatSession>();
   async get(id: string): Promise<ChatSession | null> {
     return this.sessions.get(id) ?? null;
   }
-  async captureSnapshot(
+  async deletionSeenBy(): Promise<null> {
+    return null;
+  }
+  /** Pins a seeded chat; these tests seed every chat they pin, so nothing is created. */
+  async openForTurn(
     id: string,
-    source: () => Promise<SessionConfigSnapshot>,
-  ): Promise<SessionConfigSnapshot | null> {
+    _owner: { viewer: string | undefined; legacyOwner: string | undefined },
+    init: { title: string; snapshot: () => Promise<SessionConfigSnapshot> },
+  ): Promise<ChatTurnOpening> {
     const existing = this.sessions.get(id);
-    if (!existing) return null;
-    if (existing.snapshot) return existing.snapshot;
-    const snap = await source();
-    this.sessions.set(id, { ...existing, snapshot: snap, updatedAt: Date.now() });
-    return snap;
+    if (!existing) return { kind: 'missing' };
+    if (existing.snapshot) return { kind: 'ok', snapshot: existing.snapshot, created: false };
+    const snapshot = await init.snapshot();
+    this.sessions.set(id, { ...existing, snapshot, updatedAt: Date.now() });
+    return { kind: 'ok', snapshot, created: false };
   }
   seed(id: string, snapshot?: SessionConfigSnapshot): ChatSession {
     const s: ChatSession = {
@@ -269,7 +275,7 @@ describe('createChatRouter (Phase A)', () => {
       }),
     });
     assert.equal(res.status, 200);
-    // Give the captureSnapshot promise a tick to settle.
+    // The pin is stored before the turn runs; the tick is kept as a margin.
     await new Promise((r) => setTimeout(r, 10));
     const session = store.sessions.get('sess3');
     assert.ok(session?.snapshot, 'snapshot captured');

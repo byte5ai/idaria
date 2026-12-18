@@ -947,6 +947,7 @@ export type {
   RunTraceOutcomeCounts,
 } from './runTraceObservability.js';
 export {
+  ChatSessionDeletedError,
   ChatSessionNotOwnedError,
   ChatSessionStore,
   InvalidSessionIdError,
@@ -961,6 +962,8 @@ export {
   scrubMcpInputEnvelopes,
 } from './chatSessionStore.js';
 export type {
+  ChatDeletionView,
+  ChatTurnOpening,
   ChatHelperEvent,
   ChatToolEvent,
   ChatMessage,

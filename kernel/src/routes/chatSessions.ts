@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import type { ChatSession, ChatSessionStore } from '@idaria/orchestrator';
 import {
+  ChatSessionDeletedError,
   ChatSessionNotOwnedError,
   InvalidSessionIdError,
   NonCanonicalSessionIdError,
@@ -16,7 +17,7 @@ import {
 import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { LLM_SETUP_HINT } from '../llmSetupHint.js';
 import type { InstanceIdentity } from '../platform/instanceIdentity.js';
-import { chatViewer, type LegacyChatOwner } from './chatSessionAccess.js';
+import { chatDeletedAnswer, chatViewer, type LegacyChatOwner } from './chatSessionAccess.js';
 import { openChatDeliveryStream, type ChatDeliveryStreamDeps } from './chatDeliveryEvents.js';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
@@ -36,7 +37,9 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *                                        array is NOT a clear.
  *   GET    /api/chat/sessions/:id/events  SSE: a signal per routine delivery
  *                                        into this chat (#2354, ADR-0321)
- *   DELETE /api/chat/sessions/:id        drop the file
+ *   DELETE /api/chat/sessions/:id        drop the file; a stored chat leaves a
+ *                                        marker, and a later PUT or turn for
+ *                                        the id answers `410 chat_deleted`
  *   POST   /api/chat/sessions/:id/reset  the explicit clear: drops turns AND
  *                                        routine deliveries, stamps `resetAt`
  *                                        (the agent's recall of this chat
@@ -517,6 +520,11 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         res.status(404).json({ error: 'not_found' });
         return;
       }
+      // A tab that still shows a chat deleted elsewhere: not created again.
+      if (err instanceof ChatSessionDeletedError) {
+        res.status(410).json(chatDeletedAnswer(id));
+        return;
+      }
       // A browser pushing back a purged server-mirrored transcript (canvas /
       // routine turns that were never a web chat) — refused, not re-created.
       if (err instanceof ServerMirroredSessionError) {
@@ -548,7 +556,9 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       // routines with it: an unsaved id, or one of another scope (a routine,
       // a Teams chat, a shared bucket), may name someone else's.
       const existed = exists && isWebChatSessionId(id);
-      await store.delete(id);
+      // A stored chat leaves a marker: a tab that still shows it can neither
+      // run a turn in it nor save it back.
+      await store.delete(id, { deletedBy: chatViewer(req) });
       // ADR-0187 (#1986) — the caller's records of generated files made in this
       // chat; only their own rows, so it is safe for a chat that never existed.
       // A failure is logged and never fails the delete; files that could not

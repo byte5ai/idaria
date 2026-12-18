@@ -32,6 +32,41 @@ const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
  * The suffix does not end in `.json`, so no document scan picks it up.
  */
 const JOURNAL_SUFFIX = '.deliveries.jsonl';
+/**
+ * A chat its owner deleted leaves a marker next to where its document was
+ * (`<id>.deleted`, a {@link ChatSessionTombstone}). The marker is what tells
+ * a deleted id from one that was never used: a tab that still shows the chat
+ * can neither run a turn in it nor save it back. It is never removed, so a
+ * deleted id stays deleted. Like the journal, the suffix does not end in
+ * `.json` and no document scan picks it up.
+ */
+const TOMBSTONE_SUFFIX = '.deleted';
+
+/** What the marker of a deleted chat holds. */
+interface ChatSessionTombstone {
+  /** Server clock of the delete (epoch ms). */
+  readonly deletedAt: number;
+  /** The account that owned and deleted the chat. Only it is told the chat was deleted. */
+  readonly ownerUserId?: string;
+}
+
+/**
+ * How a deleted chat id looks to one account: `deleted` to the account that
+ * deleted it, `hidden` to every other one (it answers like a missing chat,
+ * and the id still cannot be used).
+ */
+export type ChatDeletionView = 'deleted' | 'hidden';
+
+/** What {@link ChatSessionStore.openForTurn} found or did for a chat id. */
+export type ChatTurnOpening =
+  /** The chat is stored, belongs to the caller and is pinned to `snapshot`. */
+  | { readonly kind: 'ok'; readonly snapshot: SessionConfigSnapshot; readonly created: boolean }
+  /** Nothing is stored and nothing was created (no account, or an id a new chat may not have). */
+  | { readonly kind: 'missing' }
+  /** The caller deleted this chat. */
+  | { readonly kind: 'deleted' }
+  /** The chat is, or was, another account's. */
+  | { readonly kind: 'not_owned' };
 
 interface JournalLine {
   readonly message: ChatMessage;
@@ -209,6 +244,14 @@ export function chatSessionOwnedBy(
   legacyOwner: string | undefined,
 ): boolean {
   return viewer !== undefined && viewer.length > 0 && chatSessionOwner(session, legacyOwner) === viewer;
+}
+
+/** A client PUT for a chat its owner deleted. Answered as `410 chat_deleted`; the chat is not created again. */
+export class ChatSessionDeletedError extends Error {
+  constructor(id: string) {
+    super(`chat session ${id} was deleted`);
+    this.name = 'ChatSessionDeletedError';
+  }
 }
 
 /** #1762 — a client PUT for a chat another account owns. Answered as 404. */
@@ -547,7 +590,10 @@ export class ChatSessionStore {
         throw err;
       }
       if (parsed.id !== id) return 'kept';
-      if (isServerMirroredSession(parsed)) {
+      // A chat with an owner was created for an account (a client PUT or the
+      // first turn of a chat started through the chat API), never leaked by
+      // the mirror, whatever its id and messages look like.
+      if (isServerMirroredSession(parsed) && parsed.ownerUserId === undefined) {
         await this.store.delete(virtualPath);
         await this.dropJournal(id);
         return 'purged';
@@ -634,6 +680,39 @@ export class ChatSessionStore {
     if (await this.store.fileExists(journal)) await this.store.delete(journal);
   }
 
+  private tombstoneFor(id: string): string {
+    if (!ID_RE.test(id)) throw new InvalidSessionIdError(id);
+    return `${DIR}/${id}${TOMBSTONE_SUFFIX}`;
+  }
+
+  /** The marker of a deleted chat, or `null`. An unreadable marker still says "deleted", to everyone. */
+  private async readTombstone(id: string): Promise<ChatSessionTombstone | null> {
+    const virtualPath = this.tombstoneFor(id);
+    if (!(await this.store.fileExists(virtualPath))) return null;
+    try {
+      const parsed = JSON.parse(await this.store.readFile(virtualPath)) as Partial<ChatSessionTombstone> | null;
+      return {
+        deletedAt: typeof parsed?.deletedAt === 'number' ? parsed.deletedAt : 0,
+        ...(typeof parsed?.ownerUserId === 'string' ? { ownerUserId: parsed.ownerUserId } : {}),
+      };
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
+      return { deletedAt: 0 };
+    }
+  }
+
+  /**
+   * Was the chat `id` deleted, and may `viewer` know? `null` when it was not
+   * deleted through {@link delete} with a marker. A stored document wins over
+   * a marker; callers ask only for an id that has none.
+   */
+  async deletionSeenBy(id: string, viewer: string | undefined): Promise<ChatDeletionView | null> {
+    if (!ID_RE.test(id)) return null;
+    const tombstone = await this.readTombstone(id);
+    if (!tombstone) return null;
+    return tombstone.ownerUserId === undefined || tombstone.ownerUserId === viewer ? 'deleted' : 'hidden';
+  }
+
   /** The document with the journaled deliveries it does not hold yet. */
   private async withJournal(doc: ChatSession, journal: string): Promise<ChatSession> {
     const known = new Set(doc.messages.map((m) => m.id));
@@ -661,8 +740,8 @@ export class ChatSessionStore {
    * snapshot if one is set; otherwise asks `source()` for a fresh snapshot,
    * persists it, and returns it. The session's other fields are unchanged.
    *
-   * Returns `null` when the session does not exist — the caller decides
-   * whether to lazy-create or to refuse the turn.
+   * Returns `null` when the session does not exist and creates nothing. A
+   * chat turn uses {@link openForTurn}, which also creates the document.
    *
    * `source()` is async because most snapshot sources will read the live
    * registry, which is in-memory but the wider tool/plugin enumeration may
@@ -684,6 +763,50 @@ export class ChatSessionStore {
       };
       await this.save(updated);
       return snap;
+    });
+  }
+
+  /**
+   * Makes the chat ready for a turn of `owner.viewer`, in one step under the
+   * session lock: a stored chat must be the caller's and gets its agent pin
+   * if it has none (`init.snapshot()`); a chat that is not stored yet is
+   * created for the caller with the pin, so a chat started through the chat
+   * API alone has the same owner and pin as one the web client saved first.
+   * Nothing is created for a deleted id, for a caller without an account, or
+   * for an id a new chat may not have ({@link isCanonicalChatSessionId}).
+   */
+  async openForTurn(
+    id: string,
+    owner: { viewer: string | undefined; legacyOwner: string | undefined },
+    init: { title: string; snapshot: () => Promise<SessionConfigSnapshot> },
+  ): Promise<ChatTurnOpening> {
+    if (!ID_RE.test(id)) throw new InvalidSessionIdError(id);
+    return this.withLock(id, async () => {
+      const session = await this.get(id);
+      if (session) {
+        if (!chatSessionOwnedBy(session, owner.viewer, owner.legacyOwner)) return { kind: 'not_owned' };
+        if (session.snapshot) return { kind: 'ok', snapshot: session.snapshot, created: false };
+        const snapshot = await init.snapshot();
+        await this.save({ ...session, snapshot, updatedAt: Date.now() });
+        return { kind: 'ok', snapshot, created: false };
+      }
+      const deletion = await this.deletionSeenBy(id, owner.viewer);
+      if (deletion !== null) return { kind: deletion === 'deleted' ? 'deleted' : 'not_owned' };
+      if (owner.viewer === undefined || owner.viewer.length === 0 || !isCanonicalChatSessionId(id)) {
+        return { kind: 'missing' };
+      }
+      const snapshot = await init.snapshot();
+      const now = Date.now();
+      await this.save({
+        id,
+        title: init.title,
+        createdAt: now,
+        updatedAt: now,
+        messages: [],
+        snapshot,
+        ownerUserId: owner.viewer,
+      });
+      return { kind: 'ok', snapshot, created: true };
     });
   }
 
@@ -758,8 +881,15 @@ export class ChatSessionStore {
           err.message,
         );
       }
-      // Only the web client creates sessions — but a browser that cached a
-      // mirrored transcript before the purge would re-create it here.
+      // A chat its owner deleted is not created again from a copy another
+      // tab still holds.
+      if (!existing && !unreadable) {
+        const deletion = await this.deletionSeenBy(session.id, owner?.viewer);
+        if (deletion === 'hidden') throw new ChatSessionNotOwnedError(session.id);
+        if (deletion === 'deleted') throw new ChatSessionDeletedError(session.id);
+      }
+      // A browser that cached a mirrored transcript before the purge would
+      // re-create it here.
       if (!existing && isServerMirroredSession(session)) {
         throw new ServerMirroredSessionError(session.id);
       }
@@ -834,12 +964,28 @@ export class ChatSessionStore {
     });
   }
 
-  async delete(id: string): Promise<void> {
+  /**
+   * Removes the chat's document and journal. With `remember`, a chat that was
+   * stored leaves a marker (see `TOMBSTONE_SUFFIX`): later turns and saves for
+   * the id are refused instead of creating the chat again. `deletedBy` is the
+   * owner who deleted it. Without `remember` the id is free again, as for a
+   * kernel-side removal.
+   */
+  async delete(id: string, remember?: { deletedBy: string | undefined }): Promise<void> {
     const virtualPath = this.pathFor(id);
     await this.withLock(id, async () => {
       // The journal goes with the document, even when only the journal is left.
       await this.dropJournal(id);
       if (!(await this.store.fileExists(virtualPath))) return;
+      if (remember) {
+        // The marker first: a failure in between leaves a chat that reads as
+        // stored and can be deleted again, never a deleted one that can return.
+        const tombstone: ChatSessionTombstone = {
+          deletedAt: Date.now(),
+          ...(remember.deletedBy !== undefined ? { ownerUserId: remember.deletedBy } : {}),
+        };
+        await this.store.writeFile(this.tombstoneFor(id), JSON.stringify(tombstone));
+      }
       await this.store.delete(virtualPath);
     });
   }
@@ -848,8 +994,8 @@ export class ChatSessionStore {
    * Server-side turn append. Called by the SessionLogger after a completed
    * turn so a mid-stream client reload still recovers the assistant answer.
    * Semantics:
-   * - If the session doesn't exist, do nothing. Only the web client creates
-   *   sessions (its PUT on create / first turn); a turn whose scope passes
+   * - If the session doesn't exist, do nothing. Sessions are created by the
+   *   web client's PUT or by the chat route for a turn (`openForTurn`); a turn whose scope passes
    *   the id regex but was never a web chat — a canvas, routine or other
    *   channel chat — must not become one. Same rule as
    *   `appendProactiveMessage`.
