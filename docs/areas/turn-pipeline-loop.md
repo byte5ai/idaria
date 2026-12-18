@@ -87,12 +87,13 @@ Tested by: `test/correctionPromptEvidence.test.ts` › names a contradicted clai
 <a id="trn-14"></a>**TRN-14** — Turn hooks (`onBeforeTurn`, `onAfterToolCall`, `onAfterTurn`,
 `onFactCheckBlocked`) observe and never gate: a thrown hook is swallowed and logged, and the agent runtime
 defends with its own try/catch; a hook may return a `TurnAnnotation { channel, payload }` forwarded opaquely
-on the stream. Canvas turns do not fire `onBeforeTurn`. A cheap classifier decides per turn whether a plan
-is warranted and errs to no plan on failure (the fast lane's gate may supply the verdict); a matching learned
+on the stream. Canvas turns do not fire `onBeforeTurn`. A cheap per-turn classifier decides on a plan,
+erring to none on failure (the fast lane's gate may supply the verdict); steps a message only asks to store
+are not planned, nor replanned; a matching learned
 process (`processMemory@1`, similarity 0.6 by default) is materialised without the gate. Progress is recorded,
 not enforced: the i-th work call completes the i-th step, a failure replans the rest, unreached steps end
-`skipped`; the exit-condition check after each tool is opt-in (`verifyExitConditions`, off); one model pass
-after the turn maps the trace to the steps and corrects the stored record (`mapStepsAtTurnEnd`, on) without
+`skipped`; the per-tool exit-condition check is opt-in (`verifyExitConditions`, off); one post-turn model pass
+maps the trace to the steps and corrects the stored record (`mapStepsAtTurnEnd`, on) without
 changing the live card or delaying the answer; when that pass fails, the in-turn result stays.
 *Source: ADR 0076.*
 

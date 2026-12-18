@@ -16,6 +16,7 @@ import {
   parseProcessReuseThreshold,
   pruneTurns,
   shouldPlan,
+  STORED_PROCEDURE_RULE,
   DEFAULT_PROCESS_REUSE_THRESHOLD,
 } from '@idaria/plugin-plan-runner';
 
@@ -85,6 +86,22 @@ describe('#133 E2 — plan-runner gate + materializer', () => {
       assert.equal(called, false);
     });
 
+    // The gate only sees the message, so a numbered procedure in it reads
+    // as a multi-step task unless the prompt says what it is (TRN-14).
+    it('tells the gate that a procedure to store is a direct turn', async () => {
+      const systems: string[] = [];
+      const llm = {
+        complete: async (req: { system?: string }): Promise<LlmCompleteResult> => {
+          systems.push(req.system ?? '');
+          return fakeLlm('DIRECT').complete();
+        },
+      };
+      await shouldPlan('Remember this procedure: 1. Create a sheet. 2. Draw a chart.', llm);
+      assert.equal(systems.length, 1);
+      assert.ok(systems[0]!.includes(STORED_PROCEDURE_RULE));
+      assert.match(systems[0]!, /Such a request is DIRECT/);
+    });
+
     it('errs toward DIRECT when the model throws', async () => {
       const llm = {
         complete: async (): Promise<never> => {
@@ -150,6 +167,29 @@ describe('#133 E2 — plan-runner gate + materializer', () => {
       });
       assert.equal(systems.length, 1);
       assert.match(systems[0]!, /`goal` and `exitCondition` in the language of the user request/);
+    });
+
+    // A turn the fast lane's gate sent here with `planHint: 'plan'` skips
+    // the gate above, so the planner carries the same rule.
+    it('tells the planner that a procedure to store is one step, the save', async () => {
+      const systems: string[] = [];
+      const llm = {
+        complete: async (req: { system?: string }): Promise<LlmCompleteResult> => {
+          systems.push(req.system ?? '');
+          return fakeLlm('[{"goal":"Save the procedure","dependsOn":[]}]').complete();
+        },
+      };
+      const result = await materializePlan({
+        planId: 'turn-store',
+        scope: 'sess-1',
+        userMessage: 'Remember this procedure: 1. Create a sheet. 2. Draw a chart.',
+        createdAt: NOW,
+        llm,
+        kg: new InMemoryKnowledgeGraph(),
+      });
+      assert.equal(result?.stepCount, 1);
+      assert.ok(systems[0]!.includes(STORED_PROCEDURE_RULE));
+      assert.match(systems[0]!, /exactly one step, the save itself/);
     });
 
     it('returns null when the model yields no usable steps', async () => {

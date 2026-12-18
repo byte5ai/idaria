@@ -12,6 +12,7 @@ import {
   exitConditionMet,
   isToolFailure,
   replanRemainder,
+  STORED_PROCEDURE_RULE,
   type TurnPlanState,
 } from '@idaria/plugin-plan-runner';
 
@@ -174,6 +175,47 @@ describe('#133 E4 — replanRemainder', () => {
     });
     assert.equal(systems.length, 1);
     assert.match(systems[0]!, /`goal` and `exitCondition` in the language of the original request/);
+  });
+
+  // A refused save used to be replanned from the same message: the model read
+  // the procedure in it again and added its steps, plus tasks nobody asked for.
+  it('keeps a replan inside the request and out of a procedure it only stores', async () => {
+    const kg = new InMemoryKnowledgeGraph();
+    await kg.ingestPlan({ planId: 'p1', scope: 'sess-1', createdAt: NOW });
+    await kg.upsertPlanStep({
+      stepId: 's0',
+      planId: 'p1',
+      scope: 'sess-1',
+      goal: 'Save the procedure',
+      order: 0,
+    });
+    const systems: string[] = [];
+    const llm = {
+      complete: async (req: { system?: string }): Promise<LlmCompleteResult> => {
+        systems.push(req.system ?? '');
+        return fakeLlm('[]').complete();
+      },
+    };
+
+    const { newStepExternalIds } = await replanRemainder({
+      planExternalId: planNodeId('p1'),
+      planId: 'p1',
+      scope: 'sess-1',
+      userMessage: 'Remember this procedure: 1. Create a sheet. 2. Draw a chart.',
+      failedStepExternalId: planStepNodeId('s0'),
+      failureReason: 'Error: write_process is not allowed in this memory mode',
+      generation: 1,
+      llm,
+      kg,
+    });
+
+    assert.deepEqual(newStepExternalIds, []);
+    assert.deepEqual(await statusOf(kg), ['failed']);
+    assert.equal(systems.length, 1);
+    assert.ok(systems[0]!.includes(STORED_PROCEDURE_RULE));
+    assert.match(systems[0]!, /Do not add tasks it never\s+mentions/);
+    assert.match(systems[0]!, /Respond with \[\] when no step within the request can recover/);
+    assert.match(systems[0]!, /never a step of the described procedure/);
   });
 
   it('returns no new steps when the model offers no recovery path', async () => {

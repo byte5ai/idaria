@@ -14,7 +14,7 @@ export {
   type PlanRunnerPluginHandle,
   type ReusableProcess,
 } from './plugin.js';
-export { shouldPlan, GATE_MODEL } from './gate.js';
+export { shouldPlan, GATE_MODEL, STORED_PROCEDURE_RULE } from './gate.js';
 export {
   gcSupersededPlans,
   parseIndexArray,

@@ -10,11 +10,26 @@ import type { LlmAccessor } from '@idaria/plugin-api';
 
 export const GATE_MODEL = 'claude-haiku-4-5';
 
+/**
+ * The gate, the planner and the replanner only see the user message, so a
+ * numbered list in it reads as a multi-step task. A message that hands over a
+ * procedure to keep is one piece of work (storing it); the steps it lists are
+ * the content to store. Shared so all three prompts say the same thing.
+ */
+export const STORED_PROCEDURE_RULE = [
+  'A request to remember, save, store or note a procedure, process, checklist',
+  'or set of instructions for later use is ONE unit of work: storing it. The',
+  'steps it describes are the content to store, not work to carry out now.',
+].join('\n');
+
 const GATE_SYSTEM = [
   'You are a planning gate for an AI assistant. Decide whether answering the',
   "user's request requires an explicit MULTI-STEP plan (several distinct",
   'sub-goals or tool steps that must be sequenced), or whether it can be',
   'answered DIRECTLY in a single step.',
+  '',
+  STORED_PROCEDURE_RULE,
+  'Such a request is DIRECT, however many steps the procedure has.',
   '',
   'Reply with exactly one word:',
   '  PLAN   — the request needs multiple sequenced sub-goals',

@@ -1,5 +1,6 @@
 import type { KnowledgeGraph, LlmAccessor } from '@idaria/plugin-api';
 
+import { STORED_PROCEDURE_RULE } from './gate.js';
 import { parsePlanSteps } from './materializer.js';
 
 /**
@@ -68,6 +69,14 @@ const REPLAN_SYSTEM = [
   '  {"goal": string, "exitCondition": string, "dependsOn": number[]}',
   'where dependsOn indices refer to earlier entries IN THIS new array.',
   'Write `goal` and `exitCondition` in the language of the original request.',
+  '',
+  'Plan only work the original request asks for. Do not add tasks it never',
+  'mentions, such as documenting or storing the result somewhere else.',
+  'Respond with [] when no step within the request can recover the failure.',
+  '',
+  STORED_PROCEDURE_RULE,
+  'When storing failed, the remainder is at most one step that retries the',
+  'save, and never a step of the described procedure.',
 ].join('\n');
 
 function buildReplanPrompt(
