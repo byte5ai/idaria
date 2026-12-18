@@ -14,12 +14,15 @@ export const GATE_MODEL = 'claude-haiku-4-5';
  * The gate, the planner and the replanner only see the user message, so a
  * numbered list in it reads as a multi-step task. A message that hands over a
  * procedure to keep is one piece of work (storing it); the steps it lists are
- * the content to store. Shared so all three prompts say the same thing.
+ * the content to store; a message that also wants the procedure carried out
+ * stays a task. Shared so all three prompts say the same thing.
  */
 export const STORED_PROCEDURE_RULE = [
-  'A request to remember, save, store or note a procedure, process, checklist',
-  'or set of instructions for later use is ONE unit of work: storing it. The',
-  'steps it describes are the content to store, not work to carry out now.',
+  'A request that only asks to remember, save, store or note a procedure,',
+  'process, checklist or set of instructions for later use is ONE unit of',
+  'work: storing it. The steps it describes are the content to store, not work',
+  'to carry out now. A request that also asks to carry the procedure out now',
+  'is a task like any other.',
 ].join('\n');
 
 const GATE_SYSTEM = [
@@ -29,7 +32,7 @@ const GATE_SYSTEM = [
   'answered DIRECTLY in a single step.',
   '',
   STORED_PROCEDURE_RULE,
-  'Such a request is DIRECT, however many steps the procedure has.',
+  'A store-only request is DIRECT, however many steps the procedure has.',
   '',
   'Reply with exactly one word:',
   '  PLAN   — the request needs multiple sequenced sub-goals',

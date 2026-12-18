@@ -24,8 +24,8 @@ const PLAN_SYSTEM = [
   'Write `goal` and `exitCondition` in the language of the user request.',
   '',
   STORED_PROCEDURE_RULE,
-  'For such a request return exactly one step, the save itself, and never a',
-  'step of the described procedure.',
+  'For a store-only request return exactly one step, the save itself, and',
+  'never a step of the described procedure.',
 ].join('\n');
 
 export interface ParsedStep {

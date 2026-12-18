@@ -214,8 +214,8 @@ describe('#133 E4 — replanRemainder', () => {
     assert.equal(systems.length, 1);
     assert.ok(systems[0]!.includes(STORED_PROCEDURE_RULE));
     assert.match(systems[0]!, /Do not add tasks it never\s+mentions/);
-    assert.match(systems[0]!, /Respond with \[\] when no step within the request can recover/);
-    assert.match(systems[0]!, /never a step of the described procedure/);
+    assert.match(systems[0]!, /Respond with \[\] only when nothing the request asks for is left/);
+    assert.match(systems[0]!, /never a step of the described\s+procedure/);
   });
 
   it('returns no new steps when the model offers no recovery path', async () => {

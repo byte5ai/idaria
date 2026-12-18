@@ -72,11 +72,13 @@ const REPLAN_SYSTEM = [
   '',
   'Plan only work the original request asks for. Do not add tasks it never',
   'mentions, such as documenting or storing the result somewhere else.',
-  'Respond with [] when no step within the request can recover the failure.',
+  'Respond with [] only when nothing the request asks for is left that can',
+  'still be done; work the failure did not touch stays in the plan.',
   '',
   STORED_PROCEDURE_RULE,
-  'When storing failed, the remainder is at most one step that retries the',
-  'save, and never a step of the described procedure.',
+  'When the save of a store-only request failed, the remainder is at most',
+  'one step that retries the save, and never a step of the described',
+  'procedure.',
 ].join('\n');
 
 function buildReplanPrompt(

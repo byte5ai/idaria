@@ -9,6 +9,7 @@ export {
   activate,
   pruneTurns,
   pickReusableProcess,
+  restatesProcessSteps,
   parseProcessReuseThreshold,
   DEFAULT_PROCESS_REUSE_THRESHOLD,
   type PlanRunnerPluginHandle,

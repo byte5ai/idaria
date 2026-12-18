@@ -99,7 +99,7 @@ describe('#133 E2 — plan-runner gate + materializer', () => {
       await shouldPlan('Remember this procedure: 1. Create a sheet. 2. Draw a chart.', llm);
       assert.equal(systems.length, 1);
       assert.ok(systems[0]!.includes(STORED_PROCEDURE_RULE));
-      assert.match(systems[0]!, /Such a request is DIRECT/);
+      assert.match(systems[0]!, /A store-only request is DIRECT/);
     });
 
     it('errs toward DIRECT when the model throws', async () => {
@@ -189,7 +189,7 @@ describe('#133 E2 — plan-runner gate + materializer', () => {
       });
       assert.equal(result?.stepCount, 1);
       assert.ok(systems[0]!.includes(STORED_PROCEDURE_RULE));
-      assert.match(systems[0]!, /exactly one step, the save itself/);
+      assert.match(systems[0]!, /For a store-only request return exactly one step, the save itself/);
     });
 
     it('returns null when the model yields no usable steps', async () => {
