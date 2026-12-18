@@ -1,4 +1,4 @@
-# 0492 — A web chat id is used once: its first turn stores the chat, a deleted id stays deleted
+# 0493 — A web chat id is used once: its first turn stores the chat, a deleted id stays deleted
 
 - **Date:** 2026-12-18
 - **Deciders:** kernel maintainers (proposed in #3186 and #3170)

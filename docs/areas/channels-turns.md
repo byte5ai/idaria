@@ -80,7 +80,7 @@ chats are web chat sessions: a server-mirrored document (a non-web id, every mes
 created, and a client pushing one back gets `409 server_mirrored_session`. `scope` and `sessionId` stay transcript labels
 (a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43); a deleted chat stays deleted ([AUT-116](auth-ownership.md#aut-116)). Accepted: the web
 chat does not pass through `handleTurnStream`, so behaviour added there must be produced again here; NDJSON has no resume.
-*Source: ADR 0146; ADR 0182; ADR 0244; ADR 0492.*
+*Source: ADR 0146; ADR 0182; ADR 0244; ADR 0493.*
 
 <a id="chn-46"></a>**CHN-46** — `POST /api/chat/stop` `{ sessionId }` (or a debug `scope`) stops the chat's running
 `/api/chat/stream` turn ([TRN-77](turn-pipeline-origin.md#trn-77)), with the owner check of `/api/chat/steer`. A turn is

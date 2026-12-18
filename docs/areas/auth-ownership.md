@@ -63,7 +63,7 @@ with no session; the seed leaves the wizard open). A failure at the delete is on
 runtime the hide writes the chat tree through the kernel's memory store. A debug `scope` or the default
 bucket is keyed `http-<account>~<scope>`, so it is shared only between session-less API callers. Accepted by the owner:
 chats from before this rule are hidden on a multi-account instance until an administrator assigns them.
-*Source: ADR 0180; ADR 0330; ADR 0492.*
+*Source: ADR 0180; ADR 0330; ADR 0493.*
 Tested by: `test/chatSessionDeletedAndTurnOwner.test.ts` › creates a chat that is not stored yet, owned by the caller and pinned · keeps the first pin and the first owner · pins a stored chat without a pin and leaves its content alone · creates nothing without an account or for an id a new chat may not have · mirrors the turn into the created chat and keeps it through the purge of leaked transcripts · stores a chat started through POST /chat with its owner and agent pin · stores a chat started through POST /chat/stream the same way · stores nothing for a turn no agent answers · lets the web client save the chat after the turn created it, keeping pin and owner · cuts the title of a created chat to one short line
 Tested by: `test/chatSessionsOwner.test.ts` › stamps the creating account on the first PUT and lists the chat only for it · a body cannot claim or move the owner, and GET does not return it · answers 404 for every route on another account’s chat and changes nothing · a request without an account saves nothing and lists nothing · a chat turn or steer into another account’s chat answers 404 · legacy chats (no owner) belong to the only account, or to nobody · is the account when there is exactly one, else nobody; failures hide · hands a legacy chat to the only account’s session, as the kernel wires it (#2845) · a turn or steer into an unreadable chat answers 404 for anyone but its legacy owner (#2875) · returns the confirmation of a selection that already changed · an unreadable chat file counts as a legacy chat: only its resolved owner may delete or overwrite it · a steer under a debug scope reaches only the same account’s turn
 Tested by: `test/memoryAccess/canaryHttp.test.ts` › ${who}: no forbidden canary in any response, apart from the known leaks
@@ -73,7 +73,7 @@ Tested by: `test/chatSessionsDeletedAccount.test.ts` › hides the chats before 
 Tested by: none running the production wiring of the legacy owner
 
 <a id="aut-116"></a>**AUT-116** — A web chat its owner deleted stays deleted
-([ADR-0492](../adr/0492-a-web-chat-id-is-used-once.md)). `DELETE /api/chat/sessions/:id` of a
+([ADR-0493](../adr/0493-a-web-chat-id-is-used-once.md)). `DELETE /api/chat/sessions/:id` of a
 stored chat leaves a marker `/memories/chat-sessions/<id>.deleted` (`deletedAt`, the owner's `sub`, no content) that is
 never removed. For a marked id without a stored chat, `POST /api/chat`, `/api/chat/stream`, `/api/chat/steer`,
 `/api/chat/stop`, an upload and `PUT /api/chat/sessions/:id` answer the owner `410 chat_deleted` and every other account
@@ -81,7 +81,7 @@ never removed. For a marked id without a stored chat, `POST /api/chat`, `/api/ch
 DELETE stays `200`. Deleting an id that was never stored leaves no marker. Accepted: a deleted id cannot be used again;
 a chat removed by the kernel (force-invalidate `kill`) leaves no marker and an open tab can save it again; the web
 client's notice for `chat_deleted` is its own change.
-*Source: ADR 0492.*
+*Source: ADR 0493.*
 Tested by: `test/chatSessionDeletedAndTurnOwner.test.ts` › refuses the owner’s save of a chat they deleted and does not create it again · answers another account like a chat that is not theirs · remembers only a chat that was stored · leaves the id free after a removal that is not the owner’s delete · does not open a deleted chat for a turn · keeps the marker out of the chat list · answers the owner `deleted` and everyone else `not_found` · maps `deleted` to 410 chat_deleted · refuses a turn and a save from a tab that still shows a chat deleted elsewhere · tells another account nothing about a deleted chat · keeps deleting a missing or already deleted chat idempotent
 
 <a id="aut-44"></a>**AUT-44** — `PUT /api/v1/admin/agents/:slug/identity` (identity, personality, quality) takes an
