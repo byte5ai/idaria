@@ -745,7 +745,7 @@ image is a licence risk.
 
 When the agent builds two diagrams or two Office files in one step, they used to arrive in the order they were
 finished, so the quicker one came first whatever the answer text said. They now arrive in the order the agent asked for
-them ([TLS-18](areas/builtin-tools.md#tls-18)). Nothing has to be done. `@idaria/plugin-api` 2.5.0 adds the optional
+them ([TLS-20](areas/builtin-tools.md#tls-20)). Nothing has to be done. `@idaria/plugin-api` 2.5.0 adds the optional
 `NativeToolCallContext.callSequence`; a plugin that collects outputs for its own attachment sink sorts them by it, and
 one that does not keeps the order in which its handlers finished, as before.
 

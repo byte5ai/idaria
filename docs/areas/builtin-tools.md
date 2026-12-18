@@ -92,7 +92,7 @@ produced and works from the data it used; calls without a turn id (routine runne
 bucket; a sink with an instance-wide buffer breaks the contract without a type error.
 *Source: ADR 0177; ADR 0178.*
 
-<a id="tls-18"></a>**TLS-18** — The diagrams and files of one answer are delivered in the order of the model's tool
+<a id="tls-20"></a>**TLS-20** — The diagrams and files of one answer are delivered in the order of the model's tool
 calls, not in the order their handlers finished: the tool loop runs the calls of a round at the same time, and the
 answer text announces the outputs in call order. Both tool loops number each call when they submit it
 (`runAsNextToolCall`, one rising process-wide counter), the handler gets the number as
