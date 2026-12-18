@@ -1,3 +1,4 @@
+import { isPlanProtectedByFailedTurn } from '@idaria/plugin-api';
 import type { GraphNode, GraphNodeType, KnowledgeGraph } from '@idaria/plugin-api';
 
 /**
@@ -13,7 +14,8 @@ import type { GraphNode, GraphNodeType, KnowledgeGraph } from '@idaria/plugin-ap
  *    users, channel identities);
  *  - a Turn not stored `unprotected`;
  *  - a Fact or a Plan linked to a known Turn, none of them `unprotected`
- *    (no linked Turn: provenance unknown, dropped);
+ *    (no linked Turn: provenance unknown, dropped), or a Plan whose failed
+ *    turn stamped it protected before writing any Turn;
  *  - a MemorableKnowledge not stamped `unprotected` and linked to no
  *    `unprotected` Turn, as the memory recall leg does;
  *  - a PalaiaExcerpt whose memories all pass that check.
@@ -43,11 +45,20 @@ async function hasProtectedTurn(kg: NeighborGraph, node: GraphNode): Promise<boo
   return turns.length > 0 && !turns.some(isStampedUnprotected);
 }
 
+/** A plan's provenance under a shield: its Turns, or with none, what its
+ *  failed turn stamped on it. */
+async function hasProtectedPlanTurn(kg: NeighborGraph, plan: GraphNode): Promise<boolean> {
+  const turns = (await kg.getNeighbors(plan.id)).filter((n) => n.type === 'Turn');
+  if (turns.length === 0) return isPlanProtectedByFailedTurn(plan.props);
+  return !turns.some(isStampedUnprotected);
+}
+
 /**
- * #2333 — a Plan a plugin may read under a Privacy Shield: the current turn's
+ * A Plan a plugin may read under a Privacy Shield: the current turn's
  * own plan (it runs under this shield; its Turn node lands only after the
- * turn), or one linked to a known Turn, none of them `unprotected` — the plan
- * rule of the recall leg (`listRecentPlans` with `excludeUnprotected`, #1536).
+ * turn), or one linked to a known Turn, none of them `unprotected`, or with
+ * no Turn one its failed turn stamped protected — the plan rule of the recall
+ * leg (`listRecentPlans` with `excludeUnprotected`).
  * The session tail's continuity exception for unprotected turns of the same
  * chat does not extend to plans (ADR-0315).
  */
@@ -58,7 +69,7 @@ export async function isPlanReadableUnderShield(
 ): Promise<boolean> {
   if (isStampedUnprotected(plan)) return false;
   if (currentTurnId !== undefined && plan.props['planId'] === currentTurnId) return true;
-  return hasProtectedTurn(kg, plan);
+  return hasProtectedPlanTurn(kg, plan);
 }
 
 /** Not stamped, and linked to no `unprotected` Turn (a missing link is fine). */
@@ -82,8 +93,9 @@ async function keepUnderShield(kg: NeighborGraph, node: GraphNode): Promise<bool
   if (REFERENCE_TYPES.has(node.type) || node.type === 'Turn') return true;
   switch (node.type) {
     case 'Fact':
-    case 'Plan':
       return hasProtectedTurn(kg, node);
+    case 'Plan':
+      return hasProtectedPlanTurn(kg, node);
     case 'MemorableKnowledge':
       return isProtectedMemory(kg, node);
     case 'PalaiaExcerpt':

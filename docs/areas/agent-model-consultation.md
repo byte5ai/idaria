@@ -209,9 +209,15 @@ never redacted afterwards.
 the target chat may know it, under the audience floor; a source read through the agent's
 team must still be reachable, else `team_source_unreachable`); `agent` (the receiver's grants and
 every reader of its chat); `memory` (every reader of the target tier, the context-memory
-ACL write rules); `integration` (the integration's declared readership; an undeclared integration
-gets no restricted or classified data).
+ACL write rules); `integration` (for a tool that declares `write` or nothing, [PRV-23](privacy-attachments.md#prv-23):
+the integration's declared readership; an undeclared integration gets no restricted or classified
+data and nothing from another chat that not everyone may read, a chat of the same person included).
+A declared readership lets another chat's context through only when its reader set lies within that
+chat's readers; to cover every person's own chats only an empty set (`{"kind":"set","ids":[]}`) does,
+and `everyone` is refused as `integration_readership`. A refused tool call's text, which the model and the trace see,
+ends with `Reason for the administrator:`, its reason codes and the system; never a label key.
 *Source: ADR 0019; ADR 0387 item 9.*
+Tested by: `test/discretion/webSearchEffect.test.ts` › no readership declared: `integration_undeclared` and the system, never the label key · a readership wider than the recalled chat: `integration_readership`
 
 <a id="agt-76"></a>**AGT-76** — Disclosure levels per grant and classification: `full`, `redacted`,
 `aggregate` (deterministic only), `existence`, `none`; an unset level is `none`, and at `none` the
@@ -277,13 +283,19 @@ Tested by: `test/discretion/answerEgress.test.ts` › a web-chat turn (no origin
 
 <a id="agt-183"></a>**AGT-183** — An integration's readership is a row of `integration_readerships` (`sensitivity`
 `internal`|`restricted`, `readers` everyone or a set, accepted systems and classifications), managed by `GET
-/api/v1/admin/discretion/readerships` and `PUT|DELETE …/:integration`, audited `discretion.readership_change`. Until the
+/api/v1/admin/discretion/readerships` and `PUT|DELETE …/:integration`, audited `discretion.readership_change`. The
+admin UI shows, declares and removes it in the pane "Readership" on an installed plugin's page; it explains that only
+an empty reader set lets every person's own chats through ([AGT-75](#agt-75)). Checked against a fresh read of the row,
+it asks first before a change that lets more reach the system or its results reach other systems (a first
+declaration, fewer readers, a newly accepted system or classification, `restricted` made `internal`) and before
+removing a `restricted` declaration, since an undeclared system counts as internal. Until the
 declarations were read once (no pool, first read failed) every integration counts as `restricted` with unknown readers;
 a failed refresh keeps the last snapshot. Switches and grants are managed by `GET|PUT
 /api/v1/admin/agents/:slug/consultation` (`consultable`, `mayConsult`, grants both ways) and `PUT|DELETE
 …/consultation/grants/:to`.
 *Source: ADR 0019; ADR 0018.*
 Tested by: `test/consultation/adminConsultationRouter.test.ts`, `test/consultation/consultationEnvelope.test.ts` › an undeclared integration receives nothing restricted; a turn without a discretion state is not checked
+Tested by: idaria-admin `src/features/plugins/readership-pane.test.ts` › declares nobody as readers after asking first · saves a narrower readership without asking · removes a declaration
 
 ## Contributions in later turns
 
@@ -305,8 +317,9 @@ whose label set is known (a failed lookup shows none); those labels join the rea
 [AGT-93](agent-model-teams.md#agt-93) applies to `viaTeam` sources. When the tail shows a wording, the judge gets it as one extra
 `teamKnowledge` piece ("Earlier message of <name> in this chat", newest first, cut at
 8,000 characters). A fact-check re-entry that replays `consult` adds the labels the first run added.
-Nothing else changes: no agent receives another agent's channel messages, and replayed
-`priorTurns` hold only the agent's own exchanges.
+Nothing else changes: no agent receives another agent's channel messages except as the chat history a
+channel replays, where an answer another agent gave is that agent's message, never the agent's own
+([CHN-47](channels-adapters.md#chn-47)).
 *Source: ADR 0390 items 4–7.*
 
 <a id="agt-116"></a>**AGT-116** — Accepted by the owner: the redacted wording stays in the lead's

@@ -170,7 +170,7 @@ async function ask(agent: LocalHelper, privacy: PrivacyTurnHandle | undefined): 
   );
 }
 
-const REFUSAL = /^Error: tool `crm_write` was not called: an identical call \(same tool, same input\) ended in an exception earlier in this run/;
+const REFUSAL = /^Error: tool `crm_write` was not called: an identical call \(same tool, same input\) earlier in this run ended in an exception or ran past its dispatch deadline/;
 
 beforeEach(() => {
   mock.method(console, 'error', () => {});

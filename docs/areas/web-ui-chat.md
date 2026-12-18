@@ -5,6 +5,7 @@ pinned commit, kernel paths to `kernel/`. -->
 
 **Code:** idaria-admin `src/lib/core/{stream-store.tsx,chat-sessions.ts,chat-cache-key.ts}`,
 `src/features/workbench/`, `src/components/shell/session-provider.tsx`; kernel `kernel/src/routes/chatSessions.ts`
+**Decisions:** [ADR-0484](../adr/0484-a-person-can-stop-a-web-chat-turn-and-it-keeps-its-partial-answer.md) stopping a web chat turn
 
 ## Background streams
 
@@ -23,6 +24,15 @@ screen-reader text; an `aborted` record shows no marker. Accepted by the maintai
 visible only on the chat page (the floating chat bubble shows only the active session's running state); stopping a
 background stream takes an extra click (open the tab, then stop).
 *Source: ADR 0006.*
+
+<a id="wui-38"></a>**WUI-38** — Stop asks the kernel to stop the turn (`POST /bot-api/chat/stop`,
+[CHN-46](channels-turns.md#chn-46)) and keeps reading the stream: the `done` marked `stopped` keeps the text written so
+far, with a note that the person stopped it and that an action already running may still have finished, and offers
+no resize. Only when the kernel does not answer `stopped` (an older kernel, another instance, the turn did not end in
+time, a network error), or the stream has not ended 5 s after a confirmed stop, does the browser close its connection
+as before ("Aborted."; the turn may run on); that late close reaches only the stopped turn's stream, never a later one. Reset closes the
+stream; the kernel's reset stops the turn.
+*Source: ADR 0484.*
 
 ## The browser chat cache
 
@@ -63,11 +73,13 @@ delivery in additively, skipped while a turn streams in that chat (the delivery 
 60-second poll and the focus and visibility re-reads stay as fallback. Notices the client renders itself (for example
 the degraded-turn warning) follow the UI language. The UI mirrors the browser's IANA zone into the non-secret `idaria-tz`
 cookie, and the `/bot-api` proxy forwards it ([TRN-28](turn-pipeline-origin.md#trn-28)). A diagram image or file chip
-whose signed link is expired at render, fails to load, or is clicked after expiry asks the kernel once
+whose signed link is expired at render or fails to load asks the kernel once
 (`POST /api/v1/files/renew`, [TLS-4](builtin-tools.md#tls-4)) and swaps in the fresh URL; a refusal shows a localized
-notice (too old, no longer available, failed). The chat's Connect card starts an MCP OAuth flow from the user's own
-session (`POST /api/v1/admin/mcp-servers/:id/authorize`) and shows the returned link; the prompt itself carries no
-URL ([MCP-22](mcp-oauth.md#mcp-22)).
+notice (too old, no longer available, download path not granted with the hint that an admin grants it on the plugin's
+page, failed). Every click on Download asks the same route first: `file_link.not_granted` closes the opened tab and
+shows that notice instead of the raw 404; any other refusal of a still-valid link opens the link as it is. The chat's
+Connect card starts an MCP OAuth flow from the user's own session (`POST /api/v1/admin/mcp-servers/:id/authorize`) and
+shows the returned link; the prompt itself carries no URL ([MCP-22](mcp-oauth.md#mcp-22)).
 *Source: ADR 0018; ADR 0175; ADR 0266; ADR 0276; ADR 0321; ADR 0332; ADR 0350.*
 
 <a id="wui-25"></a>**WUI-25** — The browser uploads each file as soon as it is attached (`POST /bot-api/chat/uploads`,

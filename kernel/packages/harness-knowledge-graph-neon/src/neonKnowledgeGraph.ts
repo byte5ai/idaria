@@ -132,6 +132,7 @@ import {
   isMemorableContentCorrection,
   INCONSISTENCY_MAX_LOST_VERDICTS,
   MEMORY_CORRECTED_AT_PROP,
+  PLAN_STEP_NOT_REACHED_EVIDENCE,
 } from '@idaria/plugin-api';
 import {
   GRAPH_EDGE_TYPES,
@@ -1703,6 +1704,9 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         ...(input.requestSummary
           ? { requestSummary: input.requestSummary }
           : {}),
+        ...(input.failedTurn
+          ? { failedTurnId: input.failedTurn.turnId, unprotected: input.failedTurn.unprotected }
+          : {}),
         createdAt: input.createdAt,
       });
       const planUuid = await this.upsertNode(client, {
@@ -1967,8 +1971,9 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     const limit = Math.max(1, Math.min(opts.limit ?? 5, 50));
     // `user_id` lives in its own column (set on ingest), not in props.
     // `openOnly` rolls up step state: a plan counts as "open" when it owns
-    // at least one PlanStep still pending/in_progress (failed/skipped are
-    // historical — superseded by replan — and don't keep a plan open).
+    // at least one unfinished PlanStep (`isUnfinishedPlanStep`): pending or
+    // in_progress, or skipped because its turn ended first. `failed` and a
+    // step a replan superseded (skipped without that evidence) are history.
     const res = await this.pool.query<NodeRow>(
       `SELECT ${NODE_COLUMNS}
          FROM graph_nodes p
@@ -1989,17 +1994,25 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
                AND e.type = 'STEP_OF'
                AND e.to_node = p.id
                AND s.type = 'PlanStep'
-               AND s.properties->>'status' IN ('pending', 'in_progress')
+               AND (s.properties->>'status' IN ('pending', 'in_progress')
+                 OR (s.properties->>'status' = 'skipped'
+                     AND s.properties->>'resultSummary' = $7))
           ))
-          -- #1536 — under a Privacy Shield only a plan whose Turn is known and
-          -- not unprotected. The Turn is found through PLAN_OF or, for a plan
-          -- ingested before its Turn, the turnId property.
+          -- Under a Privacy Shield only a plan not stamped unprotected itself
+          -- whose Turn is known and not unprotected. The Turn is found through
+          -- PLAN_OF or, for a plan ingested before its Turn, the turnId
+          -- property. A plan with no Turn passes only when its failed turn
+          -- stamped it protected (\`isPlanProtectedByFailedTurn\`).
           AND (NOT $6::boolean OR (
-            EXISTS (${PLAN_TURNS_SQL})
-            AND NOT EXISTS (
-              ${PLAN_TURNS_SQL}
-                AND COALESCE((t.properties->>'unprotected')::boolean, FALSE)
-            )
+            NOT COALESCE((p.properties->>'unprotected')::boolean, FALSE)
+            AND CASE WHEN EXISTS (${PLAN_TURNS_SQL})
+              THEN NOT EXISTS (
+                ${PLAN_TURNS_SQL}
+                  AND COALESCE((t.properties->>'unprotected')::boolean, FALSE)
+              )
+              ELSE p.properties->>'failedTurnId' IS NOT NULL
+                AND p.properties->>'unprotected' = 'false'
+            END
           ))
         ORDER BY (p.properties->>'createdAt') DESC NULLS LAST
         LIMIT $4`,
@@ -2010,6 +2023,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         limit,
         opts.agentScopePrefix ?? null,
         opts.excludeUnprotected === true,
+        PLAN_STEP_NOT_REACHED_EVIDENCE,
       ],
     );
     return res.rows.map((r) => rowToNode(r));

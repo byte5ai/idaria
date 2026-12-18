@@ -523,22 +523,24 @@ describe('Issue #506 — report success when a tool already committed', () => {
     // and `committedTools` inherits it: distinct NAMES, not a call count. Two
     // calls to the same tool appear once — pinned here so a consumer counting
     // entries as calls fails loudly rather than silently miscounting.
+    // Commit order is completion order; neither tool is `memory`, whose
+    // memory-row check runs first and would let the other tool finish ahead.
     const registry = new NativeToolRegistry();
     registry.register('manage_widget', {
       handler: async (): Promise<string> => 'widget-created',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('manage_widget') as any,
     });
-    registry.register('memory', {
+    registry.register('save_note', {
       handler: async (): Promise<string> => 'recalled',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      spec: minimalSpec('memory') as any,
+      spec: minimalSpec('save_note') as any,
     });
     const provider = fakeStreamProvider([
       streamWithTools([
-        { id: 'use-1', name: 'memory', input: {} },
+        { id: 'use-1', name: 'save_note', input: {} },
         { id: 'use-2', name: 'manage_widget', input: {} },
-        { id: 'use-3', name: 'memory', input: {} },
+        { id: 'use-3', name: 'save_note', input: {} },
       ]),
       {
         throws: Object.assign(new Error('boom: provider hard-failed'), {
@@ -560,15 +562,15 @@ describe('Issue #506 — report success when a tool already committed', () => {
     const done = events.find((e) => e.type === 'done');
     assert.ok(done && done.type === 'done');
     if (done.type === 'done') {
-      assert.deepEqual(done.committedTools, ['memory', 'manage_widget']);
+      assert.deepEqual(done.committedTools, ['save_note', 'manage_widget']);
       assert.equal(done.toolCalls, 3, 'three calls, two distinct names');
       assert.ok(
-        done.answer.includes('memory, manage_widget'),
+        done.answer.includes('save_note, manage_widget'),
         `the notice does not name both tools: ${done.answer}`,
       );
     }
     assert.ok(
-      calls[0]?.assistantAnswer.includes('tools="memory,manage_widget"'),
+      calls[0]?.assistantAnswer.includes('tools="save_note,manage_widget"'),
       `unexpected persisted marker: ${calls[0]?.assistantAnswer ?? '<none>'}`,
     );
   });

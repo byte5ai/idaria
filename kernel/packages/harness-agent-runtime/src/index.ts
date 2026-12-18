@@ -804,6 +804,18 @@ export {
   type LiveTurnSnapshot,
   type LiveTurnTool,
 } from './liveTurns.js';
+// MOD-48 — the last top-level turn's outcome, for `GET /api/v1/admin/last-turn`.
+export {
+  classifyTurnError,
+  degradedTurnStatus,
+  getLastTurnOutcome,
+  recordTurnFailure,
+  recordTurnOutcome,
+  recordTurnSuccess,
+  resetLastTurnOutcome,
+  type TurnErrorCode,
+  type TurnOutcome,
+} from './lastTurnOutcome.js';
 // Spec 2042 §5.10 — the isolated profile of every CLI spawn. #2696 — the
 // setter is a boot handle (`installCliProfile`), imported from the module.
 export {
@@ -877,7 +889,8 @@ export type { RunTracePayload } from '@idaria/channel-sdk';
 
 // Mid-turn steering bus — out-of-band user-message injection into a live turn.
 export { SteeringBus, steeringBus, MAX_STEER_LENGTH } from './steeringBus.js';
-export type { SteerEnqueueResult } from './steeringBus.js';
+export { TurnStoppedError, isTurnStoppedError } from './turnStop.js';
+export type { DrainedSteer, SteerEnqueueResult, SteerOutcome } from './steeringBus.js';
 
 // #648 — resolved AI-Act marking posture, published to the ServiceRegistry and
 // projected onto `/health` + the administrator dashboard.
@@ -1005,6 +1018,8 @@ export {
   today,
   turnClock,
   TURN_TIME_ZONE,
+  instanceTimeZone,
+  setInstanceTimeZone,
   isTurnTimeZone,
   resolveTurnTimeZone,
   buildDateHeader,

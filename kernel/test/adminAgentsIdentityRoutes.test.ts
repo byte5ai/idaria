@@ -652,6 +652,34 @@ describe('admin agent identity routes (#914)', () => {
     assert.equal(identityStore.avatars.size, 0);
   });
 
+  it('reloads the registry when an avatar is uploaded or removed (#2045)', async () => {
+    // The avatar is part of the speaker every answer carries; without the
+    // reload the running agent kept the old picture until a restart.
+    reloads = 0;
+    const uploaded = await fetch(`${baseUrl}/sales/identity/avatar`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: await opaquePng(),
+    });
+    assert.equal(uploaded.status, 200);
+    assert.equal(reloads, 1, 'the upload reaches the built agent');
+
+    const removed = await fetch(`${baseUrl}/sales/identity/avatar`, { method: 'DELETE' });
+    assert.equal(removed.status, 200);
+    assert.equal(reloads, 2, 'the removal reaches the built agent');
+  });
+
+  it('a refused avatar upload reloads nothing', async () => {
+    reloads = 0;
+    const res = await fetch(`${baseUrl}/sales/identity/avatar`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: Buffer.from('this is not a png'),
+    });
+    assert.equal(res.status, 400);
+    assert.equal(reloads, 0);
+  });
+
   it('removing an avatar that was never uploaded is not an error', async () => {
     const res = await fetch(`${baseUrl}/sales/identity/avatar`, {
       method: 'DELETE',

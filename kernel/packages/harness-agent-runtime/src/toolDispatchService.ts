@@ -12,8 +12,14 @@
  */
 
 import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
-import { fieldExemptModelCopy, internFailedNotice, isInternExemptCall } from './privacyInternPolicy.js';
+import {
+  internFailedNotice,
+  isInternExemptCall,
+  isTaskStartHandler,
+  kernelStateModelCopy,
+} from './privacyInternPolicy.js';
 import { capToolResultText } from './toolResultCap.js';
+import { redactReadableHelperAnswer } from './helperReadableAnswer.js';
 import { remaskEchoedValues } from './promptSurrogateToolInput.js';
 import {
   isMemoryNoteTool,
@@ -324,6 +330,15 @@ export class ToolDispatchService {
        * Returns `undefined` for every name it does not own.
        */
       readonly kernelNativeHandler?: (name: string) => NativeToolHandler | undefined;
+      /**
+       * Whether a domain tool's answer is written by a helper's model
+       * (`AgentRuntime.runsHelperModel`). Its prose answer reaches the caller
+       * masked instead of interned (`helperReadableAnswer.ts`). This path has
+       * no helper dataset bridging or helper bypass pass-through, so every
+       * helper answer takes that branch. Absent ⇒ every result is interned
+       * (the public MCP endpoint).
+       */
+      readonly runsHelperModel?: (name: string) => boolean;
     },
   ) {}
 
@@ -493,7 +508,7 @@ export class ToolDispatchService {
           origin: 'dispatcher',
         };
       }
-      return this.invoke(name, input, () => domainTool.handle(input), options);
+      return this.invoke(name, input, () => domainTool.handle(input), options, this.deps.runsHelperModel?.(name) === true);
     }
 
     // ADR-0423 — a workflow step is unknown to a tool server; the refusal is logged.
@@ -509,6 +524,8 @@ export class ToolDispatchService {
     input: unknown,
     handler: () => Promise<NativeToolOutput>,
     options?: ToolDispatchOptions,
+    /** A helper's model wrote the result (`deps.runsHelperModel`). */
+    helperAnswer = false,
   ): Promise<ToolDispatchResult> {
     const privacy = this.privacyHandle();
     if (privacy === undefined && this.deps.requirePrivacyHandle === true) {
@@ -573,7 +590,15 @@ export class ToolDispatchService {
     notePendingMcpConnect(authPromptMint, text);
     try {
       // ADR-0433 §4 — the name net, as on `AgentRuntime.dispatchTool`.
-      return await this.afterDispatch(name, input, withUploadNamesMasked(text), authPromptMint, options, replay !== undefined);
+      return await this.afterDispatch(
+        name,
+        input,
+        withUploadNamesMasked(text),
+        authPromptMint,
+        options,
+        replay !== undefined,
+        helperAnswer,
+      );
     } catch (error) {
       return this.thrownResult(name, error, options);
     }
@@ -600,6 +625,8 @@ export class ToolDispatchService {
     options?: ToolDispatchOptions,
     /** A fact check re-entry handed back the first run's result. */
     replayed = false,
+    /** A helper's model wrote the result. */
+    helperAnswer = false,
   ): Promise<ToolDispatchResult> {
     const capture = this.deps.captureRawToolResult;
     if (capture !== undefined && typeof result === 'string') {
@@ -649,13 +676,19 @@ export class ToolDispatchService {
       // #1841 — a `memory` result is masked through this turn's map.
       return fromTool(cap(isMemoryNoteTool(name) ? await maskMemoryNoteResult(privacy, result, name) : result));
     }
-    // #1768 / ADR 0241 — field-level exemption (see the agent runtime seam).
+    // ADR 0241 — field-level exemption and the rebuilt long-running
+    // start receipt (see the agent runtime seam).
     const fieldExempt = isGuardedControlFlowResult(result, authPromptMint)
       ? undefined
-      : fieldExemptModelCopy(name, result);
+      : kernelStateModelCopy(name, result, served?.handler);
     // #2860 — like the agent runtime and LocalHelper: the copy goes back with
     // this turn's masked prompt values as the placeholders the model wrote.
-    if (fieldExempt !== undefined) return fromTool(cap(remaskEchoedValues(privacy, fieldExempt)));
+    // The rebuilt start receipt holds only kernel values and is not remasked.
+    if (fieldExempt !== undefined) {
+      return fromTool(
+        cap(isTaskStartHandler(served?.handler) ? fieldExempt : remaskEchoedValues(privacy, fieldExempt)),
+      );
+    }
 
     // Administrator-owned per-plugin bypass (Slice 2.5). Raw passthrough, but the
     // receipt entry keeps it transparent.
@@ -703,6 +736,12 @@ export class ToolDispatchService {
       );
     }
     try {
+      // A helper's prose answer is read masked, as on the agent runtime path;
+      // interned whole when the shield cannot vouch for the text.
+      if (helperAnswer) {
+        const readable = await redactReadableHelperAnswer(privacy, name, result);
+        if (readable !== undefined) return fromTool(readable);
+      }
       const piiFields = this.deps.nativeTools.get(name)?.piiFields;
       const v4 = await privacy.internToolResultV4({
         toolName: name,

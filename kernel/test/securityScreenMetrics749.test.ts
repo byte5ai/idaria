@@ -96,6 +96,23 @@ describe('#749 — screen failure causes are structured, not prose', () => {
     assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'proxy-unreachable');
   });
 
+  test('a screening proxy that cannot be reached is proxy-unreachable', async () => {
+    // What undici throws when nothing listens on the port: a plain TypeError
+    // with the system error as its cause, long before the deadline.
+    const refused = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { code: 'ECONNREFUSED' }),
+    });
+    const screener = new HttpProxyScreener({
+      url: 'http://127.0.0.1:9/',
+      fetchImpl: () => Promise.reject(refused),
+    });
+
+    const outcome = await screenProvenance(screener, PAIRS);
+
+    assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'proxy-unreachable');
+    assert.equal(outcome.status === 'unscreenable' ? outcome.reason : undefined, 'screen proxy unreachable: fetch failed');
+  });
+
   test('an unclassified error stays visibly unclassified', async () => {
     // Folding an unknown failure into a real cause would make the dashboard
     // lie with more confidence than the data supports.

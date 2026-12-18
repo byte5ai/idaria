@@ -80,6 +80,8 @@ export interface FactCheckHarness {
   readonly hookPoints: string[];
   /** Every line the service logged. */
   readonly logs: string[];
+  /** Correlation ids of the MCP input forms the service discarded. */
+  readonly discardedMcpInputs: string[];
   /** Drains `service.chatStream` and returns every event it yielded. */
   stream(input?: ChatTurnInput, observer?: ChatStreamObserver): Promise<ChatStreamEvent[]>;
 }
@@ -107,6 +109,7 @@ export function createFactCheckHarness(opts: FactCheckHarnessOptions): FactCheck
   const persistedIds: PersistedIds[] = [];
   const hookPoints: string[] = [];
   const logs: string[] = [];
+  const discardedMcpInputs: string[] = [];
   const streams = opts.streams ?? [];
   const results = opts.results ?? [];
 
@@ -126,6 +129,9 @@ export function createFactCheckHarness(opts: FactCheckHarnessOptions): FactCheck
       : {}),
     markScreeningReentry(input: ChatTurnInput): void {
       reentries.push(input);
+    },
+    discardMcpInputCard(correlationId: string): void {
+      discardedMcpInputs.push(correlationId);
     },
     // The scripted turns run no tools; the request ledger has nothing to
     // replay (`factCheckServiceWriteSafety.test.ts` drives a real one).
@@ -215,6 +221,7 @@ export function createFactCheckHarness(opts: FactCheckHarnessOptions): FactCheck
     persistedIds,
     hookPoints,
     logs,
+    discardedMcpInputs,
     async stream(input = USER_INPUT, observer) {
       received.length = 0;
       for await (const event of service.chatStream(input, observer)) received.push(event);

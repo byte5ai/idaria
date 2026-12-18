@@ -83,26 +83,39 @@ Tested by: none for the log line
 
 <a id="prv-23"></a>**PRV-23** — The integration egress checks a tool that declares `write` or nothing against every label
 of the turn; `read` and `none` are not checked there (an `access_scope` label is checked against every plugin or MCP
-tool whatever it declares). A tool declares `side_effects: none` only when neither its input nor its output leaves the
-instance except as part of the answer (a file, an image, a card); a tool that sends data elsewhere declares `write`. For
-a `none` tool the answer egress decides, and a withheld answer is rebuilt without any attachment or file. Diagrams is
-write-like while its Kroki endpoint is external. Accepted: a wrong `none` skips the integration check; a withheld answer
-can leave an object in the bucket until the chat is deleted or the lifecycle expires it.
-*Source: ADR 0298; ADR 0299.*
+tool whatever it declares). A tool declares `side_effects: none` only when neither its input nor its output leaves
+the instance except as part of the answer (a file, an image, a card); a tool declares `read` when the call changes
+nothing in the system, even though its input leaves (Web Search declares `web_search` a read); a tool that writes data
+elsewhere declares `write`. For a `none` tool the answer egress decides, and a withheld answer is rebuilt without any
+attachment or file.
+The memory plugins declare `none` for `memory`, whose notes stay in the instance: a `view` sends nothing out, and every
+other command is checked against the readers of the target tier ([AGT-75](agent-model-consultation.md#agt-75)),
+whichever path the call takes: the agent's own loop, a helper it delegates to, the subscription CLI, or a memory
+plugin's own handler (after its grant and readiness checks; its store's readers count as not known). A plugin's own
+files (`ctx.memory`, its `ctx.tools.invoke('memory')`) are no agent tier: they keep the turn's labels
+([MEM-33](memory-files.md#mem-33)). Diagrams is
+write-like while its Kroki endpoint is external. Accepted: a wrong `none` or `read` skips the integration check; a
+`read` tool's input, such as a search query, can carry what the turn recalled from another chat to its provider; a
+withheld answer can leave an object in the bucket until the chat is deleted or the lifecycle expires it.
+*Source: ADR 0298; ADR 0299; [ADR 0019](../adr/0019-discretion-as-information-flow-control.md).*
 Tested by: `test/discretion/toolEffects.test.ts` › a declared write is checked against every label · declared read and none are not checked · a tool that declared nothing is checked like a write
 Tested by: `test/discretion/fileToolsEffect2338.test.ts` › a web-chat turn with a label from another chat may export; an undeclared tool may not · Diagrams declares nothing in its manifest: its effect follows the Kroki endpoint at activation
+Tested by: `test/discretion/webSearchEffect.test.ts` › the manifest declares `read` for the tool the plugin registers · a turn that recalled another chat may search; an undeclared tool may not
 Tested by: `test/discretion/registeredToolEffect2338.test.ts` › the egress sees it; a write capability still wins; nothing declared leaves it to the manifest
 Tested by: `test/discretion/answerEgress.test.ts` › a withheld answer goes out without anything derived from it
+Tested by: `test/discretion/memoryLabels.test.ts` › both memory plugins declare `none` for the memory tool · a view in a turn with another chat's context reads the note; nothing is audited for the plugin · a write is still checked against the readers of the tier, not a plugin readership · a plugin's own memory handler is held to the memory row too · a plugin's memory handler that is not ready refuses before the memory row runs · a helper's memory tool is held to the memory row of the turn that delegates to it · the subscription CLI's memory tool is held to the memory row; a view still reads · a scope label still keeps the memory tool out
 Tested by: none for the declaration rule (plugin authors)
 
 <a id="prv-24"></a>**PRV-24** — Under a privacy handle a plugin's bounded `listPlansForScope` returns only readable plans;
 `getPlan`, `getPlanSteps`, `getPlanStepsForPlans` and `deletePlan` treat an unreadable plan as missing; `setPlanStepStatus`
 and `ingestPlan` over it are `out-of-scope`. Readable: not stamped `unprotected`, and either the current turn's own plan
-(by the kernel-recorded turn id) or linked to at least one turn, none unprotected. Bounded `processMemory` `get`,
+(by the kernel-recorded turn id), linked to at least one turn, none unprotected, or with no turn stamped shielded by its
+failed turn (ADR 0489). A plugin's `ingestPlan` with `failedTurn` is always `out-of-scope`: only the kernel stamps. Bounded `processMemory` `get`,
 `history` and `edit` treat an unprotected process as missing. Without a shield nothing changes. Accepted: after a shield
 is installed the plan runner's clean-up no longer sees older plans of that chat (quota and decay still apply).
-*Source: ADR 0315.*
+*Source: ADR 0315; ADR 0489.*
 Tested by: `test/boundedGraphServices.test.ts` › lists only plans of a known, protected turn plus the current turn’s own · reads a plan of an unprotected or unknown turn by id as missing · under a shield, a process stored unprotected reads as missing for get / history / edit
+Tested by: `test/failedTurnPlanShield.test.ts` › a plugin cannot stamp a plan with a failed turn's readers
 Tested by: none for `getPlanStepsForPlans` and `deletePlan` under a shield
 
 <a id="prv-25"></a>**PRV-25** — Streamed tool outputs wait for the answer's egress check: at each `tool_result` the
@@ -125,7 +138,7 @@ Tested by: none for "kernel consumers see the real output"
 
 <a id="prv-26"></a>**PRV-26** — The disclosure line is composed in the first language that decides: the answer's
 detected language, then the user message's (a routine's prompt), then the administrator's `ai_disclosure_locale`, then German.
-`detectAnswerLocale` counts German and English function words outside code, links and markup: at least two of one
+`detectAnswerLocale` counts German and English function words outside code, links, markup and table rows: at least two of one
 language and none of the other decides (an English word needs two letters or more); otherwise one language must lead
 2:1 with at least three words; else undecided. Every answer path passes its answer (buffered, streaming, subscription CLI
 and fast lane, own-bot posts) and every turn path its `userMessage`; own-bot posts have none. The line stays
@@ -133,7 +146,7 @@ behind the model and costs no model call; `aiDisclosure.locale` states its langu
 locale rule. Accepted: only German and English lines exist and short shared words can tip another language; a heuristic
 can misjudge a short or mixed answer; two quoted English words in a German sentence count as English.
 *Source: ADR 0320; ADR 0331.*
-Tested by: `test/answerLanguageDisclosure.test.ts` › tells English and German prose apart · is undecided for data, names and too little text · ignores code, links and markup · is undecided for a text that mixes both evenly · decides a short text that shows only one language · the answer language wins over the administrator locale · an undecided answer keeps the administrator locale, else German · an undecided answer takes the language of the user message before the administrator locale · the answer language still wins over the user message · the short English routine answer gets the English line · an English answer gets the English line (buffered) · an English answer gets the English line (streaming)
+Tested by: `test/answerLanguageDisclosure.test.ts` › tells English and German prose apart · is undecided for data, names and too little text · ignores code, links and markup · is undecided for a text that mixes both evenly · decides a short text that shows only one language · the answer language wins over the administrator locale · an undecided answer keeps the administrator locale, else German · an undecided answer takes the language of the user message before the administrator locale · the answer language still wins over the user message · the short English routine answer gets the English line · an English answer gets the English line (buffered) · an English answer gets the English line (streaming) · ignores markdown table rows like code · a table-only answer and German prose with English hits get the German line
 Tested by: none for the CLI, fast-lane and own-bot languages
 
 <a id="prv-65"></a>**PRV-65** — A web-chat upload's file name (`sanitizeUploadFileName`) is NFC-normalised, cut to its last path

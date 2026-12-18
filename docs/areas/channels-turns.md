@@ -3,9 +3,10 @@
 <!-- Part 2 of the channels spec; see channels.md for the parts. -->
 
 **Code:** `src/channels/{openCardQuestions,channelDispatcher,turnOriginGuard,attachmentByteReader}.ts`,
-`src/routes/{chat,chatSessions,chatDeliveryEvents,chatUploads,chatUploadContent}.ts`, `…/harness-channel-sdk/src/{scopeId,turnOrigin,questionCardText}.ts`,
+`src/routes/{chat,chatTurnStop,chatSessions,chatDeliveryEvents,chatUploads,chatUploadContent}.ts`, `…/harness-channel-sdk/src/{scopeId,turnOrigin,questionCardText}.ts`,
 `src/services/teamsTargetDirectoryCache.ts`, `src/platform/{teamsDelegatedChatActor,teamsProvisionerService}.ts`
-**Decisions:** [ADR-0477](../adr/0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) chat in code
+**Decisions:** [ADR-0477](../adr/0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) chat in code,
+[ADR-0484](../adr/0484-a-person-can-stop-a-web-chat-turn-and-it-keeps-its-partial-answer.md) stopping a web chat turn
 
 ## Questions as text
 
@@ -70,19 +71,57 @@ substitute). Its channel type is `web`, backed by its own proactive sender, so a
 that chat. Session documents are server-held and merged: a `PUT` keeps server-written
 proactive messages the body lacks and keeps their stored text and privacy evidence (a client can neither drop nor rewrite a
 delivery; `resetAt` and the pin are server-owned); an empty `messages` array is not a clear; the explicit clear is
-`POST …/reset`, which also drops deliveries and stamps `resetAt`. Only web
+`POST …/reset`, which first stops a running turn of the chat ([CHN-46](#chn-46)), also drops deliveries and stamps `resetAt`. Only web
 chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`) is purged on list, never
 created, and a client pushing one back gets `409 server_mirrored_session`. `scope` and `sessionId` stay transcript labels
 (a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43). Accepted: the web
 chat does not pass through `handleTurnStream`, so behaviour added there must be produced again here; NDJSON has no resume.
 *Source: ADR 0146; ADR 0182; ADR 0244.*
 
+<a id="chn-46"></a>**CHN-46** — `POST /api/chat/stop` `{ sessionId }` (or a debug `scope`) stops the chat's running
+`/api/chat/stream` turn ([TRN-77](turn-pipeline-origin.md#trn-77)), with the owner check of `/api/chat/steer`. A turn is
+listed from the moment its request arrives, so a stop sent during agent resolution starts it already stopped. It waits up
+to 5 s for the turn to end and answers `{ status: 'stopped' | 'stopping' | 'not_running' }`. A closed connection
+(reload, closed tab) does not stop a turn: it runs on and is mirrored as before. Where the agent holds text until the
+fact check's verdict (`enforce`) the stopped answer is empty. Reset waits up to 10 s for a stopped turn to end before it
+clears. A stopped turn is mirrored once, as the assistant message after its question with `stopped: true` (no second
+copy of the question): it replaces a failed answer the client saved after its question, and lands in no chat reset
+since and empty of the person's messages. A `PUT` keeps the flag; it counts as neither success nor failure for the
+agent's health. Accepted: running turns are known per process, so with several instances a stop or reset reaches only
+the instance running the turn (sticky sessions, as for steering); the buffered `POST /api/chat` cannot be stopped; a
+turn that outlasts the reset's wait still records into memory; when the browser fell back to "Aborted." and saves
+after the mirror, the chat shows "Aborted." while memory keeps the stopped text.
+*Source: ADR 0484.*
+
 <a id="chn-44"></a>**CHN-44** — The session logger mirrors a finished turn into a web chat session only for a web session scope
 the client created (not `http-*`, `teams-*`, `routine:<id>` or a canvas scope; nothing without a chat store). The mirrored
 answer is the user-facing one: `stripRuntimeNotes` removes every `<!-- <writer>:rendered_table|rendered_attachments … -->`
 note, recognised by shape, not writer name; the session log keeps them for recall, within its 6,000-character answer cut
 (a note behind a longer answer is lost). A `NO_REPLY` turn is mirrored silent
-and empty.
+and empty. A turn that began before the chat's last reset (`resetAt`) is not mirrored, so a chat reset while a turn ran
+stays empty; the turn's start is when it entered the list of running turns ([TRN-31](turn-pipeline-origin.md#trn-31)),
+and a turn whose start is unknown is mirrored. Both times are wall-clock milliseconds: a turn that began in the reset's
+millisecond is mirrored, and a clock stepped back after a reset can keep a later turn out of the chat. The reset does not
+stop the running turn: it runs to its end on the server, tools included, and is still written to the session log and the
+graph; stopping it is an open point.
+*Source: ADR 0146.*
+Tested by: `test/chatSessionResetMirror.test.ts` › a streamed turn that began before the reset leaves the chat empty · a non-streamed turn that began before the reset leaves the chat empty · a turn that began after the reset is mirrored · drops a turn that began before the reset
+
+<a id="chn-45"></a>**CHN-45** — A reset web chat starts over in its agent's context: the agent runtime reads the chat's `resetAt` from
+the chat store per turn (only for a web chat scope) and passes it as `historyStartsAt` to the context assembler and the
+session briefing, and per call to the agent's own `query_knowledge_graph`. The session tail leaves out every turn written
+before it (or with a time that does not parse); the briefing leaves out such turns, summaries and open tasks, so it
+neither summarises nor reuses a summary of them. The graph tool reads this chat's session from the reset in every query
+(`session_summary`, both turn searches, `find_entity`, `list_sessions`, `stats`); a reset chat with nothing written
+since reads like a missing one; a search reads that chat in a wider window of its own, so its earlier turns take no
+slot of the limit. The graph keeps the turns: memory, the cross-session legs, other chats, an answer's `kg_graph` walk
+and a plugin's `knowledgeGraph@1` reads still reach them, as the reset dialog says ("memory stays"). A turn counts by the time it is logged, at its end, so a turn still
+running at the reset counts as written after it. A failing read costs the bound, never the turn; without the kernel's record of the turn, an isolated
+turn's tool bounds the chat of the turn scope. A `sessionBriefing@1`
+provider must honour `historyStartsAt`.
+Tested by: `test/chatResetRecall.test.ts` › leaves out every turn written before the reset · recalls nothing of the chat right after the reset, like a fresh chat · summarises only the turns written since the reset · is empty when nothing was written since the reset, and reuses no older summary · lists only open tasks written since the reset · passes the chat reset to the tail and the briefing · a failing lookup costs the bound, never the turn
+Tested by: `test/chatResetGraphTool.test.ts` › session_summary of the reset chat starts at the reset · a reset chat with nothing written since reads like a missing one · search_turns leaves the earlier turns of the reset chat out, other chats in · find_entity, list_sessions and stats count only what the reset chat kept · under enforce-strict the own chat also starts at the reset · earlier turns of the reset chat take no slot of the search limit · passes the chat reset to query_knowledge_graph · bounds the graph tool of an enforce-strict turn as well
+Tested by: `test/buildAgentRuntime.test.ts` › an agent starts the recall of a reset web chat at its reset
 *Source: ADR 0146.*
 
 <a id="chn-14"></a>**CHN-14** — Routine deliveries reach an open web chat as a signal: `GET /api/chat/sessions/:id/events`
@@ -105,7 +144,11 @@ leading signature of every accepted extension (`ID3`/frame sync for mp3 and aac,
 must have no NUL byte in the first 8 KiB unless they start with a UTF-16 byte-order mark; an extension without a signature
 is refused (a test pins the two lists to each other); a mismatch is `415 chat_upload.content_mismatch` before anything is
 stored. An account holds at most `WEB_CHAT_UPLOADS_PER_ACCOUNT` uploads (default 200) across its chats, counted from its
-`web-chat-upload` ledger rows (`429 chat_upload.account_limit`); deleting a chat or removing a file frees rows. The
+`web-chat-upload` ledger rows (`429 chat_upload.account_limit`); deleting a chat or removing a file frees rows. Both
+this cap and the per-chat cap are counted again under the account's upload lock (a per-account queue in the process and,
+with Postgres, a transaction-scoped advisory lock) in the step that writes the binding and ledger rows, so uploads that run
+at the same time cannot pass together. The rows are written before the bytes and the transfer runs outside the lock:
+a refused upload stores nothing, and one whose store write fails releases its row again. The
 extension still decides the stated content type. Accepted: a signature is not a format check; the cap counts files, not
 bytes.
 *Source: ADR 0333.*

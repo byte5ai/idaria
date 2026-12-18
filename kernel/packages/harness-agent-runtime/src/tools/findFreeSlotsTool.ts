@@ -9,6 +9,7 @@ import {
   type CachedSlot,
   type SlotCacheAccessor,
 } from '../microsoft365-shim.js';
+import { TurnLocalSlot } from './turnLocalSlot.js';
 
 export const FIND_FREE_SLOTS_TOOL_NAME = 'find_free_slots';
 
@@ -130,10 +131,15 @@ export const findFreeSlotsToolSpec = {
   },
 };
 
+/**
+ * Every turn of the agent shares this instance, so the SSO context, the
+ * slot-picker card and the consent flag are kept per turn: a turn reads back
+ * only what it set or scheduled itself, never another user's.
+ */
 export class FindFreeSlotsTool {
-  private turnCtx: TurnAuthContext | undefined;
-  private pendingCard: PendingSlotCard | undefined;
-  private consentRequired = false;
+  readonly #turnCtx = new TurnLocalSlot<TurnAuthContext>();
+  readonly #pendingCard = new TurnLocalSlot<PendingSlotCard>();
+  readonly #consentRequired = new TurnLocalSlot<true>();
 
   constructor(
     private readonly oboClient: GraphOboClient,
@@ -141,27 +147,27 @@ export class FindFreeSlotsTool {
     private readonly slotCache: SlotCacheAccessor,
   ) {}
 
-  /** Called by the agent runtime at the start of each turn. */
+  /** Called by the agent runtime at the start of each turn, inside that turn. */
   setTurnContext(ctx: TurnAuthContext): void {
-    this.turnCtx = ctx;
+    this.#turnCtx.set(ctx);
   }
 
+  /** Forget the active turn's SSO context, card and consent flag. */
   clearTurnContext(): void {
-    this.turnCtx = undefined;
-    this.pendingCard = undefined;
-    this.consentRequired = false;
+    this.#turnCtx.take();
+    this.#pendingCard.take();
+    this.#consentRequired.take();
   }
 
   /**
-   * Return whether the last handle() invocation hit a `consent_required`
-   * AAD error. Idempotent — second call in the same turn returns false.
-   * Agent runtime drains this after the tool loop; the Teams adapter then
-   * renders an OAuthCard sidecar so the user can consent in one click.
+   * Return whether a handle() invocation of the active turn hit a
+   * `consent_required` AAD error. Idempotent — second call in the same turn
+   * returns false. Agent runtime drains this after the tool loop; the Teams
+   * adapter then renders an OAuthCard sidecar so the user can consent in one
+   * click.
    */
   takeConsentRequired(): boolean {
-    const c = this.consentRequired;
-    this.consentRequired = false;
-    return c;
+    return this.#consentRequired.take() === true;
   }
 
   async handle(input: unknown): Promise<string> {
@@ -169,33 +175,34 @@ export class FindFreeSlotsTool {
     if (!parsed.success) {
       return errorJson('invalid_input', parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
     }
+    const turnCtx = this.#turnCtx.get();
     console.error(
-      `[calendar] find_free_slots called attendees=${parsed.data.attendees.join(',')} duration=${parsed.data.durationMinutes}min windowDays=${parsed.data.windowDays} sso=${this.turnCtx ? 'yes' : 'no'}`,
+      `[calendar] find_free_slots called attendees=${parsed.data.attendees.join(',')} duration=${parsed.data.durationMinutes}min windowDays=${parsed.data.windowDays} sso=${turnCtx ? 'yes' : 'no'}`,
     );
-    if (!this.turnCtx) {
+    if (!turnCtx) {
       // No SSO assertion in scope. Treat as "consent needed" so the Teams
       // adapter can render an OAuthCard — otherwise a first-time user would
       // just see prose without any clickable path to sign in.
-      this.consentRequired = true;
+      this.#consentRequired.set(true);
       return errorJson('sso_unavailable', 'Kein SSO-Token verfügbar. OAuthCard wird angezeigt.');
     }
 
     const { attendees, hostEmail, durationMinutes, windowDays, maxSuggestions } = parsed.data;
     const windowStart = parsed.data.windowStart ?? new Date().toISOString();
     const windowEnd = new Date(Date.parse(windowStart) + windowDays * 24 * 3600 * 1000).toISOString();
-    const tz = this.turnCtx.userTimeZone;
+    const tz = turnCtx.userTimeZone;
 
     let accessToken: string;
     try {
-      accessToken = await this.oboClient.acquireTokenForUser(this.turnCtx.ssoAssertion);
+      accessToken = await this.oboClient.acquireTokenForUser(turnCtx.ssoAssertion);
     } catch (err) {
       if (isConsentRequiredError(err)) {
         console.error('[calendar] find_free_slots consent_required');
-        this.consentRequired = true;
+        this.#consentRequired.set(true);
         return errorJson('consent_required', 'Der User muss erst den Kalender-Zugriff autorisieren. Ein OAuth-Sign-In-Button wird angezeigt.');
       }
       if (isSsoUnavailableError(err)) {
-        this.consentRequired = true;
+        this.#consentRequired.set(true);
         return errorJson('sso_unavailable', 'Kein SSO-Token verfügbar. OAuthCard wird angezeigt.');
       }
       console.error('[calendar] find_free_slots auth_failed:', toErrMsg(err));
@@ -231,7 +238,7 @@ export class FindFreeSlotsTool {
     console.error(`[calendar] find_free_slots returned ${String(suggestions.length)} suggestions`);
 
     if (suggestions.length === 0) {
-      this.pendingCard = undefined;
+      this.#pendingCard.take();
       return JSON.stringify({
         status: 'no_slots_found',
         attendees,
@@ -253,7 +260,7 @@ export class FindFreeSlotsTool {
       }),
     );
 
-    this.pendingCard = {
+    this.#pendingCard.set({
       question: `${suggestions.length} freie Termine gefunden — bitte wählen:`,
       slots: cached.map((c, idx) => {
         const sug = suggestions[idx];
@@ -266,7 +273,7 @@ export class FindFreeSlotsTool {
           confidence: sug?.confidence ?? 0,
         };
       }),
-    };
+    });
 
     return JSON.stringify({
       status: 'slots_found',
@@ -288,10 +295,9 @@ export class FindFreeSlotsTool {
     });
   }
 
+  /** Return and clear the active turn's slot-picker card; never another turn's. */
   takePendingCard(): PendingSlotCard | undefined {
-    const p = this.pendingCard;
-    this.pendingCard = undefined;
-    return p;
+    return this.#pendingCard.take();
   }
 }
 
