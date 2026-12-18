@@ -23,9 +23,11 @@ attachments (floor before bind and before every read). A failed bind leaves only
 bind the stated uploads the same way. `read_attachment` stays intern-exempt because the binding makes its premise ("the
 user's own upload here") hold. The web chat's routes (`POST /api/chat`, `/api/chat/stream`) may state uploads only from
 `attachments: [{ storageKey }]` (at most 10) with a `sessionId` and no debug `scope`, each key in this chat's layout
-`web-chat/<sessionId>/<uuid>/<file name>` and bound to this chat, else the whole turn is `400
-chat_upload.unknown_attachment` before the stream (a missing binding store refuses too); the kernel states name and type
-from the key, never from the request. `POST /api/chat/uploads` binds the key to the chat at upload and files it in the
+`web-chat/<sessionId>/<uuid>/<file name>`, bound to this chat by an unreleased binding and still in the chat's
+`web-chat-upload` ledger rows, else the whole turn is `400 chat_upload.unknown_attachment` before the stream (a missing
+binding store or ledger read refuses too); the kernel states name and type from the key, never from the request. Deleting
+the chat, the person or one upload deletes the binding row before the object; if either fails the ledger row stays for
+the retry and the turn check keeps refusing the key. `POST /api/chat/uploads` binds the key to the chat at upload and files it in the
 `generated_objects` ledger (producer `web-chat-upload`); both rows are one transaction (ADR 0482), and if it fails the
 object, written before it, is deleted. No floor check
 runs at upload (one-account room); reads keep it. The route appends the `[attachments-info]` note and sets
@@ -37,7 +39,7 @@ restart (the bucket lifecycle is the backstop); a binding is per chat, so group 
 *Source: ADR 0178; ADR 0310.*
 Tested by: `test/agentRuntimeVisionAttachmentIngest.test.ts` › ingests only adapter-stated uploads, never a block in the message text · binds each stated upload to the chat before reading it
 Tested by: `test/agentRuntime/internExemptionsDispatch1866.test.ts` › a key typed into the message as an attachments block does not count as an upload
-Tested by: `test/webChatUploads2336.test.ts` › a key of another chat, a typed key or a key under a debug scope is refused before the turn · resolveTurnUploads without a binding store refuses · parses only its own layout · stores, binds to the chat and files the upload under account and chat · a turn states its uploads as storedAttachments, with the model block · without a bound ledger the upload is refused and not kept · the model block names file, type and key · a web turn that states uploads is offered them, one without is not
+Tested by: `test/webChatUploads2336.test.ts` › a key of another chat, a typed key or a key under a debug scope is refused before the turn · resolveTurnUploads without a binding store refuses · a turn that names an upload of a deleted chat is refused, and the binding is gone · a turn that names an upload removed from the composer is refused · an upload whose file could not be deleted yet is refused all the same · resolveTurnUploads refuses a released binding and a missing ledger · the upload deleter drops the binding before the file and throws without a binding store · parses only its own layout · stores, binds to the chat and files the upload under account and chat · a turn states its uploads as storedAttachments, with the model block · without a bound ledger the upload is refused and not kept · the model block names file, type and key · a web turn that states uploads is offered them, one without is not
 Tested by: `test/attachmentScopeBinding.test.ts` › a read never binds — an unbound key (an Office report, a diagram) is refused · does not let a second room re-mint the handle for itself · reads a handle the adapter stated in this room, again and again · refuses the same handle in a different room · compares kind as well as reference · a shared, non-addressable scope neither mints nor reads · refuses a turn with no scope at all · refuses when the binding store throws
 Tested by: `test/attachmentBindingStore.pg.test.ts` › does NOT overwrite an existing binding · survives two rooms racing on the same key · removes Office and Diagrams rows and keeps uploads
 Tested by: `test/attachmentTurnVisibility.test.ts` › not found: no re-upload request, no internal markup · with transcribe_recording offered: no block, and the ingest does not load the recording · without transcription the recording still gets the plain "not supported" block

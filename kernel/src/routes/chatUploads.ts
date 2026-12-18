@@ -9,6 +9,7 @@ import type { AttachmentBindingStore, ChatSessionStore } from '@idaria/orchestra
 
 import { uploadContentMatches } from './chatUploadContent.js';
 import { chatSessionRefusal, chatSessionUse, type LegacyChatOwner } from './chatSessionAccess.js';
+import type { RemovableAttachmentBindings } from '../audience/postgresAttachmentBindingStore.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 import type { Queryable, RunInTransaction, Transaction } from '../platform/transaction.js';
 
@@ -441,6 +442,9 @@ export interface TurnUploadRef {
   storageKey: string;
 }
 
+/** The storage keys of the uploads a chat still keeps (its unreleased ledger rows). */
+export type ChatUploadKeys = (sessionId: string) => Promise<readonly string[]>;
+
 export type TurnUploadResolution =
   | { ok: true; stored: StoredTurnAttachment[]; modelBlock: string }
   | { ok: false; refusal: UploadRefusal };
@@ -449,7 +453,8 @@ export type TurnUploadResolution =
  * The turn's `storedAttachments`, from the references the client sends.
  *
  * A reference counts only when its key is a web-chat upload key of this chat
- * AND its binding row (written by the upload route, ADR-0178) names this chat.
+ * AND its binding row (written by the upload route, ADR-0178) names this chat
+ * and is not released AND the chat's ledger still keeps the upload.
  * File name and content type come from the key, never from the request. One
  * reference that fails refuses the turn, so a user never believes a file was
  * read that was not.
@@ -458,6 +463,7 @@ export async function resolveTurnUploads(
   refs: readonly TurnUploadRef[] | undefined,
   sessionId: string | undefined,
   bindings: AttachmentBindingStore | undefined,
+  uploadsOfChat: ChatUploadKeys | undefined,
 ): Promise<TurnUploadResolution> {
   if (!refs || refs.length === 0) return { ok: true, stored: [], modelBlock: '' };
   const unknown: UploadRefusal = {
@@ -466,10 +472,11 @@ export async function resolveTurnUploads(
     message: 'an attachment does not belong to this chat or no longer exists',
   };
   const chatBinding = sessionId ? bindingForRawScope(sessionId) : undefined;
-  if (!sessionId || !chatBinding || !bindings) return { ok: false, refusal: unknown };
+  if (!sessionId || !chatBinding || !bindings || !uploadsOfChat) return { ok: false, refusal: unknown };
 
   const stored: StoredTurnAttachment[] = [];
   const seen = new Set<string>();
+  let kept: ReadonlySet<string> | undefined;
   for (const ref of refs) {
     if (seen.has(ref.storageKey)) continue;
     seen.add(ref.storageKey);
@@ -477,10 +484,32 @@ export async function resolveTurnUploads(
     const contentType = parsed ? webChatUploadContentType(parsed.fileName) : undefined;
     if (!parsed || parsed.sessionId !== sessionId || !contentType) return { ok: false, refusal: unknown };
     const bound = await bindings.get(ref.storageKey);
-    if (!bound || !bindingsEqual(bound, chatBinding)) return { ok: false, refusal: unknown };
+    if (!bound || bound.released === true || !bindingsEqual(bound, chatBinding)) return { ok: false, refusal: unknown };
+    // The binding says whose the key is, the ledger whether the file is still
+    // kept: its row goes first when the chat or the upload is deleted.
+    kept ??= new Set(await uploadsOfChat(sessionId));
+    if (!kept.has(ref.storageKey)) return { ok: false, refusal: unknown };
     stored.push({ fileName: parsed.fileName, contentType, storageKey: ref.storageKey });
   }
   return { ok: true, stored, modelBlock: attachmentsInfoBlock(stored) };
+}
+
+/**
+ * The deleter of the web-chat upload ledger rows: the binding goes before the
+ * file, so no turn can name an upload whose file is being deleted. Throws
+ * while the binding store is not bound, which leaves the ledger row to the
+ * next retry.
+ */
+export function webChatUploadDeleter(
+  deleteObject: (storageKey: string) => Promise<void>,
+  bindings: () => RemovableAttachmentBindings | undefined,
+): (storageKey: string) => Promise<void> {
+  return async (storageKey) => {
+    const store = bindings();
+    if (!store) throw new Error('[chat-uploads] no binding store bound; the upload is deleted on the next retry');
+    await store.remove(storageKey);
+    await deleteObject(storageKey);
+  };
 }
 
 /**

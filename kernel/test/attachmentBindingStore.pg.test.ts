@@ -131,6 +131,17 @@ describe('#1960 migration 0114 drops bindings of generated outputs', { skip: !pg
     await pool.end();
   });
 
+  it('remove deletes the row of one key and nothing else', async () => {
+    const other = `${key}-other`;
+    const gone = `${key}-gone`;
+    await store.bindIfAbsent(other, { scopeKind: 'chat', scopeRef: 'teams::conv-A' });
+    await store.bindIfAbsent(gone, { scopeKind: 'chat', scopeRef: 'teams::conv-A' });
+    await store.remove(gone);
+    await store.remove(gone);
+    assert.equal(await store.get(gone), undefined);
+    assert.notEqual(await store.get(other), undefined);
+  });
+
   it('removes Office and Diagrams rows and keeps uploads', async () => {
     for (const key of [officeKey, diagramKey, uploadKey]) {
       await pool.query(

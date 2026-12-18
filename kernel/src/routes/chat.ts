@@ -48,7 +48,7 @@ import {
   type ChatSessionUse,
   type LegacyChatOwner,
 } from './chatSessionAccess.js';
-import { resolveTurnUploads, WEB_CHAT_UPLOADS_PER_TURN } from './chatUploads.js';
+import { resolveTurnUploads, WEB_CHAT_UPLOADS_PER_TURN, type ChatUploadKeys } from './chatUploads.js';
 import { sessionIdentity } from '../auth/sessionIdentity.js';
 import { recordForeignToolCall } from '../platform/foreignToolMetrics.js';
 import type { ManageRoutineContext } from '../plugins/routines/manageRoutineTool.js';
@@ -360,6 +360,7 @@ async function turnUploadsFor(
     body.attachments,
     body.scope ? undefined : body.sessionId,
     options.attachmentBindings,
+    options.chatUploadKeys,
   );
   if (!result.ok) {
     res.status(result.refusal.status).json({ code: result.refusal.code, message: result.refusal.message });
@@ -510,6 +511,9 @@ export interface CreateChatRouterOptions {
   /** #2336 (ADR-0310) — the attachment binding store the uploads a turn
    *  names are checked against. Absent: a turn with uploads is refused. */
   attachmentBindings?: AttachmentBindingStore;
+  /** The storage keys of the uploads a chat still keeps. A deleted chat or
+   *  upload keeps none. Absent: a turn with uploads is refused. */
+  chatUploadKeys?: ChatUploadKeys;
   /** Phase A — chat session store, for snapshot capture on the first
    *  turn of a session. */
   chatSessionStore?: ChatSessionStore;
