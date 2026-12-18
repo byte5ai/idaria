@@ -35,6 +35,12 @@ export interface ConsultationGrant {
   readonly createdAt: Date;
   readonly updatedBy: string | null;
   readonly updatedAt: Date;
+  /**
+   * The row was written when the asked agent joined the asking agent's team
+   * and nobody has edited it since: it leaves with the team. An administrator's
+   * edit makes it a grant of its own.
+   */
+  readonly viaTeam: boolean;
 }
 
 export interface ConsultationGrantInput {
@@ -67,11 +73,12 @@ interface GrantDbRow {
   created_at: Date;
   updated_by: string | null;
   updated_at: Date;
+  via_team: boolean;
 }
 
 const GRANT_COLUMNS =
   'from_agent_id, to_agent_id, channel_scope, allowed_capabilities, memory_access, disclosure, ' +
-  'max_calls_per_turn, max_calls_per_day, created_by, created_at, updated_by, updated_at';
+  'max_calls_per_turn, max_calls_per_day, created_by, created_at, updated_by, updated_at, via_team';
 
 function mapGrant(row: GrantDbRow): ConsultationGrant {
   return {
@@ -89,6 +96,7 @@ function mapGrant(row: GrantDbRow): ConsultationGrant {
     createdAt: row.created_at,
     updatedBy: row.updated_by,
     updatedAt: row.updated_at,
+    viaTeam: row.via_team === true,
   };
 }
 
@@ -199,7 +207,8 @@ export class ConsultationStore {
          max_calls_per_turn   = COALESCE($7, agent_consultation_grants.max_calls_per_turn),
          max_calls_per_day    = COALESCE($8, agent_consultation_grants.max_calls_per_day),
          updated_by           = $9,
-         updated_at           = now()
+         updated_at           = now(),
+         via_team             = false
        RETURNING ${GRANT_COLUMNS}`,
       [
         fromAgentId,
@@ -222,6 +231,40 @@ export class ConsultationStore {
     await this.lockGrantPair(fromAgentId, toAgentId, tx);
     const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
       `DELETE FROM agent_consultation_grants WHERE from_agent_id = $1 AND to_agent_id = $2
+       RETURNING ${GRANT_COLUMNS}`,
+      [fromAgentId, toAgentId],
+    );
+    return rows[0] ? mapGrant(rows[0]) : undefined;
+  }
+
+  /**
+   * The grant a team assignment brings: the table's default terms, marked as
+   * the team's. A pair that already has a grant keeps it as it is; then
+   * nothing is returned.
+   */
+  async ensureTeamGrant(
+    fromAgentId: string,
+    toAgentId: string,
+    actor: string,
+    tx?: Transaction,
+  ): Promise<ConsultationGrant | undefined> {
+    await this.lockGrantPair(fromAgentId, toAgentId, tx);
+    const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
+      `INSERT INTO agent_consultation_grants (from_agent_id, to_agent_id, created_by, via_team)
+       VALUES ($1, $2, $3, true)
+       ON CONFLICT (from_agent_id, to_agent_id) DO NOTHING
+       RETURNING ${GRANT_COLUMNS}`,
+      [fromAgentId, toAgentId, actor],
+    );
+    return rows[0] ? mapGrant(rows[0]) : undefined;
+  }
+
+  /** Removes the pair's grant only while it is still the team's own. */
+  async deleteTeamGrant(fromAgentId: string, toAgentId: string, tx?: Transaction): Promise<ConsultationGrant | undefined> {
+    await this.lockGrantPair(fromAgentId, toAgentId, tx);
+    const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
+      `DELETE FROM agent_consultation_grants
+        WHERE from_agent_id = $1 AND to_agent_id = $2 AND via_team
        RETURNING ${GRANT_COLUMNS}`,
       [fromAgentId, toAgentId],
     );

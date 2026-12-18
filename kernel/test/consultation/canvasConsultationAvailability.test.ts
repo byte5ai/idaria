@@ -62,6 +62,7 @@ function setup() {
         createdAt: new Date(),
         updatedBy: null,
         updatedAt: new Date(),
+        viaTeam: false,
       }),
     startCall: () => Promise.resolve(true),
     finishCall: () => Promise.resolve(),

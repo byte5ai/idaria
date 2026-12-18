@@ -100,6 +100,7 @@ function grant(disclosure: DisclosurePolicy): ConsultationGrant {
     createdAt: new Date(),
     updatedBy: null,
     updatedAt: new Date(),
+    viaTeam: false,
   };
 }
 

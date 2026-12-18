@@ -35,7 +35,7 @@ import type { ReachSources } from '../agents/agentReachSources.js';
 import { teamPairsOf } from '../agentTeams/teamView.js';
 import { teamConsultationBlock, type TeamConsultationBlock } from '../consultation/teamConsultationStanding.js';
 import { TeamMembershipError, type AgentTeamStore, type TeamInviteRecord } from '../agentTeams/agentTeamStore.js';
-import type { ConsultationStore } from '../consultation/consultationStore.js';
+import type { ConsultationGrant, ConsultationStore } from '../consultation/consultationStore.js';
 import { isPreviewDraftAgentSlug } from '../plugins/builder/previewDraftAgents.js';
 
 /** A path segment as Express decodes it into `req.params`; a malformed one stays as is. */
@@ -59,7 +59,10 @@ export interface AdminAgentTeamsRouterOptions {
     AgentTeamStore,
     'listEdges' | 'membersOf' | 'leadsOf' | 'addMember' | 'removeMember' | 'invitesOfLead'
   >;
-  readonly consultationStore: Pick<ConsultationStore, 'getSwitches' | 'getGrant'>;
+  readonly consultationStore: Pick<
+    ConsultationStore,
+    'getSwitches' | 'getGrant' | 'setSwitches' | 'ensureTeamGrant' | 'deleteTeamGrant'
+  >;
   /** `tx` = the step the audit row commits with (ADR 0482); a failure must throw. */
   readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /**
@@ -267,6 +270,83 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
   });
 
   // Every team of the instance in one read: `{ teams: [{ lead, member }] }`.
+  /** A team's own grant as the audit shows it. */
+  const teamGrantView = (lead: AgentRow, member: AgentRow, grant: ConsultationGrant): Record<string, unknown> => ({
+    from: lead.slug,
+    to: member.slug,
+    channelScope: grant.channelScope,
+    allowedCapabilities: grant.allowedCapabilities,
+    memoryAccess: grant.memoryAccess,
+    disclosure: grant.disclosure,
+    maxCallsPerTurn: grant.maxCallsPerTurn,
+    maxCallsPerDay: grant.maxCallsPerDay,
+    viaTeam: grant.viaTeam,
+  });
+
+  /**
+   * The consultation settings a new team edge implies, stored in the edge's
+   * step so the settings of both agents show what the team permits: asking on
+   * for the lead, being asked on for the member, and a grant marked as the
+   * team's. Each write that changes something is audited like the same change
+   * by hand. The two agent rows are locked in id order, as the delete of an
+   * agent takes them.
+   */
+  const storeTeamConsultation = async (
+    lead: AgentRow,
+    member: AgentRow,
+    admin: string,
+    actor: AuditEntryInput['actor'],
+    tx: Transaction | undefined,
+  ): Promise<void> => {
+    const turnOn = async (agent: AgentRow, key: 'mayConsult' | 'consultable'): Promise<void> => {
+      const before = await options.consultationStore.getSwitches(agent.id, tx, true);
+      if (!before || before[key]) return;
+      const after = await options.consultationStore.setSwitches(agent.id, { [key]: true }, tx);
+      await auditInStep({ actor, action: 'agent.consultation_change', target: `agent:${agent.slug}`, before, after }, tx);
+    };
+    const writes: Array<[AgentRow, 'mayConsult' | 'consultable']> = [
+      [lead, 'mayConsult'],
+      [member, 'consultable'],
+    ];
+    writes.sort(([a], [b]) => (a.id < b.id ? -1 : 1));
+    for (const [agent, key] of writes) await turnOn(agent, key);
+    const grant = await options.consultationStore.ensureTeamGrant(lead.id, member.id, admin, tx);
+    if (!grant) return;
+    for (const slug of [lead.slug, member.slug]) {
+      await auditInStep({
+        actor,
+        action: 'agent.consultation_change',
+        target: `agent:${slug}`,
+        before: null,
+        after: teamGrantView(lead, member, grant),
+      }, tx);
+    }
+  };
+
+  /**
+   * The team's own grant leaves with the edge. A grant an administrator set
+   * or edited stays, and so do the switches: other grants may rest on them,
+   * and without a grant they permit nothing.
+   */
+  const dropTeamConsultation = async (
+    lead: AgentRow,
+    member: AgentRow,
+    actor: AuditEntryInput['actor'],
+    tx: Transaction | undefined,
+  ): Promise<void> => {
+    const grant = await options.consultationStore.deleteTeamGrant(lead.id, member.id, tx);
+    if (!grant) return;
+    for (const slug of [lead.slug, member.slug]) {
+      await auditInStep({
+        actor,
+        action: 'agent.consultation_change',
+        target: `agent:${slug}`,
+        before: teamGrantView(lead, member, grant),
+        after: null,
+      }, tx);
+    }
+  };
+
   router.get('/agent-teams', async (_req, res) => {
     try {
       const store = options.getConfigStore();
@@ -418,6 +498,11 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
         }
         if (result.created) {
           if (gate.audit) await auditInStep(gate.audit, tx);
+          // ADR-0366 — the instance default asks nobody over a team, so nothing
+          // is stored that would let it.
+          if (lead.slug !== options.instanceDefaultSlug?.()) {
+            await storeTeamConsultation(lead, member, admin, actor, tx);
+          }
           // Audited on both agents, like a consultation grant.
           for (const slug of [lead.slug, member.slug]) {
             await auditInStep({
@@ -476,6 +561,7 @@ export function createAdminAgentTeamsRouter(options: AdminAgentTeamsRouterOption
         const claimed = await store.claimConfigRevision(lead.id, 'team', expected, tx);
         const edge = await options.teamStore.removeMember(lead.id, member.id, tx);
         if (edge) {
+          await dropTeamConsultation(lead, member, actor, tx);
           for (const slug of [lead.slug, member.slug]) {
             await auditInStep({
               actor,

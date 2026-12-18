@@ -108,6 +108,7 @@ function grant(): ConsultationGrant {
     createdAt: new Date(),
     updatedBy: null,
     updatedAt: new Date(),
+    viaTeam: false,
   };
 }
 

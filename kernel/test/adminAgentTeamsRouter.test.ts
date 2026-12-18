@@ -24,6 +24,7 @@ import {
   type TeamInviteRecord,
 } from '../src/agentTeams/agentTeamStore.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
+import type { ConsultationGrant } from '../src/consultation/consultationStore.js';
 import { twoSystems } from './_helpers/twoConnectedSystems.js';
 import { createAdminAgentTeamsRouter, type AdminAgentTeamsRouterOptions } from '../src/routes/adminAgentTeams.js';
 import { signedInAs, TEST_ADMIN } from './_helpers/requestIdentity.js';
@@ -41,6 +42,25 @@ function agent(slug: string, overrides: Partial<AgentRow> = {}): AgentRow {
     updatedAt: new Date(0),
     ...overrides,
   } as AgentRow;
+}
+
+/** The grant a team writes: the table's default terms, marked as the team's. */
+function teamGrant(fromAgentId: string, toAgentId: string): ConsultationGrant {
+  return {
+    fromAgentId,
+    toAgentId,
+    channelScope: null,
+    allowedCapabilities: [],
+    memoryAccess: 'none',
+    disclosure: {},
+    maxCallsPerTurn: 2,
+    maxCallsPerDay: 50,
+    createdBy: 'admin',
+    createdAt: new Date(0),
+    updatedBy: null,
+    updatedAt: new Date(0),
+    viaTeam: true,
+  };
 }
 
 class FakeTeams {
@@ -92,7 +112,8 @@ describe('admin teams router (ADR-0384)', () => {
   let joined: string[] = [];
   let switches: Map<string, { consultable: boolean; mayConsult: boolean }>;
   let grants: Set<string>;
-  let consultationWrites: number;
+  /** The grants a team wrote and nobody edited since. */
+  let teamGrants: Set<string>;
   let defaultSlug: string | undefined;
   /** ADR 0482 — makes the next audit insert fail. */
   let auditFails = false;
@@ -135,13 +156,32 @@ describe('admin teams router (ADR-0384)', () => {
         invitesOfLead: (id) => teams.invitesOfLead(id),
       },
       consultationStore: {
-        getSwitches: async (id: string) => switches.get(id),
+        getSwitches: async (id: string) => switches.get(id) ?? { consultable: false, mayConsult: false },
         getGrant: async (from: string, to: string) =>
           grants.has(`${from}>${to}`)
             ? ({ fromAgentId: from, toAgentId: to } as Awaited<
                 ReturnType<AdminAgentTeamsRouterOptions['consultationStore']['getGrant']>
               >)
             : undefined,
+        setSwitches: async (id: string, patch: Partial<{ consultable: boolean; mayConsult: boolean }>, tx) => {
+          assert.ok(tx, 'a switch joins the step');
+          const now = { ...(switches.get(id) ?? { consultable: false, mayConsult: false }), ...patch };
+          switches.set(id, now);
+          return now;
+        },
+        ensureTeamGrant: async (from: string, to: string, _actor: string, tx) => {
+          assert.ok(tx, 'the grant joins the step');
+          if (grants.has(`${from}>${to}`)) return undefined;
+          grants.add(`${from}>${to}`);
+          teamGrants.add(`${from}>${to}`);
+          return teamGrant(from, to);
+        },
+        deleteTeamGrant: async (from: string, to: string, tx) => {
+          assert.ok(tx, 'the grant joins the step');
+          if (!teamGrants.delete(`${from}>${to}`)) return undefined;
+          grants.delete(`${from}>${to}`);
+          return teamGrant(from, to);
+        },
       },
       recordAudit: async (entry) => {
         if (auditFails) throw new Error('audit insert failed');
@@ -151,7 +191,11 @@ describe('admin teams router (ADR-0384)', () => {
       transaction: inMemoryTransaction(() => {
         const edges = [...teams.edges];
         const revs = new Map(revisions);
+        const [switchesBefore, grantsBefore, teamGrantsBefore] = [new Map(switches), new Set(grants), new Set(teamGrants)];
         return () => {
+          switches = switchesBefore;
+          grants = grantsBefore;
+          teamGrants = teamGrantsBefore;
           teams.edges = edges;
           revisions.clear();
           for (const [k, v] of revs) revisions.set(k, v);
@@ -210,7 +254,7 @@ describe('admin teams router (ADR-0384)', () => {
     joined = [];
     switches = new Map();
     grants = new Set();
-    consultationWrites = 0;
+    teamGrants = new Set();
     defaultSlug = undefined;
     auditFails = false;
   });
@@ -236,10 +280,13 @@ describe('admin teams router (ADR-0384)', () => {
         ready: true,
         by: 'team',
         reason: null,
-        lead_may_consult: false,
-        member_consultable: false,
-        granted: false,
+        lead_may_consult: true,
+        member_consultable: true,
+        granted: true,
       });
+      // ADR-0366 — nothing was stored that would let the default agent ask.
+      assert.equal(switches.get('id-management'), undefined);
+      assert.equal(grants.has('id-management>id-accounting'), false);
     });
 
     it('for the default agent an explicit grant with both switches still lets it ask, and says so', async () => {
@@ -295,6 +342,8 @@ describe('admin teams router (ADR-0384)', () => {
     assert.deepEqual(teams.edges, []);
     assert.equal(revisions.get('id-management:team'), undefined);
     assert.deepEqual(joined, []);
+    assert.deepEqual([...switches], [], 'no switch stays on');
+    assert.deepEqual([...grants], [], 'and no grant');
   });
 
   it('ADR 0482 — remove: an audit row that cannot be written keeps the edge and the revision', async () => {
@@ -316,7 +365,7 @@ describe('admin teams router (ADR-0384)', () => {
       member: 'accounting',
       created: true,
       revision: 1,
-      consultation: { ready: true, by: 'team', reason: null, lead_may_consult: false, member_consultable: false, granted: false },
+      consultation: { ready: true, by: 'team', reason: null, lead_may_consult: true, member_consultable: true, granted: true },
     });
     assert.equal((await put('management', 'hr')).status, 200);
 
@@ -351,7 +400,7 @@ describe('admin teams router (ADR-0384)', () => {
   it('audits a change once on each agent of the edge', async () => {
     await put('management', 'accounting');
     assert.deepEqual(
-      audits.map((a) => [a.action, a.target, a.before, a.after]),
+      audits.filter((a) => a.action === 'agent.team_change').map((a) => [a.action, a.target, a.before, a.after]),
       [
         ['agent.team_change', 'agent:management', null, { lead: 'management', member: 'accounting' }],
         ['agent.team_change', 'agent:accounting', null, { lead: 'management', member: 'accounting' }],
@@ -362,7 +411,7 @@ describe('admin teams router (ADR-0384)', () => {
     // ADR-0386 — the member is no longer there for its lead in any room.
     assert.deepEqual(left, ['id-management>id-accounting']);
     assert.deepEqual(
-      audits.map((a) => [a.target, a.before, a.after]),
+      audits.filter((a) => a.action === 'agent.team_change').map((a) => [a.target, a.before, a.after]),
       [
         ['agent:management', { lead: 'management', member: 'accounting' }, null],
         ['agent:accounting', { lead: 'management', member: 'accounting' }, null],
@@ -381,23 +430,11 @@ describe('admin teams router (ADR-0384)', () => {
     assert.deepEqual(audits, []);
   });
 
-  it('names what a consultation lead → member lacks and writes none of it', async () => {
-    switches.set('id-management', { consultable: false, mayConsult: true });
-    const partly = await json(await put('management', 'accounting'));
-    // ADR-0387 — the assignment itself is the permission; the flags state
-    // what an explicit grant would add for turns nobody started.
-    assert.deepEqual(partly['consultation'], {
-      ready: true,
-      by: 'team',
-      reason: null,
-      lead_may_consult: true,
-      member_consultable: false,
-      granted: false,
-    });
-    switches.set('id-accounting', { consultable: true, mayConsult: false });
-    grants.add('id-management>id-accounting');
-    const team = await json(await fetch(`${base}/management/team`));
-    assert.deepEqual((team['members'] as Array<Record<string, unknown>>)[0]?.['consultation'], {
+  it('adding a member stores what the team permits: both switches and a grant marked as the team\'s', async () => {
+    const added = await json(await put('management', 'accounting'));
+    // ADR-0387 — the assignment itself stays the permission; the flags now
+    // show the stored settings as well.
+    assert.deepEqual(added['consultation'], {
       ready: true,
       by: 'team',
       reason: null,
@@ -405,9 +442,44 @@ describe('admin teams router (ADR-0384)', () => {
       member_consultable: true,
       granted: true,
     });
-    // The router has no way to write a switch or a grant: its options hold
-    // the two readers only.
-    assert.equal(consultationWrites, 0);
+    assert.deepEqual(switches.get('id-management'), { consultable: false, mayConsult: true });
+    assert.deepEqual(switches.get('id-accounting'), { consultable: true, mayConsult: false });
+    assert.deepEqual([...teamGrants], ['id-management>id-accounting']);
+    const view = { from: 'management', to: 'accounting', channelScope: null, allowedCapabilities: [], memoryAccess: 'none', disclosure: {}, maxCallsPerTurn: 2, maxCallsPerDay: 50, viaTeam: true };
+    // Audited like the same change by hand, before the edge's own rows.
+    assert.deepEqual(
+      audits.filter((a) => a.action === 'agent.consultation_change').map((a) => [a.target, a.before, a.after]),
+      [
+        ['agent:accounting', { consultable: false, mayConsult: false }, { consultable: true, mayConsult: false }],
+        ['agent:management', { consultable: false, mayConsult: false }, { consultable: false, mayConsult: true }],
+        ['agent:management', null, view],
+        ['agent:accounting', null, view],
+      ],
+    );
+  });
+
+  it('a switch that is on and a grant that exists are left as they are, and not audited', async () => {
+    switches.set('id-management', { consultable: false, mayConsult: true });
+    switches.set('id-accounting', { consultable: true, mayConsult: false });
+    grants.add('id-management>id-accounting');
+    await put('management', 'accounting');
+    assert.deepEqual([...teamGrants], [], 'the administrator\'s grant stays its own');
+    assert.deepEqual(audits.filter((a) => a.action === 'agent.consultation_change'), []);
+  });
+
+  it('removing a member takes the team\'s own grant with it; switches and an administrator\'s grant stay', async () => {
+    await put('management', 'accounting');
+    grants.add('id-management>id-hr');
+    await put('management', 'hr');
+    audits = [];
+    assert.equal((await del('management', 'accounting')).status, 200);
+    assert.equal((await del('management', 'hr')).status, 200);
+    assert.deepEqual([...grants], ['id-management>id-hr']);
+    assert.deepEqual(switches.get('id-management'), { consultable: false, mayConsult: true });
+    assert.deepEqual(switches.get('id-accounting'), { consultable: true, mayConsult: false });
+    const removed = audits.filter((a) => a.action === 'agent.consultation_change');
+    assert.deepEqual(removed.map((a) => [a.target, a.after]), [['agent:management', null], ['agent:accounting', null]]);
+    assert.equal((removed[0]?.before as { to?: string }).to, 'accounting');
   });
 
   it('lets an agent have several leads, each with its own revision and audit', async () => {
@@ -424,7 +496,10 @@ describe('admin teams router (ADR-0384)', () => {
     assert.equal(teams.edges.length, 2);
     assert.equal(revisions.get('id-hr:team'), 1);
     assert.equal(revisions.get('id-management:team'), 1, 'the other lead\'s team did not change');
-    assert.deepEqual(audits.map((a) => a.target), ['agent:hr', 'agent:accounting']);
+    assert.deepEqual(
+      audits.filter((a) => a.action === 'agent.team_change').map((a) => a.target),
+      ['agent:hr', 'agent:accounting'],
+    );
 
     const team = await json(await fetch(`${base}/accounting/team`));
     assert.deepEqual(team['lead'], { slug: 'management', name: 'MANAGEMENT' }, 'the first lead, for readers that know one');

@@ -367,6 +367,23 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a team stores the consultation settings it implies (migration 0164)
+
+A lead may ask the members of its team because of the assignment alone. Nothing of that was stored, so
+the consultation settings of both agents showed "off" for a team that worked. Adding a member now also
+switches "may ask other agents" on for the lead and "may be asked" on for the member and writes a grant
+lead → member with the default terms, marked as the team's (`agent_consultation_grants.via_team`).
+Taking the member out of the team removes that grant again; a grant you set or edited yourself stays,
+and so do the switches.
+
+Migration 0164 adds the column and writes the same for every team that exists. It writes no audit rows;
+changes from then on are audited as `agent.consultation_change`. Nothing has to be done. To know: with
+the stored grant a lead may also ask its member in a turn nobody started (routine, trigger), by the
+ordinary consultation rules and without any capability of the member. Nothing is stored for a team the
+instance default agent leads. If
+you do not want that for a pair, revoke the grant under the lead's consultation settings; the team
+keeps working for people who ask the lead.
+
 ## Next release — "Reset chat" now also clears the agent's view of the chat
 
 After "Reset chat" the agent used to get up to ten turns from before the reset back from the

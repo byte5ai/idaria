@@ -295,15 +295,15 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
       assert.equal(res.status, 200);
       const body = (await res.json()) as { created: boolean; consultation: { ready: boolean; granted: boolean } };
       assert.equal(body.created, true);
-      // The team wrote no consultation switch and no grant; the assignment
-      // itself lets the lead ask (ADR-0387).
+      // The assignment itself lets the lead ask (ADR-0387), and the team
+      // stored what that means: both switches and a grant of its own.
       assert.deepEqual(body.consultation, {
         ready: true,
         by: 'team',
         reason: null,
-        lead_may_consult: false,
-        member_consultable: false,
-        granted: false,
+        lead_may_consult: true,
+        member_consultable: true,
+        granted: true,
       });
     }
     const team = (await (await fetch(`${base}/management/team`)).json()) as {
@@ -315,8 +315,8 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
       ['accounting', 'Buchhalter'],
       ['hr', 'HR-Mitarbeiter'],
     ]);
-    const { rows } = await pool.query('SELECT 1 FROM agent_consultation_grants');
-    assert.equal(rows.length, 0);
+    const { rows } = await pool.query<{ via_team: boolean }>('SELECT via_team FROM agent_consultation_grants');
+    assert.deepEqual(rows.map((row) => row.via_team), [true, true]);
   });
 
   it('Marta adds the management bot to a team: its members come along, whatever their own availability', async () => {

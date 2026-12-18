@@ -131,6 +131,7 @@ function grant(over: Partial<ConsultationGrant> = {}): ConsultationGrant {
     createdAt: new Date(),
     updatedBy: null,
     updatedAt: new Date(),
+    viaTeam: false,
     ...over,
   };
 }
