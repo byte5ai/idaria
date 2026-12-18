@@ -125,7 +125,7 @@ describe('#2593 — the web-chat speaker names the signed-in person, never by ad
 });
 
 describe('#1774 — routine runs', () => {
-  it('a web routine runs in its owner’s room; other channels get no origin', async () => {
+  it('a web routine runs in its owner’s room; a channel routine without a recorded chat gets no origin', async () => {
     const { routineOrigin } = await import('../src/plugins/routines/routineRunner.js');
     assert.deepEqual(routineOrigin({ channel: 'web', userId: ANNA }), { origin: webAccountOrigin(ANNA) });
     assert.deepEqual(routineOrigin({ channel: 'teams', userId: 'aad-anna' }), {});

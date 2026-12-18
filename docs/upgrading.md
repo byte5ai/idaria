@@ -367,6 +367,28 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a routine created in a messenger chat runs in that chat (routines migration 0018)
+
+A routine a person set up in a messenger chat (Telegram, Teams, Slack, …) ran as the raw channel id of that
+person, not as the person. Where the channel identity is linked to an account, everything the run read from the
+person's own chats belonged to the account, the run's only reader did not, and the chat received only the
+discretion notice ("… nicht alle hier diese Informationen kennen dürfen") instead of the reminder. The run was still
+recorded as `ok`.
+
+Routines migration 0018 adds `routines.chat_origin`; it runs with the update and nothing has to be done for it. A
+routine created from now on keeps the chat it was created in and runs there as the same person as a chat turn: the
+account link is read at every run, so removing the link takes effect at the next run.
+
+To know before you update:
+
+- **Routines created before this release keep the old behaviour.** The chat cannot be reconstructed for them. Ask
+  the agent in the chat to delete the routine and create it again (an identical create of a routine that still
+  exists returns the existing one unchanged).
+- **A withheld run is now a failed run.** The chat still gets the notice, but the run history and the routine's last
+  run show `error` with "the answer was withheld by discretion", and it counts towards the routine's circuit breaker,
+  which pauses a routine that keeps failing. Routines that silently delivered only the notice will show up there.
+- In a group chat a run does not know the roster: what it read from a narrower chat stays withheld there.
+
 ## Next release — a team lead answers for members that have no bot of their own in the chat
 
 A lead asking a member of its team in a messenger used to be refused wherever the member had no bot

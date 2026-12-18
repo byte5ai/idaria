@@ -1,4 +1,5 @@
-import { currentOriginatorCandidate } from '@idaria/orchestrator';
+import type { TurnOrigin } from '@idaria/channel-sdk';
+import { currentAgentTurn, currentOriginatorCandidate } from '@idaria/orchestrator';
 import {
   JobValidationError,
   buildEmailColdStartTarget,
@@ -22,6 +23,7 @@ import {
   UnknownChannelError,
   type RoutineActorScope,
   type RoutineRunner,
+  sameChannel,
 } from './routineRunner.js';
 import { WEB_ROUTINE_CHANNEL } from './webChatProactiveSender.js';
 
@@ -35,6 +37,24 @@ function originScopeFor(channel: string, deliversHere: boolean): string | undefi
   if (!deliversHere || channel === WEB_ROUTINE_CHANNEL) return undefined;
   const scope = turnContext.current()?.sessionScope?.trim();
   return scope ? scope : undefined;
+}
+
+/**
+ * The chat a channel routine runs in: the chat origin on the kernel's record
+ * of the creating turn, never the turn scope's copy or the model's words.
+ * Only for a routine that writes back into the creating chat, and only
+ * when the record names the routine's own owner on the routine's own channel:
+ * the run resolves its sender from `(origin.channelType, routine.userId)`, so
+ * an origin of another channel or another sender's turn would name somebody
+ * else. Without one the routine runs without an origin.
+ */
+function chatOriginFor(ctx: ManageRoutineContext, deliversHere: boolean): TurnOrigin | undefined {
+  if (!deliversHere || ctx.channel === WEB_ROUTINE_CHANNEL) return undefined;
+  const identity = currentAgentTurn()?.identity;
+  const origin = identity?.chatOrigin;
+  if (origin === undefined || identity?.userId === undefined) return undefined;
+  if (identity.userId.trim() !== ctx.userId.trim()) return undefined;
+  return sameChannel(origin.channelType, ctx.channel) ? origin : undefined;
 }
 
 export const MANAGE_ROUTINE_TOOL_NAME = 'manage_routine';
@@ -301,6 +321,7 @@ export class ManageRoutineTool {
     }
 
     const originScope = originScopeFor(ctx.channel, chatRef === ctx.chatRef);
+    const chatOrigin = chatOriginFor(ctx, chatRef === ctx.chatRef);
     const routine = await this.runner.createRoutine({
       tenant: ctx.tenant,
       userId: ctx.userId,
@@ -318,6 +339,7 @@ export class ManageRoutineTool {
       // person, from the kernel's record (never the model's or the plugin's).
       originator: currentOriginatorCandidate() ?? null,
       ...(originScope ? { originScope } : {}),
+      ...(chatOrigin ? { chatOrigin } : {}),
     });
     return JSON.stringify({
       action: 'created',

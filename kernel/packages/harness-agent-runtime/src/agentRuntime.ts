@@ -484,6 +484,7 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 import { steeringBus } from './steeringBus.js';
 import { kernelGraphReadView } from './kernelTurnIdentity.js';
 import { uploadTurnFieldOf } from './uploadTurnFacts.js';
+import { chatOriginFieldOf } from './turnChatOrigin.js';
 import { MEMORY_TOOL_NAME } from './registry/helperMemoryTool.js';
 import {
   installAgentTurns,
@@ -6919,6 +6920,8 @@ export class AgentRuntime {
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
       // ADR-0415 — chat, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
+      // The chat a routine created in this turn runs in.
+      ...chatOriginFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
     const discretionFields = await this.withTeamRoom(
       this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger),
@@ -9347,6 +9350,8 @@ export class AgentRuntime {
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
       // ADR-0415 — chat, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
+      // The chat a routine created in this turn runs in.
+      ...chatOriginFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
     const streamClock = turnClock(new Date(), input.userTimeZone);
     const streamDiscretionFields = await this.withTeamRoom(
