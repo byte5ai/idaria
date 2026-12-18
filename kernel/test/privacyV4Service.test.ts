@@ -564,6 +564,12 @@ describe('PrivacyShieldService.runV4Tool — render ack (#1542, #1543, #1559)', 
     // The user's answer says the content could not be shown, and how to get it.
     const answer = await svc.takeRenderedAnswerV4(turnId);
     assert.ok(answer?.text.includes('lässt sich in dieser geschützten Ansicht nicht darstellen'));
+    // The model is told the same place as the user: the plugin's privacy mode.
+    assert.ok(
+      rendered.resultText.includes('privacy mode of the plugin that supplied the data'),
+      rendered.resultText,
+    );
+    assert.ok(!rendered.resultText.includes("agent's privacy mode"), rendered.resultText);
   });
 
   it('a list render carries the provenance too; the export flag reaches the footer', async () => {

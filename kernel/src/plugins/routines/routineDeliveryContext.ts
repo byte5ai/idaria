@@ -9,6 +9,7 @@
  * routine, when, and what it wrote. Never as an answer to the user's words.
  */
 
+import { stripKnownAiDisclosureLines } from '@idaria/channel-sdk';
 import type { ChatMessage } from '@idaria/orchestrator';
 
 import { formatInTimeZone, UTC_ZONE } from '../../scheduler/zonedCron.js';
@@ -61,7 +62,10 @@ export interface DeliveryEntry {
  * #2316 (ADR-0279) — the same block for any source of deliveries (the web
  * chat's document, a channel chat's routine runs): at most
  * {@link MAX_DELIVERIES_IN_CONTEXT} non-empty deliveries of the last day, in
- * delivery order, each cut at {@link MAX_DELIVERY_CHARS}.
+ * delivery order, each cut at {@link MAX_DELIVERY_CHARS}. #3223 — a delivery's text
+ * carries the AI-disclosure line folded in at the delivery boundary; it is
+ * quoted without it, like the replayed history (#2003), so the model does not
+ * start writing the line itself.
  */
 export function formatDeliveriesHint(
   entries: readonly DeliveryEntry[],
@@ -69,6 +73,7 @@ export function formatDeliveriesHint(
   now: number = Date.now(),
 ): string | undefined {
   const deliveries = entries
+    .map((e) => ({ ...e, content: stripKnownAiDisclosureLines(e.content) }))
     .filter((e) => e.content.trim() !== '' && now - e.deliveredAt <= DELIVERY_CONTEXT_WINDOW_MS)
     .sort((a, b) => a.deliveredAt - b.deliveredAt);
   if (deliveries.length === 0) return undefined;

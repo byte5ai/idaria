@@ -263,6 +263,26 @@ describe('parseToolResult', () => {
     assert.deepEqual(r.envelope, { itemsPath: 'rows', values: { totalMatched: 1000 } });
   });
 
+  it('totalGroups of a grouped result is envelope metadata, never a per-row column', () => {
+    const r = parseToolResult(
+      {
+        groups: [
+          { key: 'Nord', value: 78_000 },
+          { key: 'Sued', value: 78_000 },
+        ],
+        totalGroups: 4,
+        totalMatched: 48,
+      },
+      100_000,
+    );
+    assert.equal(r.rows.length, 2);
+    assert.deepEqual(r.rows[0], { key: 'Nord', value: 78_000 });
+    assert.deepEqual(r.envelope, {
+      itemsPath: 'groups',
+      values: { totalGroups: 4, totalMatched: 48 },
+    });
+  });
+
   it('interns an empty array as zero rows', () => {
     const r = parseToolResult([], 100_000);
     assert.equal(r.shape, 'rows');

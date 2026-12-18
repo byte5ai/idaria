@@ -38,7 +38,9 @@
  *    {@link ToolReplayAbortError} and the fact check keeps its first answer.
  *
  * Independently of re-entries, a call whose outcome is unknown — its handler
- * threw, or its wrapper returned the withheld exception notice — is never
+ * threw (anything but a refusal, `ToolRefusalError`), its wrapper returned the
+ * withheld exception notice, or the agent runtime's dispatch deadline
+ * abandoned it while it kept running — is never
  * repeated identically within the request unless it is read-only: the repeat
  * is refused (`refuse-repeat`). Every turn carries a ledger for that, also
  * when no fact check is installed; such a turn-local ledger keeps no results.
@@ -79,6 +81,8 @@
  *  - **No undo.** The first run's effects stand; the ledger only keeps them
  *    from happening again in the same request.
  */
+
+import { readableToolErrorNotice } from '@idaria/plugin-api';
 
 import type { AskObserver } from './tools/domainQueryTool.js';
 import { fingerprintToolInput, runSendingEachCallOnce } from './toolIdempotency.js';
@@ -145,7 +149,7 @@ export type ToolReplayDecision =
   | { readonly action: 'execute' }
   /** Hand back the recorded outcome; the handler does not run. */
   | { readonly action: 'replay'; readonly record: ReplayableRecord }
-  /** An identical call ended in an exception earlier in the request. */
+  /** An identical call earlier in the request has an unknown outcome. */
   | { readonly action: 'refuse-repeat' }
   /** A re-entry needs a call outside the first run; it is abandoned. */
   | { readonly action: 'refuse-miss' };
@@ -222,6 +226,13 @@ export class ToolReplayLedger {
    * the user receives carries the marker whichever pass it comes from.
    */
   disclosureMarkerPrior: { scope: string; state: unknown } | undefined = undefined;
+  /**
+   * The live steers (`steeringBus`) a pass of this request folded into its
+   * model messages, in order, as the user wrote them. The route acknowledged
+   * them as applied, so every later pass starts with them: the answer the
+   * user gets follows them whichever pass it comes from.
+   */
+  readonly appliedSteers: string[] = [];
 
   constructor(options: ToolReplayLedgerOptions = {}) {
     this.#retainResults = options.retainResults ?? true;
@@ -312,11 +323,16 @@ export class ToolReplayLedger {
   /**
    * Reports what one executed call came to. Recorded in the first run only —
    * a re-entry runs over the first run's results and adds none. A rejection
-   * also marks the call's outcome unknown, on a re-entry too.
+   * also marks the call's outcome unknown, on a re-entry too — except a
+   * refusal (a `ToolRefusalError` the model reads as one): the tool did not
+   * carry the call out, so an identical repeat may run. A re-entry still
+   * replays the recorded refusal.
    */
   record(seam: ToolReplaySeam, toolName: string, input: unknown, record: ToolReplayRecord): void {
     const fingerprint = fingerprintToolInput(input);
-    if (record.kind === 'rejection') this.#markUnknown(callKey(toolName, fingerprint));
+    if (record.kind === 'rejection' && !isRefusal(toolName, record.error)) {
+      this.#markUnknown(callKey(toolName, fingerprint));
+    }
     if (this.#mode !== 'record' || !this.#retainResults) return;
     const key = entryKey(seam, toolName, fingerprint);
     const list = this.#entries.get(key);
@@ -436,6 +452,15 @@ export function runDetachedFromRequestLedger<T>(fn: () => Promise<T>): Promise<T
     { ...ctx, toolReplayLedger: new ToolReplayLedger({ retainResults: false }) },
     fn,
   );
+}
+
+/**
+ * True when the model is told the call was refused, not that its outcome is
+ * unknown: decided by the same rule that writes the notice
+ * (`readableToolErrorNotice`), so the ledger and the model never disagree.
+ */
+function isRefusal(toolName: string, error: unknown): boolean {
+  return readableToolErrorNotice(toolName, error)?.refused === true;
 }
 
 function callKey(toolName: string, fingerprint: string): string {

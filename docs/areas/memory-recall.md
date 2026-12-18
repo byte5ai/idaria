@@ -27,6 +27,17 @@ creator come from `kernelTurnIdentity()`. Plans are `Plan`/`PlanStep` nodes; pro
 Accepted: web chat sessions without an owner remain a residual.
 *Source: ADR 0040; ADR 0044; ADR 0409 (item 3); ADR 0076.*
 
+<a id="mem-61"></a>**MEM-61** — A recalled turn (session tail, related turns, entity turns, the session briefing's resume
+tail and open tasks, and the turns the briefing's summary is written from) and every time in a `query_knowledge_graph`
+result (a turn's `time`, a session's `firstAt`/`lastAt`, an entity's `lastMentionedAt`) show the stored UTC time
+converted to the recalling turn's clock zone and name it:
+`- [2026-12-11 09:28 (Europe/Berlin)]`. The zone is the one the date header uses (the speaker's, else the instance zone,
+[TRN-28](turn-pipeline-origin.md#trn-28)); a caller that passes none, or an invalid one, gets the time as `… (UTC)`. A
+value that is not a readable instant is shown unchanged. The stored time and the turn id derived from it (the
+`[ref:…]` source) stay UTC; the graph tool orders by the stored value and converts only its output.
+*Source: ADR 0350.*
+Tested by: `test/knowledgeGraphTool.test.ts` › names every turn time in the turn zone, never as bare UTC; `test/contextAssembler.test.ts` › names each recalled turn time in the turn zone, never as bare UTC · labels the time as UTC when the turn has no zone or an invalid one; `test/sessionBriefing.test.ts` › names resume turn times in the requested zone, not as bare UTC · hands the requested zone to the summariser it regenerates the briefing with; `test/sessionSummaryGenerator.test.ts` › gives the summariser each turn time in the requested zone, never as bare UTC
+
 ## Web accounts and API keys
 
 <a id="mem-35"></a>**MEM-35** — A web chat or web routine turn (origin `http`, `personal` scope of the session's idaria user
@@ -121,7 +132,8 @@ every query (`stats`, `list_sessions`, `find_entity`, `session_summary`, searche
 answers as missing; no `sessionScope` → nothing, and recall (`retrievePriorContext`, `restrictToScope`) is limited the
 same way. A `members` turn sees this agent's turns whose owners include everyone present; unknown audience → nothing.
 Otherwise the kernel's turn boundary decides: `user` = this agent's turns the user sent plus the own chat in full; no
-user → nothing. Other chats are read without tail-only turns. If `MemoryBinder.forOrigin` throws, a strict or `members`
+user → nothing. Other chats are read without tail-only turns. In every view the own chat of a reset web chat starts
+at its reset ([CHN-45](channels-turns.md#chn-45)). If `MemoryBinder.forOrigin` throws, a strict or `members`
 agent's turn that carried an origin keeps its isolation (`[security-audit]` log).
 *Source: ADR 0116; ADR 0040.*
 Tested by: `test/knowledgeGraphToolStrictView.test.ts` › search_turns finds only the own chat, exact scope not prefix · session_summary of another chat answers like a missing one · a turn without a chat sees nothing at all · session_summary leaves tail-only turns out under the members view; `test/agentRuntime/strictContextIsolation.test.ts` › enforce-strict: no recall, no graph hit and no transcript from the Teams chat

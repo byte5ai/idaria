@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
 import { renderUserLine } from './recordingTranscriptRender.js';
+import { formatRecallTime } from './recallTime.js';
+import { writtenSince } from './contextRetriever.js';
 
 import type {
   KnowledgeGraph,
@@ -99,6 +101,8 @@ export function createSessionBriefingService(
       }
 
       // 2. Split turns into marker (summaries) + non-marker (real chat).
+      //    After a reset only what was written since counts: a summary of
+      //    the earlier turns would bring them back.
       const turns = session.turns.map((t) => ({
         externalId: String(t.turn.id),
         time: String(t.turn.props['time'] ?? ''),
@@ -106,7 +110,7 @@ export function createSessionBriefingService(
         assistantAnswer: String(t.turn.props['assistantAnswer'] ?? ''),
         unprotected: t.turn.props['unprotected'] === true,
         tailOnly: t.turn.props['tailOnly'] === true,
-      }));
+      })).filter((t) => writtenSince(t.time, input.historyStartsAt));
       const summaryTurns = turns
         .filter((t) => t.userMessage === SESSION_SUMMARY_MARKER)
         .sort((a, b) => a.time.localeCompare(b.time));
@@ -131,7 +135,7 @@ export function createSessionBriefingService(
       //    use the tail-stream as a recap.
       if (ageMinutes < cfg.resumeWindowMinutes) {
         const tail = realTurns.slice(-cfg.tailSize);
-        const text = renderResumeTail(tail, budgetChars);
+        const text = renderResumeTail(tail, budgetChars, input.timeZone);
         return {
           text,
           mode: 'resume',
@@ -164,6 +168,7 @@ export function createSessionBriefingService(
           const summarised = realTurns.slice(-cfg.tailSize);
           const generated = await opts.summaryGenerator.generate({
             scope: input.scope,
+            ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
             turns: summarised.map((t) => ({
               time: t.time,
               userMessage: t.userMessage,
@@ -207,12 +212,9 @@ export function createSessionBriefingService(
       }
 
       // 5. Open-Tasks lookup (optional, scope-filtered).
-      const openTasks = await loadOpenTasks(
-        opts.pool,
-        opts.tenantId,
-        input.scope,
-        log,
-      );
+      const openTasks = (
+        await loadOpenTasks(opts.pool, opts.tenantId, input.scope, input.historyStartsAt, log)
+      ).filter((t) => writtenSince(t.time, input.historyStartsAt));
 
       // 6. Render briefing block.
       if (summaryText.length === 0 && openTasks.length === 0) {
@@ -228,7 +230,7 @@ export function createSessionBriefingService(
           },
         };
       }
-      const text = renderBriefing(summaryText, openTasks, budgetChars);
+      const text = renderBriefing(summaryText, openTasks, budgetChars, input.timeZone);
       return {
         text,
         mode: 'briefing',
@@ -262,9 +264,14 @@ async function loadOpenTasks(
   pool: Pool | undefined,
   tenantId: string | undefined,
   scope: string,
+  historyStartsAt: number | undefined,
   log: (msg: string) => void,
 ): Promise<OpenTaskRow[]> {
   if (!pool || !tenantId) return [];
+  // Turn times are written by `toISOString`, so they order as text; the
+  // caller still checks each row, this bound only keeps older tasks from
+  // filling the limit.
+  const since = historyStartsAt !== undefined ? new Date(historyStartsAt).toISOString() : null;
   try {
     const result = await pool.query<OpenTaskRow>(
       `
@@ -280,10 +287,11 @@ async function loadOpenTasks(
         AND entry_type = 'task'
         AND task_status = 'open'
         AND scope = $2
+        AND ($3::text IS NULL OR (properties->>'time') >= $3::text)
       ORDER BY (properties->>'time') DESC
       LIMIT 10
       `,
-      [tenantId, scope],
+      [tenantId, scope, since],
     );
     return result.rows;
   } catch (err) {
@@ -312,11 +320,12 @@ function renderResumeTail(
     assistantAnswer: string;
   }>,
   budgetChars: number,
+  timeZone?: string,
 ): string {
   const parts: string[] = ['## Resume — letzte Turns dieser Session'];
   let used = parts[0]?.length ?? 0;
   for (const t of tail) {
-    const chunk = `- [${t.time}]\n  ${renderUserLine(t.userMessage, 400, 'Nutzer')}\n  Assistent: ${truncate(t.assistantAnswer, 800)}`;
+    const chunk = `- [${formatRecallTime(t.time, timeZone)}]\n  ${renderUserLine(t.userMessage, 400, 'Nutzer')}\n  Assistent: ${truncate(t.assistantAnswer, 800)}`;
     if (used + chunk.length + 1 > budgetChars) break;
     parts.push(chunk);
     used += chunk.length + 1;
@@ -328,6 +337,7 @@ function renderBriefing(
   summaryText: string,
   openTasks: ReadonlyArray<OpenTaskRow>,
   budgetChars: number,
+  timeZone?: string,
 ): string {
   const parts: string[] = [];
   let used = 0;
@@ -349,7 +359,7 @@ function renderBriefing(
       for (const task of openTasks) {
         const u = (task.user_message ?? '').trim();
         const a = (task.assistant_answer ?? '').trim();
-        const line = `- [${task.time}] ${truncate(u || '(ohne Frage)', 200)}${a.length > 0 ? ` → ${truncate(a, 200)}` : ''}`;
+        const line = `- [${formatRecallTime(task.time, timeZone)}] ${truncate(u || '(ohne Frage)', 200)}${a.length > 0 ? ` → ${truncate(a, 200)}` : ''}`;
         if (used + line.length + 1 > budgetChars) break;
         parts.push(line);
         used += line.length + 1;

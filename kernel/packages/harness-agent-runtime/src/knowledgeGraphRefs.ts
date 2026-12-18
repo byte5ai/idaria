@@ -26,6 +26,11 @@ export function knowledgeGraphRefsIn(output: string): string[] {
   } catch {
     return [];
   }
+  return knowledgeGraphRefsOfValue(parsed);
+}
+
+/** The citable ids of a result before it is serialised, in first-seen order. */
+export function knowledgeGraphRefsOfValue(parsed: unknown): string[] {
   const refs = new Set<string>();
   const walk = (value: unknown, depth: number): void => {
     if (depth > MAX_DEPTH || value === null || typeof value !== 'object') return;

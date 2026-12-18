@@ -16,6 +16,8 @@ import {
   PostgresGeneratedObjectStore,
   type GeneratedObjectTurn,
 } from '../src/services/generatedObjects.js';
+import { lockAccountUploads, WEB_CHAT_UPLOAD_PRODUCER } from '../src/routes/chatUploads.js';
+import { withTransaction } from '../src/platform/transaction.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
@@ -80,5 +82,79 @@ describe('#1986 · PostgresGeneratedObjectStore (real PG)', () => {
     assert.deepEqual(deleted.sort(), ['k/bea', 'k/nobody', 'k/shared']);
     const left = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM generated_objects');
     assert.equal(left.rows[0]?.n, '0');
+  });
+
+  it('marks the rows it cannot delete and retries them once the producer can delete again', async (t) => {
+    if (!pool) return t.skip('no test database');
+    const store = new PostgresGeneratedObjectStore(pool);
+    let turn: GeneratedObjectTurn | undefined;
+    const registry = createGeneratedObjectsRegistry({ store: () => store, currentTurn: () => turn, log: () => {} });
+    const as = async (tt: GeneratedObjectTurn, key: string): Promise<void> => {
+      turn = tt;
+      await registry.record('diagrams', key);
+      turn = undefined;
+    };
+    await as({ ownerIdariaUserId: 'bea', scope: 'r1' }, 'r/same');
+    await as({ ownerIdariaUserId: 'ali', scope: 'r2' }, 'r/same');
+    await as({ ownerIdariaUserId: 'ali', scope: 'r3' }, 'r/again');
+
+    // No deleter: the rows stay, marked, and are hidden from the live rows.
+    assert.deepEqual(await registry.release({ scope: 'r1' }), { deleted: 0, unreferenced: 1, pending: 0 });
+    assert.deepEqual(await registry.release({ scope: 'r2' }), { deleted: 0, unreferenced: 0, pending: 1 });
+    assert.deepEqual(await registry.release({ scope: 'r3' }), { deleted: 0, unreferenced: 0, pending: 1 });
+    assert.deepEqual(await registry.rows({ scope: 'r2' }), []);
+    assert.deepEqual(
+      (await store.select({ released: true, producer: 'diagrams' })).map((r) => r.scope).sort(),
+      ['r2', 'r3'],
+    );
+    // Writing the same row again clears its mark.
+    await as({ ownerIdariaUserId: 'ali', scope: 'r3' }, 'r/again');
+    assert.equal((await registry.rows({ scope: 'r3' })).length, 1);
+
+    const deleted: string[] = [];
+    registry.registerDeleter('diagrams', (key) => {
+      deleted.push(key);
+      return Promise.resolve();
+    });
+    await registry.retryReleased('diagrams');
+    assert.deepEqual(deleted, ['r/same']);
+    const left = await pool.query<{ storage_key: string; released: boolean }>(
+      `SELECT storage_key, released_at IS NOT NULL AS released FROM generated_objects WHERE producer = 'diagrams'`,
+    );
+    assert.deepEqual(left.rows, [{ storage_key: 'r/again', released: false }]);
+  });
+});
+
+describe('ADR-0333 · the account upload lock (real PG)', () => {
+  it('a second step of the account waits for the first and counts its row', async (t) => {
+    if (!pool) return t.skip('no test database');
+    const db = pool;
+    const store = new PostgresGeneratedObjectStore(db);
+    const owner = 'u-lock';
+    let releaseFirst: () => void = () => undefined;
+    const firstHolds = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstLocked: () => void = () => undefined;
+    const locked = new Promise<void>((resolve) => {
+      firstLocked = resolve;
+    });
+    const first = withTransaction(db, async (tx) => {
+      await lockAccountUploads(tx.db, owner);
+      firstLocked();
+      await firstHolds;
+      await store.insert({ storageKey: 'k1', producer: WEB_CHAT_UPLOAD_PRODUCER, ownerIdariaUserId: owner, scope: 'c' }, tx);
+    });
+    await locked;
+    let secondCount: number | undefined;
+    const second = withTransaction(db, async (tx) => {
+      await lockAccountUploads(tx.db, owner);
+      secondCount = (await store.select({ ownerIdariaUserId: owner }, tx)).length;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(secondCount, undefined, 'the second step waits for the lock');
+    releaseFirst();
+    await Promise.all([first, second]);
+    assert.equal(secondCount, 1);
   });
 });

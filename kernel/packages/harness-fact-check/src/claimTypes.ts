@@ -148,9 +148,18 @@ export interface ClaimExtraction {
  */
 export type UnverifiedCause = 'not_checked' | 'check_failed' | 'contradiction_unconfirmed';
 
+/**
+ * What confirmed a verified claim: the source system it names, or
+ * `user_message` — the claim only repeats a value the user wrote in the
+ * message the answer replies to, in a turn that read no record for it, so
+ * that message is its evidence. Never an extraction choice: the extractor
+ * picks from {@link ClaimSource} only.
+ */
+export type EvidenceSource = ClaimSource | 'user_message';
+
 /** Outcome for a single claim after checking. */
 export type ClaimVerdict =
-  | { status: 'verified'; claim: Claim; source: ClaimSource }
+  | { status: 'verified'; claim: Claim; source: EvidenceSource }
   | {
       status: 'contradicted';
       claim: Claim;
@@ -370,6 +379,14 @@ export interface FactCheckInput {
    * Undefined ⇒ not known; the check then only asks for a marker at all.
    */
   knowledgeGraphRefs?: readonly string[];
+  /**
+   * Whether the checked turn's own model got a knowledge-graph result that
+   * named a citable id, and with it the citation rule. False when only a
+   * helper's or consulted agent's run reached the graph: their ids stay
+   * citable, but no marker can be demanded of a model that never got the
+   * rule. Undefined ⇒ not known; a marker is then demanded as before.
+   */
+  knowledgeGraphCitationRequired?: boolean;
   /**
    * Names of the calls in this turn that failed (`isError` in the run
    * trace). A claim of a failed or missing access needs one of them.

@@ -544,6 +544,24 @@ export interface FactCheckResultSummary {
 }
 
 /**
+ * One earlier exchange of the chat a channel replays in
+ * {@link ChatTurnInput.priorTurns}.
+ */
+export interface PriorTurn {
+  userMessage: string;
+  assistantAnswer: string;
+  /**
+   * Who gave `assistantAnswer`: the speaker the channel received with that
+   * answer (`ChatTurnResult.speaker`). A channel that keeps one history per
+   * chat while the person switches agents sets it, so the agent answering
+   * now does not take another agent's answer for its own: an answer whose
+   * speaker is not that agent reaches its model as another speaker's message.
+   * Absent = the answer counts as the answering agent's own.
+   */
+  speaker?: Speaker;
+}
+
+/**
  * Channel-supplied per-turn input. Constructed by the channel adapter from
  * the platform-native event and handed to `ChatAgent.chat()` /
  * `chatStream()`. Optional fields are channel-specific (calendar tools need
@@ -586,7 +604,7 @@ export interface ChatTurnInput {
    * The graph-based retriever still runs (for cross-chat context), but it
    * no longer has to carry single-chat continuity.
    */
-  priorTurns?: Array<{ userMessage: string; assistantAnswer: string }>;
+  priorTurns?: PriorTurn[];
   /**
    * Free-form addendum injected into the system prompt for this turn only.
    * Currently used by the fact check's retry path to hand back a
@@ -1293,6 +1311,13 @@ export type ChatStreamEvent =
        * `suppressNoReplyStream` on the stream routes. Additive and optional.
        */
       silent?: true;
+      /**
+       * The person stopped the turn before it finished. `answer` is the text
+       * the agent had written until then (empty when none was shown); no
+       * further model or tool call ran. Additive and optional: a client that
+       * ignores it shows the partial text as the answer.
+       */
+      stopped?: true;
       /**
        * #1094 — the tools that committed before the throw. DISTINCT names in
        * first-commit order, NOT a call count: two calls to the same tool

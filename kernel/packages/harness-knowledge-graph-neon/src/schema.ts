@@ -480,6 +480,10 @@ const PlanPropsSchema = z
     createdBy: z.enum(['gate', 'manual', 'process']).optional(),
     // #237 (plan GC) — originating request summary for semantic-dedup compare.
     requestSummary: z.string().optional(),
+    // A turn that failed before writing its Turn: its run id (discretion
+    // labels kept under it) and whether it ran unshielded.
+    failedTurnId: z.string().optional(),
+    unprotected: z.boolean().optional(),
     createdAt: z.string().datetime(),
   })
   .passthrough();

@@ -15,7 +15,7 @@
  */
 import type { Pool } from 'pg';
 
-import { computeCacheSavingsUsd } from './pricing.js';
+import { computeCacheSavingsUsd, promptTokens } from './pricing.js';
 import {
   modelsToReprice,
   resolvePrices,
@@ -47,7 +47,12 @@ export interface UsageTotals {
    * was indistinguishable from "the telemetry is broken".
    */
   readonly subscriptionCalls: number;
-  /** cacheRead / (cacheRead + input), 0..1 — how much input was served warm. */
+  /**
+   * Share of all prompt tokens served from the cache, 0..1: cache reads over
+   * uncached input plus cache reads plus cache writes. Summed per model,
+   * because providers count input differently: OpenAI's input tokens include
+   * the cache reads, Anthropic's include neither reads nor writes (#3265).
+   */
   readonly cacheHitRatio: number;
   /**
    * #1389 — metered calls whose model has no price entry. They are not in
@@ -197,7 +202,10 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-async function fetchTotals(pool: Pool, w: UsageWindow, b: Bucketing): Promise<UsageTotals> {
+/** The totals that come from one SQL sum; the rest needs the per-model rows. */
+type SummedTotals = Omit<UsageTotals, 'cacheHitRatio' | 'unpricedCalls' | 'unpricedModels' | 'cacheSavingsUsd'>;
+
+async function fetchTotals(pool: Pool, w: UsageWindow, b: Bucketing): Promise<SummedTotals> {
   const params: unknown[] = [];
   const where = windowClause(w, params, b);
   const { rows } = await pool.query(
@@ -214,23 +222,30 @@ async function fetchTotals(pool: Pool, w: UsageWindow, b: Bucketing): Promise<Us
     params,
   );
   const r = rows[0] ?? {};
-  const inputTokens = num(r.input_tokens);
-  const cacheReadTokens = num(r.cache_read_tokens);
-  const warmDenom = inputTokens + cacheReadTokens;
   return {
     calls: num(r.calls),
-    inputTokens,
+    inputTokens: num(r.input_tokens),
     outputTokens: num(r.output_tokens),
-    cacheReadTokens,
+    cacheReadTokens: num(r.cache_read_tokens),
     cacheCreationTokens: num(r.cache_creation_tokens),
     costUsd: num(r.cost_usd),
     referenceCostUsd: num(r.reference_cost_usd),
     subscriptionCalls: num(r.subscription_calls),
-    cacheHitRatio: warmDenom > 0 ? cacheReadTokens / warmDenom : 0,
-    unpricedCalls: 0,
-    unpricedModels: [],
-    cacheSavingsUsd: 0,
   };
+}
+
+/**
+ * {@link UsageTotals.cacheHitRatio} from the "By model" rows: each model's
+ * prompt tokens are counted the way its provider reports input (#3265).
+ */
+export function cacheHitRatio(byModel: readonly UsageByKey[]): number {
+  let read = 0;
+  let prompt = 0;
+  for (const row of byModel) {
+    read += row.cacheReadTokens;
+    prompt += promptTokens(row.key, row);
+  }
+  return prompt > 0 ? read / prompt : 0;
 }
 
 function byKeyRow(r: Record<string, unknown>): UsageByKey {
@@ -498,6 +513,7 @@ export async function getUsageDashboard(
     totals: {
       ...totals,
       costUsd: resolved.totalsCostUsd,
+      cacheHitRatio: cacheHitRatio(byModel),
       unpricedCalls: resolved.unpricedCalls,
       unpricedModels: resolved.unpricedModels,
       cacheSavingsUsd: roundUsd([...savingsByModel.values()].reduce((acc, v) => acc + v, 0)),

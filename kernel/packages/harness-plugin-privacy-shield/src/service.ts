@@ -335,8 +335,9 @@ function buildRenderAckText(
       `Could not be rendered: ${JSON.stringify(rendered.unrenderedColumns)} — those ` +
         'cells show a "not renderable" marker, the content is withheld, and a ' +
         'server note under the table told the user that an administrator can ' +
-        "set the agent's privacy mode to bypass to show it. You may state this " +
-        'fact; never claim that content was shown.',
+        'set the privacy mode of the plugin that supplied the data to "Bypass" ' +
+        '(German: "Umgehen") to show it. You may state this fact; never claim ' +
+        'that content was shown.',
     );
   }
   // #1543 — the rows are gone next turn; this is what a follow-up re-runs.

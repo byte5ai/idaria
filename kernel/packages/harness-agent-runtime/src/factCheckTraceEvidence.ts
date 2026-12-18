@@ -1,5 +1,6 @@
 import { toTurnRecords, type TurnRecord } from '@idaria/fact-check';
 import {
+  knowledgeGraphCitationRuleShownOf,
   knowledgeGraphRefsOf,
   turnEvidenceOf,
   type RunTracePayload,
@@ -69,6 +70,17 @@ export function extractKnowledgeGraphRefs(
   trace: RunTracePayload | undefined,
 ): readonly string[] | undefined {
   return trace ? knowledgeGraphRefsOf(trace) : undefined;
+}
+
+/**
+ * Whether the turn's own model got a graph result naming a citable id, and
+ * with it the citation rule: only then can a missing marker be demanded.
+ * Undefined when not known (no trace, or no graph call).
+ */
+export function extractKnowledgeGraphCitationRequired(
+  trace: RunTracePayload | undefined,
+): boolean | undefined {
+  return trace ? knowledgeGraphCitationRuleShownOf(trace) : undefined;
 }
 
 /**

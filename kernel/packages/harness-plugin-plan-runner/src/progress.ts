@@ -1,4 +1,8 @@
-import { PLAN_STEP_ANSWER_EVIDENCE, type KnowledgeGraph } from '@idaria/plugin-api';
+import {
+  PLAN_STEP_ANSWER_EVIDENCE,
+  PLAN_STEP_NOT_REACHED_EVIDENCE,
+  type KnowledgeGraph,
+} from '@idaria/plugin-api';
 
 /**
  * #133 (plan-as-data) slice E3 — in-turn progress tracking.
@@ -60,8 +64,9 @@ export async function advanceStep(
   }
 }
 
-/** Evidence recorded on a step the turn ended without reaching. */
-export const NOT_REACHED_SUMMARY = 'not reached: the turn ended before this step ran';
+/** Evidence recorded on a step the turn ended without reaching. Recall
+ *  counts such a step as unfinished work (`isUnfinishedPlanStep`). */
+export const NOT_REACHED_SUMMARY = PLAN_STEP_NOT_REACHED_EVIDENCE;
 
 /** At turn end, close the steps from the cursor on (#1502). The answer
  *  completes the last step when every step before it is done (the typical

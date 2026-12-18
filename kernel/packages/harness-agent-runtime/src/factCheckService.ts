@@ -7,6 +7,7 @@ import type {
   FactCheckResultSummary,
 } from './agentRuntime.js';
 import { toSemanticAnswer } from './agentRuntime.js';
+import { detectAnswerLocale } from './answerLanguage.js';
 import { randomUUID } from 'node:crypto';
 import type { ChatStreamObserver, SemanticAnswer } from '@idaria/channel-sdk';
 import type {
@@ -19,13 +20,18 @@ import type { ToolReplayLedger } from './toolReplayLedger.js';
 import type { TurnHookRunner } from './turnHooks.js';
 import { fireFactCheckBlockedHook } from './factCheckBlockedHook.js';
 import {
+  carriesBuiltOutput,
   releasesWithoutVerification,
   shadowVerifiedStream,
   verdictLeavesUnconfirmed,
   verdictReleasesAnswer,
   withheldTurnResult,
 } from './factCheckDelivery.js';
-import { enforcedFactCheckStream, withCorrectionHint } from './factCheckEnforceStream.js';
+import {
+  discardWithheldMcpInput,
+  enforcedFactCheckStream,
+  withCorrectionHint,
+} from './factCheckEnforceStream.js';
 import { FactCheckJudge } from './factCheckJudge.js';
 import {
   EgressLedger,
@@ -156,9 +162,8 @@ export interface FactCheckServiceOptions {
   turnHookRegistry?: TurnHookRunner;
   /**
    * Administrator locale (the AI-disclosure setup's `locale`) for the notice that
-   * replaces a withheld answer in `enforce` mode. A turn's own `aiDisclosure.locale` wins; this
-   * covers turns without one (disclosure set to `off`). Neither → German,
-   * like the turn-incomplete notice.
+   * replaces a withheld answer in `enforce` mode when the original request
+   * has no detectable language. Neither → German, like the turn-incomplete notice.
    */
   locale?: string;
 }
@@ -286,7 +291,7 @@ export class FactCheckService implements ChatAgent {
         egressHost: this.host,
         judge: this.judge,
         policy: this.reentryPolicy(),
-        locale: this.locale,
+        noticeLocale: this.noticeLocale(input),
         log: this.log,
         fireFactCheckBlocked: (turnInput, verdict) => this.fireFactCheckBlocked(turnInput, verdict),
       },
@@ -363,7 +368,9 @@ export class FactCheckService implements ChatAgent {
     // Clarification-request turns have no fact claims — skip verification.
     // The Smart-Card UX is the "answer" here; there is nothing to check.
     // `enforce` releases every control-flow result this way, as the stream
-    // does (`releasesWithoutVerification`).
+    // does (`releasesWithoutVerification`). A card turn that carries files or
+    // diagrams is judged like an answer: they go out only on a releasing
+    // verdict (`carriesBuiltOutput`).
     // #1877 — a turn that did not run (the `model_unavailable` notice) has
     // nothing to check either; the notice goes out as it is.
     // ADR-0404 — a degraded turn (a tool committed, a later step threw) is
@@ -375,7 +382,7 @@ export class FactCheckService implements ChatAgent {
       );
     }
     if (
-      first.result.pendingClarifyingQuestion ||
+      (first.result.pendingClarifyingQuestion && !carriesBuiltOutput(first.result)) ||
       first.result.systemNotice !== undefined ||
       (this.mode === 'enforce' && releasesWithoutVerification(first.result))
     ) {
@@ -447,6 +454,7 @@ export class FactCheckService implements ChatAgent {
         summarise(effectiveVerdict, 0, this.mode),
         ledger,
         egress,
+        input,
       );
     };
     if (effectiveVerdict.status !== 'blocked' || this.maxRetries <= 0 || ledger === undefined) {
@@ -508,6 +516,7 @@ export class FactCheckService implements ChatAgent {
       { ...summarise(secondVerdict, 1, this.mode), badge },
       ledger,
       egress,
+      input,
     );
   }
 
@@ -567,6 +576,7 @@ export class FactCheckService implements ChatAgent {
     summary: FactCheckResultSummary,
     ledger: ToolReplayLedger | undefined,
     egress: EgressLedger,
+    input: ChatTurnInput,
   ): Promise<SemanticAnswer> {
     const delivered = await this.delivered(turn, ledger, egress);
     if (verdictReleasesAnswer(verdict)) {
@@ -576,7 +586,13 @@ export class FactCheckService implements ChatAgent {
       return toSemanticAnswer(withFactCheck(delivered, summary));
     }
     this.log(withheldLogLine(this.judge.runLabel(runId), verdict));
-    return toSemanticAnswer(withheldTurnResult(delivered, summary, this.locale));
+    discardWithheldMcpInput(this.agentRuntime, delivered);
+    return toSemanticAnswer(withheldTurnResult(delivered, summary, this.noticeLocale(input)));
+  }
+
+  /** Match the runtime's notice language rule (ADR 0332), not the answer's disclosure. */
+  private noticeLocale(input: ChatTurnInput): string | undefined {
+    return detectAnswerLocale(input.userMessage) ?? this.locale;
   }
 
   /**

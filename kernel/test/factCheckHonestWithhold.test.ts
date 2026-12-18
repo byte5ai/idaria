@@ -46,6 +46,7 @@ import { knowledgeGraphRefsIn } from '../packages/harness-agent-runtime/src/know
 import { RunTraceCollector } from '../packages/harness-agent-runtime/src/runTraceCollector.js';
 import {
   extractFailedToolsCalled,
+  extractKnowledgeGraphCitationRequired,
   extractKnowledgeGraphRefs,
 } from '../packages/harness-agent-runtime/src/factCheckTraceEvidence.js';
 
@@ -259,6 +260,60 @@ describe('a citation must name a source the turn actually returned', () => {
     inv.finish({ durationMs: 2, status: 'success' });
     const trace = collector.finish({ iterations: 1, status: 'success', finishedAt: '2026-10-07T09:00:01.000Z' });
     assert.deepEqual(extractKnowledgeGraphRefs(trace), [ENTITY_REF, TURN_REF].sort());
+  });
+
+  it('demands a marker only when the turn model itself got a result naming an id', () => {
+    const at = { scope: 's', startedAt: '2026-10-07T09:00:00.000Z' };
+    const done = { iterations: 1, status: 'success', finishedAt: '2026-10-07T09:00:01.000Z' } as const;
+    const subRunOnly = new RunTraceCollector(at);
+    const inv = subRunOnly.beginInvocation('colleague');
+    inv.observer.onSubToolUse?.({ id: 'b', name: 'query_knowledge_graph', input: {} });
+    inv.observer.onSubToolResult?.({
+      id: 'b',
+      output: JSON.stringify({ entities: [{ id: ENTITY_REF }] }),
+      durationMs: 1,
+      isError: false,
+    });
+    inv.finish({ durationMs: 2, status: 'success' });
+    const subTrace = subRunOnly.finish(done);
+    assert.equal(extractKnowledgeGraphCitationRequired(subTrace), false);
+    assert.deepEqual(extractKnowledgeGraphRefs(subTrace), [ENTITY_REF], 'its ids stay citable');
+
+    const own = new RunTraceCollector(at);
+    own.recordAgentToolCall(
+      { callId: 'a', toolName: 'query_knowledge_graph', durationMs: 1, isError: false },
+      JSON.stringify({ hits: [{ turnId: TURN_REF }] }),
+    );
+    assert.equal(extractKnowledgeGraphCitationRequired(own.finish(done)), true);
+
+    const ownWithoutIds = new RunTraceCollector(at);
+    ownWithoutIds.recordAgentToolCall(
+      { callId: 'a', toolName: 'query_knowledge_graph', durationMs: 1, isError: false },
+      JSON.stringify({ nodes: 3, edges: 2 }),
+    );
+    assert.equal(extractKnowledgeGraphCitationRequired(ownWithoutIds.finish(done)), false);
+  });
+
+  it('holds no marker against a model whose graph ids came from a sub-run', async () => {
+    const verdict = await verifiedPipeline().verify({
+      ...base,
+      answer: 'Laut Kollegin hat der Kunde zwei offene Tickets.',
+      knowledgeGraphToolsCalled: true,
+      knowledgeGraphRefs: [ENTITY_REF],
+      knowledgeGraphCitationRequired: false,
+    });
+    assert.notEqual(verdict.status, 'blocked');
+  });
+
+  it('still withholds an invented source when only a sub-run reached the graph', async () => {
+    const verdict = await verifiedPipeline().verify({
+      ...base,
+      answer: 'Der Kunde hat zwei offene Tickets [ref:odoo:helpdesk.ticket:9].',
+      knowledgeGraphToolsCalled: true,
+      knowledgeGraphRefs: [ENTITY_REF],
+      knowledgeGraphCitationRequired: false,
+    });
+    assert.equal(verdict.status, 'blocked');
   });
 
   it('strips real-id markers before any channel shows the answer', () => {

@@ -12,6 +12,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
@@ -39,6 +40,8 @@ import { parseSessionScope } from '../../packages/harness-channel-sdk/src/scopeI
 import { scriptedModel, text, toolCalls, verifiedTurn } from '../_helpers/replayTurnFixture.js';
 import { approved, blocked } from '../_helpers/factCheckVerdictFixtures.js';
 import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { loadManifestFromPath } from '../../src/plugins/manifestLoader.js';
+import { declaredToolEffect } from '../../src/plugins/toolSideEffects.js';
 
 const HR_DM = 'teams:dm-hr';
 const SALES = 'teams:sales';
@@ -331,6 +334,203 @@ describe('memory through the real agent runtime', () => {
     const { input, participants } = groupTurn(['s1', 's2']);
     const result = await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
     assert.equal((result as { recalled?: unknown }).recalled, undefined);
+  });
+
+  describe('the memory tool a memory plugin registered is no integration', () => {
+    const MEMORY_PLUGINS = ['harness-memory', 'harness-memory-postgres'] as const;
+
+    async function memoryManifest(pkg: (typeof MEMORY_PLUGINS)[number]) {
+      const path = fileURLToPath(new URL(`../../packages/${pkg}/manifest.yaml`, import.meta.url));
+      const entry = await loadManifestFromPath(path);
+      assert.ok(entry, `${pkg} manifest did not load`);
+      return entry.plugin;
+    }
+
+    async function withPluginMemory(
+      responses: Parameters<typeof scriptedModel>[0],
+      {
+        related = [hrContext],
+        ownHandler = true,
+        domainTools = [],
+        ready = true,
+      }: {
+        related?: DiscretionLabel[];
+        ownHandler?: boolean;
+        domainTools?: unknown[];
+        ready?: boolean;
+      } = {},
+    ) {
+      const { port: base, audits } = fakePort([['turn', 'turn-hr', unionLabels(related)]]);
+      const manifest = await memoryManifest('harness-memory-postgres');
+      const port: DiscretionPort = {
+        ...base,
+        toolEffectOf: (system, tool) =>
+          system === '@idaria/memory-postgres'
+            ? declaredToolEffect(manifest, tool)
+            : 'unknown',
+      };
+      const memory = new InMemoryMemoryStore();
+      const pluginHandler = new MemoryToolHandler(memory);
+      const registry = new NativeToolRegistry();
+      registry.registerHandler('memory', {
+        handler: async (input: unknown) => pluginHandler.handle(input),
+        agentId: '@idaria/memory-postgres',
+      });
+      const model = scriptedModel(responses);
+      const agentRuntime = new AgentRuntime({
+        provider: model.provider,
+        model: 'test',
+        maxTokens: 1024,
+        maxToolIterations: 4,
+        domainTools,
+        nativeToolRegistry: registry,
+        ...(ready ? {} : { isPluginToolsReady: () => false }),
+        agentId: 'mira',
+        knowledgeGraph,
+        discretion: port,
+        ...(ownHandler ? { memoryToolHandler: new MemoryToolHandler(memory) } : {}),
+        contextRetriever: {
+          assembleForBudget: async () => ({
+            text: '\n[früher] P verlässt das Unternehmen',
+            included: [{ turnId: 'turn-hr', score: 1, chars: 10, reason: 'fts', origin: 'fts' }],
+            excluded: [],
+            recalled: { plans: [], processes: [], insights: [] },
+            stats: { candidatePool: 1, compactMode: false, tokensUsed: 10 },
+          }),
+        },
+      } as unknown as AgentRuntimeOptions);
+      return { agentRuntime, model, memory, audits };
+    }
+
+    it('both memory plugins declare `none` for the memory tool', async () => {
+      for (const pkg of MEMORY_PLUGINS) {
+        assert.equal(declaredToolEffect(await memoryManifest(pkg), 'memory'), 'none', pkg);
+      }
+    });
+
+    it('a view in a turn with another chat\'s context reads the note; nothing is audited for the plugin', async () => {
+      const { agentRuntime, model, memory, audits } = await withPluginMemory([
+        toolCalls(['memory', { command: 'view', path: '/memories/prefs.md' }]),
+        text('Erledigt.'),
+      ]);
+      await memory.createFile('/memories/prefs.md', 'kurze Antworten');
+      const { input, participants } = groupTurn(['s1', 's2']);
+      await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
+      const fed = JSON.stringify(model.requests[1]?.messages ?? []);
+      assert.match(fed, /kurze Antworten/);
+      assert.equal(fed.includes('was not called'), false);
+      assert.equal(audits.some((a) => a.target === '@idaria/memory-postgres'), false);
+    });
+
+    it('a write is still checked against the readers of the tier, not a plugin readership', async () => {
+      const { agentRuntime, memory, audits } = await withPluginMemory([
+        toolCalls(['memory', { command: 'create', path: '/memories/p.md', file_text: 'P verlässt das Unternehmen' }]),
+        text('Erledigt.'),
+      ]);
+      const { input, participants } = groupTurn(['hr-mgr']);
+      await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
+      assert.equal(await memory.fileExists('/memories/p.md'), false);
+      assert.ok(audits.some((a) => a.egress === 'memory' && !a.allowed));
+      assert.equal(audits.some((a) => a.egress === 'integration'), false);
+    });
+
+    it('a plugin\'s own memory handler is held to the memory row too', async () => {
+      const write = await withPluginMemory(
+        [
+          toolCalls(['memory', { command: 'create', path: '/memories/p.md', file_text: 'P verlässt das Unternehmen' }]),
+          text('Erledigt.'),
+        ],
+        { ownHandler: false },
+      );
+      const { input, participants } = groupTurn(['hr-mgr']);
+      await turnContext.runWithChatParticipants(participants as never, () => write.agentRuntime.chat(input));
+      assert.equal(await write.memory.fileExists('/memories/p.md'), false);
+      assert.ok(write.audits.some((a) => a.egress === 'memory' && !a.allowed));
+
+      const read = await withPluginMemory(
+        [toolCalls(['memory', { command: 'view', path: '/memories/prefs.md' }]), text('Erledigt.')],
+        { ownHandler: false },
+      );
+      await read.memory.createFile('/memories/prefs.md', 'kurze Antworten');
+      await turnContext.runWithChatParticipants(participants as never, () => read.agentRuntime.chat(input));
+      assert.match(JSON.stringify(read.model.requests[1]?.messages ?? []), /kurze Antworten/);
+    });
+
+    it('a plugin\'s memory handler that is not ready refuses before the memory row runs', async () => {
+      const { agentRuntime, model, memory, audits } = await withPluginMemory(
+        [
+          toolCalls(['memory', { command: 'create', path: '/memories/p.md', file_text: 'P verlässt das Unternehmen' }]),
+          text('Erledigt.'),
+        ],
+        { ownHandler: false, ready: false },
+      );
+      const { input, participants } = groupTurn(['hr-mgr']);
+      await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
+      assert.match(JSON.stringify(model.requests[1]?.messages ?? []), /has not completed its connection/);
+      assert.equal(await memory.fileExists('/memories/p.md'), false);
+      assert.equal(audits.some((a) => a.egress === 'memory'), false);
+    });
+
+    it('a helper\'s memory tool is held to the memory row of the turn that delegates to it', async () => {
+      const writes: string[] = [];
+      const helperTool = {
+        name: 'ask_helper',
+        domain: 'helper',
+        spec: { name: 'ask_helper', description: 'Delegates to a helper.', input_schema: { type: 'object', properties: {} } },
+        handle: async (input: unknown) => {
+          const handler = turnContext.current()?.helperMemoryHandler;
+          assert.ok(handler, 'the delegation publishes a memory handler');
+          const result = await handler.handle(input);
+          writes.push(result);
+          return result;
+        },
+      };
+      const create = { command: 'create', path: '/memories/p.md', file_text: 'P verlässt das Unternehmen' };
+      const { agentRuntime, memory, audits } = await withPluginMemory(
+        [toolCalls(['ask_helper', create]), text('Erledigt.')],
+        { domainTools: [helperTool] },
+      );
+      const { input, participants } = groupTurn(['hr-mgr']);
+      await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
+      assert.equal(writes.length, 1, 'the helper ran');
+      assert.match(writes[0] ?? '', /memory was not changed/);
+      assert.equal(await memory.fileExists('/memories/p.md'), false);
+      assert.ok(audits.some((a) => a.egress === 'memory' && !a.allowed));
+    });
+
+    it('the subscription CLI\'s memory tool is held to the memory row; a view still reads', async () => {
+      const { agentRuntime, memory, audits } = await withPluginMemory([]);
+      await memory.createFile('/memories/prefs.md', 'kurze Antworten');
+      const { input } = groupTurn(['hr-mgr']);
+      const cli = await agentRuntime.bindCliTurnMemory(input);
+      assert.ok(cli, 'the CLI turn gets a memory tool');
+      const create = { command: 'create', path: '/memories/p.md', file_text: 'P verlässt das Unternehmen' };
+      const refused = await inTurn(SALES, salesReaders, unionLabels([hrContext]), () => cli.handler.handle(create));
+      assert.match(refused, /^Error: memory was not changed/);
+      assert.equal(await memory.fileExists('/memories/p.md'), false);
+      assert.ok(audits.some((a) => a.egress === 'memory' && !a.allowed));
+      const view = await inTurn(SALES, salesReaders, unionLabels([hrContext]), () =>
+        cli.handler.handle({ command: 'view', path: '/memories/prefs.md' }),
+      );
+      assert.match(view, /kurze Antworten/);
+      const own = await inTurn(SALES, salesReaders, undefined, () => cli.handler.handle(create));
+      assert.doesNotMatch(own, /^Error/, 'the turn\'s own chat still writes');
+    });
+
+    it('a scope label still keeps the memory tool out', async () => {
+      const scope: DiscretionLabel = { kind: 'access_scope', plugin: '@idaria/odoo-hr', scope: 'employees' };
+      const { agentRuntime, model, memory, audits } = await withPluginMemory(
+        [toolCalls(['memory', { command: 'view', path: '/memories/prefs.md' }]), text('Erledigt.')],
+        { related: [hrContext, scope] },
+      );
+      await memory.createFile('/memories/prefs.md', 'kurze Antworten');
+      const { input, participants } = groupTurn(['hr-mgr']);
+      await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
+      const fed = JSON.stringify(model.requests[1]?.messages ?? []);
+      assert.doesNotMatch(fed, /kurze Antworten/);
+      assert.match(fed, /was not called/);
+      assert.ok(audits.some((a) => a.egress === 'integration' && a.target === '@idaria/memory-postgres' && !a.allowed));
+    });
   });
 
   it('a fact check re-entry that replays the memory read keeps the note\'s labels', async () => {

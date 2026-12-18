@@ -31,6 +31,21 @@ describe('AI disclosure frequency posture (#2087)', () => {
     assert.ok(health.warnings.some((w) => /frequency/.test(w)));
   });
 
+  it('a changed frequency alone does not report a changed level on /health (#3222)', () => {
+    const health = buildDisclosureHealth(
+      describeAiDisclosurePosture({ level: 'standard', frequency: 'per_answer' }),
+    );
+    assert.equal(health.deviates, true);
+    assert.deepEqual(health.warnings, [
+      'AI marking frequency deviates from the delivered state (channel_default): per_answer',
+    ]);
+    const both = buildDisclosureHealth(
+      describeAiDisclosurePosture({ level: 'concise', frequency: 'per_answer' }),
+    );
+    assert.equal(both.warnings.length, 2);
+    assert.match(both.warnings[0] ?? '', /^AI marking deviates from the delivered state \(standard\): /);
+  });
+
   it('treats a publisher without the field as channel_default', () => {
     const posture = describeAiDisclosurePosture(undefined);
     const { frequency: _omit, ...older } = posture;

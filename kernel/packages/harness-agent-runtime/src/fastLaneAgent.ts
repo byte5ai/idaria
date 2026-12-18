@@ -22,6 +22,7 @@ import { carriedScopedData, currentCallAudience } from './toolAccessScope.js';
 import { carriesAccessScopeLabel } from './turnRecordWriter.js';
 import { isValidSessionId } from './chatSessionStore.js';
 import { fastLaneCallOf } from './fastLaneHandoff.js';
+import { currentTurnStop } from './turnStop.js';
 import type { SessionLogEntry } from './sessionLogger.js';
 import type { SummaryBoundaryGuard } from './summaryBoundaryGuard.js';
 
@@ -76,6 +77,15 @@ export interface FastLaneAgentDeps {
    *  path plans and runs only these (∩ the configured fast-lane tools);
    *  undefined = unknown → no fast lane (fail closed) */
   permittedTools: () => ReadonlySet<string> | undefined;
+  /**
+   * The tools of `names` the wrapped agent's dispatch guards would refuse on
+   * this turn (`AgentRuntime.toolsRefusedForTurn`: the audience floor). The
+   * fast lane runs its tool outside the agent's tool loop, so a refused tool
+   * is dropped from what it may run and the turn reaches the agent, which
+   * refuses it as usual. A throw means no fast lane (fail closed). Absent:
+   * nothing is dropped.
+   */
+  refusedTools?: (input: ChatTurnInput, names: ReadonlySet<string>) => Promise<ReadonlySet<string>>;
   /** the definitions of those tools the fast lane may plan generically
    *  (`ChatAgent.offeredToolDefinitions`); absent → catalog/learned only */
   toolDefinitions?: () => ReadonlyArray<ChatAgentToolDefinition>;
@@ -217,6 +227,19 @@ async function* stampDecision(
   }
 }
 
+/** `grants` with the `refused` tools taken out; unchanged when none are. */
+function withRefused(
+  grants: AgentTurnGrants | undefined,
+  refused: ReadonlySet<string>,
+): AgentTurnGrants | undefined {
+  if (grants === undefined || refused.size === 0) return grants;
+  return {
+    isToolGranted: (name, pluginId, agentScope) =>
+      !refused.has(name) && grants.isToolGranted(name, pluginId, agentScope),
+    holdsPlugin: (pluginId) => grants.holdsPlugin(pluginId),
+  };
+}
+
 /** The wrapper keeps the agent it decorates reachable for introspection
  *  (tests and diagnostics read the CLI agent's construction deps). */
 export interface FastLaneChatAgent extends ChatAgent {
@@ -261,6 +284,9 @@ export function wrapChatAgentWithFastLane(inner: ChatAgent, deps: FastLaneAgentD
 
   async function decide(input: ChatTurnInput): Promise<Decision> {
     if (passThroughReason(input) !== undefined) return { kind: 'agent', input };
+    // A turn the person stopped before it began runs no triage (a model call):
+    // the agent ends it as stopped at once.
+    if (currentTurnStop() !== undefined) return { kind: 'agent', input };
     const fp = deps.fastLaneService();
     const channel = channelOfTurn(input);
     if (!fp || !fp.channelEnabled(channel)) return { kind: 'agent', input };
@@ -274,11 +300,34 @@ export function wrapChatAgentWithFastLane(inner: ChatAgent, deps: FastLaneAgentD
       deps.log(`[fast-lane] miss channel=${channel} reason=tool-set-unknown`);
       return { kind: 'agent', input };
     }
+    // The dispatch guards of the turn this would have been: a tool they
+    // refuse is not the fast lane's to run.
+    let refused: ReadonlySet<string> = new Set();
+    if (deps.refusedTools !== undefined) {
+      try {
+        refused = await deps.refusedTools(input, permittedTools);
+      } catch (err) {
+        deps.log(
+          `[fast-lane] miss channel=${channel} reason=dispatch-guard-failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return { kind: 'agent', input };
+      }
+    }
+    if (refused.size > 0) {
+      const kept = new Set([...permittedTools].filter((name) => !refused.has(name)));
+      deps.log(
+        `[fast-lane] channel=${channel} dropped tools the dispatch guards refuse: ${[...permittedTools].filter((name) => refused.has(name)).join(', ')}`,
+      );
+      permittedTools = kept;
+    }
     let toolDefinitions: ReadonlyArray<ChatAgentToolDefinition> | undefined;
     try {
       toolDefinitions = deps.toolDefinitions?.();
     } catch {
       toolDefinitions = undefined; // generic specs are an extra, never a reason to miss
+    }
+    if (toolDefinitions !== undefined && refused.size > 0) {
+      toolDefinitions = toolDefinitions.filter((d) => !refused.has(d.name));
     }
     let outcome: ChatTriageOutcome;
     try {
@@ -297,7 +346,9 @@ export function wrapChatAgentWithFastLane(inner: ChatAgent, deps: FastLaneAgentD
       // #2507 / ADR-0409 — and the identity it acts for: this agent, the
       // turn's user, the rest from the scope the turn was called in (the
       // kernel's: the `chatAgent@1` facade drops a plugin scope's identity).
-      const grants = deps.grants;
+      // A refused tool is also refused at the call itself, should the
+      // triage name it anyway.
+      const grants = withRefused(deps.grants, refused);
       outcome =
         grants !== undefined
           ? await actingAgentFor(agent).run(

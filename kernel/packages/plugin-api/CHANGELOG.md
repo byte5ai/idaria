@@ -10,6 +10,32 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.4.0 — 2026-12-18
+
+**Minor.** Adds `PLAN_STEP_NOT_REACHED_EVIDENCE`, the evidence on a step its turn ended without
+reaching, and `isUnfinishedPlanStep`, which counts such a step as open next to `pending` and
+`in_progress`. `KnowledgeGraph.listRecentPlans({ openOnly })` now returns a plan with any such
+step, so cross-session recall lists plans whose turn ended before every step ran. Adds the
+optional `PlanIngest.failedTurn` (`{ turnId, unprotected }`): the agent runtime stamps it on the plan
+of a turn that failed before writing its Turn or whose Turn write failed, stored as `failedTurnId`
+and `unprotected`, and `isPlanProtectedByFailedTurn`, the Privacy Shield check for a plan with no
+Turn. A graph provider stores both props, applies that check in `listRecentPlans({ excludeUnprotected })`
+and there leaves out a plan stamped `unprotected` even once it is linked to a Turn; a provider
+that ignores them keeps such plans out, as before. A plugin's bounded graph refuses `failedTurn`.
+No existing type changes.
+
+## 2.3.0 — 2026-12-17
+
+**Minor.** `LoadSessionBriefingInput` gains the optional `timeZone`: the IANA zone of the requesting turn's
+clock; a provider shows the turn times of its briefing in that zone and names it, without one as UTC.
+Existing callers and providers compile unchanged.
+
+## 2.2.0 — 2026-12-17
+
+**Minor.** `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms): where a reset web
+chat's history starts. A `sessionBriefing@1` provider leaves out every turn, summary and open task written
+before it. Existing callers and providers compile unchanged.
+
 ## 2.1.4 — 2026-12-14
 
 **Patch (#2836).** `withTranscriptionGuardrails` enforces a stream's per-call cap with a wall-clock

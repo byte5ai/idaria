@@ -39,6 +39,7 @@ import {
   ownStoreUrlMatcher,
 } from '@idaria/orchestrator';
 import { fieldClassesOfReaders, liveTurns } from '@idaria/orchestrator';
+import { applyInstanceTimeZone } from './scheduler/instanceTimeZone.js';
 import { routineAgentRuntimeOf } from './plugins/routines/routineAgentRuntime.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
@@ -58,6 +59,7 @@ import {
   PostgresGeneratedObjectStore,
   type GeneratedObjectStore,
   provideGeneratedObjectsService,
+  GENERATED_OBJECTS_RETRY_INTERVAL_MS,
 } from './services/generatedObjects.js';
 import { FILE_LINK_RENEWAL_SERVICE_NAME, personPathForm } from '@idaria/plugin-api';
 import { createFileLinkRenewalRegistry } from './services/fileLinkRenewal.js';
@@ -76,6 +78,7 @@ import {
   type WebRouteRequest,
   type WebRouteResult,
 } from './routes/chat.js';
+import { CHAT_RESET_STOP_WAIT_MS, RunningChatTurns } from './routes/chatTurnStop.js';
 import { createAdminAgentBotsRouter } from './routes/adminAgentBots.js';
 import { createAgentBotStore } from './platform/agentBotStore.js';
 import {
@@ -247,7 +250,7 @@ import {
 // plugin via ctx.routes.register (see packages/harness-channel-teams/src/plugin.ts,
 // phase-3.1-4). No kernel-side attachment router import needed anymore.
 import { createChatSessionsRouter } from './routes/chatSessions.js';
-import { createChatUploadsRouter, WEB_CHAT_UPLOAD_PRODUCER } from './routes/chatUploads.js';
+import { createChatUploadsRouter, lockAccountUploads, WEB_CHAT_UPLOAD_PRODUCER } from './routes/chatUploads.js';
 import { ChatDeliveryBus } from './routes/chatDeliveryEvents.js';
 import { createChannelDeliveryContext } from './plugins/routines/routineDeliveryContext.js';
 import { soleAccountLegacyOwner, type LegacyChatOwner } from './routes/chatSessionAccess.js';
@@ -495,6 +498,7 @@ import {
   EntraProvider,
 } from './auth/providers/EntraProvider.js';
 import { runAuthBootstrap } from './auth/bootstrap.js';
+import { accountChatsPort } from './auth/accountChats.js';
 import { AdminAuditLog, auditActorFromLabel, groupChangeAuditEntry, systemAuditActor, webhookChangeAuditEntry, type AuditEntryInput } from './auth/adminAuditLog.js';
 import {
   PlatformSettingsStore,
@@ -1013,6 +1017,10 @@ async function main(): Promise<void> {
   // symptom surfaced much later as MCP calls dying on a generic
   // dispatch-deadline error. Config errors belong at startup.
   assertTimeoutHierarchy();
+
+  // ADR-0350 — a turn without the speaker's zone reads its clock in the
+  // instance zone its triggers and routines fall back to.
+  applyInstanceTimeZone(config.PROACTIVE_TIMEZONE);
 
   // Plugin-api registries. Created empty at boot; populated as plugins
   // register into them during the activation sequence further down. Today
@@ -3712,6 +3720,15 @@ async function main(): Promise<void> {
   generatedObjectStoreRef = graphPool
     ? new PostgresGeneratedObjectStore(graphPool)
     : (generatedObjectStoreRef ?? new InMemoryGeneratedObjectStore());
+  // MEM-24 — files a release could not delete (producer inactive, bucket
+  // refused) are retried on a timer as well as when their producer registers
+  // its deleter again: a failed delete with an active producer has no other trigger.
+  // Deleters registered at boot ran before the store was bound, so one pass now.
+  void generatedObjects.retryReleased();
+  const generatedRetryTimer = setInterval(() => {
+    void generatedObjects.retryReleased();
+  }, GENERATED_OBJECTS_RETRY_INTERVAL_MS);
+  generatedRetryTimer.unref();
   // ADR-0415 — the two upload settings (`platform_settings`), cached a minute.
   const turnUploadSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
   const readUploadSettings: () => Promise<TurnUploadSettings> = cachedTurnUploadSettings(() =>
@@ -4265,6 +4282,9 @@ async function main(): Promise<void> {
     );
   const getChatSessionStore = (): ChatSessionStore | undefined =>
     getChatAgentBundle()?.chatSessionStore;
+  // AUT-43 — hides a deleted account's web chats, also while no agent
+  // runtime is up (no LLM key yet, or a re-activation in progress).
+  const accountChats = accountChatsPort(getChatSessionStore, memoryStore);
   // sessionLogger is exposed on the bundle for future channel/route
   // consumers but no longer threaded through the kernel — graphBackfill
   // doesn't need it (uses memoryStore + KG directly), and the chat-API
@@ -5362,12 +5382,14 @@ async function main(): Promise<void> {
       recordUpload: (key, owner, tx) => generatedObjects.recordFor(WEB_CHAT_UPLOAD_PRODUCER, key, owner, tx),
       // ADR 0482 — binding and ledger row in one step; both stores sit on the graph pool.
       ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
-      uploadsOf: async (owner) =>
-        (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }))
+      // Uploads of one account recount the cap one after the other, across replicas too.
+      ...(graphPool ? { lockAccount: (owner: string, tx: Transaction) => lockAccountUploads(tx.db, owner) } : {}),
+      uploadsOf: async (owner, tx) =>
+        (await generatedObjects.rows({ scope: owner.scope, ownerIdariaUserId: owner.ownerIdariaUserId }, tx))
           .filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
           .map((row) => row.storageKey),
-      accountUploadCount: async (ownerIdariaUserId) =>
-        (await generatedObjects.rows({ ownerIdariaUserId })).filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
+      accountUploadCount: async (ownerIdariaUserId, tx) =>
+        (await generatedObjects.rows({ ownerIdariaUserId }, tx)).filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
           .length,
       uploadsPerAccount: config.WEB_CHAT_UPLOADS_PER_ACCOUNT,
       releaseUpload: async (key, owner) => {
@@ -5380,11 +5402,15 @@ async function main(): Promise<void> {
       legacyChatOwner,
     }),
   );
+  // The web chat's running streamed turns, shared by the stop route and the reset.
+  const webChatTurns = new RunningChatTurns();
   app.use(
     '/api',
     requireAuth,
     createChatRouter({
       markKernelBuilt,
+      // The running turns `POST /api/chat/stop` and the chat reset stop.
+      runningTurns: webChatTurns,
       // #2336 — checks the uploads a turn names against their chat binding.
       attachmentBindings,
       // #1756 — routine delivery times in the instance zone (ADR 0240).
@@ -5460,6 +5486,8 @@ async function main(): Promise<void> {
     createChatSessionsRouter({
       getStore: getChatSessionStore,
       legacyOwner: legacyChatOwner,
+      // A reset stops the chat's running turn first.
+      stopRunningTurn: (id) => webChatTurns.stop(id, CHAT_RESET_STOP_WAIT_MS),
       releaseGenerated: (scope, ownerIdariaUserId) =>
         generatedObjects.release({ scope, ...(ownerIdariaUserId ? { ownerIdariaUserId } : {}) }),
       // #1753 — and removes its markdown transcripts and the deleting
@@ -5761,7 +5789,10 @@ async function main(): Promise<void> {
   app.use(
     '/api/v1/files',
     requireAuth,
-    createFileLinkRenewRouter({ registry: fileLinkRenewal }),
+    createFileLinkRenewRouter({
+      registry: fileLinkRenewal,
+      ungrantedPublicPrefix: (path) => publicPathGrants.resolveUngranted(path)?.prefix ?? null,
+    }),
   );
 
   app.use(
@@ -7966,6 +7997,7 @@ async function main(): Promise<void> {
       bootstrapPassword: config.ADMIN_BOOTSTRAP_PASSWORD,
       bootstrapDisplayName: config.ADMIN_BOOTSTRAP_DISPLAY_NAME,
       passwordPolicy,
+      chats: accountChats,
       log: (m) => console.log(m),
     });
     const requestedProviders = parseAuthProvidersEnv(config.AUTH_PROVIDERS);
@@ -8098,6 +8130,7 @@ async function main(): Promise<void> {
         // switched on later must not open a wizard this process holds no
         // token for.
         setupAllowed: setupWizardOpenAtBoot(setupWizardFacts),
+        chats: accountChats,
         sessions: sessionRevocation,
         ...(setupToken.token !== undefined ? { setupToken: setupToken.token } : {}),
         loginLimiter: loginGuard,
@@ -8271,6 +8304,8 @@ async function main(): Promise<void> {
               }
             : undefined;
         },
+        // A deleted account's web chats stay on disk, hidden from everyone.
+        chats: () => accountChats,
         sessions: sessionRevocation,
         loginLimiter: loginGuard.limiter,
         loginDevices: loginGuard.devices,
@@ -8740,6 +8775,7 @@ async function main(): Promise<void> {
         registry: installedRegistry,
         store: uploadedPackageStore,
         log: (msg) => console.log(msg),
+        ...(adminAudit ? { audit: adminAudit } : {}),
       }),
     );
     console.log(

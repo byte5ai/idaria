@@ -24,6 +24,13 @@ export interface CliCompletedTurn {
    * as its masked view and the fact extraction reads it, as in-process.
    */
   readonly wireView?: { readonly userMessage: string; readonly answer: string };
+  /**
+   * The person stopped the turn: `answer` carries the stop marker for the
+   * agent's memory, `shownAnswer` the text the client was shown, which the
+   * chat mirror keeps.
+   */
+  readonly stopped?: true;
+  readonly shownAnswer?: string;
 }
 
 /**

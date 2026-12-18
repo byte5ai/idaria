@@ -461,22 +461,33 @@ export class HttpProxyScreener implements SecurityScreener {
   }
 
   async #screenChunk(payload: string, deadline: AbortSignal): Promise<SecurityVerdict> {
-    let body: { decision?: unknown; reason?: unknown };
+    let res: Awaited<ReturnType<FetchLike>>;
     try {
-      const res = await this.#fetch(this.#url, {
+      res = await this.#fetch(this.#url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ payload }),
         signal: deadline,
       });
-      if (!res.ok) {
-        throw new ScreenerFailure('proxy-unreachable', `screen proxy HTTP ${String(res.status)}`);
-      }
+    } catch (err) {
+      // A request cut off by the deadline is a timeout; any other failure to
+      // get a response (connection refused, DNS, reset) means the proxy
+      // could not be reached.
+      if (deadline.aborted) throw this.#timedOut(err);
+      throw new ScreenerFailure('proxy-unreachable', `screen proxy unreachable: ${errorText(err)}`, {
+        from: err,
+      });
+    }
+    if (!res.ok) {
+      throw new ScreenerFailure('proxy-unreachable', `screen proxy HTTP ${String(res.status)}`);
+    }
+    let body: { decision?: unknown; reason?: unknown };
+    try {
       body = (await res.json()) as { decision?: unknown; reason?: unknown };
     } catch (err) {
-      // A request or body read cut off by the deadline is a timeout; any
-      // other failure (a bad status, unparseable JSON) keeps its own cause.
-      if (deadline.aborted && !(err instanceof ScreenerFailure)) throw this.#timedOut(err);
+      // A body read cut off by the deadline is a timeout; unparseable JSON
+      // keeps its own error.
+      if (deadline.aborted) throw this.#timedOut(err);
       throw err;
     }
     if (body.decision === 'quarantine') {
