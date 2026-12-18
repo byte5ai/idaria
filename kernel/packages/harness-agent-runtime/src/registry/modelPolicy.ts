@@ -241,3 +241,22 @@ export async function describeModelPolicyRuntime(
   const deferred = resolveModelPolicyRuntime(policy, ctx.activeProvider).deferredProvider;
   return deferred !== undefined && !ctx.switchesProviders ? { ...flag, deferredProvider: deferred } : flag;
 }
+
+/**
+ * The model an agent's turns start on, for a read-out next to the agent.
+ * `builtModel` is what the registry resolved on the active provider. An
+ * explicit primary on another provider never lands there: the turn loop runs
+ * it through the provider pool, so it is named here when that switch happens
+ * (a pool is wired and the provider is usable now). Otherwise the turn stays
+ * on the built model. `undefined` while the agent has no live build.
+ */
+export async function runningModelOf(
+  policy: ModelPolicy,
+  builtModel: string | undefined,
+  ctx: Pick<ModelPolicyReadoutContext, 'activeProvider' | 'switchesProviders' | 'usable'>,
+): Promise<string | undefined> {
+  if (builtModel === undefined || !isModelRef(policy.primary)) return builtModel;
+  const elsewhere = resolveModelPolicyRuntime(policy, ctx.activeProvider).deferredProvider;
+  if (elsewhere === undefined || !ctx.switchesProviders) return builtModel;
+  return (await ctx.usable(elsewhere)) ? policy.primary.model : builtModel;
+}
