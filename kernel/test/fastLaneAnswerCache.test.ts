@@ -357,6 +357,25 @@ describe('answer cache — chat triage', () => {
     assert.equal(h.service.answerCache?.entries().length, 1, 'the follow-up plan was not stored');
   });
 
+  it('a later self-contained question of the same session is stored like the first', async () => {
+    const h = harness();
+    await h.ask('Offene Posten von Müller', 'telegram:42');
+    await settled(h);
+    assert.equal(h.service.answerCache?.entries().length, 1);
+    await h.ask('Zeige alle überfälligen Rechnungen', 'telegram:42');
+    await settled(h);
+    assert.equal(h.calls.length, 4, 'the new shape went through router + planner');
+    assert.equal(h.service.answerCache?.entries().length, 2, 'the second hit of the session reached the store');
+    assert.equal(h.logs.filter((m) => m.startsWith('[fast-lane] cache stored')).length, 2);
+    h.calls.length = 0;
+    await h.ask('Zeige alle überfälligen Rechnungen', 'telegram:42');
+    assert.equal(h.calls.length, 0, 'and is answered from the cache from then on');
+    await h.ask('und von Weber?', 'telegram:42');
+    await settled(h);
+    assert.ok(h.logs.includes('[fast-lane] cache skip reason=follow-up'), 'a follow-up reaches the store check and is refused there');
+    assert.equal(h.service.answerCache?.entries().length, 2);
+  });
+
   it('disabled flag: no cache, both calls every turn', async () => {
     const h = harness({ config: { fast_lane_answer_cache: 'false' } });
     assert.equal(h.service.answerCache, undefined);
@@ -384,7 +403,7 @@ describe('answer cache — store bounds and tool scope', () => {
     guard().openStoredTextScope!({ job: 'test' });
 
   async function stored(cache: AnswerCache, question: string): Promise<void> {
-    const r = await cache.remember({ question, plan: planned(question), previous: false, agent: '', openScope: scope });
+    const r = await cache.remember({ question, plan: planned(question), agent: '', openScope: scope });
     assert.ok(r.stored, r.reason ?? 'stored');
   }
 
@@ -408,7 +427,6 @@ describe('answer cache — store bounds and tool scope', () => {
     const r = await cache.remember({
       question: 'Offene Posten von Müller',
       plan: planned('Offene Posten von Müller'),
-      previous: false,
       agent: 'erika',
       openScope: scope,
     });
@@ -489,7 +507,7 @@ describe('answer cache — a span that only masked a slot sentinel is no persona
     const r = await cache.remember({
       question: q,
       plan: planned(q),
-      previous: false, agent: '',
+      agent: '',
       openScope: () => liveGuard().openStoredTextScope!({ job: 'test' }),
     });
     assert.ok(r.stored, r.reason ?? 'stored');
@@ -502,7 +520,7 @@ describe('answer cache — a span that only masked a slot sentinel is no persona
     const r = await cache.remember({
       question: q,
       plan: planned(q),
-      previous: false, agent: '',
+      agent: '',
       openScope: () => liveGuard('Weber').openStoredTextScope!({ job: 'test' }),
     });
     assert.equal(r.stored, false);
@@ -518,7 +536,7 @@ describe('answer cache — column headers are not run through the person detecto
     const r = await cache.remember({
       question: q,
       plan: withRoleHeader,
-      previous: false, agent: '',
+      agent: '',
       openScope: () => guard({ personIn: 'Kunde' }).openStoredTextScope!({ job: 'test' }),
     });
     assert.ok(r.stored, r.reason ?? 'stored');
@@ -531,7 +549,7 @@ describe('answer cache — column headers are not run through the person detecto
     const r = await cache.remember({
       question: q,
       plan: { ...plan, labels: { ...plan.labels, partner: 'a.b@example.com' } },
-      previous: false, agent: '',
+      agent: '',
       openScope: () => guard().openStoredTextScope!({ job: 'test' }),
     });
     assert.equal(r.stored, false);
@@ -567,7 +585,7 @@ describe('answer cache — format tokens are checked as the sentence the user re
     const r = await cache.remember({
       question: q,
       plan: { ...plan, summary: '{count} offene Posten.' },
-      previous: false, agent: '',
+      agent: '',
       openScope: () => braceGuard.openStoredTextScope!({ job: 'test' }),
     });
     assert.ok(r.stored, r.reason ?? 'stored');

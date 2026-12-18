@@ -185,7 +185,7 @@ async function triage(
     }
     if (routed?.kind === 'plan') {
       if (!opts.tools.some((t) => t.name === routed.tool)) return traced(agent('router-tool-not-offered'));
-      const ticket = opts.answerCache ? { cache: { source: 'llm' as const, question: opts.question, previous, agent: opts.agent ?? '' } } : {};
+      const ticket = opts.answerCache ? { cache: { source: 'llm' as const, question: opts.question, agent: opts.agent ?? '' } } : {};
       if (decided?.direct) {
         return traced({ kind: 'plan', plan: decided.direct, ms: Date.now() - t0, ...ticket, ...decisionInput });
       }
@@ -227,7 +227,7 @@ async function triage(
     plan: planned.plan,
     ms: Date.now() - t0,
     ...decisionInput,
-    ...(opts.answerCache ? { cache: { source: 'llm' as const, question: opts.question, previous, agent: opts.agent ?? '' } } : {}),
+    ...(opts.answerCache ? { cache: { source: 'llm' as const, question: opts.question, agent: opts.agent ?? '' } } : {}),
   };
 }
 

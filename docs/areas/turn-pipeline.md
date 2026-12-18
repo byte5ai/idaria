@@ -192,7 +192,9 @@ normal dispatch with the handler skipped and its input masked through the turn's
 the call, so the fact check counts it as an excerpt, and a data-free note tells the agent not to repeat it; the CLI
 path gets a data-free hint. An agent-routed turn passes `routeHint` and `planHint`. Learned plans and the
 answer cache store no row data (literal-stripped inputs and examples in one memory file); without a Privacy
-Shield the cache stores nothing. Accepted: one quick model check per message on every non-canvas channel; a
+Shield the cache stores nothing. The cache stores a planned hit unless its question is follow-up-shaped
+(opener, anaphor, under two words), also after an earlier query of the session; accepted: the plan may keep a
+model or enum filter from that query. Accepted: one quick model check per message on every non-canvas channel; a
 confidently wrong route yields a correct table for the wrong question, unverified; thresholds are code
 constants.
 *Source: ADR 0074; ADR 0265; ADR 0414.*
