@@ -162,6 +162,14 @@ against the refused names and can reach a function the user's own Excel has load
 `capabilities[].side_effects: "none"` in its manifest; the registration sets no `sideEffects`.
 *Source: ADR 0298.*
 
+<a id="tls-18"></a>**TLS-18** — `create_xlsx` resolves `sheets[].datasetId` only against the turn-scoped Privacy
+Shield datasets (`ds_…`); its tool description, the `datasetId` field description and the plugin's prompt text say so
+and name the uuid of an uploaded dataset (`dataset_id` from `list_datasets` / `query_dataset`) as not accepted. An
+unresolved id that does not start with `ds_` returns `Error: wrong_dataset_id_space — …`, which names the `ds_…` id
+of this turn's data overview as the id to send; an unresolved `ds_…` id returns `Error: unknown datasetId "…" — it
+expired or was not produced in this turn. …`. Nothing is stored in either case.
+Tested by: `test/office-dataset.test.ts` › tells the model which id to send when it passes the uuid of an uploaded dataset · keeps the expiry message for a ds_ id this turn does not hold · names the ds_ id space in the tool description and the datasetId field
+
 ## Web search
 
 <a id="tls-10"></a>**TLS-10** — Web search is a plugin capability: the plugin publishes `WebSearchService` as
