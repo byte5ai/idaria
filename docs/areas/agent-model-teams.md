@@ -196,9 +196,13 @@ nor the turn's kept colleague messages; its header tells the lead that the perso
 to give the facts asked for in its own voice and say whose they are, to say where a needed value is a
 placeholder that it cannot show that value in this chat, not to copy the message and not to answer
 `NO_REPLY`. A silent turn end is asked about once, as an answer the person still lacks. Only the readable
-view of AGT-89 is carried: an answer the lead's model may not read (a member without a shield, a possible
-surrogate, a disclosure capped at `existence`) is a failed contribution (ledger `withheld`, outcome
-`unreadable`); its failure line goes out with the lead's answer and none of its labels join the turn. With
+view of AGT-89 is carried, ledger `delivered` with outcome `carried` (handed to the lead; whether it
+reaches the person is the lead's answer). An answer the lead's model may not read (a member without a
+shield, a possible surrogate, more than 12,000 characters, a disclosure capped at `existence`) is a failed
+contribution (ledger `withheld`, outcome `unreadable`); its failure line goes out with the lead's answer and
+none of its labels join the turn. When the lead's own shield cannot redact it, the lead's model gets no
+wording and is told to say that it could not get the member's answer. A fact-check re-entry reads from the
+replayed result that the person still lacks the answer. With
 `LEAD_READS_MEMBER_ANSWER` off and for the cause `no_chat` the refusal stays. A member with its own bot in
 the chat answers as itself. The identity judge is told that the person has not seen the message: it passes
 the lead stating what the message contains when it names the member, and blocks an attribution the message

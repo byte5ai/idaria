@@ -51,6 +51,7 @@ import {
   decideDisclosure,
   existenceText,
   labelSummary,
+  MAX_READABLE_CONTRIBUTION_CHARS,
   outsideAgentTurn,
   turnContext,
   unionLabels,
@@ -736,8 +737,13 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       // line in B's name, wording A's shield would intern whole) would have to
       // go out under A as B's words, so it counts as B not answering.
       const carried = identity === undefined;
-      if (carried && said.status === 'delivered' && said.modelView?.kind !== 'readable') {
-        said = failure('withheld', 'unreadable', said.ledger.toTurnId);
+      const carries =
+        said.modelView?.kind === 'readable' && said.modelView.text.length <= MAX_READABLE_CONTRIBUTION_CHARS;
+      if (carried && said.status === 'delivered') {
+        said = carries
+          ? // Handed to A, not delivered to the person: whether it reaches them is A's answer.
+            { ...said, ledger: { ...said.ledger, outcome: 'carried' } }
+          : failure('withheld', 'unreadable', said.ledger.toTurnId);
       }
       const post = identity?.kind === 'channel' ? await delivery.post(identity, toSpeaker, said.ownText ?? said.text) : undefined;
       if (post === 'failed') said = failure('failed', 'undelivered', said.ledger.toTurnId);

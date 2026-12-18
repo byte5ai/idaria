@@ -181,6 +181,14 @@ export function createConsultationTurnState(opts: {
 
 const MAX_REQUEST_CHARS = 8_000;
 
+/**
+ * Longest contribution the asking agent's shield redacts instead of interning
+ * it whole. The regex baseline is superlinear on long unbroken runs (see
+ * `MAX_REDACTABLE_TOOL_ERROR_CHARS`); an answer worth building on fits well
+ * below this.
+ */
+export const MAX_READABLE_CONTRIBUTION_CHARS = 12_000;
+
 /** What the identity guard is told when A asked for somebody it may not consult. */
 export const UNLISTED_COLLEAGUE = 'a colleague';
 
@@ -338,6 +346,27 @@ export function silenceRecheck(names: readonly string[], carriedNames: readonly 
     '(an assessment, a comparison, a calculation, a conclusion, a decision, a next step), write that now, in your ' +
     'own voice and built on their messages, without repeating them. If it asks for nothing beyond what they ' +
     'delivered, answer exactly NO_REPLY again.'
+  );
+}
+
+/** The kernel-written header of an answer A carries for a member that cannot post itself. */
+const CARRIED_HEADER = /^\[readable contribution (c\d+) from ([^\n\]]+?): \2 cannot post in this chat itself, /;
+
+/** The member whose answer reaches the person only through A, when `header` says so. */
+export function carriedContributionOf(header: string): { readonly id: string; readonly speaker: string } | undefined {
+  const match = CARRIED_HEADER.exec(header);
+  return match?.[1] !== undefined && match[2] !== undefined ? { id: match[1], speaker: match[2] } : undefined;
+}
+
+/**
+ * What A's model gets when its own shield cannot vouch for an answer it was
+ * to carry: nothing of the answer, and what to tell the person.
+ */
+export function unreadCarriedText(carried: { readonly id: string; readonly speaker: string }): string {
+  return (
+    `[contribution ${carried.id} from ${carried.speaker}: ${carried.speaker} cannot post in this chat itself and you ` +
+    `cannot read its answer, so nobody has seen it. Tell the user that you could not get ${carried.speaker}'s answer ` +
+    'in this chat; do not guess what it says.]'
   );
 }
 

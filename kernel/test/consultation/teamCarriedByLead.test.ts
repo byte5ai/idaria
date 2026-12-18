@@ -25,9 +25,11 @@ import {
 } from '@idaria/orchestrator';
 
 import {
+  carriedContributionOf,
   contributionModelText,
   silenceRecheck,
   splitContributionModelText,
+  unreadCarriedText,
 } from '../../packages/harness-agent-runtime/src/consultation/consultTool.js';
 import { deliveredContributionOf } from '../../packages/harness-agent-runtime/src/consultation/receivedContributions.js';
 import { IdentityGuard } from '../../packages/harness-agent-runtime/src/identityGuard/guard.js';
@@ -63,6 +65,8 @@ function setup(opts: {
   /** Management leads accounting unless a test takes the edge away. */
   inTeam?: boolean;
   fail?: boolean;
+  /** What the member answers. */
+  answer?: string;
 } = {}) {
   const told: string[] = [];
   const ledger: Array<{ status: string; outcome: string }> = [];
@@ -78,10 +82,10 @@ function setup(opts: {
             told.push(input.userMessage);
             if (opts.fail) throw new Error('model down');
             scope.result.labels = unionLabels([chatLabel, { kind: 'source', system: LEDGER, restricted: true }]);
-            scope.result.wireAnswer = ANSWER;
+            scope.result.wireAnswer = opts.answer ?? ANSWER;
             scope.result.wireSurrogateFree = opts.surrogateFree ?? true;
             scope.result.shielded = opts.shielded ?? true;
-            return { text: ANSWER } as SemanticAnswer;
+            return { text: opts.answer ?? ANSWER } as SemanticAnswer;
           },
         },
       },
@@ -149,7 +153,8 @@ describe('a lead carries the answer of a team member that has no identity of its
     assert.equal(out.via, 'lead');
     assert.equal(out.contribution.status, 'delivered');
     assert.deepEqual(out.modelView, { kind: 'readable', text: ANSWER });
-    assert.deepEqual(ledger, [{ status: 'delivered', outcome: 'full' }]);
+    // Handed to the lead, which is not yet delivery to the person.
+    assert.deepEqual(ledger, [{ status: 'delivered', outcome: 'carried' }]);
     // The member's labels join the lead's turn, bound to the team.
     assert.ok(out.labels.labels.some((l) => l.kind === 'source' && l.system === LEDGER && l.viaTeam === true));
     // The member is told who reads its answer; nothing claims a message of its own.
@@ -188,7 +193,7 @@ describe('a lead carries the answer of a team member that has no identity of its
   });
 
   it('an answer the lead may not read reaches nobody: it counts as the member not answering', async () => {
-    for (const unreadable of [{ shielded: false }, { surrogateFree: false }]) {
+    for (const unreadable of [{ shielded: false }, { surrogateFree: false }, { answer: 'x'.repeat(12_001) }]) {
       const { ask, ledger } = setup(unreadable);
       const out = await ask();
       assert.ok(out.kind === 'answered');
@@ -232,6 +237,17 @@ describe('what the lead is told about an answer it carries', () => {
     assert.match(split.header, /Do not answer NO_REPLY/);
     // Nothing was delivered as the member's message, so the turn keeps none.
     assert.equal(deliveredContributionOf(split.header), undefined);
+  });
+
+  it('the header names the member it is carried for; one the lead cannot read leaves no wording', () => {
+    const header = splitContributionModelText(contributionModelText(contribution, { kind: 'readable', text: ANSWER }, true))!.header;
+    assert.deepEqual(carriedContributionOf(header), { id: 'c1', speaker: 'Accounting' });
+    const posted = splitContributionModelText(contributionModelText(contribution, { kind: 'readable', text: ANSWER }))!.header;
+    assert.equal(carriedContributionOf(posted), undefined);
+    const unread = unreadCarriedText({ id: 'c1', speaker: 'Accounting' });
+    assert.ok(!unread.includes(ANSWER));
+    assert.match(unread, /you could not get Accounting's answer in this chat/);
+    assert.equal(splitContributionModelText(unread)?.readable, false);
   });
 
   it('a posted contribution keeps its header', () => {
@@ -292,6 +308,15 @@ describe('the identity judge and an answer the lead carries', () => {
     ]);
     assert.match(system, /The user already has the messages of HR under their names\./);
     assert.match(system, /or reproduces a message of HR largely word for word instead of working with it\./);
+  });
+
+  it('a name that also stands on a posted message keeps the rule of posted messages', async () => {
+    const system = await systemFor([
+      { name: 'Accounting', text: ANSWER, carried: true },
+      { name: 'Accounting', text: 'Posted earlier.' },
+    ]);
+    assert.doesNotMatch(system, /cannot post in this chat/);
+    assert.match(system, /The user already has these messages under their names\./);
   });
 
   it('a withheld answer of the lead does not claim that a carried message stands in the chat', () => {
