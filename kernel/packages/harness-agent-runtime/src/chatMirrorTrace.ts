@@ -48,7 +48,7 @@ function helperEvent(event: SubEvent, at: number): ChatHelperEvent {
  */
 export class ChatMirrorTrace {
   #tools: ChatToolEvent[] = [];
-  #mirrored: { readonly written: string; readonly complete: (shown: ChatMirrorShown) => Promise<void> } | undefined;
+  #mirrored: { readonly written: string; readonly rewrite: (shown: ChatMirrorShown) => Promise<void> } | undefined;
 
   constructor(
     public speaker?: Speaker,
@@ -96,9 +96,9 @@ export class ChatMirrorTrace {
     };
   }
 
-  /** The mirror wrote `shown`; `complete` rewrites what that message shows. */
-  mirrored(shown: ChatMirrorShown, complete: (shown: ChatMirrorShown) => Promise<void>): void {
-    this.#mirrored = { written: JSON.stringify(shown), complete };
+  /** The mirror wrote `shown`; `rewrite` replaces what that message shows. */
+  mirrored(shown: ChatMirrorShown, rewrite: (shown: ChatMirrorShown) => Promise<void>): void {
+    this.#mirrored = { written: JSON.stringify(shown), rewrite };
   }
 
   /** Once the turn has ended: write what the mirror did not have yet. */
@@ -108,7 +108,7 @@ export class ChatMirrorTrace {
     const shown = this.shown();
     const written = JSON.stringify(shown);
     if (written === mirrored.written) return;
-    await mirrored.complete(shown);
+    await mirrored.rewrite(shown);
     this.#mirrored = { ...mirrored, written };
   }
 }
