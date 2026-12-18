@@ -21,6 +21,8 @@ import {
   NativeToolRegistry,
   parseXlsx,
   ReadAttachmentTool,
+  TRANSCRIBE_RECORDING_TOOL_NAME,
+  transcribeRecordingToolSpec,
   turnMayCarryUploads,
 } from '@idaria/orchestrator';
 
@@ -63,14 +65,18 @@ function reader(files: Record<string, { bytes: Buffer; contentType: string }>): 
   };
 }
 
-function agentRuntime(requests: LlmRequest[], attachmentReader: AttachmentReader): AgentRuntime {
+function agentRuntime(
+  requests: LlmRequest[],
+  attachmentReader: AttachmentReader,
+  nativeToolRegistry = new NativeToolRegistry(),
+): AgentRuntime {
   return new AgentRuntime({
     provider: recordingProvider(requests),
     model: 'test',
     maxTokens: 256,
     maxToolIterations: 2,
     domainTools: [],
-    nativeToolRegistry: new NativeToolRegistry(),
+    nativeToolRegistry,
     attachmentReader,
   } as unknown as ConstructorParameters<typeof AgentRuntime>[0]);
 }
@@ -207,5 +213,62 @@ describe('#1978 — every dropped attachment leaves a visible block', () => {
     assert.equal(result.ok, false);
     assert.ok(!result.ok && result.reason === 'the file is damaged or unreadable (not a valid XLSX workbook)');
     assert.ok(!result.ok && !/jszip|central directory|https?:/i.test(result.reason));
+  });
+});
+
+describe('#3238 — a web-chat recording goes to transcribe_recording, not to a "not processed" block', () => {
+  const memo = {
+    fileName: 'voice-memo.m4a',
+    contentType: 'audio/mp4',
+    storageKey: 'web-chat/s3238/u/voice-memo.m4a',
+  };
+
+  /** The registration the agent runtime plugin makes (plugin.ts), with a stub handler. */
+  function withTranscription(): NativeToolRegistry {
+    const registry = new NativeToolRegistry();
+    registry.register(TRANSCRIBE_RECORDING_TOOL_NAME, {
+      handler: () => Promise.resolve('transcript'),
+      spec: transcribeRecordingToolSpec,
+      isAvailable: () => turnMayCarryUploads(),
+    });
+    return registry;
+  }
+
+  function countingReader(reads: string[]): AttachmentReader {
+    return {
+      readByStorageKey: (key: string) => {
+        reads.push(key);
+        return Promise.resolve({ bytes: Buffer.from('m4a'), contentType: 'audio/mp4' });
+      },
+      readByUrl: () => Promise.resolve(undefined),
+    };
+  }
+
+  async function runWebTurn(registry: NativeToolRegistry, reads: string[]): Promise<LlmRequest | undefined> {
+    const requests: LlmRequest[] = [];
+    await agentRuntime(requests, countingReader(reads), registry).runTurn({
+      userMessage: 'What does the person want in this voice message?',
+      sessionScope: 's3238',
+      storedAttachments: [memo],
+    } as unknown as Parameters<AgentRuntime['runTurn']>[0]);
+    return requests[0];
+  }
+
+  it('with transcribe_recording offered: no block, and the ingest does not load the recording', async () => {
+    const reads: string[] = [];
+    const request = await runWebTurn(withTranscription(), reads);
+    assert.ok(toolNames(request).includes(TRANSCRIBE_RECORDING_TOOL_NAME));
+    const text = firstUserText(request);
+    assert.ok(!text.includes('[attachment-not-ingested: voice-memo.m4a]'), text);
+    assert.deepEqual(reads, []);
+  });
+
+  it('without transcription the recording still gets the plain "not supported" block', async () => {
+    const reads: string[] = [];
+    const request = await runWebTurn(new NativeToolRegistry(), reads);
+    assert.ok(!toolNames(request).includes(TRANSCRIBE_RECORDING_TOOL_NAME));
+    const text = firstUserText(request);
+    assert.ok(text.includes('[attachment-not-ingested: voice-memo.m4a]'), text);
+    assert.ok(text.includes('the file type is not supported'), text);
   });
 });

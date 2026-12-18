@@ -100,8 +100,9 @@ after the mirror, the chat shows "Aborted." while memory keeps the stopped text.
 the client created (not `http-*`, `teams-*`, `routine:<id>` or a canvas scope; nothing without a chat store). The mirrored
 answer is the user-facing one: `stripRuntimeNotes` removes every `<!-- <writer>:rendered_table|rendered_attachments … -->`
 note, recognised by shape, not writer name; the session log keeps them for recall, within its 6,000-character answer cut
-(a note behind a longer answer is lost). A `NO_REPLY` turn is mirrored silent
-and empty. A turn that began before the chat's last reset (`resetAt`) is not mirrored, so a chat reset while a turn ran
+(a note behind a longer answer is lost). `query_knowledge_graph` strips the notes the same way from the answers its
+turn hits return (`search_turns`, `search_turns_semantic`, `session_summary`); the searches cut their 480-character
+excerpt after that. A `NO_REPLY` turn is mirrored silent and empty. A turn that began before the chat's last reset (`resetAt`) is not mirrored, so a chat reset while a turn ran
 stays empty; the turn's start is when it entered the list of running turns ([TRN-31](turn-pipeline-origin.md#trn-31)),
 and a turn whose start is unknown is mirrored. Both times are wall-clock milliseconds: a turn that began in the reset's
 millisecond is mirrored, and a clock stepped back after a reset can keep a later turn out of the chat. The reset does not
@@ -109,6 +110,7 @@ stop the running turn: it runs to its end on the server, tools included, and is 
 graph; stopping it is an open point.
 *Source: ADR 0146.*
 Tested by: `test/chatSessionResetMirror.test.ts` › a streamed turn that began before the reset leaves the chat empty · a non-streamed turn that began before the reset leaves the chat empty · a turn that began after the reset is mirrored · drops a turn that began before the reset
+Tested by: `test/knowledgeGraphTool.test.ts` › search_turns returns the answer, not the provenance note · session_summary returns the answer, not the notes
 
 <a id="chn-45"></a>**CHN-45** — A reset web chat starts over in its agent's context: the agent runtime reads the chat's `resetAt` from
 the chat store per turn (only for a web chat scope) and passes it as `historyStartsAt` to the context assembler and the
@@ -125,7 +127,6 @@ provider must honour `historyStartsAt`.
 Tested by: `test/chatResetRecall.test.ts` › leaves out every turn written before the reset · recalls nothing of the chat right after the reset, like a fresh chat · summarises only the turns written since the reset · is empty when nothing was written since the reset, and reuses no older summary · lists only open tasks written since the reset · passes the chat reset to the tail and the briefing · a failing lookup costs the bound, never the turn
 Tested by: `test/chatResetGraphTool.test.ts` › session_summary of the reset chat starts at the reset · a reset chat with nothing written since reads like a missing one · search_turns leaves the earlier turns of the reset chat out, other chats in · find_entity, list_sessions and stats count only what the reset chat kept · under enforce-strict the own chat also starts at the reset · earlier turns of the reset chat take no slot of the search limit · passes the chat reset to query_knowledge_graph · bounds the graph tool of an enforce-strict turn as well
 Tested by: `test/buildAgentRuntime.test.ts` › an agent starts the recall of a reset web chat at its reset
-*Source: ADR 0146.*
 
 <a id="chn-14"></a>**CHN-14** — Routine deliveries reach an open web chat as a signal: `GET /api/chat/sessions/:id/events`
 opens a server-sent-events stream only for the caller's own chat (another account's or a missing chat `404`, no bindable

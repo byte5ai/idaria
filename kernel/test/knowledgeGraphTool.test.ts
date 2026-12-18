@@ -220,3 +220,43 @@ describe('KnowledgeGraphTool turn times (MEM-61)', () => {
     for (const hit of hits.hits) assert.match(hit.time, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} \(America\/New_York\)$/);
   });
 });
+
+describe('#1956 — turn hits show the answer without the runtime notes', () => {
+  // A turn whose answer was a rendered table: the provenance note in front,
+  // longer than the 480-character excerpt, and an attachment digest behind.
+  const provenance = [
+    '<!-- agent-runtime:rendered_table',
+    ...Array.from({ length: 8 }, (_, i) => `  - Table provenance (no values): source tool query_knowledge_graph, step ${String(i)}, rows=2`),
+    '-->',
+  ].join('\n');
+  const answer = 'Projekt Kranich: Budget 48.000 Euro, Abnahme am 15. Januar 2027.';
+  const digest = '<!-- agent-runtime:rendered_attachments\n  - kind=file producer=office name="x.xlsx" bytes=10\n-->';
+
+  let tool: KnowledgeGraphTool;
+  before(async () => {
+    const g = new InMemoryKnowledgeGraph();
+    await g.ingestTurn({
+      scope: 'talk-kranich',
+      time: '2026-12-16T09:00:00.000Z',
+      userMessage: 'Was weißt du über Projekt Kranich?',
+      assistantAnswer: `${provenance}\n${answer}\n${digest}`,
+      entityRefs: [],
+    });
+    tool = new KnowledgeGraphTool(g);
+  });
+
+  it('search_turns returns the answer, not the provenance note', async () => {
+    const out = JSON.parse(await tool.handle({ query: 'search_turns', text: 'Kranich' })) as {
+      hits: Array<{ assistantAnswer: string }>;
+    };
+    assert.equal(out.hits.length, 1);
+    assert.equal(out.hits[0]?.assistantAnswer, answer);
+  });
+
+  it('session_summary returns the answer, not the notes', async () => {
+    const out = JSON.parse(await tool.handle({ query: 'session_summary', scope: 'talk-kranich' })) as {
+      turns: Array<{ assistantAnswer: string }>;
+    };
+    assert.equal(out.turns[0]?.assistantAnswer, answer);
+  });
+});

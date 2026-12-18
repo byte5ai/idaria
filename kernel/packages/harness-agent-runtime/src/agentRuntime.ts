@@ -182,6 +182,7 @@ import {
   queryDatasetToolSpec,
 } from './tools/queryDatasetTool.js';
 import { sortByToolName } from './toolOrdering.js';
+import { TRANSCRIBE_RECORDING_TOOL_NAME } from './tools/transcribeRecordingTool.js';
 import {
   framedOtherSpeakerAnswer,
   isOwnReplayedAnswer,
@@ -192,6 +193,7 @@ import {
   checkVisionEmbeddable,
   detectTabularFormat,
   extractAttachmentText,
+  isRecordingAttachment,
   PLAIN_EXTRACT_FAILURE,
   type TabularFormat,
 } from './attachmentExtract.js';
@@ -12918,6 +12920,14 @@ export class AgentRuntime {
       // (and marked) above, and nothing is read, extracted, transcribed or
       // imported. The message carries the kernel's placeholder instead.
       if (uploadsWithheldFromModel()) return empty;
+      // A recording has no text to extract. When the turn offers
+      // `transcribe_recording`, the model reads it through that tool (the
+      // attachment hint names its key), so the ingest neither loads it nor
+      // writes a "not processed" block that contradicts the tool. Without
+      // the tool the block stays: it is the true answer (#1978).
+      const recordingsGoToTool =
+        stated.some((info) => isRecordingAttachment(info.contentType, info.fileName)) &&
+        this.offeredToolNames().has(TRANSCRIBE_RECORDING_TOOL_NAME);
       for (const info of stated) {
         const isImage = info.contentType.toLowerCase().startsWith('image/');
         if (isImage && inlineImageFileNames.has(info.fileName.trim().toLowerCase())) {
@@ -12925,6 +12935,7 @@ export class AgentRuntime {
           // sending the same image to the model twice in one turn.
           continue;
         }
+        if (recordingsGoToTool && isRecordingAttachment(info.contentType, info.fileName)) continue;
         push({
           fileName: info.fileName,
           contentType: info.contentType,

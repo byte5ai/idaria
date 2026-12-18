@@ -204,6 +204,22 @@ const MessageSchema = z.object({
     .object({ code: z.string().min(1).max(64), text: z.string().max(2000) })
     .optional()
     .catch(undefined),
+  // The model the turn ran on and the suggestion cards (nudges) it raised,
+  // kept so every device that opens the chat shows them, not only the
+  // browser that ran the turn. Display only; malformed ⇒ dropped. A card's
+  // action (`cta`) is not kept: the chat offers none.
+  model: z.string().min(1).max(200).optional().catch(undefined),
+  nudges: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        nudgeId: z.string().min(1).max(200),
+        text: z.string().max(4000),
+      }),
+    )
+    .max(20)
+    .optional()
+    .catch(undefined),
   factCheck: FactCheckSummarySchema.optional().catch(undefined),
   // The fact check withheld this turn's answer (`enforce` mode); the
   // content is the notice saying so.
@@ -248,7 +264,15 @@ const MessageSchema = z.object({
 
 const SessionSchema = z.object({
   id: IdParam,
-  title: z.string().min(1).max(200),
+  // A client that cuts a title inside an emoji leaves a lone surrogate, and
+  // a strict JSON parser then rejects the whole session list. Stored as
+  // well-formed text: with the `u` flag the class matches only lone
+  // surrogates, each becomes U+FFFD (same length).
+  title: z
+    .string()
+    .min(1)
+    .max(200)
+    .transform((title) => title.replace(/[\uD800-\uDFFF]/gu, '\uFFFD')),
   createdAt: z.number(),
   updatedAt: z.number(),
   messages: z.array(MessageSchema),
