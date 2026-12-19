@@ -367,24 +367,6 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — a deleted web chat stays deleted, and a chat started through the chat API is stored
-
-Two changes to `POST /api/chat`, `POST /api/chat/stream` and `PUT /api/chat/sessions/:id`. Nothing has to
-be done; clients of the chat API should know them.
-
-- A web chat that its owner deleted is not created again. A turn, an upload or a save for its id
-  answers `410` with `error: "chat_deleted"` to the owner, and `404 not_found` to every other account.
-  Before, a browser tab that still showed the chat brought it back with all its messages. The id of a
-  deleted chat cannot be used for a new chat; use a new id. The web UI does not yet show its own notice
-  for `chat_deleted`: until it does, the turn in the stale tab fails with the error, and a reload
-  removes the chat there.
-- A chat that a signed-in client starts with a turn, without saving it first, is now stored on that turn:
-  it belongs to the account, is pinned to the agent that answered, appears in `GET /api/chat/sessions`
-  and receives its turns. A later turn naming another agent answers `409 agent_mismatch`, and another
-  account's turn with the same `sessionId` answers `404 not_found`. Before, both ran in the same
-  transcript. Chats that were started this way before the update get their owner and pin on their next
-  turn, from whichever account sends it first.
-
 ## Next release — an agent without a display name uses its registry name everywhere
 
 An agent whose profile has no display name answered under its registry name, but its system prompt
@@ -530,6 +512,24 @@ is different: it replaces the stack's `development` default, and the password po
 strict unless `AUTH_PASSWORD_POLICY` says otherwise. Remove such a line. An update through
 Admin → Update keeps the container's current environment; the new values apply at the next
 `docker compose up -d` with the updated compose file.
+
+## Next release — a deleted web chat stays deleted, and a chat started through the chat API is stored
+
+Two changes to `POST /api/chat`, `POST /api/chat/stream` and `PUT /api/chat/sessions/:id`. Nothing has to
+be done; clients of the chat API should know them.
+
+- A web chat that its owner deleted is not created again. A turn, an upload or a save for its id
+  answers `410` with `error: "chat_deleted"` to the owner, and `404 not_found` to every other account.
+  Before, a browser tab that still showed the chat brought it back with all its messages. The id of a
+  deleted chat cannot be used for a new chat; use a new id. The web UI does not yet show its own notice
+  for `chat_deleted`: until it does, the turn in the stale tab fails with the error, and a reload
+  removes the chat there.
+- A chat that a signed-in client starts with a turn, without saving it first, is now stored on that turn:
+  it belongs to the account, is pinned to the agent that answered, appears in `GET /api/chat/sessions`
+  and receives its turns. A later turn naming another agent answers `409 agent_mismatch`, and another
+  account's turn with the same `sessionId` answers `404 not_found`. Before, both ran in the same
+  transcript. Chats that were started this way before the update get their owner and pin on their next
+  turn, from whichever account sends it first.
 
 ## Next release — turns without a reported zone use `PROACTIVE_TIMEZONE`
 
