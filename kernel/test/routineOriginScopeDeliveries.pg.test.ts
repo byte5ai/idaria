@@ -1,6 +1,7 @@
 /**
  * #2316 (ADR-0279) — `RoutineStore.recentDeliveriesForScope` against a real
- * Postgres with the routine migration series (incl. 0013 origin_scope).
+ * Postgres with the routine migration series (incl. 0013 origin_scope), and
+ * the chat origin a routine keeps (0018 chat_origin).
  */
 import { strict as assert } from 'node:assert';
 import { after, before, describe, it } from 'node:test';
@@ -59,5 +60,23 @@ describe('RoutineStore.recentDeliveriesForScope (pg, #2316)', { skip: !pgAvailab
     const rows = await store.recentDeliveriesForScope('teams-19:abc', 'erika', new Date(Date.now() - 24 * 3_600_000), 3);
     assert.deepEqual(rows.map((r) => r.content), ['report two', 'report one']);
     assert.equal(rows[0]?.routineName, 'Here');
+  });
+
+  it('keeps the chat a routine was created in, rebuilt on read; a routine without one has none', async () => {
+    const base = { tenant: 't', cron: '0 9 * * *', prompt: 'p', channel: 'telegram', chatRef: { chatId: '4711' } };
+    const chat = { channelType: 'telegram', scope: { kind: 'personal', userId: '4711' }, chatType: 'direct', channelChatId: '4711' } as const;
+    const created = await store.create({ ...base, userId: 'telegram:4711', name: 'In the DM', chatOrigin: chat });
+    assert.deepEqual(created.chatOrigin, chat);
+    assert.deepEqual((await store.get(created.id))?.chatOrigin, chat);
+
+    const without = await store.create({ ...base, userId: 'telegram:4711', name: 'Before the column' });
+    assert.equal((await store.get(without.id))?.chatOrigin, null);
+
+    // A stored value that names no chat of a channel is not an origin.
+    await pool.query(`UPDATE routines SET chat_origin = $2::jsonb WHERE id = $1`, [
+      created.id,
+      JSON.stringify({ ...chat, channelType: 'http', messageId: 'm-1' }),
+    ]);
+    assert.equal((await store.get(created.id))?.chatOrigin, null);
   });
 });

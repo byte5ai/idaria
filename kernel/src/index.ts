@@ -198,6 +198,7 @@ import {
   ManagementRouter,
   BASE_MODULE_TOOL_NAMES,
   emitterOf,
+  agentDisplayName,
   speakerFor,
   speakerOf,
 } from '@idaria/orchestrator';
@@ -250,7 +251,12 @@ import {
 // plugin via ctx.routes.register (see packages/harness-channel-teams/src/plugin.ts,
 // phase-3.1-4). No kernel-side attachment router import needed anymore.
 import { createChatSessionsRouter } from './routes/chatSessions.js';
-import { createChatUploadsRouter, lockAccountUploads, WEB_CHAT_UPLOAD_PRODUCER } from './routes/chatUploads.js';
+import {
+  createChatUploadsRouter,
+  lockAccountUploads,
+  WEB_CHAT_UPLOAD_PRODUCER,
+  webChatUploadDeleter,
+} from './routes/chatUploads.js';
 import { ChatDeliveryBus } from './routes/chatDeliveryEvents.js';
 import { createChannelDeliveryContext } from './plugins/routines/routineDeliveryContext.js';
 import { soleAccountLegacyOwner, type LegacyChatOwner } from './routes/chatSessionAccess.js';
@@ -744,6 +750,7 @@ import {
 import {
   InMemoryAttachmentBindingStore,
   PostgresAttachmentBindingStore,
+  type RemovableAttachmentBindings,
 } from './audience/postgresAttachmentBindingStore.js';
 import { PostgresGrantStore } from './audience/postgresGrantStore.js';
 import { createAudienceGrantRouter } from './audience/routes.js';
@@ -2108,7 +2115,7 @@ async function main(): Promise<void> {
   // the floor on or off, and a read needs a binding written when a channel
   // adapter stated the upload. Postgres keeps the pins; without it they live
   // in memory for the process lifetime (dev / single-instance desktop).
-  let attachmentBindingStoreRef: AttachmentBindingStore | undefined = config.DATABASE_URL
+  let attachmentBindingStoreRef: (AttachmentBindingStore & RemovableAttachmentBindings) | undefined = config.DATABASE_URL
     ? undefined
     : new InMemoryAttachmentBindingStore();
   const attachmentBindings = createLateBoundAttachmentBindingStore(() => attachmentBindingStoreRef);
@@ -3400,7 +3407,11 @@ async function main(): Promise<void> {
     const uploadStore = attachmentStore.store;
     if (uploadStore.delete) {
       const deleteUpload = uploadStore.delete.bind(uploadStore);
-      generatedObjects.registerDeleter(WEB_CHAT_UPLOAD_PRODUCER, (key) => deleteUpload(key));
+      // The binding row goes with the file, so a deleted upload leaves no row a turn could pass on.
+      generatedObjects.registerDeleter(
+        WEB_CHAT_UPLOAD_PRODUCER,
+        webChatUploadDeleter((key) => deleteUpload(key), () => attachmentBindingStoreRef),
+      );
     }
   }
   console.log(attachmentStore.message);
@@ -5413,6 +5424,11 @@ async function main(): Promise<void> {
       runningTurns: webChatTurns,
       // #2336 — checks the uploads a turn names against their chat binding.
       attachmentBindings,
+      // An upload counts only while the chat's ledger keeps it: the row goes with the chat or the file.
+      chatUploadKeys: async (sessionId) =>
+        (await generatedObjects.rows({ scope: sessionId }))
+          .filter((row) => row.producer === WEB_CHAT_UPLOAD_PRODUCER)
+          .map((row) => row.storageKey),
       // #1756 — routine delivery times in the instance zone (ADR 0240).
       timeZone: config.PROACTIVE_TIMEZONE,
       agentResolver,
@@ -7225,7 +7241,7 @@ async function main(): Promise<void> {
               id: agent.id,
               slug: agent.slug,
               enabled: agent.status === 'enabled',
-              displayName: agent.identityName?.trim() || agent.slug,
+              displayName: agentDisplayName(agent),
             }
           : undefined;
       },

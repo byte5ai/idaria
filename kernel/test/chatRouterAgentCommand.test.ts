@@ -34,7 +34,7 @@ describe('web chat /agent command', () => {
   };
   const store = {
     get: async () => session,
-    captureSnapshot: async () => session.snapshot ?? null,
+    openForTurn: async () => ({ kind: 'ok', snapshot: session.snapshot, created: false }),
     clearSnapshot: async (id: string) => {
       cleared.push(id);
     },

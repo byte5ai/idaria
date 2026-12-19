@@ -199,21 +199,29 @@ export function isScreenableSource(tag: ProvenanceSourceTag): boolean {
   return tag.kind === 'attachment';
 }
 
+/** The screened descriptor of one upload: its name and, when stated, its type. */
+function uploadPair(name: string, mediaType: string | undefined): ProvenancePair {
+  const descriptor = mediaType ? `${name} (${mediaType})` : name;
+  return { source: { kind: 'attachment', name }, content: descriptor };
+}
+
 /**
  * Bundle a turn's input into typed `{source, content}` provenance pairs. The
  * direct human message is always first (labelled `direct_human`), followed by
- * prior-turn user messages and each uploaded attachment. Deterministic order —
- * input order in, input order out — so {@link renderScreeningPayload} is
+ * prior-turn user messages and each upload: the channel's `attachments`, then
+ * the uploads an adapter persisted (`storedAttachments`). A file stated in
+ * both lists with the same name and type is bundled once. Deterministic order
+ * — input order in, input order out — so {@link renderScreeningPayload} is
  * byte-stable.
  *
- * Attachment `content` is the descriptor available at the pre-turn gate
+ * Upload `content` is the descriptor available at the pre-turn gate
  * (filename + declared type); the extracted file TEXT is not available until
  * mid-turn ingestion, so screening its body is the documented mid-turn
  * follow-up. The descriptor still lets the judge flag a suspicious upload
  * (double extension, unexpected type) and is the hook that extension consumes.
  */
 export function bundleProvenance(
-  input: Pick<ChatTurnInput, 'userMessage' | 'priorTurns' | 'attachments'>,
+  input: Pick<ChatTurnInput, 'userMessage' | 'priorTurns' | 'attachments' | 'storedAttachments'>,
 ): ProvenancePair[] {
   const pairs: ProvenancePair[] = [
     { source: { kind: 'direct_human' }, content: input.userMessage },
@@ -224,12 +232,18 @@ export function bundleProvenance(
       content: turn.userMessage,
     });
   }
+  const bundled = new Set<string>();
   for (const att of input.attachments ?? []) {
     // `name` is optional on ChatTurnAttachment; fall back to a stable label so
     // the tag and the payload stay deterministic for an unnamed upload.
-    const name = att.name?.trim() || `unnamed-${att.kind}`;
-    const descriptor = att.mediaType ? `${name} (${att.mediaType})` : name;
-    pairs.push({ source: { kind: 'attachment', name }, content: descriptor });
+    const pair = uploadPair(att.name?.trim() || `unnamed-${att.kind}`, att.mediaType);
+    bundled.add(pair.content);
+    pairs.push(pair);
+  }
+  for (const stored of input.storedAttachments ?? []) {
+    const pair = uploadPair(stored.fileName.trim() || 'unnamed-file', stored.contentType);
+    if (bundled.has(pair.content)) continue;
+    pairs.push(pair);
   }
   return pairs;
 }

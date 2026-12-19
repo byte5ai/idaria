@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { assertKernelBuilt } from './kernelBuilt.js';
 import { DiagramLinkStreamFilter, withoutAttachedDiagramLinks } from './attachedDiagramLinks.js';
 import { retiredClarifyingQuestionKeyMessage, usesRetiredClarifyingQuestionKey } from './retiredClarifyingQuestionKey.js';
@@ -91,6 +91,8 @@ import {
   buildKgInsertPayload,
   buildKgWalkPayload,
   promoteTurnIfSignificant,
+  renderedAnswerReplay,
+  RENDERED_ANSWER_ROWS_WITHHELD,
 } from '@idaria/orchestrator-extras';
 import type { AskObserver, DomainTool } from './tools/domainQueryTool.js';
 import type {
@@ -110,6 +112,7 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import { runAsNextToolCall, withCallSequence } from './toolCallSequence.js';
 import type { CallAudience } from './callAudience.js';
 import { currentWebSessionAccount, statedRunAudience } from './toolAccessScope.js';
 import { scopedHrReader, type ScopedOdooReader, type VerificationContext } from './factCheckScope.js';
@@ -484,6 +487,7 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 import { steeringBus } from './steeringBus.js';
 import { kernelGraphReadView } from './kernelTurnIdentity.js';
 import { uploadTurnFieldOf } from './uploadTurnFacts.js';
+import { chatOriginFieldOf } from './turnChatOrigin.js';
 import { MEMORY_TOOL_NAME } from './registry/helperMemoryTool.js';
 import {
   installAgentTurns,
@@ -1925,7 +1929,9 @@ async function maskReplayedAnswerForWire(
  *  `mask_user_prompt`, an answer whatever that flag says
  *  ({@link maskReplayedAnswerForWire}). Empty pairs are filtered so a failed
  *  prior turn can't poison context. Known AI-disclosure lines are stripped
- *  from replayed answers first (#2003). An answer whose stated speaker is
+ *  from replayed answers first (#2003), and an answer the shield rendered is
+ *  replaced by its model view (`renderedAnswerReplay`) before it is masked.
+ *  An answer whose stated speaker is
  *  not `self` goes in as a framed `user` message naming that speaker
  *  ({@link framedOtherSpeakerAnswer}), so the model does not take another
  *  agent's answer for its own. */
@@ -1933,6 +1939,7 @@ async function maskPriorTurnsForWire(
   privacy: PrivacyTurnHandle | undefined,
   priorTurns: ChatTurnInput['priorTurns'],
   self: ReplaySelf,
+  scope: string | undefined,
 ): Promise<{
   readonly messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   /** #2341 — a replayed answer crossed the wire with masked spans. */
@@ -1951,7 +1958,11 @@ async function maskPriorTurnsForWire(
     // the agent's words; replayed, the model starts writing it itself.
     const answer = stripKnownAiDisclosureLines(t.assistantAnswer);
     if (answer.trim().length > 0) {
-      const content = await maskReplayedAnswerForWire(privacy, answer);
+      // An answer the shield rendered comes back as the channel delivered
+      // it, with values no model saw: the model reads its model view. With
+      // or without a handle, since the turn that rendered it had one.
+      const modelView = renderedAnswerReplay.modelViewOf(answer, scope);
+      const content = await maskReplayedAnswerForWire(privacy, modelView.text);
       if (content !== answer) answersMasked = true;
       // Another agent's (or the system's) answer is not the model's own turn:
       // it goes in as a framed message that names who gave it.
@@ -1992,11 +2003,28 @@ async function screeningBundleForWire(
       att.name === undefined ? att : { ...att, name: await maskPromptForWire(privacy, att.name) },
     );
   }
+  const storedAttachments: NonNullable<ChatTurnInput['storedAttachments']> = [];
+  for (const stored of input.storedAttachments ?? []) {
+    storedAttachments.push({ ...stored, fileName: await maskPromptForWire(privacy, stored.fileName) });
+  }
   return bundleProvenance({
     userMessage: await maskPromptForWire(privacy, input.userMessage),
     priorTurns,
     attachments,
+    storedAttachments,
   });
+}
+
+/**
+ * The input the inbound screener bundles. A turn that keeps uploads from its
+ * model still carries its stored uploads (they are bound to the chat), but
+ * their names reach no model, the judge included: they are left out, like
+ * the channel attachments such a turn has already dropped.
+ */
+function screenableTurnInput(input: ChatTurnInput): ChatTurnInput {
+  if (!uploadsWithheldFromModel() || input.storedAttachments === undefined) return input;
+  const { storedAttachments: _withheld, ...rest } = input;
+  return rest;
 }
 
 /**
@@ -2129,6 +2157,30 @@ async function keepRenderedModelView(
     surrogateFree: await holdsNoSurrogate(privacy, rendered.modelText),
   };
   return true;
+}
+
+/**
+ * Keep what a later model may read of the rendered answer this turn hands
+ * out, so a channel that replays the delivered text does not show it values
+ * the shield kept from this turn's model (`renderedAnswerReplay`).
+ * `delivered` is the answer as the turn returns it. The model view is the
+ * shield's (`modelText`); a provider that reports none leaves the prose its
+ * model wrote and a kernel line for the rows. Its prompt surrogates are
+ * restored like the answer's: the replay masks it again through the map of
+ * the turn that reads it. Must run before the turn's map is dropped.
+ */
+async function rememberRenderedAnswer(
+  privacy: PrivacyTurnHandle,
+  scope: string | undefined,
+  delivered: string,
+  rendered: PrivacyRenderedAnswer,
+): Promise<void> {
+  if (scope === undefined) return;
+  const prose = rendered.prose?.trim() ?? '';
+  const modelView =
+    rendered.modelText ??
+    (prose.length > 0 ? `${prose}\n\n${RENDERED_ANSWER_ROWS_WITHHELD}` : RENDERED_ANSWER_ROWS_WITHHELD);
+  renderedAnswerReplay.remember(scope, delivered, await restorePromptForPersistence(privacy, modelView));
 }
 
 /** The wire view this turn recorded — both halves, or nothing to verify. */
@@ -3151,6 +3203,27 @@ interface ToolDispatchMeta {
    *  `_pendingRoutineList` sidecar, so the card never reads the model-facing
    *  `tool_result`. */
   routineList?: PendingRoutineList;
+  /** Fingerprint of the text the tool returned, before the Privacy Shield
+   *  replaced it. The loop guard compares results by it: the digest of an
+   *  interned result names a new dataset id on every call, so the model copy
+   *  of two equal results never matches. Unset when the call produced no
+   *  result (thrown, discarded after its deadline). */
+  resultFingerprint?: string;
+}
+
+/** A batch's results as the loop guard reads them: each with the fingerprint
+ *  its dispatch took, where there is one. */
+function loopGuardResults(
+  toolResults: readonly ContentBlock[],
+  metas: ReadonlyArray<ToolDispatchMeta | undefined>,
+): Array<{ content: unknown; fingerprint?: string }> {
+  return toolResults.map((block, i) => {
+    const fingerprint = metas[i]?.resultFingerprint;
+    return {
+      content: (block as { content?: unknown }).content,
+      ...(fingerprint !== undefined ? { fingerprint } : {}),
+    };
+  });
 }
 
 /**
@@ -5034,6 +5107,7 @@ export class AgentRuntime {
           console.warn('[agent-runtime] CLI restorePromptPseudonyms threw — answer left as-is:', err);
         }
         if (rendered === undefined) return { answer: restored };
+        await rememberRenderedAnswer(handle, input.sessionScope, restored, rendered);
         return {
           answer: restored,
           answerSource: 'privacy-render',
@@ -6371,26 +6445,28 @@ export class AgentRuntime {
       return { action: 'proceed', input };
     }
 
-    const pairs = bundleProvenance(input);
+    const screenable = screenableTurnInput(input);
+    const pairs = bundleProvenance(screenable);
+    // Nothing the human did not author: no judge is asked, so this is not a
+    // screening attempt. Counting it as an allowed one would end a streak of
+    // unscreenable turns and hide a screener that is down.
+    if (!hasScreenableContent(pairs)) return { action: 'proceed', input };
     const sourceTags = screenedSourceTags(pairs);
     const screener = this.securityScreener?.();
     let outcome: ScreenOutcome;
     if (screener) {
       // The screener is an egress like the model call, so it gets the turn's
-      // masked text — masked only when it is called at all. A blocked mask
-      // fails the turn closed before anything is sent. The audit's
-      // `sourceTags` stay raw: they are a server-side record.
-      let screened = pairs;
-      if (hasScreenableContent(pairs)) {
-        try {
-          screened = await screeningBundleForWire(opts.privacy, input);
-        } catch (err) {
-          if (err instanceof PromptMaskBlockedError) return { action: 'blocked', error: err };
-          throw err;
-        }
+      // masked text. A blocked mask fails the turn closed before anything is
+      // sent. The audit's `sourceTags` stay raw: they are a server-side record.
+      let screened: Awaited<ReturnType<typeof screeningBundleForWire>>;
+      try {
+        screened = await screeningBundleForWire(opts.privacy, screenable);
+      } catch (err) {
+        if (err instanceof PromptMaskBlockedError) return { action: 'blocked', error: err };
+        throw err;
       }
       outcome = await screenProvenance(screener, screened);
-    } else if (hasScreenableContent(pairs)) {
+    } else {
       // Screening is ON and there is non-human content, but no screener is
       // wired → UNSCREENABLE. Fail open with evidence, never silently clear.
       outcome = {
@@ -6398,13 +6474,12 @@ export class AgentRuntime {
         reason: 'no screener configured',
         cause: 'not-configured',
       };
-    } else {
-      outcome = { status: 'allow' };
     }
 
-    // #749 — count every resolved attempt before acting on it. The fail-open
-    // policy below is unchanged; this only makes its exercise visible, so a
-    // screener that fails on EVERY turn stops looking like one that failed once.
+    // #749 — count every attempt that had something to screen before acting on
+    // it. The fail-open policy below is unchanged; this only makes its exercise
+    // visible, so a screener that fails on EVERY turn stops looking like one
+    // that failed once.
     recordScreenOutcome(
       outcome.status,
       outcome.status === 'unscreenable' ? outcome.cause : undefined,
@@ -6919,11 +6994,14 @@ export class AgentRuntime {
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
       // ADR-0415 — chat, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
+      // The chat a routine created in this turn runs in.
+      ...chatOriginFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
     const discretionFields = await this.withTeamRoom(
       this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger),
       input,
     );
+    const storedUploadField = await this.storedUploadFieldOf(input, sessionId);
     const passClock = turnClock(new Date(), input.userTimeZone);
     // ADR 0424 — what a verification of this pass runs under (`factCheckScope.ts`).
     this.verificationContexts.set(callerInput, {
@@ -6961,6 +7039,7 @@ export class AgentRuntime {
         wireView: {},
         // ADR-0198 — the files the user uploaded in this turn.
         turnUploadKeys: turnUploadKeysOf(input),
+        ...storedUploadField,
         // #1543 — this turn's render provenance notes, for the persisted row.
         renderProvenance: { notes: [] },
         graphReadScope: {},
@@ -7055,6 +7134,7 @@ export class AgentRuntime {
           throw new ToolReplayAbortError(toolReplayLedger.abortedTool ?? 'unknown');
         }
         let rendered: FactCheckHandOver | undefined;
+        let v4RenderedAnswer: PrivacyRenderedAnswer | undefined;
         // Privacy Shield v4 — when a v4_render_answer call produced the
         // answer this turn it is final and already safe (real values
         // materialized server-side from ground truth). Swap it in.
@@ -7062,6 +7142,7 @@ export class AgentRuntime {
           const taken = await privacyHandle.takeRenderedAnswerV4();
           const v4Rendered = taken !== undefined ? await renderedAnswerForAudience(taken) : undefined;
           if (v4Rendered !== undefined) {
+            v4RenderedAnswer = v4Rendered;
             rendered = renderedFactCheckHandOver(v4Rendered);
             // The broker's copy was taken before the swap; take it again.
             if (await keepRenderedModelView(privacyHandle, v4Rendered)) await this.exportConsultationResult();
@@ -7108,6 +7189,9 @@ export class AgentRuntime {
               '[agent-runtime] restorePromptPseudonyms threw — answer left as-is:',
               err,
             );
+          }
+          if (v4RenderedAnswer !== undefined) {
+            await rememberRenderedAnswer(privacyHandle, input.sessionScope, result.answer, v4RenderedAnswer);
           }
         }
         // Fact check-wrapped turn: its requests must run under this turn's map
@@ -8316,6 +8400,7 @@ export class AgentRuntime {
       privacyForPrompt,
       input.priorTurns,
       this.replaySelf(),
+      input.sessionScope,
     );
     // #2341 — the model is told that placeholders in its own replayed
     // answers are the shield's, so it never "corrects" a correct answer.
@@ -8839,13 +8924,15 @@ export class AgentRuntime {
           toolUses.map((use: ContentBlock, i: number) =>
             // ADR 0368: a non-streamed turn has no events to read its tool
             // calls from, so the loop lists them itself.
-            trackLiveTurnTool(String(use.id), String(use.name), () =>
-              this.dispatchTool(
-                use.name,
-                use.input,
-                subToolTally.observe(use.id, invocations[i]?.observer),
-                turnMemory,
-                metas[i],
+            runAsNextToolCall(() =>
+              trackLiveTurnTool(String(use.id), String(use.name), () =>
+                this.dispatchTool(
+                  use.name,
+                  use.input,
+                  subToolTally.observe(use.id, invocations[i]?.observer),
+                  turnMemory,
+                  metas[i],
+                ),
               ),
             ),
           ),
@@ -8941,7 +9028,7 @@ export class AgentRuntime {
         // Round-loop guard. A `nudge` steer is appended to THIS iteration's
         // tool-result user message (keeping a single well-formed user turn);
         // a `stop` latches finalize so the next pass answers tools-disabled.
-        const loopDecision = loopGuard.record(toolUses, toolResults);
+        const loopDecision = loopGuard.record(toolUses, loopGuardResults(toolResults, metas));
         // #1920 / ADR-0272 — images ride the wire copy only; every scan above
         // and below reads the text. Earlier iterations' images go back to text
         // and this request's share one budget.
@@ -9347,7 +9434,10 @@ export class AgentRuntime {
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
       // ADR-0415 — chat, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
+      // The chat a routine created in this turn runs in.
+      ...chatOriginFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
+    const storedUploadField = await this.storedUploadFieldOf(input, sessionId);
     const streamClock = turnClock(new Date(), input.userTimeZone);
     const streamDiscretionFields = await this.withTeamRoom(
       this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor, boundLedger),
@@ -9376,6 +9466,7 @@ export class AgentRuntime {
       wireView: {},
       // ADR-0198 — see the matching `turnContext.run` above.
       turnUploadKeys: turnUploadKeysOf(input),
+      ...storedUploadField,
       renderProvenance: { notes: [] },
       graphReadScope: {},
       agentRuntimeExecution: {},
@@ -9752,6 +9843,9 @@ export class AgentRuntime {
               err,
             );
           }
+          if (v4Rendered !== undefined) {
+            await rememberRenderedAnswer(privacyHandle, input.sessionScope, doneEvent.answer, v4Rendered);
+          }
           if (args.holdPrivacyFinalize) {
             // The wrapper verifies first, then finalizes and attaches the
             // receipt to the `done` it re-emits.
@@ -9927,6 +10021,7 @@ export class AgentRuntime {
       privacyForPrompt,
       input.priorTurns,
       this.replaySelf(),
+      input.sessionScope,
     );
     // #2341 — the model is told that placeholders in its own replayed
     // answers are the shield's, so it never "corrects" a correct answer.
@@ -10777,7 +10872,7 @@ export class AgentRuntime {
         // to the UI as a `nudge` event; on `stop` finalize latches.
         const loopDecision = loopGuard.record(
           slots.map((s: ParallelSlot) => s.use),
-          toolResults,
+          loopGuardResults(toolResults, slots.map((s: ParallelSlot) => s.meta)),
         );
         // #1920 / ADR-0272 — mirror of chatInContextInner.
         stripModelImages(messages);
@@ -11126,7 +11221,9 @@ export class AgentRuntime {
     // streamed as the `tool_result` event, sent to the provider and persisted
     // in the session carries the class name, a sanitised code and the log ref.
     const meta: ToolDispatchMeta = { replayed: false };
-    const promise = this.dispatchTool(use.name, use.input, observer, turnMemory, meta).catch(
+    const promise = runAsNextToolCall(() =>
+      this.dispatchTool(use.name, use.input, observer, turnMemory, meta),
+    ).catch(
       (err: unknown) => {
         // Settling the slot must not cost the administrator the STACK: the full
         // error goes to the log under the same ref the notice carries.
@@ -11754,6 +11851,9 @@ export class AgentRuntime {
       );
       return TOOL_DISPATCH_DISCARDED;
     }
+    if (meta !== undefined) {
+      meta.resultFingerprint = `sha256:${createHash('sha256').update(result).digest('hex')}`;
+    }
     // #2312 / ADR-0301 — a connect prompt this dispatch minted names a server
     // the user must connect; channels without tool output (Teams) render it
     // from `ChatTurnResult.mcpConnectRequired`.
@@ -12334,7 +12434,7 @@ export class AgentRuntime {
       }
       // #2043 — the second argument tells the handler where the call comes
       // from; kernel-stated, never from `input`.
-      return reg.handler(input, currentToolCallContext() ?? { agentSlug: this.agentId });
+      return reg.handler(input, withCallSequence(currentToolCallContext() ?? { agentSlug: this.agentId }));
     }
     if (name === QUERY_DATASET_TOOL_NAME && this.queryDatasetTool) {
       return this.queryDatasetTool.handle(input);
@@ -13770,6 +13870,20 @@ export class AgentRuntime {
     if (agentId === undefined) return true;
     if (!this.isPluginToolsReady) return true;
     return this.isPluginToolsReady(agentId);
+  }
+
+  /**
+   * `chatHasStoredUpload` for the turn scope: asked once, before the scope
+   * opens, so the offer of `read_attachment` and `transcribe_recording` is
+   * constant for the turn. A turn that states uploads is offered them anyway.
+   */
+  private async storedUploadFieldOf(
+    input: ChatTurnInput,
+    sessionScope: string,
+  ): Promise<Pick<TurnContextValue, 'chatHasStoredUpload'>> {
+    if ((input.storedAttachments?.length ?? 0) > 0) return {};
+    const held = await this.attachmentReader?.chatHasReadableUpload?.(sessionScope);
+    return held === true ? { chatHasStoredUpload: true } : {};
   }
 
   /**

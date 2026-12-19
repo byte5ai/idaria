@@ -98,6 +98,12 @@ export type {
 
 export { TopicDetector } from './topicDetector.js';
 export {
+  RENDERED_ANSWER_ROWS_WITHHELD,
+  RenderedAnswerReplay,
+  renderedAnswerReplay,
+} from './renderedAnswerReplay.js';
+export type { RenderedAnswerReplayOptions, ReplayedAnswerModelView } from './renderedAnswerReplay.js';
+export {
   SCREENER_MAX_TOKENS,
   TOPIC_CLASSIFIER_MAX_TOKENS,
   VERDICT_JUDGE_MAX_TOKENS,

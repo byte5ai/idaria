@@ -19,6 +19,7 @@ import { isValidSessionId, type ChatSessionStore } from './chatSessionStore.js';
 import { canWriteIfUnchanged } from './memoryWriteIfUnchanged.js';
 import { currentAnswerRecordGate } from './identityGuard/answerRecordGate.js';
 import { stripRuntimeNotes } from './userFacingAnswer.js';
+import { currentChatMirrorTrace } from './chatMirrorTrace.js';
 import { currentLiveTurnStartedAt } from './liveTurns.js';
 import type { RunTracePayload } from './runTraceCollector.js';
 import {
@@ -270,7 +271,7 @@ export class SessionLogger {
       if (gate !== undefined && turnArgs.assistantAnswer.length > 0) {
         this.noteWithdrawable(earlyTurnId, virtualPath, turnArgs);
         gate.recorded((verdict) => {
-          if (verdict.kept && verdict.factCheckWithheld !== true) this.withdrawable.delete(earlyTurnId);
+          if (verdict.kept) this.withdrawable.delete(earlyTurnId);
           return Promise.resolve();
         });
       }
@@ -300,14 +301,21 @@ export class SessionLogger {
         // client's PUT of the same turn matches and a reload shows no
         // `<!-- agent-runtime:… -->` text. #1896 — a NO_REPLY turn is mirrored
         // as silent and empty, like the stream's `done`.
-        const shown = stripRuntimeNotes(entry.transcriptAnswer ?? entry.assistantAnswer);
-        const silent = isNoReply({ text: shown });
+        const answer = stripRuntimeNotes(entry.transcriptAnswer ?? entry.assistantAnswer);
+        const silent = isNoReply({ text: answer });
         // When the turn began, not when it is logged: a turn running while
-        // the chat was reset is not written back into it.
-        const beganAt = currentLiveTurnStartedAt();
-        await this.chatSessionStore.appendTurnFromServer(entry.scope, {
+        // the chat was reset is not written back into it, and the chat shows
+        // how long the turn took. A row with a time of its own (a recording's
+        // utterance) is not the turn.
+        const beganAt = override === undefined ? currentLiveTurnStartedAt() : undefined;
+        // Who answered and what ran, as the chat route saw it on the stream.
+        const chats = this.chatSessionStore;
+        const trace = override === undefined ? currentChatMirrorTrace() : undefined;
+        const shown = trace?.shown() ?? {};
+        const mirroredAs = await chats.appendTurnFromServer(entry.scope, {
           userMessage: entry.userMessage,
-          assistantMessage: silent ? '' : shown,
+          assistantMessage: silent ? '' : answer,
+          ...shown,
           ...(silent ? { silent: true as const } : {}),
           ...(entry.stopped === true ? { stopped: true as const } : {}),
           ...(entry.toolCalls !== undefined && entry.iterations !== undefined
@@ -323,6 +331,9 @@ export class SessionLogger {
           // Never before `startedAt`, which may be a stamp moved past the clock.
           finishedAt: Math.max(Date.now(), startedAt),
         });
+        if (trace !== undefined && mirroredAs !== undefined) {
+          trace.mirrored(shown, (later) => chats.completeServerTurn(entry.scope, mirroredAs, later));
+        }
       } catch (err) {
         console.error(
           '[session-log] chat-session mirror failed:',

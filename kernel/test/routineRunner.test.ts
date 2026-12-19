@@ -2295,6 +2295,31 @@ describe('review fixes — withheld answers and the pause reason', () => {
     assert.doesNotMatch(JSON.stringify(sender.calls[0]), /SECRET TABLE/);
   });
 
+  it('an answer refused at the people egress: the notice goes out and the run is recorded as failed', async () => {
+    const notice =
+      'Dazu kann ich in dieser Runde nichts sagen, weil nicht alle hier diese Informationen kennen dürfen. Frag mich gern direkt.';
+    for (const answer of [notice, `${notice}\n\n_KI-generiert_`]) {
+      const sender = new StubSender();
+      const h = makeHarness({ agentRuntime: makeStubAgentRuntime({ answerText: answer }).agentRuntime, sender });
+      const routine = await h.runner.createRoutine(baseInput);
+      await h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
+      assert.equal(sender.calls.length, 1, 'the chat is told that nothing can be said');
+      assert.equal(sender.calls[0]!.message.text, answer);
+      assert.equal(h.runsStore.inserts[0]!.status, 'error');
+      assert.match(h.runsStore.inserts[0]!.errorMessage ?? '', /withheld by discretion/);
+      assert.equal(h.store.rows.get(routine.id)!.lastRunStatus, 'error');
+      assert.match(h.store.rows.get(routine.id)!.lastRunError ?? '', /withheld by discretion/);
+    }
+  });
+
+  it('a delivered answer stays a plain ok', async () => {
+    const h = makeHarness({ agentRuntime: makeStubAgentRuntime({ answerText: 'Die Rechnung ist noch offen.' }).agentRuntime });
+    const routine = await h.runner.createRoutine(baseInput);
+    await h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
+    assert.equal(h.runsStore.inserts[0]!.status, 'ok');
+    assert.equal(h.runsStore.inserts[0]!.errorMessage ?? null, null);
+  });
+
   it('a cancelled run keeps the reason the routine was paused with', async () => {
     let release: () => void = () => {};
     let started: () => void = () => {};

@@ -37,7 +37,8 @@ import type { ScreenFailureCause } from './securityScreener.js';
 export type ScreenOutcomeKind = 'allow' | 'quarantine' | 'unscreenable';
 
 export interface SecurityScreenMetrics {
-  /** Attempts that reached a screener. Skipped turns are not counted. */
+  /** Turns that had something to screen: allowed, quarantined or unscreenable.
+   *  A turn with nothing screenable, or with screening off, is not counted. */
   readonly screened: number;
   readonly allowed: number;
   readonly quarantined: number;

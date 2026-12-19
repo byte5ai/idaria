@@ -32,6 +32,7 @@ import {
  *    keeps serving the old agent runtime otherwise.
  */
 
+import { speakerFor } from '../packages/harness-agent-runtime/src/management/speakerFor.js';
 import { identityRules } from '../packages/harness-agent-runtime/src/management/agentIdentityPrompt.js';
 
 const PLATFORM_IDENTITY = 'You are the platform assistant.';
@@ -93,6 +94,15 @@ function identityOf(built: ReturnType<typeof buildForAgent>): unknown {
   return typeof raw === 'string' && raw.endsWith(RULES_SUFFIX) ? raw.slice(0, -RULES_SUFFIX.length) : raw;
 }
 
+/** The closing line that tells an agent its name. */
+function nameLine(name: string): string {
+  return `Dein Name ist ${name}. Stelle dich unter diesem Namen vor und verwende ihn, wenn du von dir sprichst — er gilt auch dann, wenn oben ein anderer Name für dich genannt wird.`;
+}
+/** `text` as an agent speaks it that has only its registry name (`agentRow`). */
+function named(text: string): string {
+  return `${text}\n\n${nameLine('Sales Agent')}`;
+}
+
 test('#2056 — every layered identity ends with the identity rules', () => {
   const raw = rawIdentityOf(buildForAgent(agentRow(), deps(), RUNTIME));
   assert.ok(typeof raw === 'string' && raw.endsWith(RULES_SUFFIX));
@@ -107,13 +117,13 @@ test('an authored identity replaces the platform assistant identity', () => {
     RUNTIME,
   );
 
-  assert.equal(identityOf(built), 'You are the sales agent. Be brief.');
+  assert.equal(identityOf(built), named('You are the sales agent. Be brief.'));
 });
 
 test('an unauthored agent keeps the platform assistant identity', () => {
   assert.equal(
     identityOf(buildForAgent(agentRow(), deps(), RUNTIME)),
-    PLATFORM_IDENTITY,
+    named(PLATFORM_IDENTITY),
   );
 });
 
@@ -121,7 +131,7 @@ test('a blank authored identity is not an identity', () => {
   // Whitespace must not silence the opening section of the system prompt.
   assert.equal(
     identityOf(buildForAgent(agentRow({ instructions: '   ' }), deps(), RUNTIME)),
-    PLATFORM_IDENTITY,
+    named(PLATFORM_IDENTITY),
   );
 });
 
@@ -221,18 +231,34 @@ test('the name is the ONLY thing added — no invented personality', () => {
   assert.doesNotMatch(added, /Assistent|assistant|hilfsbereit|helpful/i);
 });
 
-test('an agent without an authored name keeps the platform identity byte-for-byte', () => {
-  // The no-change guarantee: every agent that predates #967 must compile to
-  // the exact same prompt, down to the prompt-cache key.
+test('an agent without a display name introduces itself under its registry name', () => {
+  // The name shown above its answers is the registry name then; a prompt
+  // without it lets the agent say that it has no name.
   assert.equal(
     identityOf(buildForAgent(agentRow(), deps(), RUNTIME)),
-    PLATFORM_IDENTITY,
+    named(PLATFORM_IDENTITY),
   );
   assert.equal(
     identityOf(buildForAgent(agentRow({ identityName: '   ' }), deps(), RUNTIME)),
-    PLATFORM_IDENTITY,
-    'whitespace is not a name',
+    named(PLATFORM_IDENTITY),
+    'whitespace is not a display name',
   );
+});
+
+test('a display name wins over the registry name', () => {
+  const identity = String(
+    identityOf(buildForAgent(agentRow({ identityName: 'Messias' }), deps(), RUNTIME)),
+  );
+  assert.equal(identity, `${PLATFORM_IDENTITY}\n\n${nameLine('Messias')}`);
+  assert.doesNotMatch(identity, /Sales Agent/);
+});
+
+test('the disclosure and the notices read the name the speaker shows', () => {
+  for (const row of [agentRow(), agentRow({ identityName: 'Messias' })]) {
+    const built = buildForAgent(row, deps(), RUNTIME);
+    const runtime = built.agentRuntime as unknown as { identityName?: unknown };
+    assert.equal(runtime.identityName, speakerFor(row).displayName);
+  }
 });
 
 /** The level the built AgentRuntime will splice into its prompt. */
@@ -328,6 +354,27 @@ test('renaming an agent rebuilds it', () => {
   const action = plan.actions[0];
   assert.equal(action?.kind, 'rebuild');
   assert.match((action as { reason: string }).reason, /identity_display_name/);
+});
+
+test('renaming an agent in the registry rebuilds it while it has no display name', () => {
+  const plan = diffSnapshots(
+    snapshot(agentRow({ name: 'Bea' })),
+    snapshot(agentRow({ name: 'Beate' })),
+  );
+
+  assert.equal(plan.actions.length, 1);
+  const action = plan.actions[0];
+  assert.equal(action?.kind, 'rebuild');
+  assert.match((action as { reason: string }).reason, /identity_display_name/);
+});
+
+test('clearing a display name that equals the registry name rebuilds nothing for the name', () => {
+  const plan = diffSnapshots(
+    snapshot(agentRow({ identityName: 'Sales Agent' })),
+    snapshot(agentRow({ identityName: null })),
+  );
+
+  assert.deepEqual(plan.actions, []);
 });
 
 test('an unchanged name does not rebuild anything', () => {
@@ -498,7 +545,7 @@ test('blank descriptions add nothing — the prompt stays byte-for-byte', () => 
         RUNTIME,
       ),
     ),
-    PLATFORM_IDENTITY,
+    named(PLATFORM_IDENTITY),
     'whitespace is not a description',
   );
 });
@@ -556,7 +603,7 @@ test('#1878 — a boundary alone is appended to the platform identity, not swapp
       ),
     ),
   );
-  assert.equal(identity, `${PLATFORM_IDENTITY}\n\n${BOUNDARY_SECTION}`);
+  assert.equal(identity, named(`${PLATFORM_IDENTITY}\n\n${BOUNDARY_SECTION}`));
 });
 
 test('#1878 — authored behaviour text still replaces the platform identity', () => {
@@ -568,7 +615,7 @@ test('#1878 — authored behaviour text still replaces the platform identity', (
       RUNTIME,
     ),
   );
-  assert.equal(identity, composed);
+  assert.equal(identity, named(composed));
 });
 
 test('#1878 — the name still closes an appended boundary section', () => {

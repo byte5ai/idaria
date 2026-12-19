@@ -2,6 +2,8 @@ import type { CallAudience } from './callAudience.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { consumerHandles } from './bootHandles.js';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
+import type { TurnOrigin } from '@idaria/channel-sdk';
+import { chatOriginOf } from './chatOrigin.js';
 import type { LlmProvider } from '@idaria/llm-provider';
 import type { AudienceFloorProvider } from './audienceFloorGuard.js';
 import type { CommandPolicyProvider } from './commandPolicyGuard.js';
@@ -448,6 +450,13 @@ export interface TurnContextValue {
    */
   turnUploadKeys?: ReadonlySet<string>;
   /**
+   * `true` when the turn's chat already held a readable upload when the turn
+   * started (`AttachmentReader.chatHasReadableUpload`). With
+   * {@link turnUploadKeys} it decides whether `read_attachment` and
+   * `transcribe_recording` are offered. Absent ⇒ no.
+   */
+  chatHasStoredUpload?: boolean;
+  /**
    * #1543 — the provenance notes of this turn's Privacy Shield renders
    * (`PrivacyV4ToolResult.renderProvenance`): source tool, verb chain, row
    * counts, column labels — never a value. Appended to the persisted answer
@@ -687,6 +696,12 @@ export interface AgentTurnIdentity {
    * uploads read it, never the plugin-visible scope.
    */
   readonly uploadTurn?: UploadTurnFacts;
+  /**
+   * The chat a person's turn came from: the chat part of the origin the
+   * channel stated (`turnChatOrigin.ts`). Kernel record only. A routine
+   * created in the turn stores it and runs as the same person in that room.
+   */
+  readonly chatOrigin?: TurnOrigin;
 }
 
 /**
@@ -761,6 +776,9 @@ export function freezeAgentTurnIdentity(identity: AgentTurnIdentity): AgentTurnI
         : {}),
     });
   }
+  // Likewise kernel record only; rebuilt field by field and frozen.
+  const chatOrigin = chatOriginOf(identity.chatOrigin);
+  if (chatOrigin !== undefined) copy.chatOrigin = chatOrigin;
   return Object.freeze(copy) as unknown as AgentTurnIdentity;
 }
 

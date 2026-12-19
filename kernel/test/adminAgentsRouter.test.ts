@@ -735,8 +735,14 @@ class FakeRegistry {
     const agent = this.owners.get(`${channelType}|${channelKey}`);
     return agent ? { agent } : undefined;
   }
+  /** The model the registry built per slug, on the active provider; unset = no live build. */
+  builtModels = new Map<string, string>();
   get(slug: string) {
-    return { memoryScope: [`agent:fake:${slug}:*`, 'core'] };
+    const built = this.builtModels.get(slug);
+    return {
+      memoryScope: [`agent:fake:${slug}:*`, 'core'],
+      ...(built !== undefined ? { built: { effectiveModel: built } } : {}),
+    };
   }
   reload(): Promise<{ actions: unknown[] }> {
     this.reloadCalls += 1;
@@ -753,6 +759,8 @@ describe('createAdminAgentsRouter', () => {
   let baseUrl: string;
   let store: FakeConfigStore;
   let registry: FakeRegistry;
+  /** The providers that hold a key now. */
+  let usableProviders = new Set(['anthropic', 'claude-cli']);
   let graph: FakeGraphStore;
   let sessionStore: { list: () => Promise<unknown[]> };
   /** ADR-0386 — what the routes told the coupling, and whether the agent still existed then. */
@@ -871,7 +879,7 @@ describe('createAdminAgentsRouter', () => {
         // #1033 — a two-provider catalogue; only anthropic holds a key.
         getModelPolicyContext: () => ({
           resolveModel: (provider: string, model: string) => POLICY_CATALOG[`${provider}:${model}`],
-          usable: async (provider: string) => provider === 'anthropic' || provider === 'claude-cli',
+          usable: async (provider: string) => usableProviders.has(provider),
           runsToolTurns: (provider: string) => provider !== 'claude-cli',
           switchesProviders: true,
           activeProvider: 'anthropic',
@@ -909,6 +917,8 @@ describe('createAdminAgentsRouter', () => {
     registry.invalidateCalls = [];
     registry.owners = new Map();
     registry.instanceDefault = undefined;
+    registry.builtModels = new Map();
+    usableProviders = new Set(['anthropic', 'claude-cli']);
     peerChats = undefined;
     teamEdges = [];
     chatDirectory = undefined;
@@ -1061,6 +1071,47 @@ describe('createAdminAgentsRouter', () => {
       const body = (await (await fetch(`${baseUrl}/public/model-policy`)).json()) as Record<string, unknown>;
       assert.equal(body['primaryUnavailable'], 'openai');
       assert.equal(body['deferredProvider'], undefined);
+    });
+
+    describe('effective_model of the agent list', () => {
+      const listed = async (slug: string): Promise<unknown> => {
+        const body = (await (await fetch(baseUrl)).json()) as {
+          agents: Array<{ slug: string; effective_model: string | null }>;
+        };
+        return body.agents.find((a) => a.slug === slug)?.effective_model;
+      };
+      const withPolicy = async (slug: string, modelPolicy: unknown): Promise<void> => {
+        const agent = await store.createAgent({ slug, name: slug });
+        store.agents.set(agent.id, { ...agent, modelPolicy } as never);
+        registry.builtModels.set(slug, 'claude-opus-4-8');
+      };
+      const primaryOpenai = { primary: { provider: 'openai', model: 'gpt-5.5' }, fallback: 'none' };
+
+      it('names the primary of another provider the turn runs on', async () => {
+        usableProviders.add('openai');
+        await withPolicy('public', primaryOpenai);
+        assert.equal(await listed('public'), 'gpt-5.5');
+      });
+
+      it('keeps the built model while the primary provider holds no key', async () => {
+        await withPolicy('public', primaryOpenai);
+        assert.equal(await listed('public'), 'claude-opus-4-8');
+      });
+
+      it('keeps the built model under auto and under a primary on the active provider', async () => {
+        usableProviders.add('openai');
+        await withPolicy('auto-agent', { primary: 'auto', fallback: { provider: 'openai', model: 'gpt-5.5' } });
+        await withPolicy('pinned', { primary: { provider: 'anthropic', model: 'claude-opus-4-8' }, fallback: 'none' });
+        assert.equal(await listed('auto-agent'), 'claude-opus-4-8');
+        assert.equal(await listed('pinned'), 'claude-opus-4-8');
+      });
+
+      it('is null for an agent without a live build, whatever its policy', async () => {
+        usableProviders.add('openai');
+        await withPolicy('public', primaryOpenai);
+        registry.builtModels.delete('public');
+        assert.equal(await listed('public'), null);
+      });
     });
 
     it('GET /:slug/model-policy reads an unrecognised stored shape as the default', async () => {

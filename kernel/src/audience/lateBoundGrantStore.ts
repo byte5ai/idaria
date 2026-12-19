@@ -114,5 +114,8 @@ export function createLateBoundAttachmentBindingStore(
     ): Promise<void> {
       return target().bindIfAbsent(storageKey, binding, upload, tx);
     },
+    async hasReadableBinding(room: AttachmentScopeBinding): Promise<boolean> {
+      return (await target().hasReadableBinding?.(room)) ?? false;
+    },
   };
 }

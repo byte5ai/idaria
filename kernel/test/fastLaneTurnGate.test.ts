@@ -22,7 +22,7 @@ import {
 } from '../packages/harness-plugin-fast-lane/src/slotCandidates.js';
 import type { StoredTextPrivacyRun } from '../packages/harness-plugin-fast-lane/src/storedTextPrivacy.js';
 import { triageTurn } from '../packages/harness-plugin-fast-lane/src/triageTurn.js';
-import { TURN_GATE_TASK } from '../packages/harness-plugin-fast-lane/src/turnGate.js';
+import { PLAN_QUESTION, TURN_GATE_TASK } from '../packages/harness-plugin-fast-lane/src/turnGate.js';
 import { passThroughReason } from '../packages/harness-agent-runtime/src/fastLaneAgent.js';
 
 type Req = Parameters<FastLlm['complete']>[0];
@@ -152,6 +152,13 @@ describe('turn gate — ONE batch request', () => {
       ['fast-lane.turn-gate.data=no', 'fast-lane.turn-gate.complex=yes', 'fast-lane.turn-gate.plan=no'],
       'every batch answer is a step — question ids only',
     );
+  });
+
+  // A yes here makes the plan-runner skip its own gate, so the question has
+  // to rule out a procedure the turn only hands over for storing.
+  it('the plan question says a procedure to store needs no plan', () => {
+    assert.match(PLAN_QUESTION, /No when the turn only asks to remember, save or store a procedure/);
+    assert.match(PLAN_QUESTION, /the steps it describes are content, not work of this turn/);
   });
 
   it('route and plan hint follow the yes/no probabilities', async () => {

@@ -2,10 +2,10 @@
  * #1976 / #1978 — the attachment tools and the auto-ingest drops, driven
  * through the real `AgentRuntime`.
  *
- * #1976: `read_attachment` is offered only on a turn that came in through a
- * messaging channel; the web chat (no origin) has no upload, so the tool is
- * not on its list. The not-found answer never sends the user to re-upload or
- * to internal markup.
+ * #1976: `read_attachment` and `transcribe_recording` are offered only
+ * on a turn that can read a stored upload: one that states its own, or one in
+ * a chat that already holds one. The not-found answer never sends the user to
+ * re-upload or to internal markup.
  *
  * #1978: every attachment auto-ingest cannot read leaves an
  * `[attachment-not-ingested]` block with a plain reason; a corrupt XLSX never
@@ -22,11 +22,13 @@ import {
   parseXlsx,
   ReadAttachmentTool,
   TRANSCRIBE_RECORDING_TOOL_NAME,
+  today,
   transcribeRecordingToolSpec,
+  turnContext,
   turnMayCarryUploads,
 } from '@idaria/orchestrator';
 
-import { inCliToolCall } from './_helpers/cliToolCallBinding.js';
+import { cliTurnToolCallContext, inCliToolCall } from './_helpers/cliToolCallBinding.js';
 import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 function recordingProvider(requests: LlmRequest[]): LlmProvider {
@@ -81,6 +83,17 @@ function agentRuntime(
   } as unknown as ConstructorParameters<typeof AgentRuntime>[0]);
 }
 
+/** The registration the agent runtime plugin makes (plugin.ts), with a stub handler. */
+function withTranscription(): NativeToolRegistry {
+  const registry = new NativeToolRegistry();
+  registry.register(TRANSCRIBE_RECORDING_TOOL_NAME, {
+    handler: () => Promise.resolve('transcript'),
+    spec: transcribeRecordingToolSpec,
+    isAvailable: () => turnMayCarryUploads(),
+  });
+  return registry;
+}
+
 const TEAMS_ORIGIN = {
   channelType: 'teams',
   scope: { kind: 'personal', userId: 'u1' },
@@ -119,34 +132,122 @@ describe('#1976 — read_attachment only where an upload can exist', () => {
     assert.ok(toolNames(requests[0]).includes('read_attachment'));
   });
 
-  it('a channel turn is offered read_attachment', async () => {
+  it('a channel turn that states a stored upload is offered read_attachment', async () => {
     const requests: LlmRequest[] = [];
     await agentRuntime(requests, reader({})).runTurn({
       userMessage: 'Lies den Anhang',
-      sessionScope: 's1976-teams',
+      sessionScope: 'offer-teams',
       userId: 'u1',
       origin: TEAMS_ORIGIN,
+      storedAttachments: [{ fileName: 'a.pdf', contentType: 'application/pdf', storageKey: 'teams/a.pdf' }],
     } as unknown as Parameters<AgentRuntime['runTurn']>[0]);
     assert.ok(toolNames(requests[0]).includes('read_attachment'));
   });
 
-  it('an older channel plugin without origin but with a channel user is offered it', async () => {
-    const requests: LlmRequest[] = [];
-    await agentRuntime(requests, reader({})).runTurn({
-      userMessage: 'Lies den Anhang',
-      sessionScope: 's1976-legacy',
-      userId: 'tg-1',
-      channelIdentity: { channelKind: 'telegram', channelUserId: 'tg-1' },
-    } as unknown as Parameters<AgentRuntime['runTurn']>[0]);
-    assert.ok(toolNames(requests[0]).includes('read_attachment'));
+  it('a channel turn without a stored upload is not offered the attachment tools', async () => {
+    // Telegram hands images over inline and reports every other file as
+    // unreadable: no storage key ever reaches the kernel.
+    for (const turn of [
+      { origin: { channelType: 'telegram', scope: { kind: 'personal', userId: 'tg-1' } } },
+      { origin: TEAMS_ORIGIN },
+      // An older channel plugin: no origin, only its user.
+      { channelIdentity: { channelKind: 'telegram', channelUserId: 'tg-1' } },
+    ]) {
+      const requests: LlmRequest[] = [];
+      await agentRuntime(requests, reader({}), withTranscription()).runTurn({
+        userMessage: 'Can you tell me the total amount on this invoice?',
+        sessionScope: 'offer-no-upload',
+        userId: 'tg-1',
+        ...turn,
+      } as unknown as Parameters<AgentRuntime['runTurn']>[0]);
+      const names = toolNames(requests[0]);
+      assert.ok(!names.includes('read_attachment'), JSON.stringify(turn));
+      assert.ok(!names.includes(TRANSCRIBE_RECORDING_TOOL_NAME), JSON.stringify(turn));
+    }
   });
 
-  it('the subscription-CLI carrier counts too (the CLI tool call binding)', async () => {
+  it('a later turn in a chat that holds a readable upload is offered them again', async () => {
+    const asked: (string | undefined)[] = [];
+    const holding = (held: boolean): AttachmentReader => ({
+      ...reader({}),
+      chatHasReadableUpload: (sessionScope) => {
+        asked.push(sessionScope);
+        return Promise.resolve(held);
+      },
+    });
+    const offered = async (held: boolean): Promise<string[]> => {
+      const requests: LlmRequest[] = [];
+      await agentRuntime(requests, holding(held), withTranscription()).runTurn({
+        userMessage: 'Lies die Datei von vorhin noch einmal',
+        sessionScope: 'offer-earlier',
+        userId: 'u1',
+        origin: TEAMS_ORIGIN,
+      } as unknown as Parameters<AgentRuntime['runTurn']>[0]);
+      return toolNames(requests[0]);
+    };
+    const withUpload = await offered(true);
+    assert.ok(withUpload.includes('read_attachment'));
+    assert.ok(withUpload.includes(TRANSCRIBE_RECORDING_TOOL_NAME));
+    const without = await offered(false);
+    assert.ok(!without.includes('read_attachment'));
+    assert.ok(!without.includes(TRANSCRIBE_RECORDING_TOOL_NAME));
+    assert.deepEqual(asked, ['offer-earlier', 'offer-earlier']);
+  });
+
+  it('the channel type alone decides nothing, on either carrier', async () => {
     assert.equal(turnMayCarryUploads(), false, 'outside a turn: no');
     const turnOn = (channelType: string) =>
       ({ userMessage: 'x', origin: { channelType, scope: { kind: 'chat', chatId: 'c-1' } } }) as never;
-    assert.equal(await inCliToolCall('a', turnOn('teams'), () => turnMayCarryUploads()), true);
-    assert.equal(await inCliToolCall('a', turnOn('http'), () => turnMayCarryUploads()), false);
+    assert.equal(await inCliToolCall('a', turnOn('teams'), () => turnMayCarryUploads()), false);
+    assert.equal(await inCliToolCall('a', turnOn('telegram'), () => turnMayCarryUploads()), false);
+    const inTurn = (fields: object): boolean =>
+      turnContext.runScoped({ turnId: 't', turnDate: today(), ...fields }, () => turnMayCarryUploads());
+    assert.equal(inTurn({}), false);
+    assert.equal(inTurn({ turnUploadKeys: new Set(['k']) }), true);
+    assert.equal(inTurn({ chatHasStoredUpload: true }), true);
+  });
+
+  it('a subscription-CLI turn lists its tools with the same facts', async () => {
+    const listedWith = async (input: object, held: boolean): Promise<boolean | undefined> => {
+      let offered: boolean | undefined;
+      await cliTurnToolCallContext(
+        'a',
+        { userMessage: 'x', sessionScope: 'offer-cli', ...input } as never,
+        { chatHasReadableUpload: () => Promise.resolve(held) },
+        () => {
+          offered = turnMayCarryUploads();
+        },
+      );
+      return offered;
+    };
+    assert.equal(await listedWith({}, false), false);
+    assert.equal(await listedWith({}, true), true);
+    const stated = [{ fileName: 'memo.m4a', contentType: 'audio/mp4', storageKey: 'teams/memo.m4a' }];
+    assert.equal(await listedWith({ storedAttachments: stated }, false), true);
+  });
+
+  it('a subscription-CLI turn without tools does not ask its chat', async () => {
+    let asked = 0;
+    let listed = 0;
+    // Such a turn has no loopback server, which is all the helper waits for.
+    await assert.rejects(
+      cliTurnToolCallContext(
+        'a',
+        { userMessage: 'x', sessionScope: 'offer-cli', toolsOff: true } as never,
+        {
+          chatHasReadableUpload: () => {
+            asked += 1;
+            return Promise.resolve(true);
+          },
+        },
+        () => {
+          listed += 1;
+        },
+      ),
+      /built no loopback server/,
+    );
+    assert.equal(listed, 0);
+    assert.equal(asked, 0);
   });
 
   it('not found: no re-upload request, no internal markup', async () => {
@@ -222,17 +323,6 @@ describe('#3238 — a web-chat recording goes to transcribe_recording, not to a 
     contentType: 'audio/mp4',
     storageKey: 'web-chat/s3238/u/voice-memo.m4a',
   };
-
-  /** The registration the agent runtime plugin makes (plugin.ts), with a stub handler. */
-  function withTranscription(): NativeToolRegistry {
-    const registry = new NativeToolRegistry();
-    registry.register(TRANSCRIBE_RECORDING_TOOL_NAME, {
-      handler: () => Promise.resolve('transcript'),
-      spec: transcribeRecordingToolSpec,
-      isAvailable: () => turnMayCarryUploads(),
-    });
-    return registry;
-  }
 
   function countingReader(reads: string[]): AttachmentReader {
     return {

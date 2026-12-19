@@ -81,6 +81,13 @@ function row(overrides: Partial<AgentRow> = {}): AgentRow {
   };
 }
 
+/** The context without the number of the call, which differs per dispatch. */
+function withoutCallSequence(context: NativeToolCallContext | undefined): NativeToolCallContext | undefined {
+  if (context === undefined) return undefined;
+  const { callSequence: _callSequence, ...rest } = context;
+  return rest;
+}
+
 describe('NativeToolCallContext', () => {
   function setup(): { deps: AgentRuntimeDeps; registry: NativeToolRegistry; seen: (NativeToolCallContext | undefined)[] } {
     const registry = new NativeToolRegistry();
@@ -186,7 +193,12 @@ describe('NativeToolCallContext', () => {
     await turnContext.run({ turnId: 't2', turnDate: '2026-11-18', toolCall }, () =>
       agentRuntime.dispatchTool('moderation_status', {}),
     );
-    assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }, { agentSlug: 'mara' }]);
+    assert.deepEqual(seen.map(withoutCallSequence), [toolCall, { agentSlug: 'mara' }, { agentSlug: 'mara' }]);
+    // Every call is numbered, later calls higher.
+    const sequences = seen.map((context) => context?.callSequence);
+    assert.ok(sequences.every((n) => typeof n === 'number'));
+    assert.deepEqual(sequences, [...sequences].sort((x, y) => Number(x) - Number(y)));
+    assert.equal(new Set(sequences).size, sequences.length);
   });
 
   it('reaches the handler on the subscription-CLI dispatch path too', async () => {
@@ -198,7 +210,8 @@ describe('NativeToolCallContext', () => {
     const runInCliTurn = await cliTurnToolCallContext('mara', groupTurn);
     await runInCliTurn(() => dispatch.dispatch('moderation_status', {}));
     await dispatch.dispatch('moderation_status', {});
-    assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }]);
+    assert.deepEqual(seen.map(withoutCallSequence), [toolCall, { agentSlug: 'mara' }]);
+    assert.ok(Number(seen[0]?.callSequence) < Number(seen[1]?.callSequence));
     assert.deepEqual(runInCliTurn(() => currentToolCallContext()), toolCall);
     assert.equal(currentToolCallContext(), undefined);
   });

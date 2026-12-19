@@ -3085,6 +3085,7 @@ readonly id: string;
 readonly displayName?: string;
 };
 readonly replyToMessageId?: string;
+readonly callSequence?: number;
 }
 export type NativeToolAttachmentSink = () => NativeToolAttachment[] | undefined;
 export interface NativeToolAttachment {

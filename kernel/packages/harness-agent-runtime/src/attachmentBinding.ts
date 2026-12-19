@@ -141,6 +141,13 @@ export interface AttachmentBindingStore {
    * it.
    */
   markWithheldFromModels?(storageKey: string): Promise<void>;
+  /**
+   * `true` when the room holds at least one binding a model reader would be
+   * served: not released, not past a retention, not withheld from models.
+   * Decides whether a turn is offered the tools that read an upload by key.
+   * Absent: the store cannot tell, which counts as "none".
+   */
+  hasReadableBinding?(room: AttachmentScopeBinding): Promise<boolean>;
 }
 
 /**

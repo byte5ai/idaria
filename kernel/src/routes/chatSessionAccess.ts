@@ -62,14 +62,16 @@ export function soleAccountLegacyOwner(
 }
 
 /** What {@link chatSessionUse} decides for a chat id. */
-export type ChatSessionUse = 'ok' | 'not_found' | 'non_canonical_id';
+export type ChatSessionUse = 'ok' | 'not_found' | 'non_canonical_id' | 'deleted';
 
 /**
  * May `req` use the chat `sessionId` (a turn, a steer, an agent command, an
  * upload)? `ok` when the caller owns the stored chat (an unreadable one
  * belongs to the legacy owner), or when no such chat is stored yet (the web
- * client PUTs it right after) and the id is canonical. A chat of another
- * account answers `not_found`, like a missing one. A new chat
+ * client PUTs it, or the turn itself creates it) and the id is canonical. A
+ * chat of another account answers `not_found`, like a missing one. A chat the
+ * caller deleted answers `deleted`, and one another account deleted
+ * `not_found`: neither id is free for a new chat. A new chat
  * whose id is not lower case answers `non_canonical_id` (#2361, ADR-0330): its
  * transcripts and graph key would fold into the lower-case chat's.
  */
@@ -90,7 +92,11 @@ export async function chatSessionUse(
     const viewer = chatViewer(req);
     return viewer !== undefined && viewer === (await legacyOwner?.()) ? 'ok' : 'not_found';
   }
-  if (!session) return isCanonicalChatSessionId(sessionId) ? 'ok' : 'non_canonical_id';
+  if (!session) {
+    const deletion = store ? await store.deletionSeenBy(sessionId, chatViewer(req)) : null;
+    if (deletion !== null) return deletion === 'deleted' ? 'deleted' : 'not_found';
+    return isCanonicalChatSessionId(sessionId) ? 'ok' : 'non_canonical_id';
+  }
   return chatSessionOwnedBy(session, chatViewer(req), await legacyOwner?.()) ? 'ok' : 'not_found';
 }
 
@@ -98,8 +104,14 @@ export async function chatSessionUse(
 export function chatSessionRefusal(
   use: Exclude<ChatSessionUse, 'ok'>,
   sessionId: string,
-): { readonly status: 400 | 404; readonly error: string; readonly message: string } {
+): { readonly status: 400 | 404 | 410; readonly error: string; readonly message: string } {
+  if (use === 'deleted') return { status: 410, ...chatDeletedAnswer(sessionId) };
   return use === 'not_found'
     ? { status: 404, error: 'not_found', message: `chat session ${sessionId} not found` }
     : { status: 400, error: 'non_canonical_id', message: 'a new chat session id must be lower case' };
+}
+
+/** The body of `410 chat_deleted`: a turn, a save or an upload for a chat its owner deleted. */
+export function chatDeletedAnswer(sessionId: string): { readonly error: 'chat_deleted'; readonly message: string } {
+  return { error: 'chat_deleted', message: `chat session ${sessionId} was deleted` };
 }
