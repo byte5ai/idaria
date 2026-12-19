@@ -12079,8 +12079,10 @@ export class AgentRuntime {
       const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(name);
       if (bypass !== undefined) {
         noteBypassedResult(privacy, {
+          tool: name,
           mcpServer: bypass.mcpServer === true,
           piiFields: [this.nativeTools.get(name)?.piiFields, this.domainToolsByName.get(name)?.piiFields],
+          publicResults: this.nativeTools.get(name)?.publicResults === true,
         });
         // Mark the enclosing helper scope (if any) so the parent
         // dispatch knows the helper saw real values.

@@ -3,7 +3,7 @@ schema_version: "1"
 identity:
   id: "@idaria/plugin-web-search"
   name: "Web Search"
-  version: "0.2.3"
+  version: "0.2.4"
   kind: "tool"
   domain: "web.search"
   description:

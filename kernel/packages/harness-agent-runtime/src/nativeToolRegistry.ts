@@ -111,6 +111,10 @@ export interface NativeToolRegistration {
    *  (`ToolRegistrationOptions.nonPersonalFields`). A proposal for the
    *  field-classification page only; the Privacy Shield never reads it. */
   readonly nonPersonalFields?: readonly string[];
+  /** ADR 0494 — the plugin declares that the tool returns public information
+   *  only (`ToolRegistrationOptions.publicResults`). Read only where a result
+   *  passed the Privacy Shield raw. */
+  readonly publicResults?: boolean;
   /** #2338 / ADR-0299 — the effect the plugin declared at registration
    *  (`ToolRegistrationOptions.sideEffects`); wins over the manifest. */
   readonly sideEffects?: 'read' | 'write' | 'none';
@@ -202,6 +206,8 @@ export interface NativeToolRegistrationOptions {
   piiFields?: readonly ToolPIIField[];
   /** ADR 0430 — see `NativeToolRegistration.nonPersonalFields`. */
   nonPersonalFields?: readonly string[];
+  /** ADR 0494 — see `NativeToolRegistration.publicResults`. */
+  publicResults?: boolean;
   /** #2338 — see `NativeToolRegistration.sideEffects`. */
   sideEffects?: 'read' | 'write' | 'none';
   /** #2319 — see `NativeToolRegistration.kernelSystem`. */
@@ -242,6 +248,8 @@ export interface NativeToolHandlerRegistrationOptions {
   piiFields?: readonly ToolPIIField[];
   /** ADR 0430 — see `NativeToolRegistration.nonPersonalFields`. */
   nonPersonalFields?: readonly string[];
+  /** ADR 0494 — see `NativeToolRegistration.publicResults`. */
+  publicResults?: boolean;
   /** #2338 — see `NativeToolRegistration.sideEffects`. */
   sideEffects?: 'read' | 'write' | 'none';
   /** ADR-0423 — see `NativeToolRegistration.conductorOnly`. Set by the kernel only. */
@@ -339,6 +347,7 @@ export class NativeToolRegistry {
             : {}),
           ...(options.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
           ...(options.nonPersonalFields !== undefined ? { nonPersonalFields: options.nonPersonalFields } : {}),
+          ...(options.publicResults === true ? { publicResults: true } : {}),
           ...(options.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
           ...(options.kernelSystem !== undefined ? { kernelSystem: options.kernelSystem } : {}),
           ...(options.modelDispatchOnly === true ? { modelDispatchOnly: true } : {}),
@@ -392,6 +401,7 @@ export class NativeToolRegistry {
         : {}),
       ...(options.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
       ...(options.nonPersonalFields !== undefined ? { nonPersonalFields: options.nonPersonalFields } : {}),
+      ...(options.publicResults === true ? { publicResults: true } : {}),
       ...(options.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
       ...(options.conductorOnly === true ? { conductorOnly: true } : {}),
       ...(options.isAvailable !== undefined

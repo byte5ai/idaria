@@ -774,6 +774,7 @@ export class LocalHelper {
       const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(toolName);
       if (bypass !== undefined) {
         noteBypassedResult(privacy, {
+          tool: toolName,
           mcpServer: bypass.mcpServer === true,
           piiFields: [this.toolsByName.get(toolName)?.piiFields],
         });

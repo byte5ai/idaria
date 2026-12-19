@@ -700,8 +700,10 @@ export class ToolDispatchService {
     const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(name);
     if (bypass !== undefined) {
       noteBypassedResult(privacy, {
+        tool: name,
         mcpServer: bypass.mcpServer === true,
         piiFields: [served?.piiFields, this.domainTools().find((t) => t.name === name)?.piiFields],
+        publicResults: served?.publicResults === true,
       });
       // A replayed bypass is on the first run's receipt already.
       if (!replayed) {

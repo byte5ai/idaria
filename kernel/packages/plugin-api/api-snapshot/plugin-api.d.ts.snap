@@ -3107,6 +3107,7 @@ readonly writeCapabilities?: readonly WriteCapability[];
 readonly piiFields?: readonly ToolPIIField[];
 readonly accessScope?: string;
 readonly nonPersonalFields?: readonly string[];
+readonly publicResults?: boolean;
 readonly sideEffects?: 'read' | 'write' | 'none';
 readonly isAvailable?: () => boolean;
 }

@@ -367,19 +367,26 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — a bypassed tool labels its chat "personal" only when it declares personal fields
+## Next release — a bypassed web search no longer labels its chat "personal" (plugin API 2.6.0)
 
-With a plugin's privacy mode on "Bypass", every result that reached the model raw used to label the
-turn `classification:personal`. The label stays with the chat, so one bypassed web search made later
-tool calls of that chat fail with `classification_not_accepted`. Now the label is set only when the
-bypassed tool declares personal fields (`piiFields`) or belongs to an MCP server (ADR 0494). A
-refused tool call also writes a log line `[discretion] refused` with the tool, the target system
+With a plugin's privacy mode on "Bypass", every result that reached the model raw labelled the turn
+`classification:personal`. The label stays with the chat, so one bypassed web search made later tool
+calls of that chat fail with `classification_not_accepted`. A bypassed result still sets the label,
+with two exceptions (ADR 0494):
+
+- the tool declares that it returns public information only (`publicResults`, new in plugin API
+  2.6.0). The bundled Web Search (0.2.4) declares it;
+- the field-classification page holds fields of the tool and every one of them is confirmed or
+  auto-approved, so the shield would pass the whole result unmasked anyway.
+
+A tool of an MCP server and a tool that declares personal fields (`piiFields`) always set the label.
+A refused tool call also writes a log line `[discretion] refused` with the tool, the target system
 and the reason codes.
 
-To know before you update: a plugin tool that returns personal data without declaring `piiFields`
-no longer gets the label under bypass, so its data can be written to a system whose readership
-does not accept personal data. Keep such a plugin on "Shielded", or have its author declare the
-fields. Chats labelled before the update keep their label; a new chat session starts without it.
+Nothing has to be done. To know before you update: a bypassed plugin of your own that returns only
+public data keeps the label until its author sets `publicResults` or you have confirmed its fields.
+A field you take back clears its tool for up to one more minute. Chats labelled before the update
+keep their label; a new chat session starts without it.
 
 ## Next release — an answer the fact check withheld no longer enters the agent's memory
 

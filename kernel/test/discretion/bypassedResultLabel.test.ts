@@ -1,20 +1,25 @@
 /**
  * A result that passes the Privacy Shield raw (administrator bypass) labels
- * its turn `classification:personal` only when it counts as personal data: the
- * tool declares personal fields, or it belongs to an MCP server and cannot
- * declare any. A bypassed web search returns public hits and adds no
- * classification label, so the chat keeps every egress it had. A refused tool
- * call says in the log which classification the target did not accept.
+ * its turn `classification:personal` unless the kernel has a reason not to:
+ * the tool declares public results (a web search), or the field
+ * classification passes every known field of the tool unmasked. A tool that
+ * says nothing counts as personal, so a bypassed HR or CRM plugin keeps the
+ * label. A refused tool call says in the log which classification the target
+ * did not accept.
  */
 
 import { strict as assert } from 'node:assert';
 import { afterEach, describe, it, mock } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import { NativeToolRegistry, type DiscretionPort, type LabelSet } from '@idaria/orchestrator';
+import { NativeToolRegistry, setClearedFieldsLookup, type DiscretionPort, type LabelSet } from '@idaria/orchestrator';
 import type { PrivacyShieldService, ToolPIIField } from '@idaria/plugin-api';
 
-import { bypassedResultIsPersonal, noteBypassedResult } from '../../packages/harness-agent-runtime/src/bypassedResult.js';
+import {
+  bypassedResultIsPersonal,
+  noteBypassedResult,
+  setClearedFieldsLookup as setSourceClearedFieldsLookup,
+} from '../../packages/harness-agent-runtime/src/bypassedResult.js';
 import { readersOf, unionLabels, type DiscretionLabel } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
 import type { DiscretionPort as SourceDiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
 import { guardIntegrationEgress, labelToolRead } from '../../packages/harness-agent-runtime/src/discretion/toolFlow.js';
@@ -59,11 +64,43 @@ async function labelsAfterRead(privacy: PrivacyTurnHandle, system: string): Prom
 }
 
 describe('what a bypassed result counts as', () => {
-  it('a plugin tool without declared personal fields is not personal; declared fields and MCP servers are', () => {
-    assert.equal(bypassedResultIsPersonal({}), false);
-    assert.equal(bypassedResultIsPersonal({ mcpServer: false, piiFields: [undefined, []] }), false);
-    assert.equal(bypassedResultIsPersonal({ piiFields: [undefined, PII] }), true);
-    assert.equal(bypassedResultIsPersonal({ mcpServer: true }), true);
+  afterEach(() => setSourceClearedFieldsLookup(undefined));
+
+  it('a tool that says nothing about its result is personal', () => {
+    assert.equal(bypassedResultIsPersonal({}), true);
+    assert.equal(bypassedResultIsPersonal({ tool: 'crm_search', mcpServer: false, piiFields: [undefined, []] }), true);
+    assert.equal(bypassedResultIsPersonal({ tool: 'crm_search', piiFields: [undefined, PII] }), true);
+    assert.equal(bypassedResultIsPersonal({ tool: 'mcp_tool', mcpServer: true }), true);
+  });
+
+  it('a tool that declares public results is not personal, unless it also declares personal fields or is an MCP tool', () => {
+    assert.equal(bypassedResultIsPersonal({ tool: 'web_search', publicResults: true }), false);
+    assert.equal(bypassedResultIsPersonal({ tool: 'web_search', publicResults: true, piiFields: [PII] }), true);
+    assert.equal(bypassedResultIsPersonal({ tool: 'web_search', publicResults: true, mcpServer: true }), true);
+  });
+
+  it('a tool whose every known field passes unmasked is not personal; declared personal fields still win', () => {
+    setSourceClearedFieldsLookup((tool) => tool === 'list_products');
+    assert.equal(bypassedResultIsPersonal({ tool: 'list_products' }), false);
+    assert.equal(bypassedResultIsPersonal({ tool: 'crm_search' }), true);
+    assert.equal(bypassedResultIsPersonal({ tool: 'list_products', piiFields: [PII] }), true);
+    assert.equal(bypassedResultIsPersonal({}), true, 'a result without a tool name is never cleared');
+  });
+
+  it('a lookup that throws clears nothing', () => {
+    setSourceClearedFieldsLookup(() => {
+      throw new Error('store down');
+    });
+    assert.equal(bypassedResultIsPersonal({ tool: 'list_products' }), true);
+  });
+
+  it('the registry keeps the declaration of public results', () => {
+    const registry = new NativeToolRegistry();
+    const spec = { name: 'web_search', description: 'search', input_schema: { type: 'object' as const, properties: {}, required: [] } };
+    registry.register('web_search', { handler: async () => '[]', spec, publicResults: true } as never);
+    registry.register('crm_search', { handler: async () => '[]', spec: { ...spec, name: 'crm_search' } } as never);
+    assert.equal(registry.get('web_search')?.publicResults, true);
+    assert.equal(registry.get('crm_search')?.publicResults, undefined);
   });
 
   it('a bypass of an MCP server is marked as one; a plugin setting is not', () => {
@@ -84,23 +121,29 @@ describe('what a bypassed result counts as', () => {
   it('the handle reports the bypass, and personal data only when a noted result was personal', () => {
     const h = handle();
     assert.ok(h.checkBypass('web_search'));
-    noteBypassedResult(h, {});
+    noteBypassedResult(h, { tool: 'web_search', publicResults: true });
     assert.equal(h.hasBypassed?.(), true, 'the turn is still unprotected');
     assert.equal(h.hasBypassedPersonalData?.(), false);
-    noteBypassedResult(h, { piiFields: [PII] });
+    noteBypassedResult(h, { tool: 'crm_search' });
     assert.equal(h.hasBypassedPersonalData?.(), true);
     // It never falls back within the turn.
-    noteBypassedResult(h, {});
+    noteBypassedResult(h, { tool: 'web_search', publicResults: true });
     assert.equal(h.hasBypassedPersonalData?.(), true);
   });
 });
 
 describe('the label a bypassed read adds to its turn', () => {
-  it('a bypassed result without personal fields adds only the source label', async () => {
+  it('a bypassed public result adds only the source label', async () => {
     const h = handle();
     h.checkBypass('web_search');
-    noteBypassedResult(h, {});
+    noteBypassedResult(h, { tool: 'web_search', publicResults: true });
     assert.deepEqual(await labelsAfterRead(h, WEB_SEARCH), ['source']);
+  });
+
+  it('a bypassed result of a tool that says nothing adds classification:personal', async () => {
+    const h = handle();
+    noteBypassedResult(h, { tool: 'crm_search' });
+    assert.deepEqual((await labelsAfterRead(h, CRM)).sort(), ['classification:personal', 'source']);
   });
 
   it('a bypassed personal result adds classification:personal', async () => {
@@ -178,13 +221,25 @@ async function turnLabels(tool: { name: string; agentId: string; piiFields?: rea
 }
 
 describe('a bypassed tool through a real turn', () => {
-  it('a bypassed web search leaves the turn without a classification label; declared fields add it', async () => {
-    const search = await turnLabels({ name: 'web_search', agentId: WEB_SEARCH });
-    assert.ok(search.includes('source'), 'the read is labelled with its system');
-    assert.equal(search.includes('classification:personal'), false);
+  afterEach(() => setClearedFieldsLookup(undefined));
+
+  it('a tool the field classification clears leaves the turn without a classification label', async () => {
+    setClearedFieldsLookup((tool) => tool === 'list_products');
+    const cleared = await turnLabels({ name: 'list_products', agentId: CRM });
+    assert.ok(cleared.includes('source'), 'the read is labelled with its system');
+    assert.equal(cleared.includes('classification:personal'), false);
+  });
+
+  it('a tool that says nothing, and one that declares personal fields, label the turn personal', async () => {
+    setClearedFieldsLookup((tool) => tool === 'list_products');
+    const silent = await turnLabels({ name: 'crm_search', agentId: CRM });
+    assert.ok(silent.includes('classification:personal'), 'a bypassed plugin without any declaration');
 
     const hr = await turnLabels({ name: 'query_hr_people', agentId: HR, piiFields: PII });
     assert.ok(hr.includes('classification:personal'));
+
+    const both = await turnLabels({ name: 'list_products', agentId: CRM, piiFields: PII });
+    assert.ok(both.includes('classification:personal'), 'declared personal fields win over the classification');
   });
 });
 

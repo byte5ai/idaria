@@ -1091,6 +1091,22 @@ export interface ToolRegistrationOptions {
    */
   readonly nonPersonalFields?: readonly string[];
   /**
+   * ADR 0494 (2.6.0) — the tool returns public information only: hits of a
+   * web search, a public register, a weather or exchange-rate service. Never
+   * set it on a tool that reads records of the instance's own systems.
+   *
+   * It has one effect, and only where the administrator set the plugin (or
+   * this tool) to bypass the Privacy Shield: the raw result then does not
+   * label the chat as holding personal data. Without it, a bypassed plugin
+   * tool counts as personal until the administrator's field classification
+   * passes every field of the tool unmasked, and a chat that holds personal
+   * data cannot call tools of systems that do not accept it. Under the
+   * shield the option changes nothing: the result is masked like any other.
+   * A tool that also declares `piiFields` counts as personal. A kernel that
+   * does not know the option ignores it.
+   */
+  readonly publicResults?: boolean;
+  /**
    * #2338 / ADR-0299 (1.111.0) — what calling this tool does to its system,
    * decided at activation: the same values as the manifest's
    * `capabilities[].side_effects`, for a tool whose effect depends on the
