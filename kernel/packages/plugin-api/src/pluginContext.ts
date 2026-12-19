@@ -2226,8 +2226,8 @@ export class KgServiceUnavailableError extends Error {
  *     models the plugin can target. Helps the administrator pin a fast/cheap
  *     model for an analytics plugin while keeping Opus available for the
  *     agent runtime.
- *   - `calls_per_invocation` (default 5) caps total calls per
- *     `createPluginContext` lifetime.
+ *   - `calls_per_invocation` (default 5) caps calls made during one agent
+ *     turn. Calls from separate turns receive fresh budgets.
  *   - `max_tokens_per_call` (default 4096) silently clamps `req.maxTokens`
  *     down to the manifest cap (no throw — predictable plugin code).
  */
@@ -2541,7 +2541,7 @@ export class GraphServiceRefusedError extends Error {
 export class LlmBudgetExceededError extends Error {
   constructor(callerAgentId: string, budget: number) {
     super(
-      `plugin '${callerAgentId}' exceeded its per-invocation llm.complete budget of ${budget} call(s) — raise via manifest permissions.llm.calls_per_invocation`,
+      `plugin '${callerAgentId}' exceeded its per-turn llm.complete budget of ${budget} call(s) — raise via manifest permissions.llm.calls_per_invocation`,
     );
     this.name = 'LlmBudgetExceededError';
   }

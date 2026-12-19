@@ -87,6 +87,13 @@ Tested by: `test/nativeToolGrantEnforcement.test.ts` › an un-granted plugin na
 
 ## Provider keys for plugins with their own model calls
 
+<a id="plg-200"></a>**PLG-200** — Each `ctx.llm.complete` call resolves the plugin's provider pin or the
+current global default once for both the model allowlist and dispatch. `calls_per_invocation` limits
+dispatches per plugin context per turn, including concurrent calls. Outside a turn the limit applies
+to the plugin context's lifetime.
+*Source: ADR 0017; [PLG-11](plugin-platform.md#plg-11).*
+Tested by: `test/agent-reference-maximum/llmAccessor.test.ts` › resets the LLM budget for each agent turn · follows global provider changes for both the class gate and dispatch unless pinned
+
 <a id="plg-195"></a>**PLG-195** — At boot the kernel copies the agent runtime's provider keys (vault to vault, only keys
 the target lacks) into the scope of `@idaria/fast-path` always and of `@idaria/ui-orchestrator` only while the
 installed registry holds that id, so keys never reach the canvas scope before that plugin is installed (the fast-path

@@ -297,8 +297,8 @@ export interface PluginPermissionsSummary {
    *  Glob suffix `*` is supported (`'claude-haiku-4-5*'`). Empty/missing
    *  → `ctx.llm` is `undefined`. */
   llm_models_allowed?: string[];
-  /** OB-29-3: per createPluginContext lifetime, max number of
-   *  `ctx.llm.complete` calls. Loader defaults to 5 when manifest omits it. */
+  /** OB-29-3: per agent turn, max number of `ctx.llm.complete` calls. Loader
+   *  defaults to 5 when manifest omits it. */
   llm_calls_per_invocation?: number;
   /** OB-29-3: hard-cap on `LlmCompleteRequest.maxTokens`. Plugin-side
    *  larger values are silently clamped, not rejected. Default 4096. */
