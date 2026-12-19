@@ -1,6 +1,6 @@
 import { blueprintOf } from './blueprint.js';
 import { consultableColleaguesOf } from './consultationColleagues.js';
-import { speakerFor } from '../management/speakerFor.js';
+import { agentDisplayName, speakerFor } from '../management/speakerFor.js';
 import {
   buildAgentRuntime,
   type AgentRuntimeConfig,
@@ -429,13 +429,12 @@ export function buildForAgent(
       // #1878 — without authored behaviour text the compiled sections extend
       // the platform identity rather than replace it.
       ...(agent.identityHasOwnInstructions === false ? { identityReplacesBase: false } : {}),
-      // #967 — the agent's authored NAME. Layered onto whichever identity
-      // text applies rather than replacing it, so a bot that was given a name
+      // #967 — the agent's NAME: the display name of its profile, else its
+      // registry name, the same one the speaker stamp shows. Layered onto
+      // whichever identity text applies rather than replacing it, so the agent
       // introduces itself under that name without losing the behaviour the
       // platform (or its own instructions) already describe.
-      ...(agent.identityName?.trim()
-        ? { identityName: agent.identityName.trim() }
-        : {}),
+      ...(agentDisplayName(agent) ? { identityName: agentDisplayName(agent) } : {}),
       // #967 follow-up — the agent's authored Steckbrief. Layered on like the
       // name (never replacing the behaviour text), so an administrator who filled in
       // what the agent IS gets a bot that can actually say it.
@@ -536,11 +535,12 @@ function runtimeChangeReasons(oldAgent: AgentRow, newAgent: AgentRow): string[] 
   ) {
     reasons.push('identity_instructions');
   }
-  // #967 — the authored name is part of the system prompt too (it is what the
-  // bot calls itself), so a rename has to reach the running Agent. Without
+  // #967 — the name is part of the system prompt too (it is what the bot
+  // calls itself), so a rename has to reach the running Agent, whether the
+  // profile's display name or the registry name behind it changed. Without
   // this reason the administrator would rename the bot in Teams and in the UI and
   // keep hearing the old name in chat until some unrelated edit rebuilt it.
-  if ((oldAgent.identityName ?? '') !== (newAgent.identityName ?? '')) {
+  if (agentDisplayName(oldAgent) !== agentDisplayName(newAgent)) {
     reasons.push('identity_display_name');
   }
   // #2045 — the speaker every answer carries (name and avatar) is stamped

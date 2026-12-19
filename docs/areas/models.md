@@ -319,7 +319,10 @@ env key after the vault key is deleted; built dynamic helpers keep their provide
 model_policy_unavailable` without a model catalog, is revision-checked, audits `agent.model_policy_change`, recomposes the
 personality per family and reloads the registry (reason `model_policy`), so the next turn runs the new policy. Both
 answer `deferredProvider` only without a provider pool and `primaryUnavailable` when the primary's provider is unusable
-now. A turn whose primary the pool cannot serve starts on the policy's fallback (receipt `fallbackUsed`, chip
+now. `effective_model` in `GET /api/v1/admin/agents` is the model the agent's turns start on: an explicit primary
+on another provider when a pool is wired and that provider is usable now, else the model built on the active provider
+(`null` without a live build); `effectiveModel` of the policy route stays the model `auto` resolves to. A turn whose
+primary the pool cannot serve starts on the policy's fallback (receipt `fallbackUsed`, chip
 `provider_fallback`); with fallback `none` or an unusable fallback it ends with the `system` notice `model_unavailable`.
 *Source: ADR 0081.*
 

@@ -102,13 +102,17 @@ answer is the user-facing one: `stripRuntimeNotes` removes every `<!-- <writer>:
 note, recognised by shape, not writer name; the session log keeps them for recall, within its 6,000-character answer cut
 (a note behind a longer answer is lost). `query_knowledge_graph` strips the notes the same way from the answers its
 turn hits return (`search_turns`, `search_turns_semantic`, `session_summary`); the searches cut their 480-character
-excerpt after that. A `NO_REPLY` turn is mirrored silent and empty. A turn that began before the chat's last reset (`resetAt`) is not mirrored, so a chat reset while a turn ran
+excerpt after that. A `NO_REPLY` turn is mirrored silent and empty. The mirrored answer shows speaker, tool trace and
+duration like a browser-saved one: `/api/chat/stream` folds the trace from the events its stream releases, also after the
+mirror, and takes the speaker from `done`, else routing (`/api/chat`: speaker only); both messages start at the turn's
+start. Accepted: model, nudges, fact-check verdict and privacy receipt stay with the browser. A turn that began before the chat's last reset (`resetAt`) is not mirrored, so a chat reset while a turn ran
 stays empty; the turn's start is when it entered the list of running turns ([TRN-31](turn-pipeline-origin.md#trn-31)),
 and a turn whose start is unknown is mirrored. Both times are wall-clock milliseconds: a turn that began in the reset's
 millisecond is mirrored, and a clock stepped back after a reset can keep a later turn out of the chat. The reset does not
 stop the running turn: it runs to its end on the server, tools included, and is still written to the session log and the
 graph; stopping it is an open point.
 *Source: ADR 0146.*
+Tested by: `test/chatSessionMirrorTrace.test.ts` › a streamed turn shows the speaker, the tool trace and its duration
 Tested by: `test/chatSessionResetMirror.test.ts` › a streamed turn that began before the reset leaves the chat empty · a non-streamed turn that began before the reset leaves the chat empty · a turn that began after the reset is mirrored · drops a turn that began before the reset
 Tested by: `test/knowledgeGraphTool.test.ts` › search_turns returns the answer, not the provenance note · session_summary returns the answer, not the notes
 
