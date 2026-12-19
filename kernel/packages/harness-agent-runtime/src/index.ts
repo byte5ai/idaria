@@ -948,6 +948,7 @@ export type {
   RunTraceOutcomeCounts,
 } from './runTraceObservability.js';
 export {
+  ChatSessionDeletedError,
   ChatSessionNotOwnedError,
   ChatSessionStore,
   InvalidSessionIdError,
@@ -969,6 +970,8 @@ export {
 } from './chatMirrorTrace.js';
 export type { ChatMirrorShown } from './chatMirrorTrace.js';
 export type {
+  ChatDeletionView,
+  ChatTurnOpening,
   ChatHelperEvent,
   ChatToolEvent,
   ChatMessage,

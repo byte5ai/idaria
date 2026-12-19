@@ -64,7 +64,8 @@ are left to the dispatcher's check above. Accepted: a plugin that is not a chann
 <a id="chn-11"></a>**CHN-11** — The web chat is a kernel HTTP route, not a channel plugin: `/api/chat/stream` answers
 `application/x-ndjson` (one event per line, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`, not SSE)
 with a `heartbeat` every 2 s; the public API uses the same framing. A session is pinned to one agent: the first turn
-captures a snapshot with the slug, later turns reuse it, a request naming another slug is `409 agent_mismatch`; `/agent …`
+stores a snapshot with the slug before the agent runs, creating a missing chat
+([AUT-43](auth-ownership.md#aut-43)); later turns reuse it, a request naming another slug is `409 agent_mismatch`; `/agent …`
 typed in the chat goes to the management layer and releases the pin when the selection changes; `POST
 /api/chat/sessions/:id/re-snapshot` drops it; each turn in a chat pinned to a disabled or deleted agent gets the routing
 notice ([AGT-4](agent-model.md#agt-4)), and only a pin whose slug now names another agent answers `503
@@ -75,11 +76,11 @@ that chat. Session documents are server-held and merged: a `PUT` keeps server-wr
 proactive messages the body lacks and keeps their stored text and privacy evidence (a client can neither drop nor rewrite a
 delivery; `resetAt` and the pin are server-owned); an empty `messages` array is not a clear; the explicit clear is
 `POST …/reset`, which first stops a running turn of the chat ([CHN-46](#chn-46)), also drops deliveries and stamps `resetAt`. Only web
-chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`) is purged on list, never
+chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`, no owner) is purged on list, never
 created, and a client pushing one back gets `409 server_mirrored_session`. `scope` and `sessionId` stay transcript labels
-(a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43). Accepted: the web
+(a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43); deleted chats stay deleted ([AUT-116](auth-ownership.md#aut-116)). Accepted: the web
 chat does not pass through `handleTurnStream`, so behaviour added there must be produced again here; NDJSON has no resume.
-*Source: ADR 0146; ADR 0182; ADR 0244.*
+*Source: ADR 0146; ADR 0182; ADR 0244; ADR 0493.*
 
 <a id="chn-46"></a>**CHN-46** — `POST /api/chat/stop` `{ sessionId }` (or a debug `scope`) stops the chat's running
 `/api/chat/stream` turn ([TRN-77](turn-pipeline-origin.md#trn-77)), with the owner check of `/api/chat/steer`. A turn is

@@ -159,3 +159,4 @@ from an area spec, and that every redirect resolves.
 | 0490 | [A lead carries the answer of a team member without an identity of its own](0490-a-lead-carries-the-answer-of-a-team-member-without-an-identity-of-its-own.md) | 2026-12-18 | [agent-model](../areas/agent-model.md) |
 | 0491 | [A team assignment stores the consultation settings it implies](0491-a-team-assignment-stores-the-consultation-settings-it-implies.md) | 2026-12-18 | [agent-model](../areas/agent-model.md) |
 | 0492 | [A replayed server-rendered answer reaches the model as its model view](0492-a-replayed-rendered-answer-reaches-the-model-as-its-model-view.md) | 2026-12-18 | [privacy](../areas/privacy.md), [channels](../areas/channels.md) |
+| 0493 | [A web chat id is used once: its first turn stores the chat, a deleted id stays deleted](0493-a-web-chat-id-is-used-once.md) | 2026-12-18 | [auth](../areas/auth.md), [channels](../areas/channels.md) |

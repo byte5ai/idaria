@@ -23,6 +23,8 @@ import {
   MAX_STEER_LENGTH,
   degradedTurnStatus,
   isTurnTimeZone,
+  mcpInputReplyLabel,
+  parseMcpInputReply,
   recordTurnFailure,
   recordTurnSuccess,
   runGeneratorWithChatMirrorTrace,
@@ -716,6 +718,74 @@ function refuseChatUse(res: Response, use: ChatSessionUse, sessionId: string): b
   return true;
 }
 
+/** How long the title of a chat created for its first turn may be. */
+const TURN_CHAT_TITLE_MAX = 60;
+
+/**
+ * The title of a chat the kernel creates for its first turn: the start of the
+ * message's first line. An MCP input reply names its fields only, never the
+ * values typed into the card; a message without text gets the id.
+ */
+function titleForTurnChat(message: string, sessionId: string): string {
+  const reply = parseMcpInputReply(message);
+  const text = reply === undefined ? message : mcpInputReplyLabel(reply);
+  const line = text.split('\n').map((part) => part.trim().replace(/\s+/g, ' ')).find((part) => part.length > 0);
+  if (line === undefined) return sessionId;
+  // By code point: a cut inside an emoji would leave a lone surrogate.
+  const points = Array.from(line);
+  return points.length > TURN_CHAT_TITLE_MAX ? `${points.slice(0, TURN_CHAT_TITLE_MAX - 1).join('')}…` : line;
+}
+
+/**
+ * Stores what a turn in a chat relies on, before the agent runs: the chat
+ * document with the caller as its owner, and the pin to the agent that
+ * answers. A chat that is not stored yet is created here, so a chat started
+ * through the chat API alone has an owner and a pin from its first turn; a
+ * stored one only gets a missing pin. Returns false after answering a refusal:
+ * the chat was deleted, or became another account's, since the access check.
+ *
+ * A storage failure is logged and does not stop the turn, as a failed pin
+ * never did.
+ */
+async function openChatForTurn(
+  req: Request,
+  res: Response,
+  turn: { readonly sessionId?: string | undefined; readonly message: string },
+  effectiveSlug: string,
+  options: CreateChatRouterOptions,
+): Promise<boolean> {
+  const { sessionId } = turn;
+  const store = options.getChatSessionStore?.() ?? options.chatSessionStore;
+  if (!sessionId || !store) return true;
+  try {
+    const opening = await store.openForTurn(
+      sessionId,
+      { viewer: chatViewer(req), legacyOwner: await options.legacyChatOwner?.() },
+      {
+        title: titleForTurnChat(turn.message, sessionId),
+        snapshot: () =>
+          Promise.resolve(
+            options.snapshotForAgent?.(effectiveSlug) ?? {
+              agentSlug: effectiveSlug,
+              pluginIds: [],
+              toolIds: [],
+              memoryScope: [],
+              capturedAt: Date.now(),
+            },
+          ),
+      },
+    );
+    if (opening.kind === 'deleted') return !refuseChatUse(res, 'deleted', sessionId);
+    if (opening.kind === 'not_owned') return !refuseChatUse(res, 'not_found', sessionId);
+    return true;
+  } catch (err) {
+    console.warn(
+      `[chat] could not store the owner and agent pin of session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return true;
+  }
+}
+
 export function createChatRouter(
   options: CreateChatRouterOptions,
 ): Router {
@@ -757,6 +827,7 @@ export function createChatRouter(
     const { chatAgent: chat, effectiveSlug, speaker } = resolved;
     const uploads = await turnUploadsFor(res, parsed.data, options);
     if (!uploads) return;
+    if (!(await openChatForTurn(req, res, parsed.data, effectiveSlug, options))) return;
 
     try {
       const userId = sessionUserId(req);
@@ -796,30 +867,6 @@ export function createChatRouter(
         recordTurnFailure(new Error(degradedTurnStatus(result)));
       } else {
         recordTurnSuccess();
-      }
-      // Snapshot capture (Phase A) — first turn pins the session to the
-      // resolved Agent. Subsequent turns use the pinned snapshot via
-      // resolveAgentForRequest above; this is a no-op then.
-      const snapStore = options.getChatSessionStore?.() ?? options.chatSessionStore;
-      if (parsed.data.sessionId && snapStore) {
-        await snapStore
-          .captureSnapshot(parsed.data.sessionId, () => {
-            const snap = options.snapshotForAgent?.(effectiveSlug);
-            return Promise.resolve(
-              snap ?? {
-                agentSlug: effectiveSlug,
-                pluginIds: [],
-                toolIds: [],
-                memoryScope: [],
-                capturedAt: Date.now(),
-              },
-            );
-          })
-          .catch((err) => {
-            console.warn(
-              `[chat] captureSnapshot failed for session ${parsed.data.sessionId}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          });
       }
       if (isNoReply(result)) {
         logNoReplyDrop('http', { sessionScope, userId });
@@ -925,6 +972,20 @@ export function createChatRouter(
     if (!uploads) {
       running.end();
       return;
+    }
+    // Before the headers: a chat that was deleted or taken meanwhile answers
+    // a JSON status, not a streamed event.
+    if (resolved.kind === 'agent') {
+      const opened = await openChatForTurn(req, res, parsed.data, resolved.effectiveSlug, options).catch(
+        (err: unknown) => {
+          running.end();
+          throw err;
+        },
+      );
+      if (!opened) {
+        running.end();
+        return;
+      }
     }
 
     // NDJSON streaming. `X-Accel-Buffering: no` disables nginx response
@@ -1051,29 +1112,6 @@ export function createChatRouter(
 
     try {
       const userId = sessionUserId(req);
-      // Snapshot capture on first turn (Phase A) — fire-and-forget; failure
-      // logged but does not block streaming.
-      const snapStore = options.getChatSessionStore?.() ?? options.chatSessionStore;
-      if (parsed.data.sessionId && snapStore) {
-        void snapStore
-          .captureSnapshot(parsed.data.sessionId, () => {
-            const snap = options.snapshotForAgent?.(effectiveSlug);
-            return Promise.resolve(
-              snap ?? {
-                agentSlug: effectiveSlug,
-                pluginIds: [],
-                toolIds: [],
-                memoryScope: [],
-                capturedAt: Date.now(),
-              },
-            );
-          })
-          .catch((err) => {
-            console.warn(
-              `[chat] captureSnapshot failed for session ${parsed.data.sessionId}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          });
-      }
       // Emit a header event so the UI can render the bound Agent slug
       // before the first token lands.
       safeWrite({ type: 'agent_bound', slug: effectiveSlug, speaker });
