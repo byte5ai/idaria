@@ -580,6 +580,30 @@ go; pin a release in the project-root `.env` or the shell. If you build your own
 pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
 container starts no longer works, and the image reports `unknown`.
 
+## Next release — a routine created in a one-to-one messenger chat runs in that chat (routines migration 0018)
+
+A routine a person set up in a messenger chat (Telegram, Teams, Slack, …) ran as the raw channel id of that
+person, not as the person. Where the channel identity is linked to an account, everything the run read from the
+person's own chats belonged to the account, the run's only reader did not, and the chat received only the
+discretion notice ("… nicht alle hier diese Informationen kennen dürfen") instead of the reminder. The run was still
+recorded as `ok`.
+
+Routines migration 0018 adds `routines.chat_origin`; it runs with the update and nothing has to be done for it. A
+routine created from now on in a one-to-one chat with the agent keeps that chat and runs there as the same person as
+a chat turn: the account link is read at every run, so removing the link takes effect at the next run.
+
+To know before you update:
+
+- **Routines created before this release keep the old behaviour.** The chat cannot be reconstructed for them. Ask
+  the agent in the chat to delete the routine and create it again (an identical create of a routine that still
+  exists returns the existing one unchanged).
+- **A withheld run is now a failed run.** The chat still gets the notice, but the run history and the routine's last
+  run show `error` with "the answer was withheld by discretion", and it counts towards the routine's circuit breaker,
+  which pauses a routine that keeps failing. Routines that silently delivered only the notice will show up there.
+- **Routines created in a group chat or channel are unchanged.** A run has no roster of the chat, so it keeps running
+  as before, as the raw channel id of its creator: it uses its tools, and where that identity is linked to an account,
+  what it reads from the account's own chats is withheld (now recorded as a failed run, see above).
+
 ## Next release — generated files of a deleted chat are deleted later when they could not be at once
 
 When a chat or a person is deleted while the plugin that made a generated file (Office, Diagrams) is

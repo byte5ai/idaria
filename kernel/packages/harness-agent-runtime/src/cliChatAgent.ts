@@ -77,6 +77,7 @@ import {
 import { buildToolCallContext, installToolCallContext } from './toolCallContext.js';
 import { turnIdentityOf } from './kernelTurnIdentity.js';
 import { uploadTurnFieldOf } from './uploadTurnFacts.js';
+import { chatOriginFieldOf } from './turnChatOrigin.js';
 import type { StatedUpload } from './attachmentBinding.js';
 import {
   installAgentTurns,
@@ -1595,6 +1596,10 @@ export class CliChatAgent implements ChatAgent {
             // ADR-0415 — chat, sender and message of a turn that answers a person.
             ...snapshot(() =>
               uploadTurnFieldOf(input, turnContextStore.current()?.mcpUnattended === true || isUnattendedWork()),
+            ),
+            // The chat a routine created in this turn runs in.
+            ...snapshot(() =>
+              chatOriginFieldOf(input, turnContextStore.current()?.mcpUnattended === true || isUnattendedWork()),
             ),
           },
             { turnId: cliTurnId, toolCall },

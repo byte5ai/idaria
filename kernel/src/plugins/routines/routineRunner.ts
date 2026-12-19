@@ -10,6 +10,8 @@ import type {
 import { isChatTurnError, toSemanticAnswer } from '@idaria/channel-sdk';
 import {
   carriedScopedData,
+  isAnswerWithheldText,
+  isOneReaderChat,
   runWithLiveTurnOrigin,
   turnContext,
   today,
@@ -82,15 +84,36 @@ export interface JobSchedulerLike {
  * up the real agent runtime.
  */
 /**
+ * The origin a routine's turns carry.
+ *
  * #1774 (ADR-0182) — a web routine runs in its owner's one-person room, like
  * the web chat it was created in: its `userId` is the session's canonical
- * idaria id (`httpRoutineContext`). Routines of other channels keep running
- * without an origin; their `userId` is not known to be canonical.
+ * idaria id (`httpRoutineContext`).
+ *
+ * A routine created in a channel's one-to-one chat runs in that chat, with
+ * the chat origin the kernel recorded for the creating turn: the channel names
+ * a sender only through origin and user id, so without it the run would take
+ * the raw channel id for its owner and for the chat's only reader, and an
+ * account the identity is linked to would never be among the readers.
+ *
+ * A routine without a recorded chat (created in a group chat, created before
+ * it was stored, or delivering to another person) keeps running without an
+ * origin. A stored chat that more than one person reads is not applied
+ * either: a run installs no roster, so it would be a shared room with unknown
+ * readers and no tools.
  */
-export function routineOrigin(routine: Pick<Routine, 'channel' | 'userId'>): { origin?: TurnOrigin } {
-  return routine.channel === WEB_ROUTINE_CHANNEL && routine.userId.length > 0
-    ? { origin: webAccountOrigin(routine.userId) }
-    : {};
+export function routineOrigin(
+  routine: Pick<Routine, 'channel' | 'userId'> & Partial<Pick<Routine, 'chatOrigin'>>,
+): { origin?: TurnOrigin } {
+  if (routine.userId.length === 0) return {};
+  if (routine.channel === WEB_ROUTINE_CHANNEL) return { origin: webAccountOrigin(routine.userId) };
+  const chat = routine.chatOrigin;
+  return chat && isOneReaderChat(chat) && sameChannel(chat.channelType, routine.channel) ? { origin: chat } : {};
+}
+
+/** Whether an origin's channel type is the channel a routine is filed under. */
+export function sameChannel(channelType: string, channel: string): boolean {
+  return channelType.trim().toLowerCase() === channel.trim().toLowerCase();
 }
 
 export interface AgentRuntimeLike {
@@ -1222,6 +1245,13 @@ export class RoutineRunner {
       if (finished.degraded === true) {
         status = 'error';
         errorMessage = degradedRunRecord(finished);
+      } else if (isAnswerWithheldText(answer.text)) {
+        // Refused at the people egress: the chat got the notice, not the
+        // routine's answer. Recorded as a failure, like a trigger's withheld
+        // firing, so the history shows it and the breaker counts it.
+        status = 'error';
+        errorMessage = WITHHELD_RUN_RECORD;
+        this.log(`[routines/runner] routine ${routine.id} ('${routine.name}') error: ${errorMessage}`);
       }
     } catch (err) {
       status = signal.aborted ? abortedStatus(signal) : 'error';
@@ -1360,7 +1390,8 @@ export class RoutineRunner {
       userMessage,
       userId: routine.userId,
       sessionScope: `routine:${routine.id}`,
-      // #1774 / ADR 0182 — a web routine runs in its owner's one-person room.
+      // A web routine runs in its owner's one-person room, a channel routine
+      // in the chat it was created in.
       ...routineOrigin(routine),
       // #1770 / #1771 / ADR 0242 — nobody is present: no interactive tools,
       // no earlier runs as trusted context; the run knows its time and zone.
@@ -1579,6 +1610,10 @@ function salvageSlots(answer: string): Record<string, string> {
     return {};
   }
 }
+
+/** The record of a run whose answer was refused at the people egress. */
+export const WITHHELD_RUN_RECORD =
+  'the answer was withheld by discretion: not every reader of the chat may know what the run read; the notice was delivered instead';
 
 /** The emitter replaced the agent's answer with a `system` notice. */
 function isWithheld(answer: SemanticAnswer): boolean {
