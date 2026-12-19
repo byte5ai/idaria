@@ -42,6 +42,13 @@ export interface AttachmentReader {
    * the message and the file as the channel stated it.
    */
   bindToCurrentChat?(storageKey: string, stated?: StatedUpload): Promise<void>;
+  /**
+   * `true` when the chat of `sessionScope` already holds an upload this
+   * reader would serve to a model. Asked once when a turn starts, to decide
+   * whether the tools that read an upload by key are offered. Absent, or a
+   * chat without an addressable room: no.
+   */
+  chatHasReadableUpload?(sessionScope: string | undefined): Promise<boolean>;
 }
 
 const ReadAttachmentInputSchema = z.object({

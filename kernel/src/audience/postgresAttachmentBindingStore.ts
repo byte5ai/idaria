@@ -79,6 +79,22 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore, R
     };
   }
 
+  /** The same liveness as {@link get}, for any key of the room. */
+  async hasReadableBinding(room: AttachmentScopeBinding): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1
+         FROM attachment_scope_bindings
+        WHERE scope_kind = $1 AND scope_ref = $2
+          AND released_at IS NULL
+          AND withheld_from_models = FALSE
+          AND (first_plugin_read_at IS NULL OR first_plugin_read_at > now() - make_interval(days => $4::int))
+          AND ($3::int IS NULL OR bound_at > now() - make_interval(days => $3::int))
+        LIMIT 1`,
+      [room.scopeKind, room.scopeRef, await this.chatRetentionDays(), PLUGIN_READ_RETENTION_DAYS],
+    );
+    return result.rows.length > 0;
+  }
+
   async remove(storageKey: string): Promise<void> {
     await this.pool.query(`DELETE FROM attachment_scope_bindings WHERE storage_key = $1`, [storageKey]);
   }
@@ -151,6 +167,20 @@ export class InMemoryAttachmentBindingStore implements AttachmentBindingStore, R
       });
     }
     return Promise.resolve();
+  }
+
+  hasReadableBinding(room: AttachmentScopeBinding): Promise<boolean> {
+    for (const binding of this.#bindings.values()) {
+      if (
+        binding.scopeKind === room.scopeKind &&
+        binding.scopeRef === room.scopeRef &&
+        binding.released !== true &&
+        binding.withheldFromModels !== true
+      ) {
+        return Promise.resolve(true);
+      }
+    }
+    return Promise.resolve(false);
   }
 
   remove(storageKey: string): Promise<void> {

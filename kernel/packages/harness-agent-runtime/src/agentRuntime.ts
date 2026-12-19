@@ -7001,6 +7001,7 @@ export class AgentRuntime {
       this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger),
       input,
     );
+    const storedUploadField = await this.storedUploadFieldOf(input, sessionId);
     const passClock = turnClock(new Date(), input.userTimeZone);
     // ADR 0424 — what a verification of this pass runs under (`factCheckScope.ts`).
     this.verificationContexts.set(callerInput, {
@@ -7038,6 +7039,7 @@ export class AgentRuntime {
         wireView: {},
         // ADR-0198 — the files the user uploaded in this turn.
         turnUploadKeys: turnUploadKeysOf(input),
+        ...storedUploadField,
         // #1543 — this turn's render provenance notes, for the persisted row.
         renderProvenance: { notes: [] },
         graphReadScope: {},
@@ -9435,6 +9437,7 @@ export class AgentRuntime {
       // The chat a routine created in this turn runs in.
       ...chatOriginFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
+    const storedUploadField = await this.storedUploadFieldOf(input, sessionId);
     const streamClock = turnClock(new Date(), input.userTimeZone);
     const streamDiscretionFields = await this.withTeamRoom(
       this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor, boundLedger),
@@ -9463,6 +9466,7 @@ export class AgentRuntime {
       wireView: {},
       // ADR-0198 — see the matching `turnContext.run` above.
       turnUploadKeys: turnUploadKeysOf(input),
+      ...storedUploadField,
       renderProvenance: { notes: [] },
       graphReadScope: {},
       agentRuntimeExecution: {},
@@ -13866,6 +13870,20 @@ export class AgentRuntime {
     if (agentId === undefined) return true;
     if (!this.isPluginToolsReady) return true;
     return this.isPluginToolsReady(agentId);
+  }
+
+  /**
+   * `chatHasStoredUpload` for the turn scope: asked once, before the scope
+   * opens, so the offer of `read_attachment` and `transcribe_recording` is
+   * constant for the turn. A turn that states uploads is offered them anyway.
+   */
+  private async storedUploadFieldOf(
+    input: ChatTurnInput,
+    sessionScope: string,
+  ): Promise<Pick<TurnContextValue, 'chatHasStoredUpload'>> {
+    if ((input.storedAttachments?.length ?? 0) > 0) return {};
+    const held = await this.attachmentReader?.chatHasReadableUpload?.(sessionScope);
+    return held === true ? { chatHasStoredUpload: true } : {};
   }
 
   /**
