@@ -198,6 +198,7 @@ import {
   ManagementRouter,
   BASE_MODULE_TOOL_NAMES,
   emitterOf,
+  agentDisplayName,
   speakerFor,
   speakerOf,
 } from '@idaria/orchestrator';
@@ -7225,7 +7226,7 @@ async function main(): Promise<void> {
               id: agent.id,
               slug: agent.slug,
               enabled: agent.status === 'enabled',
-              displayName: agent.identityName?.trim() || agent.slug,
+              displayName: agentDisplayName(agent),
             }
           : undefined;
       },
