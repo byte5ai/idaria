@@ -57,7 +57,7 @@ export type CacheLookup =
 /** Where a triage plan came from — the caller settles it after executing. */
 export type CacheTicket =
   | { source: 'cache'; key: string; slots: number }
-  | { source: 'llm'; question: string; agent: string };
+  | { source: 'llm'; question: string; previous: boolean; agent: string };
 
 export interface AnswerCache {
   /** Load once (idempotent); a missing/corrupt file starts empty. */
@@ -68,6 +68,8 @@ export interface AnswerCache {
   remember(req: {
     question: string;
     plan: PlannedQuery;
+    /** the planner saw the session's previous query */
+    previous: boolean;
     agent: string;
     openScope?: () => PrivacyStoredTextScope | undefined;
   }): Promise<{ stored: boolean; reason?: string }>;
@@ -371,11 +373,12 @@ export function createAnswerCache(opts: {
       opts.log(`[fast-lane] cache skip reason=${reason}`);
       return { stored: false, reason };
     };
-    // Same test as the lookup: an earlier query of the session alone says
-    // nothing about this question. A chat on a messenger keeps one session
-    // for its whole life, so "has a previous query" is true for all but its
-    // first hit.
+    // A plan made with the previous query in view may carry its filters, and
+    // a stored plan answers every user of the agent. Triage shows the planner
+    // the previous query only for a follow-up-shaped question, so both tests
+    // refuse the same turns; each holds on its own.
     if (isFollowUpShaped(req.question)) return skip('follow-up');
+    if (req.previous) return skip('previous-query');
     const built = buildCacheShape(req.question, req.plan);
     if (!built.ok) return skip(built.reason);
     const shape = built.shape;
@@ -483,6 +486,7 @@ export function settleAnswerCache(
   void cache.remember({
     question: ticket.question,
     plan,
+    previous: ticket.previous,
     agent: ticket.agent,
     ...(openScope ? { openScope } : {}),
   });

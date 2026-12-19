@@ -267,14 +267,14 @@ describe('triageTurn — router ∥ speculative planner, one mask on the user pa
       ),
     );
     const r = await triageTurn({
-      llm: f.llm, model: 'm', channel: 'web', question: 'Telefon von Anna Schmidt', tools: TOOLS, offered: [], allowedTools: ODOO, previous, privacy: m.run, log: () => {},
+      llm: f.llm, model: 'm', channel: 'web', question: 'und das Telefon von Anna Schmidt?', tools: TOOLS, offered: [], allowedTools: ODOO, previous, privacy: m.run, log: () => {},
     });
     assert.equal(m.masked.length, 1, 'one mask call per turn');
-    assert.equal(m.masked[0], buildTurnMessage({ question: 'Telefon von Anna Schmidt', previous }));
+    assert.equal(m.masked[0], buildTurnMessage({ question: 'und das Telefon von Anna Schmidt?', previous }));
     assert.doesNotMatch(m.masked[0] ?? '', /SPEC-BODY|TOOLS|EXAMPLE|route_turn/, 'fixed text is never masked');
     for (const req of f.reqs) {
       assert.ok(!(req.messages[0]?.content ?? '').includes('Anna Schmidt'), 'masked user message');
-      assert.match(req.messages[0]?.content ?? '', /USER TURN: Telefon von Lukas Becker/);
+      assert.match(req.messages[0]?.content ?? '', /USER TURN: und das Telefon von Lukas Becker/);
     }
     assert.ok(r.kind === 'plan');
     assert.deepEqual((r.plan.fetch.input as { domain: unknown }).domain, [['name', 'ilike', 'Anna Schmidt']]);

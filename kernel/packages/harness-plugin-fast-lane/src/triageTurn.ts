@@ -1,6 +1,7 @@
 import type { DecisionModelService } from '@idaria/plugin-api';
 
 import type { AnswerCache, CacheTicket } from './answerCache.js';
+import { isFollowUpShaped } from './answerCacheShape.js';
 import {
   directPlanByDecision,
   routeByDecision,
@@ -121,10 +122,23 @@ export async function triageTurn(opts: {
     opts.onGate?.(gate);
   };
   try {
-    return await triage(opts, tellGate);
+    return await triage(plannedOnItsOwn(opts), tellGate);
   } finally {
     tellGate({ verdict: 'none' });
   }
+}
+
+/**
+ * A question that does not read as a follow-up is routed and planned without
+ * the session's previous query. The answer cache serves and stores such a
+ * question for every user of the agent, so its plan must come from the
+ * question alone.
+ */
+function plannedOnItsOwn(opts: Parameters<typeof triageTurn>[0]): Parameters<typeof triageTurn>[0] {
+  if (opts.previous === undefined || isFollowUpShaped(opts.question)) return opts;
+  const own = { ...opts };
+  delete own.previous;
+  return own;
 }
 
 async function triage(
@@ -185,7 +199,7 @@ async function triage(
     }
     if (routed?.kind === 'plan') {
       if (!opts.tools.some((t) => t.name === routed.tool)) return traced(agent('router-tool-not-offered'));
-      const ticket = opts.answerCache ? { cache: { source: 'llm' as const, question: opts.question, agent: opts.agent ?? '' } } : {};
+      const ticket = opts.answerCache ? { cache: { source: 'llm' as const, question: opts.question, previous, agent: opts.agent ?? '' } } : {};
       if (decided?.direct) {
         return traced({ kind: 'plan', plan: decided.direct, ms: Date.now() - t0, ...ticket, ...decisionInput });
       }
@@ -227,7 +241,7 @@ async function triage(
     plan: planned.plan,
     ms: Date.now() - t0,
     ...decisionInput,
-    ...(opts.answerCache ? { cache: { source: 'llm' as const, question: opts.question, agent: opts.agent ?? '' } } : {}),
+    ...(opts.answerCache ? { cache: { source: 'llm' as const, question: opts.question, previous, agent: opts.agent ?? '' } } : {}),
   };
 }
 
