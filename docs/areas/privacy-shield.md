@@ -67,7 +67,7 @@ Tested by: `test/tasks/longRunningToolErrors.test.ts` › refuses to start when 
 <a id="prv-7"></a>**PRV-7** — Always, whatever `mask_user_prompt` and the other settings say, the shield masks assistant answers a channel
 replays in `priorTurns` (`maskReplayedAnswer`), recalled context (graph recall, session tail), memory jobs' stored text and the fact check's
 excerpts: C0 identity shapes (e-mail, IBAN, phone, address, id number), the administrator's terms and patterns, and names when
-the name detector is wired; dates and amounts stay. A job outside a turn opens its own stored-text scope (surrogates
+the name detector is wired; dates and amounts stay. A replayed rendered answer first becomes its model view ([PRV-69](privacy-runtime.md#prv-69)). A job outside a turn opens its own stored-text scope (surrogates
 stable within a run, separate between runs; each call logs `storedTextMask job=… spans=…`). Only with
 `mask_user_prompt` on (default `off`, then byte-identical to before) are the user's message, inlined document text,
 replayed user messages, steering text and a fact-check correction hint masked in every model-bound copy. The per-turn map

@@ -5,6 +5,7 @@ import { cosineSimilarity, type EmbeddingClient } from '@idaria/embeddings';
 
 import { TOPIC_CLASSIFIER_MAX_TOKENS, VERDICT_JUDGE_REASONING } from './classifierBudgets.js';
 import type { OpenJobPrivacy } from './jobPrivacy.js';
+import { renderedAnswerReplay, type RenderedAnswerReplay } from './renderedAnswerReplay.js';
 import {
   currentEmbeddingClient,
   type EmbeddingClientSource,
@@ -65,9 +66,15 @@ export interface TopicDetectorOptions {
    * request goes out as built.
    */
   privacy?: OpenJobPrivacy;
+  /**
+   * The record of the answers the privacy shield rendered. The previous
+   * answer is the text the channel delivered; a rendered one goes to the
+   * classifier as its model view. Defaults to the process-wide record.
+   */
+  renderedAnswers?: RenderedAnswerReplay;
 }
 
-type TopicDetectorTuning = Required<Omit<TopicDetectorOptions, 'privacy'>>;
+type TopicDetectorTuning = Required<Omit<TopicDetectorOptions, 'privacy' | 'renderedAnswers'>>;
 
 const DEFAULTS: TopicDetectorTuning = {
   upperThreshold: 0.55,
@@ -81,6 +88,7 @@ const DEFAULTS: TopicDetectorTuning = {
 export class TopicDetector {
   private readonly opts: TopicDetectorTuning;
   private readonly privacy: OpenJobPrivacy | undefined;
+  private readonly renderedAnswers: RenderedAnswerReplay;
 
   constructor(
     /** Resolved per call (#1815, ADR-0194): the provider may change or go
@@ -89,9 +97,10 @@ export class TopicDetector {
     private readonly llm: LlmProvider,
     opts: TopicDetectorOptions = {},
   ) {
-    const { privacy, ...tuning } = opts;
+    const { privacy, renderedAnswers, ...tuning } = opts;
     this.opts = { ...DEFAULTS, ...tuning };
     this.privacy = privacy;
+    this.renderedAnswers = renderedAnswers ?? renderedAnswerReplay;
   }
 
   async classify(input: TopicClassifyInput): Promise<TopicClassifyResult> {
@@ -205,11 +214,16 @@ Heuristics:
 - Follow-up cues: referential pronouns ("das", "die", "davon", "the same"), explicit backref ("und jetzt ohne X", "und für Q4?"), formatting-requests about the previous answer ("als Line-Chart", "kurzer", "auf Englisch").
 - New-topic cues: introduces a distinct entity or domain not present in the previous exchange; switches from one business area to another (accounting → HR, invoices → contracts); greets or opens fresh.`;
 
+    // A channel hands over the answer it delivered. A server-rendered one
+    // holds values no model saw; the classifier reads its model view. The
+    // channel states no chat here, so the answer is looked up in all of them.
+    const previousAnswer = this.renderedAnswers.modelViewOf(lastTurn.assistantAnswer).text;
+
     const user = `PREVIOUS user message:
 ${truncate(lastTurn.userMessage, 400)}
 
 PREVIOUS assistant answer:
-${truncate(lastTurn.assistantAnswer, 400)}
+${truncate(previousAnswer, 400)}
 
 NEW user message:
 ${truncate(input.userMessage, 400)}`;

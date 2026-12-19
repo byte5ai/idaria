@@ -478,6 +478,20 @@ switched off under the sign-in methods in the admin UI, sign in with another con
 switch it on. A wizard that was closed at boot stays closed until the next restart
 (`410 auth.setup_disabled`), also when `local` is switched on in between.
 
+## Next release — a messenger no longer hands the agent values the Privacy Shield hid
+
+Under the Privacy Shield an agent's model gets a tool result with its free-text fields masked, and the server writes
+the real values into the answer. Telegram and Teams keep the chat's history themselves and handed that delivered
+answer back with the next message, so on a follow-up question the model read titles, excerpts, amounts and dates of
+the table it had not seen before, and could repeat them. Now the kernel hands the model such an answer as the model
+may see it, with `[masked]` in the hidden cells. A follow-up question about a value in the table is answered as in the
+web chat: the agent says it cannot see the value, or fetches it again. No channel plugin has to be updated
+([PRV-69](areas/privacy-runtime.md#prv-69), ADR 0492).
+
+Nothing has to be done. To know before you update: answers an agent gave on such a follow-up question before the
+update are stored turns like any other and can still come back through recall, in any channel. If that matters for a
+chat, delete the chat or the memories made from it.
+
 ## Next release — `POST /chat/steer` answers once the steer is applied
 
 `POST /api/chat/steer` used to answer 202 as soon as it buffered the message, and a turn that then ended with a

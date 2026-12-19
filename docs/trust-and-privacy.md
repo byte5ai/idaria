@@ -119,7 +119,11 @@ answer:
   real values, are masked whether prompt masking is on or off, because an
   answer the shield rendered carries real values the model never saw: e-mail addresses, IBANs, phone numbers, postal addresses and ID
   numbers by pattern, the deny-list terms and names through C1, while dates
-  and amounts stay readable. The reply gets the real values back.
+  and amounts stay readable. The reply gets the real values back. A table the
+  shield rendered on the server comes back from the channel as the model
+  may see it: every cell the digest masked is `[masked]` again, whatever it
+  holds, and the Teams topic detector reads the previous exchange the same
+  way.
 
   Some tool results skip the digest and the redaction. The text of an
   uploaded document that `read_attachment` returns (it refuses an upload it
