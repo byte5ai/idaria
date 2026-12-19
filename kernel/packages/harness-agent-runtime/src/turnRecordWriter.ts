@@ -153,15 +153,12 @@ export class TurnRecordWriter {
    * Spec 2042 — inside an agent turn the identity guard decides after the row
    * is written (it wraps the agent from outside). The row is amended once it
    * has: it gets the verdict, and a withheld answer loses its text, so no later
-   * turn recalls the draft. An answer the fact check withheld loses its text
-   * in the markdown transcript (TRN-13). Outside a shielded turn nothing happens.
+   * turn recalls the draft. That holds for an answer the identity guard
+   * withheld and for one the fact check withheld (TRN-13). Outside a shielded
+   * turn nothing happens.
    */
   private amendOnVerdict(logger: SessionLogger, turnExternalId: string, what: string): void {
     currentAnswerRecordGate()?.recorded(async (verdict) => {
-      if (verdict.kept && verdict.factCheckWithheld === true) {
-        console.log(`[agent-runtime] ${what}: the answer the fact check withheld leaves the session transcript`);
-        await logger.withdrawTranscriptAnswer(turnExternalId);
-      }
       if (verdict.kept && verdict.guard === undefined) return;
       if (!verdict.kept) {
         console.log(`[agent-runtime] ${what}: the withheld answer is kept out of the agent's memory`);
@@ -255,7 +252,8 @@ export class TurnRecordWriter {
       void allowed().then(async (ok) => {
         if (ok) await extractor.extractAndIngest({ turnId, ...facts, entityRefs });
       });
-    // Spec 2042 — facts are learned only from an answer the identity guard kept.
+    // Spec 2042 — facts are learned only from an answer that was kept: neither
+    // the identity guard nor the fact check withheld it.
     const gate = currentAnswerRecordGate();
     // Bound to this turn's async context (turn context, execution context of
     // the model gateway, cost attribution): it may run from the guard's.

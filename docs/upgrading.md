@@ -367,6 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — an answer the fact check withheld no longer enters the agent's memory
+
+With the fact check in `enforce`, an answer it withheld never reached the person, but the stored turn kept the
+draft: the Knowledge Graph turn with its embedding, and the facts extracted from it. A later turn could recall it
+as something the agent had said. Such a turn is now stored like one the identity guard withheld: the person's
+message stays, the answer text and the embedding are removed, and no facts are extracted.
+
+Nothing has to be done. Turns stored before the update keep the draft and the facts learned from it; they are not
+cleaned up. `shadow` mode is unchanged, because it withholds nothing.
+
 ## Next release — an agent without a display name uses its registry name everywhere
 
 An agent whose profile has no display name answered under its registry name, but its system prompt

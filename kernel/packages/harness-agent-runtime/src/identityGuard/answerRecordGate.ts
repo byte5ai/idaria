@@ -15,7 +15,8 @@
  * back what would learn from the answer (fact extraction). Once the guard has
  * decided, it resolves the gate: every recorded row gets the verdict, a
  * withheld answer's row loses its text (the user's message stays), and the
- * held work runs only for an answer that was kept.
+ * held work runs only for an answer that was kept. An answer the fact check
+ * withheld in `enforce` counts as withheld here too.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -31,15 +32,12 @@ import type { IdentityRewriteCause, IdentityRewriteCheck } from './identityRewri
 /** What the guard decided about the turn's answer. */
 export interface AnswerVerdict {
   readonly kept: boolean;
-  /** Absent: the guard checked nothing (a system notice, the fact check's). */
-  readonly guard?: TurnIdentityGuardVerdict;
   /**
-   * The fact check withheld the answer before the guard saw it (the guard
-   * passed only its notice): the draft leaves the markdown transcript, which
-   * the `memory` tool reads. The graph turn and fact extraction are left to
-   * the fact check.
+   * Absent: the guard checked nothing (a system notice, the fact check's).
+   * With `kept: false` the fact check withheld the answer before the guard
+   * saw it, and the draft leaves the record like one the guard withheld.
    */
-  readonly factCheckWithheld?: true;
+  readonly guard?: TurnIdentityGuardVerdict;
 }
 
 /** Rewrites one recorded row with the verdict. Expected not to throw. */
