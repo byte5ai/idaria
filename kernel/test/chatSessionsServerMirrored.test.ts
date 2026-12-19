@@ -205,7 +205,7 @@ describe('purge of documents the old mirror created', () => {
     const memory = new InMemoryMemoryStore();
     // As a kernel before the administrator routes moved stored it: written to the
     // memory store directly, because `save` already writes the current path.
-    const stored = webChat() as ChatSession & { messages: Array<Record<string, unknown>> };
+    const stored = webChat() as unknown as { messages: Array<Record<string, unknown>> };
     stored.messages[1]!['speaker'] = { agentId: 'a-1', name: 'Mira', avatarUrl: `/api/v1/${OLD_ADMIN_SEGMENT}/agents/mira/avatar` };
     await memory.createFile(`/memories/chat-sessions/${WEB_ID}.json`, JSON.stringify(stored));
     const store = new ChatSessionStore(memory);

@@ -31,6 +31,7 @@ import {
   WEB_CHAT_UPLOAD_PRODUCER,
   WEB_CHAT_UPLOADS_PER_ACCOUNT,
   WEB_CHAT_UPLOADS_PER_CHAT,
+  webChatUploadDeleter,
   webChatUploadKey,
 } from '../src/routes/chatUploads.js';
 import {
@@ -136,6 +137,7 @@ describe('#2336 — web-chat uploads', () => {
       '/api',
       createChatRouter({
         attachmentBindings: { get: (k) => bindings.get(k), bindIfAbsent: (k, b) => bindings.bindIfAbsent(k, b) },
+        chatUploadKeys: async (sessionId) => (await registry.rows({ scope: sessionId })).map((r) => r.storageKey),
         getChatSessionStore: () => chats,
         routeTurn: routeTurnFrom(
           () => agent,
@@ -157,7 +159,10 @@ describe('#2336 — web-chat uploads', () => {
     bound = new Map();
     ledger = new InMemoryGeneratedObjectStore();
     registry = createGeneratedObjectsRegistry({ store: () => ledger, currentTurn: () => undefined });
-    registry.registerDeleter(WEB_CHAT_UPLOAD_PRODUCER, (key) => objects.delete(key));
+    registry.registerDeleter(
+      WEB_CHAT_UPLOAD_PRODUCER,
+      webChatUploadDeleter((key) => objects.delete(key), () => bindings),
+    );
     chats = new ChatSessionStore(new InMemoryMemoryStore());
     await chats.save({ id: CHAT, title: 'c', createdAt: 1, updatedAt: 1, messages: [], ownerUserId: ANNA.sub });
     turns = [];
@@ -341,6 +346,40 @@ describe('#2336 — web-chat uploads', () => {
     assert.equal(released.deleted, 1);
     assert.equal(objects.objects.has(up.storageKey), false);
   });
+
+  it('a turn that names an upload of a deleted chat is refused, and the binding is gone', async () => {
+    const { upload: up } = (await (await upload('anna', 'a.pdf')).json()) as { upload: { storageKey: string } };
+    await registry.release({ scope: CHAT, ownerIdariaUserId: 'u-anna' });
+    assert.equal(await bindings.get(up.storageKey), undefined);
+    const res = await turn('anna', { message: 'x', sessionId: CHAT, attachments: [{ storageKey: up.storageKey }] });
+    assert.equal(res.status, 400);
+    assert.equal(((await res.json()) as { code: string }).code, 'chat_upload.unknown_attachment');
+    assert.equal(turns.length, 0);
+  });
+
+  it('a turn that names an upload removed from the composer is refused', async () => {
+    const { upload: up } = (await (await upload('anna', 'a.pdf')).json()) as { upload: { storageKey: string } };
+    const { upload: kept } = (await (await upload('anna', 'b.pdf')).json()) as { upload: { storageKey: string } };
+    const removed = await fetch(
+      `${base}/chat/uploads?sessionId=${CHAT}&storageKey=${encodeURIComponent(up.storageKey)}`,
+      { method: 'DELETE', headers: { 'x-test-account': 'anna' } },
+    );
+    assert.equal(removed.ok, true);
+    const gone = await turn('anna', { message: 'x', sessionId: CHAT, attachments: [{ storageKey: up.storageKey }] });
+    assert.equal(gone.status, 400);
+    const still = await turn('anna', { message: 'x', sessionId: CHAT, attachments: [{ storageKey: kept.storageKey }] });
+    assert.equal(still.status, 200);
+  });
+
+  it('an upload whose file could not be deleted yet is refused all the same', async () => {
+    const { upload: up } = (await (await upload('anna', 'a.pdf')).json()) as { upload: { storageKey: string } };
+    // The binding outlives the ledger row: what a failed delete leaves behind.
+    await ledger.remove(await ledger.select({ scope: CHAT }));
+    assert.notEqual(await bindings.get(up.storageKey), undefined);
+    const res = await turn('anna', { message: 'x', sessionId: CHAT, attachments: [{ storageKey: up.storageKey }] });
+    assert.equal(res.status, 400);
+    assert.equal(turns.length, 0);
+  });
 });
 
 describe('#2336 — key and name helpers', () => {
@@ -367,9 +406,38 @@ describe('#2336 — key and name helpers', () => {
   });
 
   it('resolveTurnUploads without a binding store refuses', async () => {
-    const result = await resolveTurnUploads([{ storageKey: webChatUploadKey(CHAT, UPLOAD_ID, 'a.pdf') }], CHAT, undefined);
+    const result = await resolveTurnUploads(
+      [{ storageKey: webChatUploadKey(CHAT, UPLOAD_ID, 'a.pdf') }],
+      CHAT,
+      undefined,
+      () => Promise.resolve([]),
+    );
     assert.equal(result.ok, false);
-    assert.deepEqual(await resolveTurnUploads(undefined, CHAT, undefined), { ok: true, stored: [], modelBlock: '' });
+    assert.deepEqual(await resolveTurnUploads(undefined, CHAT, undefined, undefined), { ok: true, stored: [], modelBlock: '' });
+  });
+
+  it('resolveTurnUploads refuses a released binding and a missing ledger', async () => {
+    const key = webChatUploadKey(CHAT, UPLOAD_ID, 'a.pdf');
+    const chat = { scopeKind: 'chat', scopeRef: CHAT };
+    const store = (released: boolean) => ({
+      get: () => Promise.resolve(released ? { ...chat, released: true } : chat),
+      bindIfAbsent: () => Promise.resolve(),
+    });
+    const keeps = (): Promise<string[]> => Promise.resolve([key]);
+    assert.equal((await resolveTurnUploads([{ storageKey: key }], CHAT, store(false), keeps)).ok, true);
+    assert.equal((await resolveTurnUploads([{ storageKey: key }], CHAT, store(true), keeps)).ok, false);
+    assert.equal((await resolveTurnUploads([{ storageKey: key }], CHAT, store(false), undefined)).ok, false);
+  });
+
+  it('the upload deleter drops the binding before the file and throws without a binding store', async () => {
+    const steps: string[] = [];
+    const deleter = webChatUploadDeleter(
+      () => Promise.resolve(void steps.push('file')),
+      () => ({ remove: () => Promise.resolve(void steps.push('binding')) }),
+    );
+    await deleter('web-chat/x');
+    assert.deepEqual(steps, ['binding', 'file']);
+    await assert.rejects(webChatUploadDeleter(() => Promise.resolve(), () => undefined)('web-chat/x'));
   });
 
   it('the model block names file, type and key', () => {

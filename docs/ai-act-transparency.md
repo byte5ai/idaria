@@ -116,7 +116,7 @@ Betreibers, und der Code lässt sie zu. Setup-Felder des Agent-runtime-Plugins
 | `ai_disclosure_level` | globale Stufe: `standard`, `concise`, `off` |
 | `ai_disclosure_level_overrides` | pro Kanal, Format `"telegram=concise,web=off"` |
 | `ai_disclosure_locale` | Ersatzsprache der Kennzeichnung (`de` / `en`); die Zeile folgt der Sprache der Antwort und nutzt die Einstellung nur, wenn diese nicht klar Deutsch oder Englisch ist (ADR-0320) |
-| `ai_disclosure_assistant_name` | Name, der in die Standardformulierung eingewoben wird |
+| `ai_disclosure_assistant_name` | Name, der in die Standardformulierung eingewoben wird, wo kein Agent der Registry antwortet; ein Agent zeichnet mit seinem eigenen Namen (AGT-190) |
 | `ai_disclosure_admin_note` | wörtlicher Zusatz, **hinter** der Kennzeichnungszeile |
 
 Auslieferungszustand ist `standard` und aktiv (`DEFAULT_AI_DISCLOSURE_POLICY`). Zwei

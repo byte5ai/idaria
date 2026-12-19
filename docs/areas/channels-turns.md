@@ -64,7 +64,7 @@ are left to the dispatcher's check above. Accepted: a plugin that is not a chann
 <a id="chn-11"></a>**CHN-11** — The web chat is a kernel HTTP route, not a channel plugin: `/api/chat/stream` answers
 `application/x-ndjson` (one event per line, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`, not SSE)
 with a `heartbeat` every 2 s; the public API uses the same framing. A session is pinned to one agent: the first turn
-stores a snapshot with the slug before the agent runs, creating the chat if no document exists
+stores a snapshot with the slug before the agent runs, creating a missing chat
 ([AUT-43](auth-ownership.md#aut-43)); later turns reuse it, a request naming another slug is `409 agent_mismatch`; `/agent …`
 typed in the chat goes to the management layer and releases the pin when the selection changes; `POST
 /api/chat/sessions/:id/re-snapshot` drops it; each turn in a chat pinned to a disabled or deleted agent gets the routing
@@ -78,7 +78,7 @@ delivery; `resetAt` and the pin are server-owned); an empty `messages` array is 
 `POST …/reset`, which first stops a running turn of the chat ([CHN-46](#chn-46)), also drops deliveries and stamps `resetAt`. Only web
 chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`, no owner) is purged on list, never
 created, and a client pushing one back gets `409 server_mirrored_session`. `scope` and `sessionId` stay transcript labels
-(a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43); a deleted chat stays deleted ([AUT-116](auth-ownership.md#aut-116)). Accepted: the web
+(a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43); deleted chats stay deleted ([AUT-116](auth-ownership.md#aut-116)). Accepted: the web
 chat does not pass through `handleTurnStream`, so behaviour added there must be produced again here; NDJSON has no resume.
 *Source: ADR 0146; ADR 0182; ADR 0244; ADR 0493.*
 
@@ -103,13 +103,17 @@ answer is the user-facing one: `stripRuntimeNotes` removes every `<!-- <writer>:
 note, recognised by shape, not writer name; the session log keeps them for recall, within its 6,000-character answer cut
 (a note behind a longer answer is lost). `query_knowledge_graph` strips the notes the same way from the answers its
 turn hits return (`search_turns`, `search_turns_semantic`, `session_summary`); the searches cut their 480-character
-excerpt after that. A `NO_REPLY` turn is mirrored silent and empty. A turn that began before the chat's last reset (`resetAt`) is not mirrored, so a chat reset while a turn ran
+excerpt after that. A `NO_REPLY` turn is mirrored silent and empty. The mirrored answer shows speaker, tool trace and
+duration like a browser-saved one: `/api/chat/stream` folds the trace from the events its stream releases, also after the
+mirror, and takes the speaker from `done`, else routing (`/api/chat`: speaker only); both messages start at the turn's
+start. Accepted: model, nudges, fact-check verdict and privacy receipt stay with the browser. A turn that began before the chat's last reset (`resetAt`) is not mirrored, so a chat reset while a turn ran
 stays empty; the turn's start is when it entered the list of running turns ([TRN-31](turn-pipeline-origin.md#trn-31)),
 and a turn whose start is unknown is mirrored. Both times are wall-clock milliseconds: a turn that began in the reset's
 millisecond is mirrored, and a clock stepped back after a reset can keep a later turn out of the chat. The reset does not
 stop the running turn: it runs to its end on the server, tools included, and is still written to the session log and the
 graph; stopping it is an open point.
 *Source: ADR 0146.*
+Tested by: `test/chatSessionMirrorTrace.test.ts` › a streamed turn shows the speaker, the tool trace and its duration
 Tested by: `test/chatSessionResetMirror.test.ts` › a streamed turn that began before the reset leaves the chat empty · a non-streamed turn that began before the reset leaves the chat empty · a turn that began after the reset is mirrored · drops a turn that began before the reset
 Tested by: `test/knowledgeGraphTool.test.ts` › search_turns returns the answer, not the provenance note · session_summary returns the answer, not the notes
 

@@ -176,21 +176,20 @@ test('two agents disclose under their OWN name, not the platform-wide one', () =
   );
 });
 
-test('the platform-wide disclosure name still serves an agent that authored none', () => {
-  // The per-agent name is an OVERRIDE, not a replacement of the setup field:
-  // a deployment that configured one name and never authored per-agent ones
-  // must behave exactly as it did before.
+test('an agent without a display name discloses under its registry name', () => {
+  // The answer carries the registry name as its speaker, so the marking under
+  // it names the same agent and not the one platform-wide name.
   const deps = sharedDeps({
     aiDisclosure: { level: 'standard', assistantName: 'Willi' },
     aiDisclosureSeenStore: new InMemoryDisclosureSeenStore(),
   } as Partial<AgentRuntimeDeps>);
   const unnamed = buildForAgent(
-    { ...HR, identityName: null } as unknown as AgentRow,
+    { ...HR, name: 'Bea', identityName: null } as unknown as AgentRow,
     deps,
     RUNTIME,
   );
 
-  assert.match(discloseAnswer(unnamed, 'teams:chat-c'), /von Willi, einem KI-System/);
+  assert.match(discloseAnswer(unnamed, 'teams:chat-c'), /von Bea, einem KI-System/);
 });
 
 test('two agents in ONE group chat each fold their own disclosure', () => {

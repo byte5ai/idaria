@@ -1,4 +1,4 @@
-import { appendToMemoryFile, type MemoryStore, type PrivacyReceipt } from '@idaria/plugin-api';
+import { appendToMemoryFile, type MemoryStore, type PrivacyReceipt, type Speaker } from '@idaria/plugin-api';
 
 import { moveRetiredAvatarPaths } from './chatSessionAvatarPath.js';
 import { withSessionLock } from './chatSessionLock.js';
@@ -116,6 +116,8 @@ export interface ChatMessage {
   error?: boolean;
   startedAt: number;
   finishedAt?: number;
+  /** Who the message is from, as the harness stamped it; display only. */
+  speaker?: Speaker;
   /**
    * #1071 — set only on messages the SERVER wrote into the session without a
    * user turn: a scheduled routine's output delivered to the web chat. The
@@ -438,14 +440,21 @@ interface ServerTurn {
   userMessage: string;
   assistantMessage: string;
   telemetry?: { tool_calls: number; iterations: number };
+  /** The stamp the turn is logged under (epoch ms); the message ids derive
+   *  from it and from `finishedAt`. */
   startedAt: number;
   finishedAt: number;
   /**
-   * When the turn began (epoch ms). A turn that began before the session's
-   * last reset is not appended: the reset promised an empty chat. Absent
-   * when the caller does not know it; the turn is then appended.
+   * When the turn began (epoch ms): the time both messages carry as their
+   * start, so the chat shows how long the turn took. A turn that began
+   * before the session's last reset is not appended: the reset promised an
+   * empty chat. Absent when the caller does not know it; the turn is then
+   * appended, with the log stamp as its start.
    */
   beganAt?: number;
+  /** Who answered and what ran, as the turn's stream showed it. */
+  speaker?: Speaker;
+  tools?: ChatToolEvent[];
   /** #1896 — the agent answered NO_REPLY; `assistantMessage` is empty. */
   silent?: true;
   /** The person stopped the turn; `assistantMessage` is the text shown until then. */
@@ -1009,44 +1018,76 @@ export class ChatSessionStore {
    *   chat cleared since and still empty of the person's messages (a reset
    *   that outlasted its wait) is dropped: the person cleared it.
    * - Otherwise append the user+assistant pair and bump updatedAt.
+   *
+   * Resolves to the id of the assistant message it wrote, undefined when it
+   * wrote none.
    */
   async appendTurnFromServer(
     id: string,
     turn: ServerTurn,
+  ): Promise<string | undefined> {
+    if (!ID_RE.test(id)) return undefined;
+    return this.withLock(id, () => this.appendTurnUnlocked(id, turn));
+  }
+
+  /**
+   * Replace what a message the server wrote shows beside its text: the
+   * speaker and the tool trace. For the part of a turn's trace that reached
+   * the stream after the turn was mirrored. A message that is gone (a reset,
+   * a client write that replaced the chat) is left alone.
+   */
+  async completeServerTurn(
+    id: string,
+    messageId: string,
+    shown: { readonly speaker?: Speaker; readonly tools?: ChatToolEvent[] },
   ): Promise<void> {
     if (!ID_RE.test(id)) return;
-    await this.withLock(id, () => this.appendTurnUnlocked(id, turn));
+    await this.withLock(id, async () => {
+      const existing = await this.get(id);
+      const message = existing?.messages.find((m) => m.id === messageId && m.role === 'assistant');
+      if (!existing || !message) return;
+      const { speaker: _speaker, tools: _tools, ...rest } = message;
+      const completed: ChatMessage = {
+        ...rest,
+        ...(shown.speaker !== undefined ? { speaker: shown.speaker } : {}),
+        ...(shown.tools !== undefined ? { tools: shown.tools } : {}),
+      };
+      await this.save({ ...existing, messages: existing.messages.map((m) => (m === message ? completed : m)) });
+    });
   }
 
   private async appendTurnUnlocked(
     id: string,
     turn: ServerTurn,
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     const now = Date.now();
     const existing = await this.get(id);
 
+    const beganAt = Math.min(turn.beganAt ?? turn.startedAt, turn.finishedAt);
     const userMsg: ChatMessage = {
       id: `srv-u-${String(turn.startedAt)}`,
       role: 'user',
       content: turn.userMessage,
-      startedAt: turn.startedAt,
-      finishedAt: turn.startedAt,
+      startedAt: beganAt,
+      finishedAt: beganAt,
     };
     const assistantMsg: ChatMessage = {
       id: `srv-a-${String(turn.finishedAt)}`,
       role: 'assistant',
       content: turn.assistantMessage,
-      startedAt: turn.startedAt,
+      startedAt: beganAt,
       finishedAt: turn.finishedAt,
+      ...(turn.speaker !== undefined ? { speaker: turn.speaker } : {}),
+      ...(turn.tools !== undefined && turn.tools.length > 0 ? { tools: turn.tools } : {}),
       ...(turn.telemetry ? { telemetry: turn.telemetry } : {}),
       ...(turn.silent ? { silent: true as const } : {}),
       ...(turn.stopped ? { stopped: true as const } : {}),
     };
 
-    if (!existing) return;
+    if (!existing) return undefined;
     if (startedBeforeReset(turn, existing)) {
       console.log(`[chat-sessions] turn that began before the reset of ${id} is not written back`);
-      return;
+      return undefined;
     }
 
     // Idempotency: if the client has already PUT this exact pair, don't dupe.
@@ -1059,7 +1100,7 @@ export class ChatSessionStore {
       tail[0]?.content === turn.userMessage &&
       tail[1]?.role === 'assistant' &&
       tail[1]?.content === turn.assistantMessage;
-    if (alreadyPersisted) return;
+    if (alreadyPersisted) return undefined;
 
     if (turn.stopped) {
       const [question, answer] = tail;
@@ -1075,9 +1116,9 @@ export class ChatSessionStore {
           updatedAt: now,
           messages: existing.messages.map((m) => (m === answer ? { ...assistantMsg, id: answer.id } : m)),
         });
-        return;
+        return answer.id;
       }
-      if (existing.resetAt !== undefined && existing.messages.every((m) => m.proactive)) return;
+      if (existing.resetAt !== undefined && existing.messages.every((m) => m.proactive)) return undefined;
     }
 
     const updated: ChatSession = {
@@ -1086,6 +1127,7 @@ export class ChatSessionStore {
       messages: [...existing.messages, userMsg, assistantMsg],
     };
     await this.save(updated);
+    return assistantMsg.id;
   }
 
   /**
