@@ -300,6 +300,7 @@ export {
   parseModelPolicy,
   parseModelRef,
   resolveModelPolicyRuntime,
+  runningModelOf,
   sameRef,
   validateModelPolicy,
 } from './registry/modelPolicy.js';
