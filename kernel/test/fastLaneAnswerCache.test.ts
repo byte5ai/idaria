@@ -113,14 +113,17 @@ function guard(opts: { personIn?: string } = {}): PrivacyShieldService {
 }
 
 /** Router: always deterministic odoo_query; planner: planInput(turn). */
-function fakeLlm(): { llm: FastLlm; calls: string[] } {
+function fakeLlm(): { llm: FastLlm; calls: string[]; messages: string[] } {
   const calls: string[] = [];
+  const messages: string[] = [];
   return {
     calls,
+    messages,
     llm: {
       complete: (req) => {
         const tool = req.toolChoice?.name ?? 'text';
         calls.push(tool);
+        messages.push(req.messages[0]?.content ?? '');
         const turn = /USER TURN: (.*)$/m.exec(req.messages[0]?.content ?? '')?.[1] ?? '';
         if (tool === ROUTER_TOOL) {
           return Promise.resolve({
@@ -138,6 +141,8 @@ interface Harness {
   service: FastLaneService;
   ask: (q: string, sessionKey?: string) => ReturnType<FastLaneService['triageChatTurn']>;
   calls: string[];
+  /** the turn message of every model call, in call order */
+  messages: string[];
   invokes: Array<{ name: string; input: unknown }>;
   logs: string[];
   mem: ReturnType<typeof memory>;
@@ -173,6 +178,7 @@ function harness(opts: { config?: Record<string, string>; guard?: PrivacyShieldS
         ...(sessionKey !== undefined ? { sessionKey } : {}),
       }),
     calls: f.calls,
+    messages: f.messages,
     invokes,
     logs,
     mem,
@@ -357,6 +363,52 @@ describe('answer cache — chat triage', () => {
     assert.equal(h.service.answerCache?.entries().length, 1, 'the follow-up plan was not stored');
   });
 
+  it('a later self-contained question of the same session is stored like the first', async () => {
+    const h = harness();
+    await h.ask('Offene Posten von Müller', 'telegram:42');
+    await settled(h);
+    assert.equal(h.service.answerCache?.entries().length, 1);
+    await h.ask('Zeige alle überfälligen Rechnungen', 'telegram:42');
+    await settled(h);
+    assert.equal(h.calls.length, 4, 'the new shape went through router + planner');
+    assert.equal(h.service.answerCache?.entries().length, 2, 'the second hit of the session reached the store');
+    assert.equal(h.logs.filter((m) => m.startsWith('[fast-lane] cache stored')).length, 2);
+    h.calls.length = 0;
+    await h.ask('Zeige alle überfälligen Rechnungen', 'telegram:42');
+    assert.equal(h.calls.length, 0, 'and is answered from the cache from then on');
+    await h.ask('und von Weber?', 'telegram:42');
+    await settled(h);
+    assert.ok(h.logs.includes('[fast-lane] cache skip reason=follow-up'), 'a follow-up reaches the store check and is refused there');
+    assert.equal(h.service.answerCache?.entries().length, 2);
+  });
+
+  it('a self-contained question is planned without the previous query, a follow-up with it', async () => {
+    const h = harness();
+    await h.ask('Offene Posten von Müller', 'telegram:42');
+    await h.ask('Zeige alle überfälligen Rechnungen', 'telegram:42');
+    await settled(h);
+    assert.equal(h.messages.length, 4);
+    assert.ok(
+      h.messages.every((m) => !m.includes('PREVIOUS QUERY')),
+      'neither router nor planner saw the earlier query, so the stored plan cannot carry its filters',
+    );
+    assert.equal(h.service.answerCache?.entries().length, 2);
+    h.messages.length = 0;
+    await h.ask('und von Weber?', 'telegram:42');
+    await settled(h);
+    assert.equal(h.messages.length, 2);
+    assert.ok(h.messages.every((m) => m.includes('PREVIOUS QUERY')), 'a follow-up keeps its context');
+    assert.equal(h.service.answerCache?.entries().length, 2, 'and is not stored');
+  });
+
+  it('a plan made with the previous query in view is never stored', async () => {
+    const cache = createAnswerCache({ memory: memory(), log: () => {} });
+    await cache.load();
+    const question = 'Zeige alle überfälligen Rechnungen';
+    const r = await cache.remember({ question, plan: planned(question), previous: true, agent: '' });
+    assert.deepEqual(r, { stored: false, reason: 'previous-query' });
+  });
+
   it('disabled flag: no cache, both calls every turn', async () => {
     const h = harness({ config: { fast_lane_answer_cache: 'false' } });
     assert.equal(h.service.answerCache, undefined);
@@ -406,9 +458,9 @@ describe('answer cache — store bounds and tool scope', () => {
   it('#1876: a plan cached in one agent\'s fast lane is never reused by another agent', async () => {
     const cache = createAnswerCache({ log: () => {} });
     const r = await cache.remember({
+      previous: false,
       question: 'Offene Posten von Müller',
       plan: planned('Offene Posten von Müller'),
-      previous: false,
       agent: 'erika',
       openScope: scope,
     });
@@ -487,9 +539,10 @@ describe('answer cache — a span that only masked a slot sentinel is no persona
     const cache = createAnswerCache({ log: () => {} });
     const q = 'Zeige die offenen Posten von Europemobile GmbH';
     const r = await cache.remember({
+      previous: false,
       question: q,
       plan: planned(q),
-      previous: false, agent: '',
+      agent: '',
       openScope: () => liveGuard().openStoredTextScope!({ job: 'test' }),
     });
     assert.ok(r.stored, r.reason ?? 'stored');
@@ -500,9 +553,10 @@ describe('answer cache — a span that only masked a slot sentinel is no persona
     const cache = createAnswerCache({ log: () => {} });
     const q = 'Frau Weber fragt: offene Posten von Europemobile GmbH';
     const r = await cache.remember({
+      previous: false,
       question: q,
       plan: planned(q),
-      previous: false, agent: '',
+      agent: '',
       openScope: () => liveGuard('Weber').openStoredTextScope!({ job: 'test' }),
     });
     assert.equal(r.stored, false);
@@ -516,9 +570,10 @@ describe('answer cache — column headers are not run through the person detecto
     const plan = planned(q);
     const withRoleHeader = { ...plan, labels: { ...plan.labels, partner: 'Kunde' } };
     const r = await cache.remember({
+      previous: false,
       question: q,
       plan: withRoleHeader,
-      previous: false, agent: '',
+      agent: '',
       openScope: () => guard({ personIn: 'Kunde' }).openStoredTextScope!({ job: 'test' }),
     });
     assert.ok(r.stored, r.reason ?? 'stored');
@@ -529,9 +584,10 @@ describe('answer cache — column headers are not run through the person detecto
     const q = 'Offene Posten von Müller';
     const plan = planned(q);
     const r = await cache.remember({
+      previous: false,
       question: q,
       plan: { ...plan, labels: { ...plan.labels, partner: 'a.b@example.com' } },
-      previous: false, agent: '',
+      agent: '',
       openScope: () => guard().openStoredTextScope!({ job: 'test' }),
     });
     assert.equal(r.stored, false);
@@ -565,9 +621,10 @@ describe('answer cache — format tokens are checked as the sentence the user re
     const q = 'Offene Posten von Müller';
     const plan = planned(q);
     const r = await cache.remember({
+      previous: false,
       question: q,
       plan: { ...plan, summary: '{count} offene Posten.' },
-      previous: false, agent: '',
+      agent: '',
       openScope: () => braceGuard.openStoredTextScope!({ job: 'test' }),
     });
     assert.ok(r.stored, r.reason ?? 'stored');
