@@ -192,7 +192,9 @@ normal dispatch with the handler skipped and its input masked through the turn's
 the call, so the fact check counts it as an excerpt, and a data-free note tells the agent not to repeat it; the CLI
 path gets a data-free hint. An agent-routed turn passes `routeHint` and `planHint`. Learned plans and the
 answer cache store no row data (literal-stripped inputs and examples in one memory file); without a Privacy
-Shield the cache stores nothing. Accepted: one quick model check per message on every non-canvas channel; a
+Shield the cache stores nothing. The cache stores a planned hit unless its question is follow-up-shaped
+(opener, anaphor, under two words), also after an earlier query of the session; router and planner
+see that query only for such a question. Accepted: one quick model check per message on every non-canvas channel; a
 confidently wrong route yields a correct table for the wrong question, unverified; thresholds are code
 constants.
 *Source: ADR 0074; ADR 0265; ADR 0414.*
@@ -211,7 +213,7 @@ on `done.fastLaneDecision`, for fast-lane answers and for agent turns the decisi
 Tested by: `test/fastLaneDecisionModel.test.ts` › routes the MASKED message, never the raw question · refuses an unknown choice or a non-finite confidence · a provider that never answers is cut at the deadline → the LLM router
 
 <a id="trn-60"></a>**TRN-60** — A learned plan runs without the planner only with `fast_lane_decision_direct_plans` on
-(default) while a Privacy Shield runs, for a question without a digit and a turn without a previous query: a plan
+(default) while a Privacy Shield runs, for a question without a digit and a turn planned without a previous query: a plan
 without placeholders needs an active plan without top-N (`isDirectPlan`, at most 8 offered), a message the shield left
 unchanged and a pick ≥ 0.85 (`DIRECT_PLAN_MIN_CONFIDENCE`). A plan with placeholders runs without the planner only
 with at most 2 `{{text_n}}`/`{{email_n}}` slots (no `id` slot, no top-N); candidates are quoted phrases, e-mail

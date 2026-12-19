@@ -17,9 +17,9 @@ import { validatePlannedQuery, type PlannedQuery } from './triage.js';
  * Zero-LLM answer cache — skips BOTH triage calls (router + planner) when a
  * turn repeats a question shape the fast lane already answered and verified.
  *
- *   - STORE: after a fast-lane hit of an LLM-planned turn WITHOUT a previous
- *     query (self-contained), the question shape + the literal-stripped plan
- *     (answerCacheShape.ts) — only when the question's remaining words and
+ *   - STORE: after a fast-lane hit of an LLM-planned turn that is not
+ *     follow-up-shaped (answerCacheShape.ts), the question shape + the
+ *     literal-stripped plan — only when the question's remaining words and
  *     the summary carry NO personal data by the Privacy Shield's own verdict
  *     (the labels: no e-mail / long digit run) (stored-text scope, canary-checked like a learned example;
  *     failure-closed: no shield → nothing stored). Tenant-wide, persisted
@@ -68,6 +68,7 @@ export interface AnswerCache {
   remember(req: {
     question: string;
     plan: PlannedQuery;
+    /** the planner saw the session's previous query */
     previous: boolean;
     agent: string;
     openScope?: () => PrivacyStoredTextScope | undefined;
@@ -372,8 +373,12 @@ export function createAnswerCache(opts: {
       opts.log(`[fast-lane] cache skip reason=${reason}`);
       return { stored: false, reason };
     };
-    if (req.previous) return skip('previous-query');
+    // A plan made with the previous query in view may carry its filters, and
+    // a stored plan answers every user of the agent. Triage shows the planner
+    // the previous query only for a follow-up-shaped question, so both tests
+    // refuse the same turns; each holds on its own.
     if (isFollowUpShaped(req.question)) return skip('follow-up');
+    if (req.previous) return skip('previous-query');
     const built = buildCacheShape(req.question, req.plan);
     if (!built.ok) return skip(built.reason);
     const shape = built.shape;
@@ -461,8 +466,9 @@ export const EMPTY_RESULT_REASON = 'empty-result';
 /**
  * Book one executed triage plan: a cache-sourced plan that answered is kept
  * (hits, recency); one that missed is evicted — except a doubt, which says
- * nothing about the entry. An LLM-planned hit of a self-contained turn is
- * stored (async, privacy-checked; never awaited by the turn).
+ * nothing about the entry. An LLM-planned hit is offered to the store, which
+ * refuses a follow-up-shaped question (async, privacy-checked; never awaited
+ * by the turn).
  */
 export function settleAnswerCache(
   cache: AnswerCache,
@@ -476,7 +482,7 @@ export function settleAnswerCache(
     else if (result.reason !== CACHE_DOUBT_REASON) cache.evict(ticket.key, result.reason);
     return;
   }
-  if (!result.ok || ticket.previous) return;
+  if (!result.ok) return;
   void cache.remember({
     question: ticket.question,
     plan,
