@@ -367,19 +367,6 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
-## Next release — the file tools are offered only where a stored file can be read (migration 0165)
-
-`read_attachment` and `transcribe_recording` read a file by its storage key, and a key is readable only when the channel
-stated the file as `storedAttachments` on the turn it came with. Until now both tools were offered on every turn of
-every messaging channel, also on channels that never state a stored file (Telegram, Slack, Discord, WhatsApp, iMessage).
-There the agent could not use them and still advised people to upload a file again or to send it as Word or PDF. They
-are now offered only on a turn that states its own uploads, or in a chat that already holds a readable upload (so an
-earlier file can be read again, in Teams and in the web chat).
-
-Nothing has to be done. Migration 0165 adds one index for the lookup. If you maintain a channel plugin of your own
-that stores uploads: it has to state them as `storedAttachments` (the `[attachments-info]` text block alone was never
-read). A turn that only names a channel user no longer gets the tools.
-
 ## Next release — an agent without a display name uses its registry name everywhere
 
 An agent whose profile has no display name answered under its registry name, but its system prompt
@@ -433,6 +420,19 @@ plugin reading the graph through `knowledgeGraph@1` still gets them. Nothing has
 Plugin API: `LoadSessionBriefingInput` gains the optional `historyStartsAt` (epoch ms). A plugin
 that provides its own `sessionBriefing@1` must leave out every turn, summary and open task written
 before it.
+
+## Next release — the file tools are offered only where a stored file can be read (migration 0165)
+
+`read_attachment` and `transcribe_recording` read a file by its storage key, and a key is readable only when the channel
+stated the file as `storedAttachments` on the turn it came with. Until now both tools were offered on every turn of
+every messaging channel, also on channels that never state a stored file (Telegram, Slack, Discord, WhatsApp, iMessage).
+There the agent could not use them and still advised people to upload a file again or to send it as Word or PDF. They
+are now offered only on a turn that states its own uploads, or in a chat that already holds a readable upload (so an
+earlier file can be read again, in Teams and in the web chat).
+
+Nothing has to be done. Migration 0165 adds one index for the lookup. If you maintain a channel plugin of your own
+that stores uploads: it has to state them as `storedAttachments` (the `[attachments-info]` text block alone was never
+read). A turn that only names a channel user no longer gets the tools.
 
 ## Next release — an agent reads its own memory in turns that carry another chat's context
 
