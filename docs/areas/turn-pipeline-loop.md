@@ -87,7 +87,7 @@ Tested by: `test/correctionPromptEvidence.test.ts` › names a contradicted clai
 <a id="trn-14"></a>**TRN-14** — Turn hooks (`onBeforeTurn`, `onAfterToolCall`, `onAfterTurn`,
 `onFactCheckBlocked`) observe and never gate: a thrown hook is swallowed and logged, the agent runtime adding
 its own try/catch; a hook may return a `TurnAnnotation { channel, payload }` streamed opaquely. Canvas
-turns fire no `onBeforeTurn`. A cheap per-turn classifier (or the fast lane's gate) decides
+turns fire no `onBeforeTurn`. A per-turn classifier (or the fast lane's gate) decides
 on a plan, erring to none on failure; steps a message only asks to store are not planned, nor replanned. A
 matching learned process (`processMemory@1`, default similarity 0.6) is materialised ungated, unless the
 message lists half its steps (80% of a step's words): the gate decides. Progress is recorded, not
@@ -155,7 +155,7 @@ block is prepended to the stable prompt; for every quality field the agent sets 
 
 <a id="trn-18"></a>**TRN-18** — The iteration cap is at least 100 (`DEFAULT_MAX_ITERATIONS`; a smaller stored
 `max_tool_iterations` is raised to it). The loop guard hashes each iteration's calls (name and canonical
-input, order-independent) with the results the tool returned (not the Privacy Shield's digest); identical
+input, order-independent) with the tool's results (not the Privacy Shield's digest); identical
 calls and results are the signal: at 3 repeats the model gets one steer per signature, at 5 tool use stops;
 other arguments never trip it. When the cap is reached, the guard stops or the wall-clock budget
 (`max_turn_seconds`, default 0 =
