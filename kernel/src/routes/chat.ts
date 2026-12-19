@@ -19,11 +19,14 @@ import {
 } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER, type AgentSpeaker, type SystemNotice } from '@idaria/plugin-api';
 import {
+  ChatMirrorTrace,
   MAX_STEER_LENGTH,
   degradedTurnStatus,
   isTurnTimeZone,
   recordTurnFailure,
   recordTurnSuccess,
+  runGeneratorWithChatMirrorTrace,
+  runWithChatMirrorTrace,
   steeringBus,
   today,
   turnContext,
@@ -48,7 +51,7 @@ import {
   type ChatSessionUse,
   type LegacyChatOwner,
 } from './chatSessionAccess.js';
-import { resolveTurnUploads, WEB_CHAT_UPLOADS_PER_TURN } from './chatUploads.js';
+import { resolveTurnUploads, WEB_CHAT_UPLOADS_PER_TURN, type ChatUploadKeys } from './chatUploads.js';
 import { sessionIdentity } from '../auth/sessionIdentity.js';
 import { recordForeignToolCall } from '../platform/foreignToolMetrics.js';
 import type { ManageRoutineContext } from '../plugins/routines/manageRoutineTool.js';
@@ -360,6 +363,7 @@ async function turnUploadsFor(
     body.attachments,
     body.scope ? undefined : body.sessionId,
     options.attachmentBindings,
+    options.chatUploadKeys,
   );
   if (!result.ok) {
     res.status(result.refusal.status).json({ code: result.refusal.code, message: result.refusal.message });
@@ -510,6 +514,9 @@ export interface CreateChatRouterOptions {
   /** #2336 (ADR-0310) — the attachment binding store the uploads a turn
    *  names are checked against. Absent: a turn with uploads is refused. */
   attachmentBindings?: AttachmentBindingStore;
+  /** The storage keys of the uploads a chat still keeps. A deleted chat or
+   *  upload keeps none. Absent: a turn with uploads is refused. */
+  chatUploadKeys?: ChatUploadKeys;
   /** Phase A — chat session store, for snapshot capture on the first
    *  turn of a session. */
   chatSessionStore?: ChatSessionStore;
@@ -760,11 +767,13 @@ export function createChatRouter(
       // `enter`) because a plain async call's own async chain bounds it.
       // OM-82: the routines principal wraps it on the OUTSIDE, so the CLI
       // bridge's `AsyncLocalStorage.snapshot()` captures both.
+      // The speaker the stored chat shows for a turn the server writes into it.
+      const mirrorTrace = new ChatMirrorTrace(speaker);
       const result = await withRoutinePrincipal(
         httpRoutineContext(req, parsed.data, effectiveSlug),
         () =>
           turnContext.run(chatTurnContext(req, sessionScope, uploads.stored), () =>
-            webSessionAccountsFor(router).run(webSessionAccountOf(req), () => chat.chat({
+            webSessionAccountsFor(router).run(webSessionAccountOf(req), () => runWithChatMirrorTrace(mirrorTrace, () => chat.chat({
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
               sessionScope,
@@ -775,9 +784,11 @@ export function createChatRouter(
               ...(parsed.data.answerVerbosity
                 ? { answerVerbosity: parsed.data.answerVerbosity }
                 : {}),
-            })),
+            }))),
           ),
       );
+      if (result.speaker !== undefined) mirrorTrace.speaker = result.speaker;
+      await settleMirrorTrace(mirrorTrace, sessionScope);
       // OM-100b: a turn that came back is the only proof the runtime works.
       // ADR-0404 — except a degraded one, which threw after a tool committed:
       // the same rule as the stream's degraded `done` below.
@@ -1081,6 +1092,10 @@ export function createChatRouter(
       // public sentence, ADR-0404), else the public message as a last resort.
       let streamFailure: unknown;
       let stoppedByPerson = false;
+      // What the turn shows beside its text, for the copy the server writes
+      // into the stored chat: noted from the events as they leave here,
+      // whether or not the browser still reads them.
+      const mirrorTrace = new ChatMirrorTrace(speaker);
       // #1756 — routine output delivered into this chat is part of it.
       const deliveriesHint = await routineDeliveriesFor(options, parsed.data.sessionId);
       await withRoutinePrincipal(routinePrincipal, async () => {
@@ -1093,7 +1108,7 @@ export function createChatRouter(
       const iterator = turnContext.runGenerator(
         chatTurnContext(req, sessionScope, uploads.stored, running.signal, steeringTicket),
         () =>
-          webSessionAccountsFor(router).runGenerator(webSessionAccountOf(req), () => chat.chatStream(
+          webSessionAccountsFor(router).runGenerator(webSessionAccountOf(req), () => runGeneratorWithChatMirrorTrace(mirrorTrace, () => chat.chatStream(
             {
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
@@ -1107,14 +1122,16 @@ export function createChatRouter(
                 : {}),
             },
             observer,
-          )),
+          ))),
       );
+      try {
       // Keep draining the generator even after the client disconnects so the
       // agent runtime's 'done' path fires — that's where sessionLogger.log()
       // persists the turn. Otherwise a reload mid-stream loses the answer.
       // Only `POST /chat/stop` (or a reset) ends the turn early.
       // #1896 — a bare NO_REPLY ends as a silent `done`, never as text.
       for await (const event of suppressNoReplyStream(iterator)) {
+        mirrorTrace.note(event);
         // Track activity + counters from the events the agent runtime yields
         // directly. The observer covers the streamed-from-Anthropic side;
         // these cover the tool-loop side.
@@ -1165,6 +1182,10 @@ export function createChatRouter(
         }
         if (event.type === 'done' && event.stopped === true) stoppedByPerson = true;
         safeWrite(event);
+      }
+      } finally {
+        // Also for a turn that failed after it was mirrored.
+        await settleMirrorTrace(mirrorTrace, sessionScope);
       }
       });
       // OM-100b: "the generator drained" is not the same as "the turn worked".
@@ -1303,6 +1324,20 @@ export function createChatRouter(
   });
 
   return router;
+}
+
+/**
+ * Write what the stream showed after the turn was mirrored into the stored
+ * chat (`ChatMirrorTrace.settle`). A failure costs the trace, never the turn.
+ */
+async function settleMirrorTrace(trace: ChatMirrorTrace, sessionScope: string): Promise<void> {
+  try {
+    await trace.settle();
+  } catch (err) {
+    console.warn(
+      `[chat] completing the mirrored turn of session ${sessionScope} failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 /**

@@ -44,8 +44,8 @@ the same names is not dropped.
 `CASCADE` (ledger included); the blueprint schema with `DROP SCHEMA … CASCADE`, then `DROP OWNED BY` and
 `DROP ROLE` for `idaria_plg_<folded>_rt` and `_mig` (without `CREATEROLE` nothing is deleted, `503
 plugin_data.database_rights_missing`); before that `pg_depend` is read, and an outside object depending
-on the schema, an object the roles own outside it, or a role holding objects or rights in another
-database refuses the purge (`dependent_objects`). Plugin-owned kernel tables are emptied with one
+on the schema, an object the roles own outside it (not the TOAST relations of the schema's own tables),
+or a role holding objects or rights in another database refuses the purge (`dependent_objects`). Plugin-owned kernel tables are emptied with one
 `TRUNCATE a, b, …` without `CASCADE` (an outside table referencing one refuses); the tables stay.
 Blueprint plugins are flagged: their agents stay disabled and their process data goes. Row counts are
 exact under a 2,000 ms timeout, else estimated from `reltuples` and marked "≈"; listings, the install

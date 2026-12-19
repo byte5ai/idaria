@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import ExcelJS from 'exceljs';
 import type { TigrisStore } from '@idaria/diagrams';
 import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield';
-import { OfficeService, OfficeTool } from '@idaria/plugin-office';
+import { OfficeService, OfficeTool, createXlsxToolSpec } from '@idaria/plugin-office';
 
 const SECRET = 'z'.repeat(32);
 
@@ -152,6 +152,42 @@ describe('office create_xlsx dataset mode (B3)', () => {
       sheets: [{ name: 'S', columns: [{ key: 'a', header: 'A' }], datasetId: 'x' }],
     });
     assert.match(out, /postcondition failed — wrote 2 of 3 rows/);
+  });
+
+  it('tells the model which id to send when it passes the uuid of an uploaded dataset', async () => {
+    const tool = new OfficeTool(makeService(), 100_000, {
+      currentTurnId: () => 't',
+      getPrivacyResolver: () => () => undefined,
+    });
+    const uuid = 'ee85a25a-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
+    const out = await tool.handleXlsx({
+      sheets: [{ name: 'S', columns: [{ key: 'a', header: 'A' }], datasetId: uuid }],
+    });
+    assert.match(out, /^Error: wrong_dataset_id_space — /);
+    assert.ok(out.includes(`"${uuid}"`), 'names the id it refused');
+    assert.match(out, /starting with `ds_`/);
+    assert.match(out, /uuid of an uploaded dataset .* is not\s+accepted/);
+  });
+
+  it('keeps the expiry message for a ds_ id this turn does not hold', async () => {
+    const tool = new OfficeTool(makeService(), 100_000, {
+      currentTurnId: () => 't',
+      getPrivacyResolver: () => () => undefined,
+    });
+    const out = await tool.handleXlsx({
+      sheets: [{ name: 'S', columns: [{ key: 'a', header: 'A' }], datasetId: 'ds_6b99c249' }],
+    });
+    assert.match(
+      out,
+      /^Error: unknown datasetId "ds_6b99c249" — it expired or was not produced in this turn\./,
+    );
+    assert.doesNotMatch(out, /wrong_dataset_id_space/);
+  });
+
+  it('names the ds_ id space in the tool description and the datasetId field', () => {
+    assert.match(createXlsxToolSpec.description, /mit `ds_` beginnende `datasetId`/);
+    assert.match(createXlsxToolSpec.description, /`dataset_id` aus `list_datasets`\/`query_dataset`/);
+    assert.match(JSON.stringify(createXlsxToolSpec.input_schema), /mit `ds_` beginnende `datasetId`/);
   });
 
   it('errors clearly when no privacy provider is installed', async () => {
