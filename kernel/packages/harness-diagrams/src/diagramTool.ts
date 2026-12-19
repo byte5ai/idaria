@@ -13,6 +13,7 @@ import {
 } from './types.js';
 import type { DiagramService } from './diagramService.js';
 import { PerTurnBuffer } from './perTurnBuffer.js';
+import { withVegaNumberLocale } from './vegaNumberLocale.js';
 import {
   compatToolErrorFromException,
   hostToolErrorHelpers,
@@ -56,6 +57,7 @@ const DiagramInputSchema = z.object({
   kind: z.enum(ALLOWED_DIAGRAM_KINDS),
   source: z.string().min(1, 'source must be non-empty'),
   title: z.string().max(200).optional(),
+  locale: z.string().min(2).max(35).optional(),
   // Snake-case in the tool schema, camelCase in the RenderInput.
   brand_logo_storage_key: z.string().min(1).max(400).optional(),
 });
@@ -70,7 +72,7 @@ export const DIAGRAM_TOOL_NAME = 'render_diagram';
 export const diagramToolSpec = {
   name: DIAGRAM_TOOL_NAME,
   description:
-    'Rendere ein Diagramm als PNG. Das Bild wird der Antwort automatisch als Anhang beigefügt; jeder Kanal (Web-Chat, Teams, Telegram) zeigt es von dort. Schreibe die URL aus dem Ergebnis nie in den Antworttext, weder als Link noch als Markdown-Bild (`![…](…)`), sonst erscheint das Bild doppelt; ein kurzer Satz wie "Hier das Diagramm:" genügt. Nutze dieses Tool bei Visualisierungs-Wünschen (Flow, Ablauf, Org-Chart, Sequenz, Klasse, State, Abhängigkeiten) oder wenn Fachagent-Daten als Bild klarer werden (z.B. Umsatz-Chart, Top-Kunden-Balken).\n\nWähle `kind`:\n- `mermaid`: Flow/Sequenz/State/Gantt/Class/ER.\n- `graphviz`: dichte gerichtete Graphen, Abhängigkeits-Bäume.\n- `plantuml`: klassische UML (Sequence, Component, Deployment).\n- `vegalite`: **quantitative Charts** — Bar/Line/Pie/Scatter/Area aus tabellarischen Daten. Nutze das, wenn du Zahlen aus einem Fachagenten visualisierst (Umsatz-pro-Monat, Top-Kunden-Balken, Verteilungen, Zeitreihen). Die `source` ist ein kompletter Vega-Lite-JSON-Spec als String (beginnend mit `{"$schema":"https://vega.github.io/schema/vega-lite/v5.json",...}`). Encode deine Daten inline in `data.values`.\n\nDie `source` ist der rohe Diagramm-Text im jeweiligen Format (kein Code-Fence, kein Markdown-Wrapper). Halte Quellen unter 1 MB.\n\n**Brand-Asset-Einbettung (Logo):** Wenn der User "mit Branding", "mit unserem Logo" oder "mit Corporate Design" anfragt UND `/memories/_brand/logo.md` existiert, schreibe in die `source` den Platzhalter-URL `brand://logo` (z.B. Vega-Lite: `{"mark":"image","encoding":{"url":{"value":"brand://logo"}, ...}}`; Graphviz: `node [image="brand://logo"]`) UND übergib den `storage_key` aus der Memory-Datei als Parameter `brand_logo_storage_key`. Der Kernel fetcht das Logo intern aus Tigris und base64-inlined es in den Spec BEVOR Kroki ihn bekommt — so umgeht der Renderer sein Public-Egress-Limit. Ohne den Parameter bleibt `brand://logo` ungeändert und Kroki rendert die Bild-Stelle als Fehlbild.',
+    'Rendere ein Diagramm als PNG. Das Bild wird der Antwort automatisch als Anhang beigefügt; jeder Kanal (Web-Chat, Teams, Telegram) zeigt es von dort. Schreibe die URL aus dem Ergebnis nie in den Antworttext, weder als Link noch als Markdown-Bild (`![…](…)`), sonst erscheint das Bild doppelt; ein kurzer Satz wie "Hier das Diagramm:" genügt. Nutze dieses Tool bei Visualisierungs-Wünschen (Flow, Ablauf, Org-Chart, Sequenz, Klasse, State, Abhängigkeiten) oder wenn Fachagent-Daten als Bild klarer werden (z.B. Umsatz-Chart, Top-Kunden-Balken).\n\nWähle `kind`:\n- `mermaid`: Flow/Sequenz/State/Gantt/Class/ER.\n- `graphviz`: dichte gerichtete Graphen, Abhängigkeits-Bäume.\n- `plantuml`: klassische UML (Sequence, Component, Deployment).\n- `vegalite`: **quantitative Charts** — Bar/Line/Pie/Scatter/Area aus tabellarischen Daten. Nutze das, wenn du Zahlen aus einem Fachagenten visualisierst (Umsatz-pro-Monat, Top-Kunden-Balken, Verteilungen, Zeitreihen). Die `source` ist ein kompletter Vega-Lite-JSON-Spec als String (beginnend mit `{"$schema":"https://vega.github.io/schema/vega-lite/v5.json",...}`). Encode deine Daten inline in `data.values`. Übergib bei `vegalite` immer `locale` mit der Sprache deiner Antwort (z.B. `de`), damit Zahlen im Chart wie im Antworttext formatiert sind ("182.000" statt "182,000").\n\nDie `source` ist der rohe Diagramm-Text im jeweiligen Format (kein Code-Fence, kein Markdown-Wrapper). Halte Quellen unter 1 MB.\n\n**Brand-Asset-Einbettung (Logo):** Wenn der User "mit Branding", "mit unserem Logo" oder "mit Corporate Design" anfragt UND `/memories/_brand/logo.md` existiert, schreibe in die `source` den Platzhalter-URL `brand://logo` (z.B. Vega-Lite: `{"mark":"image","encoding":{"url":{"value":"brand://logo"}, ...}}`; Graphviz: `node [image="brand://logo"]`) UND übergib den `storage_key` aus der Memory-Datei als Parameter `brand_logo_storage_key`. Der Kernel fetcht das Logo intern aus Tigris und base64-inlined es in den Spec BEVOR Kroki ihn bekommt — so umgeht der Renderer sein Public-Egress-Limit. Ohne den Parameter bleibt `brand://logo` ungeändert und Kroki rendert die Bild-Stelle als Fehlbild.',
   input_schema: {
     type: 'object' as const,
     properties: {
@@ -87,6 +89,11 @@ export const diagramToolSpec = {
       title: {
         type: 'string',
         description: 'Optionaler Titel für die Bild-Alt-Texts (für Screenreader).',
+      },
+      locale: {
+        type: 'string',
+        description:
+          'Sprache der Antwort als BCP-47-Tag, z.B. `de`, `en`, `de-CH`. Bei `vegalite` bestimmt sie Dezimal- und Tausendertrennzeichen der Zahlen im Chart; ohne sie gilt das englische Format. Ein `config.locale.number` in der `source` hat Vorrang. Andere Formate ignorieren den Parameter.',
       },
       brand_logo_storage_key: {
         type: 'string',
@@ -145,9 +152,12 @@ export class DiagramTool {
     }
 
     try {
-      const { brand_logo_storage_key, ...rest } = parsed.data;
+      const { brand_logo_storage_key, locale, ...rest } = parsed.data;
       const renderInput: RenderInput = {
         ...rest,
+        ...(locale && rest.kind === 'vegalite'
+          ? { source: withVegaNumberLocale(rest.source, locale) }
+          : {}),
         ...(brand_logo_storage_key
           ? { brandLogoStorageKey: brand_logo_storage_key }
           : {}),
