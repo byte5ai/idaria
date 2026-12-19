@@ -19,6 +19,7 @@ import {
   parseModelRef,
   resolveModelPolicyRuntime,
   describeModelPolicyRuntime,
+  runningModelOf,
   ModelPolicyRefusedError,
   MODEL_POLICY_TOOL_INCOMPATIBLE,
   validateModelPolicy,
@@ -177,6 +178,34 @@ describe('resolveModelPolicyRuntime', () => {
       ),
       { pinned: true, deferredProvider: 'openai', effort: 'medium' },
     );
+  });
+});
+
+describe('runningModelOf', () => {
+  const primaryOpenai = { primary: { provider: 'openai', model: 'gpt-5.5' }, fallback: 'none' as const };
+  const host = (keyed: readonly string[], switchesProviders: boolean, activeProvider: string | undefined = 'anthropic') => ({
+    ...(activeProvider !== undefined ? { activeProvider } : {}),
+    switchesProviders,
+    usable: async (provider: string) => keyed.includes(provider),
+  });
+
+  it('names a primary on another provider when the pool can serve it', async () => {
+    assert.equal(await runningModelOf(primaryOpenai, 'claude-opus-4-8', host(['openai'], true)), 'gpt-5.5');
+  });
+
+  it('stays on the built model without a pool or while the provider is unusable', async () => {
+    assert.equal(await runningModelOf(primaryOpenai, 'claude-opus-4-8', host(['openai'], false)), 'claude-opus-4-8');
+    assert.equal(await runningModelOf(primaryOpenai, 'claude-opus-4-8', host([], true)), 'claude-opus-4-8');
+  });
+
+  it('stays on the built model under auto, on the active provider and without a known provider', async () => {
+    assert.equal(await runningModelOf(DEFAULT_MODEL_POLICY, 'claude-opus-4-8', host(['openai'], true)), 'claude-opus-4-8');
+    assert.equal(await runningModelOf(primaryOpenai, 'gpt-5.5', host(['openai'], true, 'openai')), 'gpt-5.5');
+    assert.equal(await runningModelOf(primaryOpenai, 'gpt-5.5', host(['openai'], true, undefined)), 'gpt-5.5');
+  });
+
+  it('is undefined without a live build', async () => {
+    assert.equal(await runningModelOf(primaryOpenai, undefined, host(['openai'], true)), undefined);
   });
 });
 
