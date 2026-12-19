@@ -144,8 +144,9 @@ call; that gate is not built, so `strict` screens at least like `auto`. The effe
 warning; setup fields `security_posture`, `security_posture_override`, `security_screen_mode`,
 `security_screen_url` (one instance-wide override). `bundleProvenance` bundles the turn's input into `{source, content}`
 pairs (`direct_human`, `prior_turn`, `attachment`): the message, each user message of `priorTurns` and each upload's
-name and type, never a replayed answer; they are rendered with a legend; only content the human did not author this
-turn (today attachments, by descriptor) is screened, and a turn with nothing screenable calls no judge; MCP
+name and type (`attachments`, `storedAttachments`; none stored with `upload_ingest: off`), never a replayed answer;
+rendered with a legend; only what the human did not author (uploads, by descriptor) is screened; without any, no
+judge is called; MCP
 input-card replies are exempt; a fact-check re-entry is screened once; the screener (`screenInboundTurn`) runs after the turn minted its privacy handle and gets the
 bundle masked through `maskPromptForWire` (`screeningBundleForWire`); a blocked mask fails the turn first. Every `security_*` manifest key must be read (wiring test).
 *Source: ADR 0107.*

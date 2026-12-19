@@ -251,8 +251,11 @@ admin routes in the transaction that disables or deletes the agent (the schedule
 a change that rolls back leaves them active. `POST
 /api/v1/routines/:id/trigger` answers `409 routines.not_active`, `routines.run_in_progress` or
 `routines.agent_unavailable`; `manage_routine run_now` applies the same checks and runs detached from the asking turn.
-A cron fire on an inactive routine is skipped without a run record.
-*Source: ADR 0182; ADR 0243.*
+A cron fire on an inactive routine is skipped without a run record. A run whose answer is refused at the people egress
+delivers the notice and is recorded `error` (`the answer was withheld by discretion…`), so it counts towards the
+trigger's circuit breaker like a trigger's withheld firing ([AGT-172](#agt-172)).
+*Source: ADR 0182; ADR 0243; ADR 0019.*
+Tested by: `test/routineRunner.test.ts` › an answer refused at the people egress: the notice goes out and the run is recorded as failed
 Tested by: `test/adminAgentsTransaction.test.ts` › PATCH disable: a failed audit row → 500, the agent stays enabled and its routines active · DELETE: a failed audit row → 500, the routines stay active
 Tested by: `test/routineRunner.test.ts` › an agent's end of service inside a step: the scheduler follows the commit, a rolled-back step leaves the routines armed
 

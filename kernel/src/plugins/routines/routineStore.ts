@@ -1,4 +1,5 @@
-import { parseStoredOriginator, type RunOriginator } from '@idaria/orchestrator';
+import type { TurnOrigin } from '@idaria/channel-sdk';
+import { chatOriginOf, parseStoredOriginator, type RunOriginator } from '@idaria/orchestrator';
 import type { Pool } from 'pg';
 
 import type { Transaction } from '../../platform/transaction.js';
@@ -58,6 +59,13 @@ export interface Routine {
   /** ADR 0424 §9 — who answers for its runs (migration 0014); null = nobody
    *  on record, so its runs hold no access scope. */
   originator?: RunOriginator | null;
+  /**
+   * The chat the routine was created in, from the kernel's record of the
+   * creating turn (migration 0018). Its runs carry it as their origin. `null`
+   * = none on record: a web routine, a delivery to another person, a chat
+   * more than one person reads, or a routine from before the column.
+   */
+  chatOrigin?: TurnOrigin | null;
 }
 
 export interface CreateRoutineInput {
@@ -81,6 +89,8 @@ export interface CreateRoutineInput {
   mcpUserKey?: string | null;
   /** ADR 0424 — see Routine.originator. */
   originator?: RunOriginator | null;
+  /** See Routine.chatOrigin. */
+  chatOrigin?: TurnOrigin | null;
   /**
    * #2316 (ADR-0279) — the session scope of the chat the routine was
    * created in; channel turns there see its recent deliveries. Write-only.
@@ -161,6 +171,8 @@ interface RoutineRow {
   agent_id: string | null;
   /** ADR 0424 — migration 0014. */
   originator?: unknown;
+  /** Migration 0018. */
+  chat_origin?: unknown;
 }
 
 const SELECT_COLUMNS = `
@@ -168,7 +180,7 @@ const SELECT_COLUMNS = `
   status, timeout_ms, created_at, updated_at,
   last_run_at, last_run_status, last_run_error,
   output_template, agent_slug, until, renewal_asked_at, timezone, agent_id, mcp_user_key,
-  originator
+  originator, chat_origin
 `;
 
 function rowToRoutine(row: RoutineRow): Routine {
@@ -210,6 +222,7 @@ function rowToRoutine(row: RoutineRow): Routine {
     timezone: row.timezone ?? null,
     agentId: row.agent_id ?? null,
     originator: parseStoredOriginator(row.originator) ?? null,
+    chatOrigin: chatOriginOf(row.chat_origin) ?? null,
   };
 }
 
@@ -288,8 +301,8 @@ export class RoutineStore {
         `INSERT INTO routines
            (tenant, user_id, name, cron, prompt, channel,
             chat_ref, timeout_ms, output_template, agent_slug, timezone, agent_id, mcp_user_key,
-            origin_scope, originator)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14, $15::jsonb)
+            origin_scope, originator, chat_origin)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14, $15::jsonb, $16::jsonb)
          RETURNING ${SELECT_COLUMNS}`,
         [
           input.tenant,
@@ -309,6 +322,7 @@ export class RoutineStore {
           input.mcpUserKey ?? null,
           input.originScope ?? null,
           input.originator ? JSON.stringify(input.originator) : null,
+          input.chatOrigin ? JSON.stringify(input.chatOrigin) : null,
         ],
       );
       const row = result.rows[0];

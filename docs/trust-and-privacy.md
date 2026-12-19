@@ -119,7 +119,11 @@ answer:
   real values, are masked whether prompt masking is on or off, because an
   answer the shield rendered carries real values the model never saw: e-mail addresses, IBANs, phone numbers, postal addresses and ID
   numbers by pattern, the deny-list terms and names through C1, while dates
-  and amounts stay readable. The reply gets the real values back.
+  and amounts stay readable. The reply gets the real values back. A table the
+  shield rendered on the server comes back from the channel as the model
+  may see it: every cell the digest masked is `[masked]` again, whatever it
+  holds, and the Teams topic detector reads the previous exchange the same
+  way.
 
   Some tool results skip the digest and the redaction. The text of an
   uploaded document that `read_attachment` returns (it refuses an upload it
@@ -152,7 +156,8 @@ answer:
   Under the default security posture (`auto`), the inbound security screener
   sends the user's message, the user messages a channel replays and the names
   and types of attached files to the agent's own model, or to a screening
-  proxy the administrator configured, on every turn that carries an upload. It gets
+  proxy the administrator configured, on every turn that carries an upload (on any
+  channel; never for an agent that keeps uploads from its model). It gets
   them masked like the turn's own model call: the messages and the file names
   go through the turn's prompt masking, so they arrive as typed while
   `mask_user_prompt` is off, and a turn whose masking fails is refused before
@@ -239,7 +244,8 @@ answer:
   check that needs no extraction blocks it (a failure the answer reports
   without evidence from this turn, a tool result that broke its declared
   schema, missing citations for knowledge-graph evidence). A withheld answer
-  is still stored and can reach a later turn's context.
+  is stored without its text: the turn keeps the user's message, a later turn
+  cannot recall the draft, and no facts are learned from it.
   `enforce` gives a contradiction at most one correction retry, none on canvas
   streams or with `fact_check_max_retries` set to 0, and on the non-streaming
   path it gives a borderline answer a second sample. Both re-generate the

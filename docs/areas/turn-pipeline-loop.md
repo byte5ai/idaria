@@ -31,15 +31,15 @@ ledger of its own. Turn hooks do not fire on a re-entry pass.
 session-log row and `onAfterTurn` answer to the ledger instead of writing them; the fact check commits the row
 of the pass it delivers (for a withheld answer, the pass its final verdict was about), once, with the
 entities of every pass and one merged privacy evidence row. The session log stores the raw model answer; the
-AI disclosure is not part of the stored row. A withheld answer does not enter memory: the identity guard
-decides last, outside the turn; rows written inside the turn are reported to its gate
-(`identityGuard/answerRecordGate.ts`); a withheld answer's row loses its text while the user's message
-stays, and fact extraction runs only for a kept answer. Accepted by the maintainers: the ledger lives in one
+AI disclosure is not part of the stored row. A withheld answer does not enter memory, whether the identity guard
+withheld it or the fact check in `enforce` (the guard sees its notice, `answerSource: 'fact-check-blocked'`): the
+guard decides last, outside the turn; rows written inside the turn are reported to its gate
+(`identityGuard/answerRecordGate.ts`); a withheld answer's row loses its text and its embedding while the user's
+message stays, and fact extraction runs only for a kept answer. Accepted by the maintainers: the ledger lives in one
 process for one request (a new message, retried HTTP call or another instance runs tools again); every plugin,
 MCP, domain and helper tool counts as a write on a re-entry miss; the first run's effects stand.
 The markdown session transcript, which the `memory` tool reads, loses the text too: the logger rewrites that
-turn's block in place with an empty answer, for an answer the identity guard withheld and for one the fact check
-withheld in `enforce` (the guard sees its notice, `answerSource: 'fact-check-blocked'`). Only turns written inside
+turn's block in place with an empty answer. Only turns written inside
 a record gate are remembered for this, until their verdict. A block the file no longer holds as written is left
 alone and logged. The rewrite loses no turn appended meanwhile: on Postgres it is a compare-and-swap
 (`writeFileIfUnchanged`, MEM-30) retried on a fresh read up to five times, so another kernel instance's append

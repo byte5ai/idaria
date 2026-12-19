@@ -146,7 +146,7 @@ export async function activate(ctx: PluginContext): Promise<DiagramsPluginHandle
 
   const disposeTool = ctx.tools.register(
     diagramToolSpec,
-    (input) => tool.handle(input),
+    (input, call) => tool.handle(input, call?.callSequence),
     {
       promptDoc: SYSTEM_PROMPT_DOC,
       ...(krokiInternal ? { sideEffects: 'none' as const } : {}),

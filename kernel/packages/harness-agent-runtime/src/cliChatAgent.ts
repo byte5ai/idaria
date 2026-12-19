@@ -58,6 +58,7 @@ import {
   stoppedTurnMemoryText,
   type TurnStoppedError,
 } from './turnStop.js';
+import { renderedAnswerReplay } from '@idaria/orchestrator-extras';
 import { LoopbackMcpServer } from './loopbackMcpServer.js';
 import {
   turnMemoryDispatch,
@@ -76,6 +77,7 @@ import {
 import { buildToolCallContext, installToolCallContext } from './toolCallContext.js';
 import { turnIdentityOf } from './kernelTurnIdentity.js';
 import { uploadTurnFieldOf } from './uploadTurnFacts.js';
+import { chatOriginFieldOf } from './turnChatOrigin.js';
 import type { StatedUpload } from './attachmentBinding.js';
 import {
   installAgentTurns,
@@ -1595,6 +1597,10 @@ export class CliChatAgent implements ChatAgent {
             ...snapshot(() =>
               uploadTurnFieldOf(input, turnContextStore.current()?.mcpUnattended === true || isUnattendedWork()),
             ),
+            // The chat a routine created in this turn runs in.
+            ...snapshot(() =>
+              chatOriginFieldOf(input, turnContextStore.current()?.mcpUnattended === true || isUnattendedWork()),
+            ),
           },
             { turnId: cliTurnId, toolCall },
           )
@@ -2453,7 +2459,7 @@ export class CliChatAgent implements ChatAgent {
       // A channel that assembles its own history owns its depth, exactly as on
       // the in-process path — `sessionTailSize` budgets the tail READ below,
       // not what a caller hands over. The per-turn size budget still applies.
-      return this.maskHistory(callerTurns, turnContext);
+      return this.maskHistory(callerTurns, turnContext, input.sessionScope);
     }
 
     if (
@@ -2538,14 +2544,23 @@ export class CliChatAgent implements ChatAgent {
   private async maskHistory(
     turns: readonly CliPriorTurn[],
     turnContext: CapturedTurnContext,
+    /** The chat a caller's own history belongs to; absent for the stored tail. */
+    replayScope?: string,
   ): Promise<ResolvedCliHistory> {
     // #2003 — replayed answers lose the AI-disclosure line (the delivery
-    // boundary's marking, not the agent's words) before anything else.
+    // boundary's marking, not the agent's words) before anything else. An
+    // answer the shield rendered comes back from a channel as delivered, with
+    // values no model saw: it is replaced by its model view, with or without
+    // a handle on this turn. The stored tail holds the model's own text.
+    let renderedReplaced = false;
     const usable = turns
-      .map((turn) => ({
-        ...turn,
-        assistantAnswer: stripKnownAiDisclosureLines(turn.assistantAnswer),
-      }))
+      .map((turn) => {
+        const answer = stripKnownAiDisclosureLines(turn.assistantAnswer);
+        if (replayScope === undefined) return { ...turn, assistantAnswer: answer };
+        const modelView = renderedAnswerReplay.modelViewOf(answer, replayScope);
+        if (modelView.replaced) renderedReplaced = true;
+        return { ...turn, assistantAnswer: modelView.text };
+      })
       .filter(
         (turn) =>
           turn.userMessage.trim().length > 0 && turn.assistantAnswer.trim().length > 0,
@@ -2566,11 +2581,11 @@ export class CliChatAgent implements ChatAgent {
       () => turnContextStore.current()?.privacyHandle,
     );
     if (privacy === undefined || usable.length === 0) {
-      return { turns: usable, available };
+      return { turns: usable, available, ...(renderedReplaced ? { answersMasked: true } : {}) };
     }
 
     const masked: CliPriorTurn[] = [];
-    let answersMasked = false;
+    let answersMasked = renderedReplaced;
     try {
       for (const turn of usable) {
         const userMessage = await maskReplayedText(privacy, turn.userMessage);

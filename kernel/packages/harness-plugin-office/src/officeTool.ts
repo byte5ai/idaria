@@ -161,7 +161,12 @@ export class OfficeTool {
     this.log = opts.log ?? ((m) => console.error(m));
   }
 
-  async handleXlsx(input: unknown): Promise<string> {
+  /**
+   * `callSequence` (here and on {@link handleDocx}) is the place of this call
+   * among the turn's tool calls (`NativeToolCallContext.callSequence`); the
+   * turn's files are handed out in that order.
+   */
+  async handleXlsx(input: unknown, callSequence?: number): Promise<string> {
     const parsed = XlsxToolInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid create_xlsx input — ${issues(parsed.error)}`;
@@ -207,21 +212,21 @@ export class OfficeTool {
       if (artifact.rowsWritten !== expectedRows) {
         return `Error: postcondition failed — wrote ${String(artifact.rowsWritten)} of ${String(expectedRows)} rows`;
       }
-      this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.xlsx'));
+      this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.xlsx'), callSequence);
       return compactResult(artifact);
     } catch (err) {
       return this.failure(CREATE_XLSX_TOOL_NAME, err);
     }
   }
 
-  async handleDocx(input: unknown): Promise<string> {
+  async handleDocx(input: unknown, callSequence?: number): Promise<string> {
     const parsed = DocxDescriptorSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid create_docx input — ${issues(parsed.error)}`;
     }
     try {
       const artifact = await this.service.createDocx(parsed.data);
-      this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.docx'));
+      this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.docx'), callSequence);
       return compactResult(artifact);
     } catch (err) {
       return this.failure(CREATE_DOCX_TOOL_NAME, err);

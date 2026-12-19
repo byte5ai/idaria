@@ -367,6 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — an answer the fact check withheld no longer enters the agent's memory
+
+With the fact check in `enforce`, an answer it withheld never reached the person, but the stored turn kept the
+draft: the Knowledge Graph turn with its embedding, and the facts extracted from it. A later turn could recall it
+as something the agent had said. Such a turn is now stored like one the identity guard withheld: the person's
+message stays, the answer text and the embedding are removed, and no facts are extracted.
+
+Nothing has to be done. Turns stored before the update keep the draft and the facts learned from it; they are not
+cleaned up. `shadow` mode is unchanged, because it withholds nothing.
+
 ## Next release — an agent without a display name uses its registry name everywhere
 
 An agent whose profile has no display name answered under its registry name, but its system prompt
@@ -392,6 +402,20 @@ Nothing has to be done. To know before you update: in such a chat the person rea
 not the member's, and a value the member's Privacy Shield keeps from models is not shown there (the
 lead says so); with a bot of its own for the member, or in the web chat, the member's message carries
 it. A member that runs without a Privacy Shield cannot be passed on and is reported as not answering.
+
+## Next release — uploads in the web chat and in Teams are screened like Telegram photos
+
+The inbound security screener checked the name and type of a file only when the channel handed it over
+inline, as Telegram does with photos. A file the channel stores first (the web chat, Teams) was never
+shown to it, and such a turn counted as `allowed`. Now every upload is screened by name and type,
+whichever way it arrives.
+
+Nothing has to be done. To know before you update: under the default posture (`auto`) a turn with an
+upload in these channels now makes one screening call to the agent's own model, or to your screening
+proxy, with the file name masked like the turn's model call. In `enforce` mode a flagged upload is
+answered with the screening notice instead of an answer, and an unreachable screener shows up as
+`unscreenable` in `GET /api/admin/security/screening` and in the `[security-audit]` log. An agent with
+upload ingest off sends no file name to the screener.
 
 ## Next release — a team stores the consultation settings it implies (migration 0164)
 
@@ -453,6 +477,20 @@ fresh install, add `local` to `AUTH_PROVIDERS` and restart. If `local` is listed
 switched off under the sign-in methods in the admin UI, sign in with another configured method and
 switch it on. A wizard that was closed at boot stays closed until the next restart
 (`410 auth.setup_disabled`), also when `local` is switched on in between.
+
+## Next release — a messenger no longer hands the agent values the Privacy Shield hid
+
+Under the Privacy Shield an agent's model gets a tool result with its free-text fields masked, and the server writes
+the real values into the answer. Telegram and Teams keep the chat's history themselves and handed that delivered
+answer back with the next message, so on a follow-up question the model read titles, excerpts, amounts and dates of
+the table it had not seen before, and could repeat them. Now the kernel hands the model such an answer as the model
+may see it, with `[masked]` in the hidden cells. A follow-up question about a value in the table is answered as in the
+web chat: the agent says it cannot see the value, or fetches it again. No channel plugin has to be updated
+([PRV-69](areas/privacy-runtime.md#prv-69), ADR 0492).
+
+Nothing has to be done. To know before you update: answers an agent gave on such a follow-up question before the
+update are stored turns like any other and can still come back through recall, in any channel. If that matters for a
+chat, delete the chat or the memories made from it.
 
 ## Next release — `POST /chat/steer` answers once the steer is applied
 
@@ -559,6 +597,30 @@ Nothing has to be done. A leftover `IDARIA_VERSION` line in `kernel/.env` has no
 go; pin a release in the project-root `.env` or the shell. If you build your own kernel image,
 pass the version as `--build-arg IDARIA_VERSION=vX.Y.Z`: setting the variable only when the
 container starts no longer works, and the image reports `unknown`.
+
+## Next release — a routine created in a one-to-one messenger chat runs in that chat (routines migration 0018)
+
+A routine a person set up in a messenger chat (Telegram, Teams, Slack, …) ran as the raw channel id of that
+person, not as the person. Where the channel identity is linked to an account, everything the run read from the
+person's own chats belonged to the account, the run's only reader did not, and the chat received only the
+discretion notice ("… nicht alle hier diese Informationen kennen dürfen") instead of the reminder. The run was still
+recorded as `ok`.
+
+Routines migration 0018 adds `routines.chat_origin`; it runs with the update and nothing has to be done for it. A
+routine created from now on in a one-to-one chat with the agent keeps that chat and runs there as the same person as
+a chat turn: the account link is read at every run, so removing the link takes effect at the next run.
+
+To know before you update:
+
+- **Routines created before this release keep the old behaviour.** The chat cannot be reconstructed for them. Ask
+  the agent in the chat to delete the routine and create it again (an identical create of a routine that still
+  exists returns the existing one unchanged).
+- **A withheld run is now a failed run.** The chat still gets the notice, but the run history and the routine's last
+  run show `error` with "the answer was withheld by discretion", and it counts towards the routine's circuit breaker,
+  which pauses a routine that keeps failing. Routines that silently delivered only the notice will show up there.
+- **Routines created in a group chat or channel are unchanged.** A run has no roster of the chat, so it keeps running
+  as before, as the raw channel id of its creator: it uses its tools, and where that identity is linked to an account,
+  what it reads from the account's own chats is withheld (now recorded as a failed run, see above).
 
 ## Next release — generated files of a deleted chat are deleted later when they could not be at once
 
@@ -770,6 +832,15 @@ image is a licence risk.
 - **The sign-in stays.** It lives in `/data/claude-cli`, not in the image, so you
   do not sign in again.
 - API-key agents are not affected. No schema change and no new environment variable.
+
+## Next release — several diagrams or files of one answer arrive in the order the answer names them
+
+When the agent builds two diagrams or two Office files in one step, they used to arrive in the order they were
+finished, so the quicker one came first whatever the answer text said. They now arrive in the order the agent asked for
+them ([TLS-20](areas/builtin-tools.md#tls-20)). Nothing has to be done. `@idaria/plugin-api` 2.5.0 adds the optional
+`NativeToolCallContext.callSequence`; a plugin that collects outputs for its own attachment sink sorts them by it, and
+one that does not keeps the order in which its handlers finished, as before. A file or diagram a helper agent built
+has no place among the agent's own calls and stays where it arrived.
 
 ## Next release — earlier chats show open plans again
 

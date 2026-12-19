@@ -10,6 +10,15 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.5.0 — 2026-12-18
+
+**Minor.** `NativeToolCallContext` gains the optional `callSequence`: a number that rises in the order
+the model made its tool calls, also within one round, whose calls run at the same time and finish in
+any order. A handler that collects outputs for its `NativeToolAttachmentSink` returns them sorted by
+it, so several diagrams or files of one answer arrive in the order the answer announces them. Absent
+on an older kernel; a plugin then keeps the order in which its handlers finished. No existing type
+changes.
+
 ## 2.4.0 — 2026-12-18
 
 **Minor.** Adds `PLAN_STEP_NOT_REACHED_EVIDENCE`, the evidence on a step its turn ended without
