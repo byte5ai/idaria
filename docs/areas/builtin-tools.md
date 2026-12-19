@@ -7,7 +7,7 @@
 **Code:** `dg/{tigrisStore,cacheKey,signing,diagramsRouter,linkRenewer,perTurnBuffer,diagramService}.ts`,
 `of/{officeService,signing,documentsRouter,linkRenewer,ooxmlNormalize,provenance}.ts`, `src/routes/fileLinkRenew.ts`,
 `src/services/fileLinkRenewal.ts`, `src/plugins/bootstrap.ts`,
-`dg/{diagramTool,krokiClient,krokiEndpoint}.ts`, `of/{formulaPolicy,formulaText,xlsxRenderer}.ts`, `ws/`,
+`dg/{diagramTool,vegaNumberLocale,krokiClient,krokiEndpoint}.ts`, `of/{formulaPolicy,formulaText,xlsxRenderer}.ts`, `ws/`,
 `orch/tools/{queryDatasetTool,readAttachmentTool}.ts`, `orch/attachedDiagramLinks.ts`
 
 ## Storage
@@ -135,6 +135,16 @@ tool result keeps the URL for callers without attachments (the public MCP endpoi
 Tested by: `test/attachedDiagramLinks.test.ts`, `test/diagramAnswerLinks.test.ts`,
 `test/cliBridge/cliTurnAttachments2303.test.ts`
 
+<a id="tls-19"></a>**TLS-19** — Numbers in a Vega-Lite chart follow the language of the answer. `render_diagram` takes
+an optional `locale` (BCP 47 tag, 2–35 characters); tool description and prompt text tell the model to pass the language
+of its answer with every `vegalite` call. The tool then sets `config.locale.number` in the spec before rendering
+(`withVegaNumberLocale`): decimal and group separator from the runtime's locale data with Latin digits, a space-like
+group separator as a no-break space, groups of three, currency left at the renderer's default (`$` prefix; the tag names
+no currency). A `config.locale.number` already in the spec wins. A source that is no JSON object, an unknown tag and
+the other kinds leave the source unchanged; none of them fails the call. Without `locale` the renderer's en-US format
+applies. The cache key ([TLS-2](#tls-2)) is built from the extended source. Dates are not localised.
+Tested by: `test/diagramNumberLocale.test.ts`
+
 ## Office workbooks
 
 <a id="tls-8"></a>**TLS-8** — A formula in a generated workbook may only compute over cells of that workbook. Allowlist:
@@ -161,6 +171,14 @@ against the refused names and can reach a function the user's own Excel has load
 <a id="tls-9"></a>**TLS-9** — `@idaria/plugin-office` declares `create_xlsx` and `create_docx` with
 `capabilities[].side_effects: "none"` in its manifest; the registration sets no `sideEffects`.
 *Source: ADR 0298.*
+
+<a id="tls-18"></a>**TLS-18** — `create_xlsx` resolves `sheets[].datasetId` only against the turn-scoped Privacy
+Shield datasets (`ds_…`); its tool description, the `datasetId` field description and the plugin's prompt text say so
+and name the uuid of an uploaded dataset (`dataset_id` from `list_datasets` / `query_dataset`) as not accepted. An
+unresolved id that does not start with `ds_` returns `Error: wrong_dataset_id_space — …`, which names the `ds_…` id
+of this turn's data overview as the id to send; an unresolved `ds_…` id returns `Error: unknown datasetId "…" — it
+expired or was not produced in this turn. …`. Nothing is stored in either case.
+Tested by: `test/office-dataset.test.ts` › tells the model which id to send when it passes the uuid of an uploaded dataset · keeps the expiry message for a ds_ id this turn does not hold · names the ds_ id space in the tool description and the datasetId field
 
 ## Web search
 
