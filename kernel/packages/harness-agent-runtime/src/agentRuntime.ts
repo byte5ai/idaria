@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { assertKernelBuilt } from './kernelBuilt.js';
 import { DiagramLinkStreamFilter, withoutAttachedDiagramLinks } from './attachedDiagramLinks.js';
 import { retiredClarifyingQuestionKeyMessage, usesRetiredClarifyingQuestionKey } from './retiredClarifyingQuestionKey.js';
@@ -3184,6 +3184,27 @@ interface ToolDispatchMeta {
    *  `_pendingRoutineList` sidecar, so the card never reads the model-facing
    *  `tool_result`. */
   routineList?: PendingRoutineList;
+  /** Fingerprint of the text the tool returned, before the Privacy Shield
+   *  replaced it. The loop guard compares results by it: the digest of an
+   *  interned result names a new dataset id on every call, so the model copy
+   *  of two equal results never matches. Unset when the call produced no
+   *  result (thrown, discarded after its deadline). */
+  resultFingerprint?: string;
+}
+
+/** A batch's results as the loop guard reads them: each with the fingerprint
+ *  its dispatch took, where there is one. */
+function loopGuardResults(
+  toolResults: readonly ContentBlock[],
+  metas: ReadonlyArray<ToolDispatchMeta | undefined>,
+): Array<{ content: unknown; fingerprint?: string }> {
+  return toolResults.map((block, i) => {
+    const fingerprint = metas[i]?.resultFingerprint;
+    return {
+      content: (block as { content?: unknown }).content,
+      ...(fingerprint !== undefined ? { fingerprint } : {}),
+    };
+  });
 }
 
 /**
@@ -6406,25 +6427,26 @@ export class AgentRuntime {
     }
 
     const pairs = bundleProvenance(input);
+    // Nothing the human did not author: no judge is asked, so this is not a
+    // screening attempt. Counting it as an allowed one would end a streak of
+    // unscreenable turns and hide a screener that is down.
+    if (!hasScreenableContent(pairs)) return { action: 'proceed', input };
     const sourceTags = screenedSourceTags(pairs);
     const screener = this.securityScreener?.();
     let outcome: ScreenOutcome;
     if (screener) {
       // The screener is an egress like the model call, so it gets the turn's
-      // masked text — masked only when it is called at all. A blocked mask
-      // fails the turn closed before anything is sent. The audit's
-      // `sourceTags` stay raw: they are a server-side record.
-      let screened = pairs;
-      if (hasScreenableContent(pairs)) {
-        try {
-          screened = await screeningBundleForWire(opts.privacy, input);
-        } catch (err) {
-          if (err instanceof PromptMaskBlockedError) return { action: 'blocked', error: err };
-          throw err;
-        }
+      // masked text. A blocked mask fails the turn closed before anything is
+      // sent. The audit's `sourceTags` stay raw: they are a server-side record.
+      let screened: Awaited<ReturnType<typeof screeningBundleForWire>>;
+      try {
+        screened = await screeningBundleForWire(opts.privacy, input);
+      } catch (err) {
+        if (err instanceof PromptMaskBlockedError) return { action: 'blocked', error: err };
+        throw err;
       }
       outcome = await screenProvenance(screener, screened);
-    } else if (hasScreenableContent(pairs)) {
+    } else {
       // Screening is ON and there is non-human content, but no screener is
       // wired → UNSCREENABLE. Fail open with evidence, never silently clear.
       outcome = {
@@ -6432,13 +6454,12 @@ export class AgentRuntime {
         reason: 'no screener configured',
         cause: 'not-configured',
       };
-    } else {
-      outcome = { status: 'allow' };
     }
 
-    // #749 — count every resolved attempt before acting on it. The fail-open
-    // policy below is unchanged; this only makes its exercise visible, so a
-    // screener that fails on EVERY turn stops looking like one that failed once.
+    // #749 — count every attempt that had something to screen before acting on
+    // it. The fail-open policy below is unchanged; this only makes its exercise
+    // visible, so a screener that fails on EVERY turn stops looking like one
+    // that failed once.
     recordScreenOutcome(
       outcome.status,
       outcome.status === 'unscreenable' ? outcome.cause : undefined,
@@ -8981,7 +9002,7 @@ export class AgentRuntime {
         // Round-loop guard. A `nudge` steer is appended to THIS iteration's
         // tool-result user message (keeping a single well-formed user turn);
         // a `stop` latches finalize so the next pass answers tools-disabled.
-        const loopDecision = loopGuard.record(toolUses, toolResults);
+        const loopDecision = loopGuard.record(toolUses, loopGuardResults(toolResults, metas));
         // #1920 / ADR-0272 — images ride the wire copy only; every scan above
         // and below reads the text. Earlier iterations' images go back to text
         // and this request's share one budget.
@@ -10821,7 +10842,7 @@ export class AgentRuntime {
         // to the UI as a `nudge` event; on `stop` finalize latches.
         const loopDecision = loopGuard.record(
           slots.map((s: ParallelSlot) => s.use),
-          toolResults,
+          loopGuardResults(toolResults, slots.map((s: ParallelSlot) => s.meta)),
         );
         // #1920 / ADR-0272 — mirror of chatInContextInner.
         stripModelImages(messages);
@@ -11797,6 +11818,9 @@ export class AgentRuntime {
         `[agentRuntime.dispatchTool:${name}] result arrived after the dispatch deadline — discarded.`,
       );
       return TOOL_DISPATCH_DISCARDED;
+    }
+    if (meta !== undefined) {
+      meta.resultFingerprint = `sha256:${createHash('sha256').update(result).digest('hex')}`;
     }
     // #2312 / ADR-0301 — a connect prompt this dispatch minted names a server
     // the user must connect; channels without tool output (Teams) render it

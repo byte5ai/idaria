@@ -85,16 +85,18 @@ Tested by: `test/correctionPromptEvidence.test.ts` › names a contradicted clai
 ## Plans
 
 <a id="trn-14"></a>**TRN-14** — Turn hooks (`onBeforeTurn`, `onAfterToolCall`, `onAfterTurn`,
-`onFactCheckBlocked`) observe and never gate: a thrown hook is swallowed and logged, and the agent runtime
-defends with its own try/catch; a hook may return a `TurnAnnotation { channel, payload }` forwarded opaquely
-on the stream. Canvas turns do not fire `onBeforeTurn`. A cheap classifier decides per turn whether a plan
-is warranted and errs to no plan on failure (the fast lane's gate may supply the verdict); a matching learned
-process (`processMemory@1`, similarity 0.6 by default) is materialised without the gate. Progress is recorded,
-not enforced: the i-th work call completes the i-th step, a failure replans the rest, unreached steps end
-`skipped`; the exit-condition check after each tool is opt-in (`verifyExitConditions`, off); one model pass
-after the turn maps the trace to the steps and corrects the stored record (`mapStepsAtTurnEnd`, on) without
-changing the live card or delaying the answer; when that pass fails, the in-turn result stays.
+`onFactCheckBlocked`) observe and never gate: a thrown hook is swallowed and logged, the agent runtime adding
+its own try/catch; a hook may return a `TurnAnnotation { channel, payload }` streamed opaquely. Canvas
+turns fire no `onBeforeTurn`. A cheap per-turn classifier (or the fast lane's gate) decides
+on a plan, erring to none on failure; steps a message only asks to store are not planned, nor replanned. A
+matching learned process (`processMemory@1`, default similarity 0.6) is materialised ungated, unless the
+message lists half its steps (80% of a step's words): the gate decides. Progress is recorded, not
+enforced: the i-th work call completes the i-th step, a failure replans the rest, unreached steps end
+`skipped`; the per-tool exit-condition check is opt-in (`verifyExitConditions`, off); a post-turn model pass
+(`mapStepsAtTurnEnd`, on) corrects the stored record's steps from the trace, leaving live card and answer
+timing alone; on failure the in-turn result stays.
 *Source: ADR 0076.*
+Tested by: `test/planProcessReuse.test.ts`
 
 <a id="trn-15"></a>**TRN-15** — A step is done for recall and resume only when its status is `done` and
 `resultSummary` holds a work tool's evidence or `PLAN_STEP_ANSWER_EVIDENCE` (`isEvidencedPlanStepDone`);
@@ -152,10 +154,11 @@ block is prepended to the stable prompt; for every quality field the agent sets 
 ## Loop bounds
 
 <a id="trn-18"></a>**TRN-18** — The iteration cap is at least 100 (`DEFAULT_MAX_ITERATIONS`; a smaller stored
-`max_tool_iterations` is raised to it). The loop guard hashes each iteration's batch of calls (name and
-canonical input, order-independent) with its results; an identical batch with identical results is the
-signal: at 3 repeats the model gets one steer per signature, at 5 tool use stops; different arguments never
-trip it. When the cap is reached, the guard stops or the wall-clock budget (`max_turn_seconds`, default 0 =
+`max_tool_iterations` is raised to it). The loop guard hashes each iteration's calls (name and canonical
+input, order-independent) with the results the tool returned (not the Privacy Shield's digest); identical
+calls and results are the signal: at 3 repeats the model gets one steer per signature, at 5 tool use stops;
+other arguments never trip it. When the cap is reached, the guard stops or the wall-clock budget
+(`max_turn_seconds`, default 0 =
 off) is exceeded, the last request must end in text: a provider with `toolChoiceNone` keeps the tool list
 with `tool_choice: none`, others get `tools: []`; the directive rides in the per-turn hint. Accepted: an
 administrator cannot lower the cap below 100; a loop that varies its input runs to the cap.

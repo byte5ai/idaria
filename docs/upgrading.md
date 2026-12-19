@@ -381,6 +381,18 @@ Nothing has to be done. To know before you update: answers an agent gave on such
 update are stored turns like any other and can still come back through recall, in any channel. If that matters for a
 chat, delete the chat or the memories made from it.
 
+## Next release — an agent without a display name uses its registry name everywhere
+
+An agent whose profile has no display name answered under its registry name, but its system prompt
+carried no name, so it said that none was configured. It now introduces itself under the registry
+name, and the AI disclosure line and the "model unavailable" notice use that name too. A display name
+in the profile still wins.
+
+Nothing has to be done. To know before you update: `ai_disclosure_assistant_name` used to sign the
+answers of every agent without a display name. It now names the assistant only where no registry agent
+speaks; to keep that name on an agent's answers, set it as the agent's display name. The system prompt
+of every agent without a display name gains one line, so its prompt cache starts fresh once.
+
 ## Next release — a team lead answers for members that have no bot of their own in the chat
 
 A lead asking a member of its team in a messenger used to be refused wherever the member had no bot

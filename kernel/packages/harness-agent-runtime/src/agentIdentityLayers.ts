@@ -39,9 +39,8 @@ import {
  * agent's mouth that nobody authored. An Agent that has a name and nothing
  * else keeps every behaviour it had, and answers to its name.
  *
- * A blank or absent name returns the identity byte-for-byte, which is what
- * keeps the prompt (and its cache key) unchanged for every Agent that never
- * authored one.
+ * A blank or absent name returns the identity byte-for-byte. A registry agent
+ * always has one: its display name, else its registry name.
  */
 export function withAgentName(
   identity: string | undefined,
@@ -144,9 +143,8 @@ export function withAgentSelfDescription(
  * invite the agent to talk about its own styling. They stay presentation-only
  * on purpose, not by oversight.
  *
- * An Agent that authored nothing gets the platform identity back byte for byte,
- * which is what keeps every pre-#914 deployment (and its prompt-cache key)
- * exactly where it was.
+ * An Agent that authored nothing gets the platform identity and, last, its
+ * name: the caller passes the registry name where no display name is set.
  */
 export function withAgentIdentity(
   baseIdentity: string | undefined,

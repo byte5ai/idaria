@@ -42,6 +42,7 @@ import {
   parseAgentToAgentMode,
   parseModelPolicy,
   parseModelRef,
+  runningModelOf,
   validateModelPolicy,
   ANSWER_VERBOSITY_LEVELS,
   UNKNOWN_PERSONALITY_FAMILY,
@@ -3009,6 +3010,40 @@ export function createAdminAgentsRouter(
         agents.map((a) => ({ id: a.id, slug: a.slug, plugins: pluginsByAgent.get(a.id) ?? [] })),
         live.registry.instanceDefaultSlug(),
       );
+      // The model each agent's turns start on. A provider is asked once per
+      // request, and a failing check must not take the directory down: the
+      // agent then shows the model the registry built.
+      const policyCtx = options.getModelPolicyContext?.();
+      const usableByProvider = new Map<string, Promise<boolean>>();
+      const providerUsable = (provider: string): Promise<boolean> => {
+        let known = usableByProvider.get(provider);
+        if (!known) {
+          known = Promise.resolve()
+            .then(() => policyCtx?.usable(provider) ?? false)
+            .catch((err: unknown) => {
+              console.error(
+                `[admin-agents] could not check provider '${provider}':`,
+                err instanceof Error ? err.message : err,
+              );
+              return false;
+            });
+          usableByProvider.set(provider, known);
+        }
+        return known;
+      };
+      const runningModelByAgent = new Map(
+        await Promise.all(
+          agents.map(async (a): Promise<[string, string | null]> => {
+            const builtModel = live.registry.get(a.slug)?.built?.effectiveModel;
+            const model = await runningModelOf(parseModelPolicy(a.modelPolicy ?? DEFAULT_MODEL_POLICY), builtModel, {
+              ...(policyCtx?.activeProvider !== undefined ? { activeProvider: policyCtx.activeProvider } : {}),
+              switchesProviders: policyCtx?.switchesProviders === true,
+              usable: providerUsable,
+            });
+            return [a.id, model ?? null];
+          }),
+        ),
+      );
       res.json({
         agents: agents.map((a) => ({
           id: a.id,
@@ -3029,8 +3064,8 @@ export function createAdminAgentsRouter(
           active: active.has(a.id),
           memory_scope:
             live.registry.get(a.slug)?.memoryScope.slice() ?? [],
-          // #1033 W4 — what the dashboard card shows as "runs on".
-          effective_model: live.registry.get(a.slug)?.built?.effectiveModel ?? null,
+          // What the dashboard card shows as "runs on".
+          effective_model: runningModelByAgent.get(a.id) ?? null,
           model_policy: parseModelPolicy(a.modelPolicy ?? DEFAULT_MODEL_POLICY),
           plugins: (pluginsByAgent.get(a.id) ?? []).map(assignedPluginView),
           bindings: (bindingsByAgent.get(a.id) ?? []).map((b) => ({

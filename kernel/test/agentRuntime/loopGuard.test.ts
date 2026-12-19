@@ -79,6 +79,32 @@ describe('LoopGuard', () => {
     assert.equal(g.record(reversed.uses, reversed.results).action, 'nudge');
   });
 
+  it('compares a result by its fingerprint when the model copy differs per call', () => {
+    const g = new LoopGuard({ softRepeat: 3, hardRepeat: 5 });
+    // The Privacy Shield's digest names a new dataset id on every interning.
+    const record = (i: number, fingerprint: string) =>
+      g.record(
+        [{ name: 'web_search', input: { query: 'q' } }],
+        [{ content: `[privacy-shield-v4] dataset ds_${String(i)}`, fingerprint }],
+      ).action;
+    assert.equal(record(1, 'same'), 'continue');
+    assert.equal(record(2, 'same'), 'continue');
+    assert.equal(record(3, 'same'), 'nudge');
+    assert.equal(record(4, 'same'), 'continue');
+    assert.equal(record(5, 'same'), 'stop');
+  });
+
+  it('never trips when the fingerprint changes although the model copy repeats', () => {
+    const g = new LoopGuard({ softRepeat: 3, hardRepeat: 5 });
+    for (let i = 0; i < 10; i++) {
+      const action = g.record(
+        [{ name: 'poll_job', input: { id: 'j1' } }],
+        [{ content: 'result withheld', fingerprint: `tick-${String(i)}` }],
+      ).action;
+      assert.equal(action, 'continue');
+    }
+  });
+
   it('canonicalize is key-order independent for objects', () => {
     assert.equal(canonicalize({ a: 1, b: 2 }), canonicalize({ b: 2, a: 1 }));
     // arrays keep order (semantically meaningful)

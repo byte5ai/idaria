@@ -18,6 +18,9 @@ import {
   resolveEffectivePosture,
   parseVerdict,
   chunkString,
+  getSecurityScreenMetrics,
+  resetSecurityScreenMetrics,
+  UNSCREENABLE_STREAK_ALERT,
   MCP_INPUT_REPLY_PREFIX,
   type SecurityScreener,
   type SecurityPostureSetup,
@@ -606,6 +609,52 @@ describe('#579 AC5 — unscreenable fails open with evidence', () => {
     assert.equal(seen.length, 1, 'fail-open: still ran');
     assert.ok(systemText(seen[0]!).includes(UNSCREENED_MARKER));
     assert.equal(audits[0]?.kind, 'unscreenable');
+  });
+});
+
+describe('a turn with nothing to screen is not a screening attempt', () => {
+  it('a text turn keeps the streak', async (t) => {
+    resetSecurityScreenMetrics();
+    t.after(() => resetSecurityScreenMetrics());
+    const alerts = t.mock.method(console, 'error', () => {});
+    const seen: LlmRequest[] = [];
+    const audits: SecurityAuditEvent[] = [];
+    const o = makeAgentRuntime({ screener: stubScreener('throw'), seen, audits });
+
+    await o.chat({ userMessage: 'receipt 1', attachments: [PDF_ATTACHMENT] });
+    await o.chat({ userMessage: 'receipt 2', attachments: [PDF_ATTACHMENT] });
+    const before = getSecurityScreenMetrics();
+    assert.equal(before.consecutiveUnscreenable, 2);
+
+    await o.chat({ userMessage: 'how long do I keep receipts?' });
+    await streamDone(o, { userMessage: 'and invoices?' });
+    assert.deepEqual(getSecurityScreenMetrics(), before, 'text turns change no counter');
+
+    // The streak runs on across the text turns and reaches the alarm.
+    for (let i = before.consecutiveUnscreenable; i < UNSCREENABLE_STREAK_ALERT; i++) {
+      await o.chat({ userMessage: 'another receipt', attachments: [PDF_ATTACHMENT] });
+    }
+    const after = getSecurityScreenMetrics();
+    assert.equal(after.consecutiveUnscreenable, UNSCREENABLE_STREAK_ALERT);
+    assert.equal(after.screened, UNSCREENABLE_STREAK_ALERT);
+    assert.equal(after.allowed, 0);
+    assert.equal(
+      alerts.mock.calls.filter((c) => String(c.arguments[0]).startsWith('[security-screen]')).length,
+      1,
+      'the alarm line is logged',
+    );
+  });
+
+  it('a text turn keeps the streak without a wired screener', async (t) => {
+    resetSecurityScreenMetrics();
+    t.after(() => resetSecurityScreenMetrics());
+    const o = makeAgentRuntime({ seen: [], audits: [] });
+    await o.chat({ userMessage: 'read this', attachments: [PDF_ATTACHMENT] });
+    await o.chat({ userMessage: 'hi' });
+    const m = getSecurityScreenMetrics();
+    assert.equal(m.screened, 1);
+    assert.equal(m.allowed, 0);
+    assert.equal(m.consecutiveUnscreenable, 1);
   });
 });
 
