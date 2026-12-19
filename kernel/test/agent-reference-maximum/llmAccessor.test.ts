@@ -18,6 +18,8 @@ import type {
   PluginCatalogEntry,
 } from '../../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
+import { NotificationRouter } from '../../src/platform/notificationRouter.js';
+import { UiRouteCatalog } from '../../src/platform/uiRouteCatalog.js';
 import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 useBuiltinProviders();
@@ -311,6 +313,8 @@ describe('agent-reference / LlmAccessor (OB-29-3)', () => {
       agentId: 'caller',
       vault: stubVault,
       registry: installed,
+      notificationRouter: new NotificationRouter(),
+      uiRouteCatalog: new UiRouteCatalog(),
       catalog,
       serviceRegistry: registry,
       nativeToolRegistry: stubNativeToolRegistry,
@@ -350,6 +354,8 @@ describe('agent-reference / LlmAccessor (OB-29-3)', () => {
       agentId: 'caller',
       vault: stubVault,
       registry: stubInstalledRegistry,
+      notificationRouter: new NotificationRouter(),
+      uiRouteCatalog: new UiRouteCatalog(),
       catalog,
       serviceRegistry: registry,
       nativeToolRegistry: stubNativeToolRegistry,

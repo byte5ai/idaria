@@ -318,8 +318,9 @@ export interface PreviewPluginContext {
    *  post-install). Backed by the SAME host `'llm'` service the kernel serves
    *  `ctx.llm` from (Anthropic default), so an agent that calls
    *  `ctx.llm.complete(...)` is testable in preview with real completions —
-   *  model-whitelist, per-invocation call-budget and max-tokens clamp behave
-   *  like install. Absent when the manifest declares no `models_allowed` (or no
+   *  subject to the model whitelist and max-tokens clamp. The call budget
+   *  spans the preview handle; installed agents get a new budget each turn.
+   *  Absent when the manifest declares no `models_allowed` (or no
    *  host provider is wired, e.g. unit tests), so an agent that forgot to
    *  declare the permission fails preview the same way it would fail install —
    *  no false "works in preview" signal. */
