@@ -3,7 +3,8 @@
  * only the graph turn. The `memory` tool reads `/memories/sessions/…`, so a
  * draft left there would be repeated by a later turn as something said before.
  * Both withhold sources are covered: the identity guard and the fact check in
- * `enforce` (whose withheld notice the guard only passes through).
+ * `enforce` (whose withheld notice the guard only passes through). For the
+ * fact check the graph turn and the fact extraction are covered here as well.
  */
 
 import { strict as assert } from 'node:assert';
@@ -191,6 +192,8 @@ interface Harness {
   readonly agent: ChatAgent;
   readonly store: InMemoryMemoryStore;
   readonly graph: InMemoryKnowledgeGraph;
+  /** The answers fact extraction ran over. */
+  readonly extracted: string[];
 }
 
 /**
@@ -203,9 +206,22 @@ function harness(scope: string, answer: string, factCheck = false): Harness {
   const store = new InMemoryMemoryStore();
   const graph = new InMemoryKnowledgeGraph();
   const logger = new SessionLogger(store, graph);
-  const writer = new TurnRecordWriter({ sessionLogger: logger, factExtractor: undefined });
-  const record = (): Promise<string | undefined> =>
-    writer.writeRow({ scope, userMessage: QUESTION, assistantAnswer: answer, entityRefs: [] }, 'test');
+  const extracted: string[] = [];
+  const writer = new TurnRecordWriter({
+    sessionLogger: logger,
+    factExtractor: {
+      extractAndIngest: (turn: { assistantAnswer: string }) => {
+        extracted.push(turn.assistantAnswer);
+        return Promise.resolve();
+      },
+    } as never,
+    memoryExtractionAllowed: () => Promise.resolve(true),
+  });
+  const record = async (): Promise<string | undefined> => {
+    const turnId = await writer.writeRow({ scope, userMessage: QUESTION, assistantAnswer: answer, entityRefs: [] }, 'test');
+    writer.startFactExtraction(turnId, { userMessage: QUESTION, assistantAnswer: answer }, []);
+    return turnId;
+  };
   const emitter = new AgentAnswerEmitter({
     speaker: clippy,
     guard: () =>
@@ -225,7 +241,14 @@ function harness(scope: string, answer: string, factCheck = false): Harness {
       yield { type: 'done', answer: delivered, toolCalls: 0, iterations: 1, ...source, ...(turnId ? { turnId } : {}) };
     },
   };
-  return { agent: withIdentityGuard(inner, emitter), store, graph };
+  return { agent: withIdentityGuard(inner, emitter), store, graph, extracted };
+}
+
+/** The one stored graph turn of the harness's scope. */
+async function storedTurn(h: Harness, scope: string): Promise<Record<string, unknown>> {
+  const turns = (await h.graph.getSession(scope))?.turns ?? [];
+  assert.equal(turns.length, 1);
+  return turns[0]!.turn.props;
 }
 
 async function drain(stream: AsyncIterable<ChatStreamEvent>): Promise<void> {
@@ -280,5 +303,33 @@ describe('fact check enforce — the withheld draft leaves the transcript', () =
     const md = await transcriptOf(h.store, 'f-chat');
     assert.ok(!md.includes(DRAFT));
     assert.ok(md.includes(QUESTION));
+  });
+});
+
+describe('fact check enforce — the withheld draft stays out of the agent’s memory', () => {
+  for (const mode of ['stream', 'chat'] as const) {
+    it(`${mode}: the graph turn keeps the message, loses the answer and leaves recall`, async () => {
+      const scope = `m-${mode}`;
+      const h = harness(scope, DRAFT, true);
+      if (mode === 'stream') await drain(h.agent.chatStream({ userMessage: QUESTION } as never));
+      else await h.agent.chat({ userMessage: QUESTION } as never);
+      await settled();
+      const props = await storedTurn(h, scope);
+      assert.equal(props['assistantAnswer'], '');
+      assert.equal(props['tailOnly'], true);
+      assert.equal(props['userMessage'], QUESTION);
+      assert.equal(props['identityGuard'], undefined, 'the guard checked nothing');
+      assert.deepEqual(h.extracted, [], 'no facts are learned from the draft');
+    });
+  }
+
+  it('a delivered answer keeps its text and its facts', async () => {
+    const h = harness('m-kept', OWN);
+    await h.agent.chat({ userMessage: QUESTION } as never);
+    await settled();
+    const props = await storedTurn(h, 'm-kept');
+    assert.equal(props['assistantAnswer'], OWN);
+    assert.notEqual(props['tailOnly'], true);
+    assert.deepEqual(h.extracted, [OWN]);
   });
 });

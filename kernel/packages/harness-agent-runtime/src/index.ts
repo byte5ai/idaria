@@ -142,7 +142,7 @@ export type {
 export { SnapshotRoutingView } from './registry/routingView.js';
 export { KernelAgentSelectionService } from './management/agentSelection.js';
 export { buildSystemNotice, noticeLocale, systemEmission } from './management/systemNotices.js';
-export { agentAvatarUrl, speakerFor } from './management/speakerFor.js';
+export { agentAvatarUrl, agentDisplayName, speakerFor } from './management/speakerFor.js';
 export { emitterOf, speakerOf, stampAnswer, stampEvent, withSpeaker } from './management/speakingChatAgent.js';
 export { AgentAnswerEmitter, TemplateRegistry } from './management/answerEmitter.js';
 export type { TemplateValueType } from './management/answerEmitter.js';
@@ -300,6 +300,7 @@ export {
   parseModelPolicy,
   parseModelRef,
   resolveModelPolicyRuntime,
+  runningModelOf,
   sameRef,
   validateModelPolicy,
 } from './registry/modelPolicy.js';
@@ -947,6 +948,7 @@ export type {
   RunTraceOutcomeCounts,
 } from './runTraceObservability.js';
 export {
+  ChatSessionDeletedError,
   ChatSessionNotOwnedError,
   ChatSessionStore,
   InvalidSessionIdError,
@@ -960,7 +962,16 @@ export {
   isValidSessionId,
   scrubMcpInputEnvelopes,
 } from './chatSessionStore.js';
+export {
+  ChatMirrorTrace,
+  currentChatMirrorTrace,
+  runGeneratorWithChatMirrorTrace,
+  runWithChatMirrorTrace,
+} from './chatMirrorTrace.js';
+export type { ChatMirrorShown } from './chatMirrorTrace.js';
 export type {
+  ChatDeletionView,
+  ChatTurnOpening,
   ChatHelperEvent,
   ChatToolEvent,
   ChatMessage,
@@ -1159,6 +1170,9 @@ export type {
 } from './attachmentBinding.js';
 // ADR-0415 — the kernel's record of a turn that answers a person.
 export { uploadTurnFactsOf } from './uploadTurnFacts.js';
+// The chat a person's turn came from, on the kernel's record of the turn.
+export { chatOriginOf, isOneReaderChat } from './chatOrigin.js';
+export { turnChatOriginOf } from './turnChatOrigin.js';
 export {
   attestationOf,
   currentAttestedChannelTurn,

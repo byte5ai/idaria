@@ -5,13 +5,11 @@
  * `consultation_colleagues`).
  */
 
-import type { AgentRow, ConfigSnapshot, ConsultationPairRow } from './configStore.js';
+import { agentDisplayName } from '../management/speakerFor.js';
+import type { ConfigSnapshot, ConsultationPairRow } from './configStore.js';
 
 const MODERATOR = 'moderator';
 
-function displayName(agent: AgentRow): string {
-  return agent.identityName?.trim() || agent.name;
-}
 
 /** The names of the agents `agentId` may consult: active pair, live, not a moderator. */
 export function consultableColleaguesOf(agentId: string, snap: ConfigSnapshot | undefined): string[] {
@@ -25,7 +23,7 @@ export function consultableColleaguesOf(agentId: string, snap: ConfigSnapshot | 
     if (pair.fromAgentId !== agentId) continue;
     const colleague = byId.get(pair.toAgentId);
     if (!colleague || colleague.blueprint === MODERATOR || colleague.status !== 'enabled') continue;
-    names.add(displayName(colleague));
+    names.add(agentDisplayName(colleague));
   }
   return [...names].sort((a, b) => a.localeCompare(b));
 }

@@ -179,11 +179,49 @@ export interface ReusableProcess {
   readonly id: string;
 }
 
+/** Share of a stored step's words the message must carry for the step to
+ *  count as restated. Below 1 because the agent rewords a step slightly when
+ *  it stores it. */
+const RESTATED_STEP_WORD_SHARE = 0.8;
+
+function wordsOf(text: string): string[] {
+  return text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/**
+ * `true` when `message` itself spells out at least half of `steps`.
+ *
+ * A request to run a learned process names it; a message that hands the
+ * procedure over to be stored or corrected lists its steps, and matches the
+ * stored title and steps for exactly that reason. Its steps are content, not
+ * the work of the turn, so such a message is not answered from the stored
+ * steps: the gate and the planner read it and decide. A message that lists the
+ * steps and wants them carried out loses nothing, the planner plans them from
+ * the message. Exported for unit testing.
+ */
+export function restatesProcessSteps(
+  message: string,
+  steps: readonly string[],
+): boolean {
+  const said = new Set(wordsOf(message));
+  let total = 0;
+  let restated = 0;
+  for (const step of steps) {
+    const words = wordsOf(step);
+    if (words.length === 0) continue;
+    total += 1;
+    const found = words.filter((w) => said.has(w)).length;
+    if (found / words.length >= RESTATED_STEP_WORD_SHARE) restated += 1;
+  }
+  return total > 0 && restated * 2 >= total;
+}
+
 /**
  * Find a learned process worth reusing for `query`. Returns the top hit when
- * its hybrid score clears `threshold` and it has steps, else null. Never
- * throws — a degraded process-recall must fall through to LLM planning, not
- * kill the turn. Exported for unit testing.
+ * its hybrid score clears `threshold`, it has steps and `query` does not
+ * restate them ({@link restatesProcessSteps}), else null. Never throws — a
+ * degraded process-recall must fall through to LLM planning, not kill the
+ * turn. Exported for unit testing.
  */
 export async function pickReusableProcess(
   processMemory: Pick<ProcessMemoryService, 'query'>,
@@ -207,6 +245,7 @@ export async function pickReusableProcess(
   if (!top || top.score < threshold || top.record.steps.length === 0) {
     return null;
   }
+  if (restatesProcessSteps(query, top.record.steps)) return null;
   return { steps: top.record.steps, title: top.record.title, id: top.record.id };
 }
 
@@ -357,6 +396,8 @@ export async function activate(
         // re-planning. A matched process is multi-step by construction, so the
         // gate would only confirm what we already know. Data is still fetched
         // fresh by the tool loop; the plan fixes the steps, not their results.
+        // A message that lists the steps itself is not reused: it may only
+        // store or correct the procedure, which the gate below decides.
         let result = null as Awaited<ReturnType<typeof materializePlan>>;
         let reusedProcessId: string | undefined;
         let reusedProcessTitle: string | undefined;

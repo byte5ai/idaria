@@ -39,11 +39,26 @@ function fakeChild() {
   return child;
 }
 
-/** Run one CLI turn of `agentSlug` for `input`; resolves to the context its loopback tool calls run in. */
-export async function cliTurnToolCallContext(agentSlug: string, input: ChatTurnInput): Promise<RunInCliTurn> {
+/**
+ * Run one CLI turn of `agentSlug` for `input`; resolves to the context its loopback tool calls run in.
+ * `deps` adds to the runtime's dependencies; `onListTools` runs where the turn lists its tools.
+ */
+export async function cliTurnToolCallContext(
+  agentSlug: string,
+  input: ChatTurnInput,
+  deps: Partial<CliChatAgentDeps> = {},
+  onListTools: () => void = () => undefined,
+): Promise<RunInCliTurn> {
   let captured: RunInCliTurn | undefined;
   const agent = new CliChatAgent({
-    dispatch: { listDispatchableToolSpecs: () => [], agentSlug } as unknown as CliChatAgentDeps['dispatch'],
+    ...deps,
+    dispatch: {
+      listDispatchableToolSpecs: () => {
+        onListTools();
+        return [];
+      },
+      agentSlug,
+    } as unknown as CliChatAgentDeps['dispatch'],
     createLoopbackServer: ((opts: { runInTurnContext: RunInCliTurn }) => {
       captured = opts.runInTurnContext;
       return {

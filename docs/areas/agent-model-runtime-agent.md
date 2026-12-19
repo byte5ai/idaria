@@ -34,6 +34,18 @@ notice, a resolver without `resolveAgent` ends the turn with an error; it never 
 /api/v1/agents/directory?channel=<type>` lists the agents the caller may use there.
 *Source: ADR 0012 item 3.*
 
+## Name
+
+<a id="agt-190"></a>**AGT-190** — An agent has one name: the display name of its identity profile, else its registry
+name (blank counts as unset). The speaker of its answers, its system prompt ("Dein Name ist …", the closing line of the
+identity), the AI disclosure line, the `model_unavailable` notice, the speaker of a trigger firing, its own names for
+the Privacy Shield and the colleague list other agents read all carry that name. `ai_disclosure_assistant_name` names
+the assistant only where no registry agent speaks. A change of the name, in the profile or in the registry, rebuilds
+the running agent (`identity_display_name`).
+*Source: ADR 0013.*
+
+Tested by: `test/buildForAgentIdentity.test.ts` › an agent without a display name introduces itself under its registry name · a display name wins over the registry name · the disclosure and the notices read the name the speaker shows · renaming an agent in the registry rebuilds it while it has no display name; `test/multiAgentIdentityName.test.ts` › an agent without a display name discloses under its registry name
+
 ## Identity guard
 
 <a id="agt-158"></a>**AGT-158** — The deterministic layer settles without a model an introduction by one of the
@@ -239,8 +251,11 @@ admin routes in the transaction that disables or deletes the agent (the schedule
 a change that rolls back leaves them active. `POST
 /api/v1/routines/:id/trigger` answers `409 routines.not_active`, `routines.run_in_progress` or
 `routines.agent_unavailable`; `manage_routine run_now` applies the same checks and runs detached from the asking turn.
-A cron fire on an inactive routine is skipped without a run record.
-*Source: ADR 0182; ADR 0243.*
+A cron fire on an inactive routine is skipped without a run record. A run whose answer is refused at the people egress
+delivers the notice and is recorded `error` (`the answer was withheld by discretion…`), so it counts towards the
+trigger's circuit breaker like a trigger's withheld firing ([AGT-172](#agt-172)).
+*Source: ADR 0182; ADR 0243; ADR 0019.*
+Tested by: `test/routineRunner.test.ts` › an answer refused at the people egress: the notice goes out and the run is recorded as failed
 Tested by: `test/adminAgentsTransaction.test.ts` › PATCH disable: a failed audit row → 500, the agent stays enabled and its routines active · DELETE: a failed audit row → 500, the routines stay active
 Tested by: `test/routineRunner.test.ts` › an agent's end of service inside a step: the scheduler follows the commit, a rolled-back step leaves the routines armed
 

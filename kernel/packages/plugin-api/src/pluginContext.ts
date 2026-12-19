@@ -880,6 +880,13 @@ export interface NativeToolCallContext {
    *  that send's `messageId` here (ADR 0415). Absent = no reply, or a kernel
    *  older than plugin-api 1.122.0. */
   readonly replyToMessageId?: string;
+  /** Where this call stands among the tool calls the kernel dispatches: the
+   *  number rises in the order the model made the calls, also for the calls
+   *  of one round, which run at the same time and finish in any order. A
+   *  handler that collects outputs for its attachment sink returns them
+   *  sorted by it. Compare only two values of the same turn; the value itself
+   *  means nothing. Absent on a kernel older than plugin-api 2.5.0. */
+  readonly callSequence?: number;
 }
 
 /**
@@ -895,6 +902,11 @@ export interface NativeToolCallContext {
  * what the finishing turn produced: file outputs under the id of the turn that
  * made them (the `turnContext` service's `currentTurnId()`) and drain that id —
  * never an instance-wide buffer (#1961, ADR-0177).
+ *
+ * The kernel delivers the attachments in the order returned. The tool calls of
+ * one round run at the same time, so a sink returns them in the order of the
+ * calls (`NativeToolCallContext.callSequence`), not in the order the handlers
+ * finished: the answer text announces them in the call order.
  */
 export type NativeToolAttachmentSink = () =>
   | NativeToolAttachment[]

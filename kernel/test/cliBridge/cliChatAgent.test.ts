@@ -24,6 +24,7 @@ import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-agent-runtim
 import { causeOf, rejectsWithCause } from '../_helpers/turnFailureCause.js';
 import { resetModelGatewayForTests, setModelCallHalts } from '../_helpers/modelGatewayHandles.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { renderedAnswerReplay } from '@idaria/orchestrator-extras';
 
 // Unit tests for the M2 stream-json → idaria mapping. The `claude -p
 // --output-format stream-json` terminal `result` line is the authoritative
@@ -1219,6 +1220,26 @@ describe('CliChatAgent chat memory (#1087)', () => {
     const text = prompt();
     assert.ok(text.includes('User: from-caller'), text);
     assert.ok(!text.includes('from-store'), text);
+  });
+
+  it('replays a server-rendered answer of the caller as its model view', async () => {
+    const delivered = 'Treffer:\n| Gasthof Zur Probe | 66 $ |';
+    renderedAnswerReplay.remember('sess-rendered', delivered, 'Treffer:\n| [masked] | [masked] |');
+    try {
+      const { agent, prompt } = makeAgent({});
+      await agent.chat({
+        userMessage: 'now',
+        sessionScope: 'sess-rendered',
+        priorTurns: [{ userMessage: 'such', assistantAnswer: `${delivered}\n\nNotiz des Kanals` }],
+      });
+      const text = prompt();
+      assert.ok(!text.includes('Gasthof Zur Probe') && !text.includes('66 $'), text);
+      assert.ok(text.includes('| [masked] | [masked] |'), text);
+      assert.ok(text.includes('Notiz des Kanals'), text);
+      assert.ok(text.includes(REPLAYED_ANSWER_MASKED_NOTE.split('\n')[0] ?? ''), text);
+    } finally {
+      renderedAnswerReplay.clear();
+    }
   });
 
   it('reads no tail, and discloses nothing, for a scope-less single-shot turn', async () => {

@@ -1,10 +1,12 @@
-# Privacy — rules (agent names, disclosure frequency, the CLI runtime, other holdings)
+# Privacy — rules (agent names, disclosure frequency, the CLI runtime, replayed rendered answers, other holdings)
 
 <!-- Part 9 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
 **Code:** `…/harness-plugin-privacy-shield/src/{ownNames,storedTextScope}.ts`, `kernel/src/auth/humanNameDirectory.ts`,
 `…/harness-channel-sdk/src/disclosureFrequency.ts`, `…/harness-agent-runtime/src/{cliTurnPrivacy,cliCallerPrivacy}.ts`,
-`…/harness-plugin-fast-lane/src/{exampleMasking,answerCache,storedTextPrivacy}.ts`
+`…/harness-plugin-fast-lane/src/{exampleMasking,answerCache,storedTextPrivacy}.ts`,
+`…/harness-agent-runtime-extras/src/renderedAnswerReplay.ts`
+**Decisions:** [ADR-0492](../adr/0492-a-replayed-rendered-answer-reaches-the-model-as-its-model-view.md) replayed rendered answers
 
 ## Agent names
 
@@ -72,6 +74,28 @@ Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › masks the prompt befor
 Tested by: `test/cliBridge/cliHelperCallerV4Tools2301.test.ts` › offers the v4 verb tools without the render tool · serves v4 verbs through the caller handle and refuses the render · restores surrogates in tool inputs and re-masks the result · keeps the surrogates for a tool that runs on model input
 Tested by: `test/chatContextHint.test.ts` › masks the block through the turn · drops a block whose masking is blocked, and one whose masking throws — the turn goes on · passes the block through unprotected turns and ignores an empty one
 Tested by: none for the loopback re-mask on the main turn and the CLI `System Hint:` line
+
+## Replayed rendered answers
+
+<a id="prv-69"></a>**PRV-69** — A turn that hands out a `v4_render_answer` answer under a session scope records the
+delivered text (restored, as returned) beside its model view (`renderedAnswerReplay`): `modelText`
+([PRV-36](#prv-36)) with its prompt surrogates restored, or, from a provider that reports none, the prose and the kernel
+line `RENDERED_ANSWER_ROWS_WITHHELD`. Nothing is recorded when both texts are equal. Before the free-text mask
+([PRV-7](privacy-shield.md#prv-7)), every answer a channel replays in `priorTurns` (in-process and subscription CLI,
+with or without a handle on the replaying turn) is compared with the rendered answers of its scope: the delivered text
+is replaced by the model view wherever it stands; after that, each line that equals a line of a delivered text missing
+from its model view is replaced by the model view's line at the same position, or by `[masked]` when the line counts
+differ. A replaced answer brings the note of [PRV-41](privacy-shield.md#prv-41). The topic classifier gets the previous
+answer the same way, looked up in every scope. The record is process memory: 20 rendered answers per scope, 1,000
+scopes, oldest dropped first. Accepted: a channel history that outlives the process, a channel that rewrites lines
+instead of adding them, and a rendered answer older than the record are not recognized; turns stored before this rule
+keep what a model read on a follow-up turn.
+*Source: [ADR 0492](../adr/0492-a-replayed-rendered-answer-reaches-the-model-as-its-model-view.md).*
+Tested by: `test/renderedAnswerReplay.test.ts` › replaces the delivered text as a whole · finds the delivered text between text the channel added · replaces the value lines of a rendered answer the channel changed · masks the value lines of an answer whose cells break lines · leaves an answer that is no rendered answer of the chat as it is · looks in every chat when the caller names none · keeps nothing for an answer that equals its model view · drops the oldest rendered answer of a chat and the chat written longest ago
+Tested by: `test/agentRuntime/replayedRenderedAnswer.test.ts` › buffered: the follow-up turn carries no value the digest hid · streaming: the same · a streamed render is remembered like a buffered one · MUTATION CHECK: without the record the replayed table reaches the model
+Tested by: `test/cliBridge/cliChatAgent.test.ts` › replays a server-rendered answer of the caller as its model view
+Tested by: `test/topicDetector.test.ts` › hands the classifier a server-rendered previous answer as its model view
+Tested by: none for the provider without `modelText`
 
 ## Other holdings
 

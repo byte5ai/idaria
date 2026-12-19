@@ -42,7 +42,16 @@ import type {
  */
 export type ChatUploadRetention = () => Promise<number | null>;
 
-export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
+/**
+ * A binding store whose rows can be deleted. Kernel-only: an upload that is
+ * deleted with its chat or its person takes its binding with it.
+ */
+export interface RemovableAttachmentBindings {
+  /** Deletes the binding of `storageKey`; a key without one is not an error. */
+  remove(storageKey: string): Promise<void>;
+}
+
+export class PostgresAttachmentBindingStore implements AttachmentBindingStore, RemovableAttachmentBindings {
   constructor(
     private readonly pool: Pool,
     private readonly chatRetentionDays: ChatUploadRetention = () => Promise.resolve(null),
@@ -68,6 +77,26 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
       ...(row.released ? { released: true } : {}),
       ...(row.withheld_from_models === true ? { withheldFromModels: true as const } : {}),
     };
+  }
+
+  /** The same liveness as {@link get}, for any key of the room. */
+  async hasReadableBinding(room: AttachmentScopeBinding): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1
+         FROM attachment_scope_bindings
+        WHERE scope_kind = $1 AND scope_ref = $2
+          AND released_at IS NULL
+          AND withheld_from_models = FALSE
+          AND (first_plugin_read_at IS NULL OR first_plugin_read_at > now() - make_interval(days => $4::int))
+          AND ($3::int IS NULL OR bound_at > now() - make_interval(days => $3::int))
+        LIMIT 1`,
+      [room.scopeKind, room.scopeRef, await this.chatRetentionDays(), PLUGIN_READ_RETENTION_DAYS],
+    );
+    return result.rows.length > 0;
+  }
+
+  async remove(storageKey: string): Promise<void> {
+    await this.pool.query(`DELETE FROM attachment_scope_bindings WHERE storage_key = $1`, [storageKey]);
   }
 
   /** ADR-0433 — only ever sets the mark. */
@@ -121,7 +150,7 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
  * ADR-0415: it keeps no upload facts; `turnUploads@1` answers `unavailable`
  * without Postgres.
  */
-export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
+export class InMemoryAttachmentBindingStore implements AttachmentBindingStore, RemovableAttachmentBindings {
   readonly #bindings = new Map<string, AttachmentScopeBinding>();
 
   get(storageKey: string): Promise<AttachmentScopeBinding | undefined> {
@@ -137,6 +166,25 @@ export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
         ...(binding.withheldFromModels === true ? { withheldFromModels: true as const } : {}),
       });
     }
+    return Promise.resolve();
+  }
+
+  hasReadableBinding(room: AttachmentScopeBinding): Promise<boolean> {
+    for (const binding of this.#bindings.values()) {
+      if (
+        binding.scopeKind === room.scopeKind &&
+        binding.scopeRef === room.scopeRef &&
+        binding.released !== true &&
+        binding.withheldFromModels !== true
+      ) {
+        return Promise.resolve(true);
+      }
+    }
+    return Promise.resolve(false);
+  }
+
+  remove(storageKey: string): Promise<void> {
+    this.#bindings.delete(storageKey);
     return Promise.resolve();
   }
 

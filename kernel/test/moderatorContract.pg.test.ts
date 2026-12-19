@@ -33,6 +33,17 @@ import {
   systemText,
 } from './_helpers/moderatorKernelHarness.js';
 
+/**
+ * A recorded tool call without its place among the turn's calls: that number
+ * has no fixed value, only an order within one turn.
+ */
+function withoutCallSequence<C extends { context: object | undefined }>(call: C | undefined): unknown {
+  if (!call?.context) return call;
+  const { callSequence, ...context } = call.context as { callSequence?: number };
+  assert.equal(typeof callSequence, 'number', 'the kernel numbers every dispatched call');
+  return { ...call, context };
+}
+
 await contractSuite('native moderators: kernel contract (pg)', 'moderatorContract', (c) => {
   it('walks one moderation from creation to purge', async () => {
     // 1. Create → the engine is attached without a grant click.
@@ -58,7 +69,7 @@ await contractSuite('native moderators: kernel contract (pg)', 'moderatorContrac
     const system = systemText(request);
     assert.ok(system.includes(NEUTRALITY));
     // The tool learned its chat from the kernel, not from the model.
-    assert.deepEqual(c.k.engine.toolCalls[0], {
+    assert.deepEqual(withoutCallSequence(c.k.engine.toolCalls[0]), {
       tool: 'moderation_start',
       input: {},
       context: {
@@ -141,7 +152,7 @@ await contractSuite('native moderators: kernel contract (pg)', 'moderatorContrac
       engineSystem.indexOf('ENGINE STATE') > engineSystem.indexOf(NEUTRALITY),
       'engine context comes after the identity and its neutrality block',
     );
-    assert.deepEqual(c.k.engine.toolCalls[1], {
+    assert.deepEqual(withoutCallSequence(c.k.engine.toolCalls[1]), {
       tool: 'record_contribution',
       input: { ranking: ['A', 'C', 'B'] },
       context: {

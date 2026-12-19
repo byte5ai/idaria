@@ -26,7 +26,7 @@ export const CREATE_DOCX_TOOL_NAME = 'create_docx';
 export const createXlsxToolSpec: NativeToolSpec = {
   name: CREATE_XLSX_TOOL_NAME,
   description:
-    'Erzeugt eine Excel-Datei (.xlsx) und gibt eine signierte Download-URL zurück, die als Datei-Anhang an die Antwort gehängt wird. Nutze es, wenn der User eine Excel/Tabelle/Liste **als Datei** will. Jedes `sheet` hat `columns` (key+header, optional `type` für Zahlenformate) und genau EINE Datenquelle: entweder `rows` (Daten, die DU zusammenstellst) ODER `datasetId` (ein server-seitiger Datensatz, dessen Id du in der Daten-Übersicht eines Fach-Werkzeugs gesehen hast — z.B. „alle offenen Posten"). Bei `datasetId` wandern die echten Zeilen NICHT durch dich: der Server löst die Id auf und rendert sie; setze nur `columns` (key = Feldpfad aus dem Datensatz-Schema) für Auswahl/Reihenfolge/Format. Setze `type:"currency"`/`"date"`/`"number"`, damit Excel echte Werte speichert. **Wenn ein Fach-Werkzeug einen Datensatz (datasetId) geliefert hat und der User ihn als Datei/Excel/Download will, ruf `create_xlsx` mit dieser `datasetId` — NICHT `v4_render_answer` (das erzeugt nur eine Text-Antwort im Chat).** **Berechnungen/Pivots:** als Zellwert ist auch eine Formel erlaubt: `{"formula":"SUMIFS(\'Offene Posten\'!E:E, \'Offene Posten\'!C:C, A2)"}` — inkl. Cross-Sheet-Referenz über den Blattnamen. Formeln immer einzeilig und in englischer Excel-Syntax: englische Funktionsnamen (SUMIFS, nicht SUMMEWENNS), Argumente mit Komma getrennt, außerhalb von Anführungszeichen nur Namen, Zahlen, Administratoren und normale Leerzeichen. Der Server rechnet Formeln NICHT aus und speichert keinen Ergebniswert — ein mitgeschicktes `result` wird ignoriert; den Wert berechnet Excel bzw. LibreOffice beim Öffnen der Datei. Formeln dürfen nur mit Zellen dieser Arbeitsmappe rechnen und nur eingebaute Excel-Funktionen unter ihrem englischen Namen aufrufen. Alles andere wird abgelehnt (Add-in-Funktionen, lokalisierte Namen, Aufrufe über LET-/LAMBDA-Namen), ebenso WEBSERVICE, FILTERXML, IMAGE, IMPORTTEXT/IMPORTCSV, IMPORTDATA/IMPORTXML/IMPORTHTML/IMPORTFEED/IMPORTRANGE, STOCKHISTORY/TRANSLATE/DETECTLANGUAGE, die CUBE-Funktionen, HYPERLINK, RTD, CALL, REGISTER(.ID), DDE (als Funktion und als `|`-Verweis), INDIRECT und Verweise auf andere Dateien (`[...]`, Pfade); referenziere Zellen direkt über den Blattnamen. Spalten liegen in Reihenfolge auf A, B, C…; typischer Aufbau: Sheet 1 = Daten (datasetId), Sheet 2 = Pivot mit Formeln auf Sheet 1. Auf einem Dataset-Sheet kannst du zusätzlich eine berechnete Spalte ergänzen (columns[].formula mit {row}-Platzhalter für die Zeilennummer), z.B. eine Monat-Hilfsspalte, und Sheet 2 darauf referenzieren. **Unterstützt:** mehrere Sheets, Zahlenformate, Inline-Werte, Formeln (inkl. Cross-Sheet). **NICHT unterstützt:** echte Excel-PivotTables, Diagramme, Bilder — baue Pivots als Formel-Summary (SUMIFS). **Wenn du eine Datei erstellst, ruf dieses Tool tatsächlich auf — beschreibe nicht nur den Plan. Gibt das Tool `Error:` zurück, behaupte KEINEN Erfolg und verspreche keinen Download — sag dem User knapp, dass/warum die Datei nicht erzeugt werden konnte.** **Zitiere die URL nicht** im Antworttext — schreib z.B. "Hier deine Excel-Datei:".',
+    'Erzeugt eine Excel-Datei (.xlsx) und gibt eine signierte Download-URL zurück, die als Datei-Anhang an die Antwort gehängt wird. Nutze es, wenn der User eine Excel/Tabelle/Liste **als Datei** will. Jedes `sheet` hat `columns` (key+header, optional `type` für Zahlenformate) und genau EINE Datenquelle: entweder `rows` (Daten, die DU zusammenstellst) ODER `datasetId` (ein server-seitiger Datensatz aus DIESEM Turn: die mit `ds_` beginnende `datasetId` aus der Privacy-Shield-Daten-Übersicht eines Werkzeug-Ergebnisses — z.B. „alle offenen Posten"). Die uuid eines hochgeladenen Datensatzes (`dataset_id` aus `list_datasets`/`query_dataset`) ist ein anderer Id-Raum und wird NICHT akzeptiert; nimm die `ds_…`-Id aus der Daten-Übersicht, die das Abfrage-Ergebnis zu diesem Datensatz trägt. Bei `datasetId` wandern die echten Zeilen NICHT durch dich: der Server löst die Id auf und rendert sie; setze nur `columns` (key = Feldpfad aus dem Datensatz-Schema) für Auswahl/Reihenfolge/Format. Setze `type:"currency"`/`"date"`/`"number"`, damit Excel echte Werte speichert. **Wenn ein Fach-Werkzeug einen Datensatz (datasetId) geliefert hat und der User ihn als Datei/Excel/Download will, ruf `create_xlsx` mit dieser `datasetId` — NICHT `v4_render_answer` (das erzeugt nur eine Text-Antwort im Chat).** **Berechnungen/Pivots:** als Zellwert ist auch eine Formel erlaubt: `{"formula":"SUMIFS(\'Offene Posten\'!E:E, \'Offene Posten\'!C:C, A2)"}` — inkl. Cross-Sheet-Referenz über den Blattnamen. Formeln immer einzeilig und in englischer Excel-Syntax: englische Funktionsnamen (SUMIFS, nicht SUMMEWENNS), Argumente mit Komma getrennt, außerhalb von Anführungszeichen nur Namen, Zahlen, Administratoren und normale Leerzeichen. Der Server rechnet Formeln NICHT aus und speichert keinen Ergebniswert — ein mitgeschicktes `result` wird ignoriert; den Wert berechnet Excel bzw. LibreOffice beim Öffnen der Datei. Formeln dürfen nur mit Zellen dieser Arbeitsmappe rechnen und nur eingebaute Excel-Funktionen unter ihrem englischen Namen aufrufen. Alles andere wird abgelehnt (Add-in-Funktionen, lokalisierte Namen, Aufrufe über LET-/LAMBDA-Namen), ebenso WEBSERVICE, FILTERXML, IMAGE, IMPORTTEXT/IMPORTCSV, IMPORTDATA/IMPORTXML/IMPORTHTML/IMPORTFEED/IMPORTRANGE, STOCKHISTORY/TRANSLATE/DETECTLANGUAGE, die CUBE-Funktionen, HYPERLINK, RTD, CALL, REGISTER(.ID), DDE (als Funktion und als `|`-Verweis), INDIRECT und Verweise auf andere Dateien (`[...]`, Pfade); referenziere Zellen direkt über den Blattnamen. Spalten liegen in Reihenfolge auf A, B, C…; typischer Aufbau: Sheet 1 = Daten (datasetId), Sheet 2 = Pivot mit Formeln auf Sheet 1. Auf einem Dataset-Sheet kannst du zusätzlich eine berechnete Spalte ergänzen (columns[].formula mit {row}-Platzhalter für die Zeilennummer), z.B. eine Monat-Hilfsspalte, und Sheet 2 darauf referenzieren. **Unterstützt:** mehrere Sheets, Zahlenformate, Inline-Werte, Formeln (inkl. Cross-Sheet). **NICHT unterstützt:** echte Excel-PivotTables, Diagramme, Bilder — baue Pivots als Formel-Summary (SUMIFS). **Wenn du eine Datei erstellst, ruf dieses Tool tatsächlich auf — beschreibe nicht nur den Plan. Gibt das Tool `Error:` zurück, behaupte KEINEN Erfolg und verspreche keinen Download — sag dem User knapp, dass/warum die Datei nicht erzeugt werden konnte.** **Zitiere die URL nicht** im Antworttext — schreib z.B. "Hier deine Excel-Datei:".',
   input_schema: {
     type: 'object',
     properties: {
@@ -81,7 +81,7 @@ export const createXlsxToolSpec: NativeToolSpec = {
             datasetId: {
               type: 'string',
               description:
-                'Server-seitiger Datensatz (M3): die Id aus der Daten-Übersicht eines Fach-Werkzeugs. Die echten Zeilen werden server-seitig aufgelöst. Genau eines von rows/datasetId.',
+                'Server-seitiger Datensatz (M3): die mit `ds_` beginnende `datasetId` aus der Privacy-Shield-Daten-Übersicht eines Werkzeug-Ergebnisses in diesem Turn. NICHT die uuid eines hochgeladenen Datensatzes (`dataset_id` aus `list_datasets`/`query_dataset`). Die echten Zeilen werden server-seitig aufgelöst. Genau eines von rows/datasetId.',
             },
           },
           required: ['name', 'columns'],
@@ -161,7 +161,12 @@ export class OfficeTool {
     this.log = opts.log ?? ((m) => console.error(m));
   }
 
-  async handleXlsx(input: unknown): Promise<string> {
+  /**
+   * `callSequence` (here and on {@link handleDocx}) is the place of this call
+   * among the turn's tool calls (`NativeToolCallContext.callSequence`); the
+   * turn's files are handed out in that order.
+   */
+  async handleXlsx(input: unknown, callSequence?: number): Promise<string> {
     const parsed = XlsxToolInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid create_xlsx input — ${issues(parsed.error)}`;
@@ -207,21 +212,21 @@ export class OfficeTool {
       if (artifact.rowsWritten !== expectedRows) {
         return `Error: postcondition failed — wrote ${String(artifact.rowsWritten)} of ${String(expectedRows)} rows`;
       }
-      this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.xlsx'));
+      this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.xlsx'), callSequence);
       return compactResult(artifact);
     } catch (err) {
       return this.failure(CREATE_XLSX_TOOL_NAME, err);
     }
   }
 
-  async handleDocx(input: unknown): Promise<string> {
+  async handleDocx(input: unknown, callSequence?: number): Promise<string> {
     const parsed = DocxDescriptorSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid create_docx input — ${issues(parsed.error)}`;
     }
     try {
       const artifact = await this.service.createDocx(parsed.data);
-      this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.docx'));
+      this.pending.push(this.opts.currentTurnId?.(), toAttachment(artifact, 'office.docx'), callSequence);
       return compactResult(artifact);
     } catch (err) {
       return this.failure(CREATE_DOCX_TOOL_NAME, err);
@@ -273,11 +278,36 @@ export class OfficeTool {
       `[office] dataset-mode turn=${turnId} datasetId=${datasetId} → ${resolved ? `${String(resolved.rowCount)} rows` : 'NOT FOUND'}`,
     );
     if (!resolved) {
-      return `Error: unknown datasetId "${datasetId}" — it expired or was not produced in this turn`;
+      return unknownDatasetIdError(datasetId);
     }
     return resolved;
   }
 }
+
+/** The `Error:` string for a `datasetId` the turn's privacy provider does not
+ *  hold. The model sees two id spaces in one turn: the uuid of an uploaded
+ *  dataset and the `ds_…` id of a Privacy-Shield digest. Only the second
+ *  resolves here, so an id from the first gets a message that names the id to
+ *  send instead; otherwise the model has to guess on the retry. */
+function unknownDatasetIdError(datasetId: string): string {
+  if (datasetId.trim().startsWith(PRIVACY_DATASET_ID_PREFIX)) {
+    return (
+      `Error: unknown datasetId "${datasetId}" — it expired or was not produced in this turn. ` +
+      'Use the `ds_…` datasetId from a Privacy-Shield data overview of this turn; ' +
+      'if there is none, run the query for the data again first.'
+    );
+  }
+  return (
+    `Error: wrong_dataset_id_space — "${datasetId}" is not a Privacy-Shield dataset id. ` +
+    '`datasetId` accepts only the id starting with `ds_` from a Privacy-Shield data ' +
+    'overview (digest) of this turn. The uuid of an uploaded dataset (`dataset_id` ' +
+    'from `list_datasets` / `query_dataset`) lives in a different id space and is not ' +
+    'accepted. Retry with the `ds_…` datasetId of the overview that holds these rows.'
+  );
+}
+
+/** Prefix of every turn-scoped Privacy-Shield dataset id. */
+const PRIVACY_DATASET_ID_PREFIX = 'ds_';
 
 /** How many field paths the unknown-column error lists before it cuts off. */
 const MAX_LISTED_FIELD_PATHS = 50;

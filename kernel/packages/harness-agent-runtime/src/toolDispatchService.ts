@@ -52,6 +52,7 @@ import { turnContext } from './turnContext.js';
 import { personalFieldsWithheld } from './discretion/fieldRights.js';
 import { runHandlerInPrivacyScope } from './handlerPrivacyScope.js';
 import { currentToolCallContext } from './toolCallContext.js';
+import { withCallSequence } from './toolCallSequence.js';
 import { installDispatchCaller } from './toolCallerContext.js';
 import { runWithIdempotencyScope } from './toolIdempotency.js';
 import type { ToolIdempotencyStore } from './toolIdempotency.js';
@@ -479,9 +480,11 @@ export class ToolDispatchService {
       }
       // #2043 — same second argument as the in-process loop; the CLI
       // runtime restores the turn's stores before it dispatches.
-      const callContext = currentToolCallContext() ?? {
-        ...(this.deps.agentSlug !== undefined ? { agentSlug: this.deps.agentSlug } : {}),
-      };
+      const callContext = withCallSequence(
+        currentToolCallContext() ?? {
+          ...(this.deps.agentSlug !== undefined ? { agentSlug: this.deps.agentSlug } : {}),
+        },
+      );
       // #1841 / ADR-0191 — a `memory` note is stored with the user's values.
       // No handle ⇒ no await: the dispatch keeps its timing (commit order).
       const memoryPrivacy = isMemoryNoteTool(name) ? this.privacyHandle() : undefined;

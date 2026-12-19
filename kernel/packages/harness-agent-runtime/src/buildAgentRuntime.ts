@@ -1301,6 +1301,12 @@ export function buildAgentRuntime(
                   deps.attachmentReader!.bindToCurrentChat!(key, stated),
               }
             : {}),
+          ...(deps.attachmentReader?.chatHasReadableUpload
+            ? {
+                chatHasReadableUpload: (sessionScope: string | undefined) =>
+                  deps.attachmentReader!.chatHasReadableUpload!(sessionScope),
+              }
+            : {}),
           guardAnswer: (answer, input) => agentRuntime.guardCliAnswer(answer, input),
           egressRefusesNow: () => agentRuntime.egressRefusesNow(),
           // #1087 — the CLI child is stateless by design, so the composed

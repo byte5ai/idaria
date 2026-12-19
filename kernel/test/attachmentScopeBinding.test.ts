@@ -30,6 +30,7 @@ import {
   type AttachmentScopeBinding,
 } from '../packages/harness-agent-runtime/src/attachmentBinding.js';
 import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
+import { InMemoryAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
 import type { AttachmentReader } from '../packages/harness-agent-runtime/src/tools/readAttachmentTool.js';
 
 /** A reader that records whether the inner byte source was reached at all. */
@@ -213,5 +214,38 @@ describe('#575 handle binding — an unreadable store refuses rather than unbind
     const result = await inScope('teams::conv-A', () => reader.readByStorageKey('att/6'));
     assert.equal(result, undefined);
     assert.deepEqual(spy.reads, [], 'the inner byte source must never be reached');
+  });
+});
+
+describe('does the chat hold a readable upload', () => {
+  it('is true only in the room an upload was bound in', async () => {
+    const reader = audienceGuardedAttachmentReader(spyReader().reader, new InMemoryAttachmentBindingStore());
+    assert.equal(await reader.chatHasReadableUpload?.('teams::conv-A'), false);
+    await mint(reader, 'teams::conv-A', 'att/held');
+    assert.equal(await reader.chatHasReadableUpload?.('teams::conv-A'), true);
+    assert.equal(await reader.chatHasReadableUpload?.('teams::conv-B'), false);
+  });
+
+  it('does not count an upload that is withheld from models', async () => {
+    const bindings = new InMemoryAttachmentBindingStore();
+    await bindings.bindIfAbsent('att/withheld', { scopeKind: 'chat', scopeRef: 'teams::conv-A', withheldFromModels: true });
+    const reader = audienceGuardedAttachmentReader(spyReader().reader, bindings);
+    assert.equal(await reader.chatHasReadableUpload?.('teams::conv-A'), false);
+  });
+
+  it('is false for a scope that names no room, a store that cannot tell and a store that throws', async () => {
+    const bindings = new InMemoryAttachmentBindingStore();
+    await bindings.bindIfAbsent('att/x', { scopeKind: 'chat', scopeRef: 'teams::conv-A' });
+    const reader = audienceGuardedAttachmentReader(spyReader().reader, bindings);
+    assert.equal(await reader.chatHasReadableUpload?.(undefined), false);
+    assert.equal(await reader.chatHasReadableUpload?.('http-default'), false);
+    const plain = audienceGuardedAttachmentReader(spyReader().reader, memoryBindings());
+    assert.equal(await plain.chatHasReadableUpload?.('teams::conv-A'), false);
+    const failing = audienceGuardedAttachmentReader(spyReader().reader, {
+      ...failingBindings,
+      hasReadableBinding: () => Promise.reject(new Error('connection terminated unexpectedly')),
+    });
+    assert.equal(await failing.chatHasReadableUpload?.('teams::conv-A'), false);
+    assert.equal(audienceGuardedAttachmentReader(spyReader().reader).chatHasReadableUpload, undefined);
   });
 });

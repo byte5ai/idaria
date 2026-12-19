@@ -11,6 +11,8 @@
  * Either way the verdict reaches the turn's record ({@link AnswerRecordGate}):
  * the rows the agent wrote get the verdict, a withheld answer's rows lose
  * their text and no facts are learned from it, so no later turn recalls it.
+ * An answer the fact check withheld is withheld from the record the same way:
+ * the guard sees only its notice, and the draft behind it was never said.
  *
  * Only model prose is checked. A management-layer notice (`system`), the
  * fact check's withheld notice and the server-rendered data of the privacy
@@ -78,9 +80,13 @@ function isAgentProse(answer: {
   return !(answer.degraded === true && answer.answerSource !== 'privacy-render');
 }
 
-/** The verdict's mark for an answer the fact check withheld (its notice is what the guard saw). */
-function factCheckWithheld(answer: { readonly answerSource?: string }): { factCheckWithheld?: true } {
-  return answer.answerSource === 'fact-check-blocked' ? { factCheckWithheld: true } : {};
+/**
+ * Whether the record keeps the answer of a turn the guard did not check. The
+ * fact check's notice stands for a draft the user never got: that draft's row
+ * loses its text and nothing is learned from it.
+ */
+function keptInRecord(answer: { readonly answerSource?: string }): boolean {
+  return answer.answerSource !== 'fact-check-blocked';
 }
 
 function guardNotice(result: Exclude<IdentityGuardResult, { outcome: 'pass' }>, speaker: AgentSpeaker, locale?: string): SystemNotice {
@@ -194,7 +200,7 @@ export function withIdentityGuard<A extends ChatAgent>(
     });
     const answer = await recordGatesFor(guarded).run(recordGate, () => inner.chat(input));
     if (answer.speaker?.kind === 'system' || !isAgentProse(answer)) {
-      void recordGate.resolve({ kept: true, ...factCheckWithheld(answer) });
+      void recordGate.resolve({ kept: keptInRecord(answer) });
       return answer;
     }
     const text = proseToCheck(answer);
@@ -327,7 +333,7 @@ export function withIdentityGuard<A extends ChatAgent>(
         void recordGate.resolve(
           failure
             ? { kept: false, guard: withFirstDraft(recordedGuardVerdict(failure, latency()), firstDraft) }
-            : { kept: true, ...factCheckWithheld(event) },
+            : { kept: keptInRecord(event) },
         );
         yield event;
         continue;

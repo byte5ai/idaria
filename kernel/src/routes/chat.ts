@@ -19,11 +19,16 @@ import {
 } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER, type AgentSpeaker, type SystemNotice } from '@idaria/plugin-api';
 import {
+  ChatMirrorTrace,
   MAX_STEER_LENGTH,
   degradedTurnStatus,
   isTurnTimeZone,
+  mcpInputReplyLabel,
+  parseMcpInputReply,
   recordTurnFailure,
   recordTurnSuccess,
+  runGeneratorWithChatMirrorTrace,
+  runWithChatMirrorTrace,
   steeringBus,
   today,
   turnContext,
@@ -48,7 +53,7 @@ import {
   type ChatSessionUse,
   type LegacyChatOwner,
 } from './chatSessionAccess.js';
-import { resolveTurnUploads, WEB_CHAT_UPLOADS_PER_TURN } from './chatUploads.js';
+import { resolveTurnUploads, WEB_CHAT_UPLOADS_PER_TURN, type ChatUploadKeys } from './chatUploads.js';
 import { sessionIdentity } from '../auth/sessionIdentity.js';
 import { recordForeignToolCall } from '../platform/foreignToolMetrics.js';
 import type { ManageRoutineContext } from '../plugins/routines/manageRoutineTool.js';
@@ -360,6 +365,7 @@ async function turnUploadsFor(
     body.attachments,
     body.scope ? undefined : body.sessionId,
     options.attachmentBindings,
+    options.chatUploadKeys,
   );
   if (!result.ok) {
     res.status(result.refusal.status).json({ code: result.refusal.code, message: result.refusal.message });
@@ -510,6 +516,9 @@ export interface CreateChatRouterOptions {
   /** #2336 (ADR-0310) — the attachment binding store the uploads a turn
    *  names are checked against. Absent: a turn with uploads is refused. */
   attachmentBindings?: AttachmentBindingStore;
+  /** The storage keys of the uploads a chat still keeps. A deleted chat or
+   *  upload keeps none. Absent: a turn with uploads is refused. */
+  chatUploadKeys?: ChatUploadKeys;
   /** Phase A — chat session store, for snapshot capture on the first
    *  turn of a session. */
   chatSessionStore?: ChatSessionStore;
@@ -709,6 +718,74 @@ function refuseChatUse(res: Response, use: ChatSessionUse, sessionId: string): b
   return true;
 }
 
+/** How long the title of a chat created for its first turn may be. */
+const TURN_CHAT_TITLE_MAX = 60;
+
+/**
+ * The title of a chat the kernel creates for its first turn: the start of the
+ * message's first line. An MCP input reply names its fields only, never the
+ * values typed into the card; a message without text gets the id.
+ */
+function titleForTurnChat(message: string, sessionId: string): string {
+  const reply = parseMcpInputReply(message);
+  const text = reply === undefined ? message : mcpInputReplyLabel(reply);
+  const line = text.split('\n').map((part) => part.trim().replace(/\s+/g, ' ')).find((part) => part.length > 0);
+  if (line === undefined) return sessionId;
+  // By code point: a cut inside an emoji would leave a lone surrogate.
+  const points = Array.from(line);
+  return points.length > TURN_CHAT_TITLE_MAX ? `${points.slice(0, TURN_CHAT_TITLE_MAX - 1).join('')}…` : line;
+}
+
+/**
+ * Stores what a turn in a chat relies on, before the agent runs: the chat
+ * document with the caller as its owner, and the pin to the agent that
+ * answers. A chat that is not stored yet is created here, so a chat started
+ * through the chat API alone has an owner and a pin from its first turn; a
+ * stored one only gets a missing pin. Returns false after answering a refusal:
+ * the chat was deleted, or became another account's, since the access check.
+ *
+ * A storage failure is logged and does not stop the turn, as a failed pin
+ * never did.
+ */
+async function openChatForTurn(
+  req: Request,
+  res: Response,
+  turn: { readonly sessionId?: string | undefined; readonly message: string },
+  effectiveSlug: string,
+  options: CreateChatRouterOptions,
+): Promise<boolean> {
+  const { sessionId } = turn;
+  const store = options.getChatSessionStore?.() ?? options.chatSessionStore;
+  if (!sessionId || !store) return true;
+  try {
+    const opening = await store.openForTurn(
+      sessionId,
+      { viewer: chatViewer(req), legacyOwner: await options.legacyChatOwner?.() },
+      {
+        title: titleForTurnChat(turn.message, sessionId),
+        snapshot: () =>
+          Promise.resolve(
+            options.snapshotForAgent?.(effectiveSlug) ?? {
+              agentSlug: effectiveSlug,
+              pluginIds: [],
+              toolIds: [],
+              memoryScope: [],
+              capturedAt: Date.now(),
+            },
+          ),
+      },
+    );
+    if (opening.kind === 'deleted') return !refuseChatUse(res, 'deleted', sessionId);
+    if (opening.kind === 'not_owned') return !refuseChatUse(res, 'not_found', sessionId);
+    return true;
+  } catch (err) {
+    console.warn(
+      `[chat] could not store the owner and agent pin of session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return true;
+  }
+}
+
 export function createChatRouter(
   options: CreateChatRouterOptions,
 ): Router {
@@ -750,6 +827,7 @@ export function createChatRouter(
     const { chatAgent: chat, effectiveSlug, speaker } = resolved;
     const uploads = await turnUploadsFor(res, parsed.data, options);
     if (!uploads) return;
+    if (!(await openChatForTurn(req, res, parsed.data, effectiveSlug, options))) return;
 
     try {
       const userId = sessionUserId(req);
@@ -760,11 +838,13 @@ export function createChatRouter(
       // `enter`) because a plain async call's own async chain bounds it.
       // OM-82: the routines principal wraps it on the OUTSIDE, so the CLI
       // bridge's `AsyncLocalStorage.snapshot()` captures both.
+      // The speaker the stored chat shows for a turn the server writes into it.
+      const mirrorTrace = new ChatMirrorTrace(speaker);
       const result = await withRoutinePrincipal(
         httpRoutineContext(req, parsed.data, effectiveSlug),
         () =>
           turnContext.run(chatTurnContext(req, sessionScope, uploads.stored), () =>
-            webSessionAccountsFor(router).run(webSessionAccountOf(req), () => chat.chat({
+            webSessionAccountsFor(router).run(webSessionAccountOf(req), () => runWithChatMirrorTrace(mirrorTrace, () => chat.chat({
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
               sessionScope,
@@ -775,9 +855,11 @@ export function createChatRouter(
               ...(parsed.data.answerVerbosity
                 ? { answerVerbosity: parsed.data.answerVerbosity }
                 : {}),
-            })),
+            }))),
           ),
       );
+      if (result.speaker !== undefined) mirrorTrace.speaker = result.speaker;
+      await settleMirrorTrace(mirrorTrace, sessionScope);
       // OM-100b: a turn that came back is the only proof the runtime works.
       // ADR-0404 — except a degraded one, which threw after a tool committed:
       // the same rule as the stream's degraded `done` below.
@@ -785,30 +867,6 @@ export function createChatRouter(
         recordTurnFailure(new Error(degradedTurnStatus(result)));
       } else {
         recordTurnSuccess();
-      }
-      // Snapshot capture (Phase A) — first turn pins the session to the
-      // resolved Agent. Subsequent turns use the pinned snapshot via
-      // resolveAgentForRequest above; this is a no-op then.
-      const snapStore = options.getChatSessionStore?.() ?? options.chatSessionStore;
-      if (parsed.data.sessionId && snapStore) {
-        await snapStore
-          .captureSnapshot(parsed.data.sessionId, () => {
-            const snap = options.snapshotForAgent?.(effectiveSlug);
-            return Promise.resolve(
-              snap ?? {
-                agentSlug: effectiveSlug,
-                pluginIds: [],
-                toolIds: [],
-                memoryScope: [],
-                capturedAt: Date.now(),
-              },
-            );
-          })
-          .catch((err) => {
-            console.warn(
-              `[chat] captureSnapshot failed for session ${parsed.data.sessionId}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          });
       }
       if (isNoReply(result)) {
         logNoReplyDrop('http', { sessionScope, userId });
@@ -914,6 +972,20 @@ export function createChatRouter(
     if (!uploads) {
       running.end();
       return;
+    }
+    // Before the headers: a chat that was deleted or taken meanwhile answers
+    // a JSON status, not a streamed event.
+    if (resolved.kind === 'agent') {
+      const opened = await openChatForTurn(req, res, parsed.data, resolved.effectiveSlug, options).catch(
+        (err: unknown) => {
+          running.end();
+          throw err;
+        },
+      );
+      if (!opened) {
+        running.end();
+        return;
+      }
     }
 
     // NDJSON streaming. `X-Accel-Buffering: no` disables nginx response
@@ -1040,29 +1112,6 @@ export function createChatRouter(
 
     try {
       const userId = sessionUserId(req);
-      // Snapshot capture on first turn (Phase A) — fire-and-forget; failure
-      // logged but does not block streaming.
-      const snapStore = options.getChatSessionStore?.() ?? options.chatSessionStore;
-      if (parsed.data.sessionId && snapStore) {
-        void snapStore
-          .captureSnapshot(parsed.data.sessionId, () => {
-            const snap = options.snapshotForAgent?.(effectiveSlug);
-            return Promise.resolve(
-              snap ?? {
-                agentSlug: effectiveSlug,
-                pluginIds: [],
-                toolIds: [],
-                memoryScope: [],
-                capturedAt: Date.now(),
-              },
-            );
-          })
-          .catch((err) => {
-            console.warn(
-              `[chat] captureSnapshot failed for session ${parsed.data.sessionId}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          });
-      }
       // Emit a header event so the UI can render the bound Agent slug
       // before the first token lands.
       safeWrite({ type: 'agent_bound', slug: effectiveSlug, speaker });
@@ -1081,6 +1130,10 @@ export function createChatRouter(
       // public sentence, ADR-0404), else the public message as a last resort.
       let streamFailure: unknown;
       let stoppedByPerson = false;
+      // What the turn shows beside its text, for the copy the server writes
+      // into the stored chat: noted from the events as they leave here,
+      // whether or not the browser still reads them.
+      const mirrorTrace = new ChatMirrorTrace(speaker);
       // #1756 — routine output delivered into this chat is part of it.
       const deliveriesHint = await routineDeliveriesFor(options, parsed.data.sessionId);
       await withRoutinePrincipal(routinePrincipal, async () => {
@@ -1093,7 +1146,7 @@ export function createChatRouter(
       const iterator = turnContext.runGenerator(
         chatTurnContext(req, sessionScope, uploads.stored, running.signal, steeringTicket),
         () =>
-          webSessionAccountsFor(router).runGenerator(webSessionAccountOf(req), () => chat.chatStream(
+          webSessionAccountsFor(router).runGenerator(webSessionAccountOf(req), () => runGeneratorWithChatMirrorTrace(mirrorTrace, () => chat.chatStream(
             {
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
@@ -1107,14 +1160,16 @@ export function createChatRouter(
                 : {}),
             },
             observer,
-          )),
+          ))),
       );
+      try {
       // Keep draining the generator even after the client disconnects so the
       // agent runtime's 'done' path fires — that's where sessionLogger.log()
       // persists the turn. Otherwise a reload mid-stream loses the answer.
       // Only `POST /chat/stop` (or a reset) ends the turn early.
       // #1896 — a bare NO_REPLY ends as a silent `done`, never as text.
       for await (const event of suppressNoReplyStream(iterator)) {
+        mirrorTrace.note(event);
         // Track activity + counters from the events the agent runtime yields
         // directly. The observer covers the streamed-from-Anthropic side;
         // these cover the tool-loop side.
@@ -1165,6 +1220,10 @@ export function createChatRouter(
         }
         if (event.type === 'done' && event.stopped === true) stoppedByPerson = true;
         safeWrite(event);
+      }
+      } finally {
+        // Also for a turn that failed after it was mirrored.
+        await settleMirrorTrace(mirrorTrace, sessionScope);
       }
       });
       // OM-100b: "the generator drained" is not the same as "the turn worked".
@@ -1303,6 +1362,20 @@ export function createChatRouter(
   });
 
   return router;
+}
+
+/**
+ * Write what the stream showed after the turn was mirrored into the stored
+ * chat (`ChatMirrorTrace.settle`). A failure costs the trace, never the turn.
+ */
+async function settleMirrorTrace(trace: ChatMirrorTrace, sessionScope: string): Promise<void> {
+  try {
+    await trace.settle();
+  } catch (err) {
+    console.warn(
+      `[chat] completing the mirrored turn of session ${sessionScope} failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 /**

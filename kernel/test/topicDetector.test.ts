@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { TOPIC_CLASSIFIER_MAX_TOKENS, TopicDetector } from '@idaria/orchestrator-extras';
+import { RenderedAnswerReplay, TOPIC_CLASSIFIER_MAX_TOKENS, TopicDetector } from '@idaria/orchestrator-extras';
 import type { LlmRequest } from '@idaria/llm-provider';
 import type { EmbeddingClient } from '@idaria/embeddings';
 import type { ChatHistoryTurn } from '@idaria/plugin-api';
@@ -120,6 +120,36 @@ describe('TopicDetector', () => {
     });
     assert.equal(r.decision, 'reset');
     assert.equal(r.classifier, 'reset');
+  });
+
+  it('hands the classifier a server-rendered previous answer as its model view', async () => {
+    const embeddings = stubEmbeddings({
+      topicA: [1, 0, 0, 0],
+      topicMid: [0.8, 0.3, 0, 0],
+    });
+    const renderedAnswers = new RenderedAnswerReplay();
+    const delivered = 'Treffer:\n| Gasthof Zur Probe | 66 $ |';
+    renderedAnswers.remember('chat-1', delivered, 'Treffer:\n| [masked] | [masked] |');
+    const requests: LlmRequest[] = [];
+    const llm = {
+      complete: (request: LlmRequest) => {
+        requests.push(request);
+        return Promise.resolve({ content: [{ type: 'text', text: 'continue' }] });
+      },
+    };
+    const det = new TopicDetector(embeddings, llm as never, {
+      upperThreshold: 0.95,
+      lowerThreshold: 0.05,
+      renderedAnswers,
+    });
+    await det.classify({
+      userMessage: 'topicMid: und der Preis?',
+      history: [{ userMessage: 'topicA: such Hotels', assistantAnswer: delivered, at: 1 }],
+    });
+    const wire = JSON.stringify(requests);
+    assert.equal(requests.length, 1);
+    assert.equal(wire.includes('Gasthof Zur Probe') || wire.includes('66 $'), false, wire);
+    assert.ok(wire.includes('[masked]'), wire);
   });
 
   it('asks the user when classifier returns unsure', async () => {
