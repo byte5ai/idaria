@@ -63,10 +63,10 @@ describe('plugin UI trust model — tripwires for the C8b trade', () => {
     assertPinnedSnippet({
       source,
       exact:
-        'const mod = (await import(pathToFileURL(entryAbs).href)) as ToolPluginModuleShape;',
-      broad: /import\(pathToFileURL\(entryAbs\)\.href\)/,
+        'const mod = (await import(entryUrl)) as ToolPluginModuleShape;',
+      broad: /import\(entryUrl\)/,
       movedMessage:
-        "toolPluginRuntime.ts still dynamically imports the plugin entry, but the pinned `const mod = (await import(pathToFileURL(entryAbs).href)) ...` anchor moved — update this test's anchor instead of deleting the tripwire.",
+        "toolPluginRuntime.ts still dynamically imports the plugin entry, but the pinned `const mod = (await import(entryUrl)) ...` anchor moved — update this test's anchor instead of deleting the tripwire.",
       missingMessage:
         `${DISTINCT_ORIGIN_REOPEN_MESSAGE} The bare in-process dynamic import is no longer visible in kernel/src/plugins/toolPluginRuntime.ts.`,
     });

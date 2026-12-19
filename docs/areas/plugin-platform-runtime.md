@@ -33,6 +33,13 @@ Tested by: `test/uiNavigationRoute.test.ts` › resolves labels for the requeste
 runtime and the channel registry, through one claim (`publicPathClaim.ts`).
 *Source: ADR 0052.*
 
+<a id="plg-199"></a>**PLG-199** — The tool runtime imports a plugin's entry module from its file URL. When an uploaded
+package at that path has other content than the one this process imported first (a package removed and uploaded again
+under the same version), the URL carries the package's content hash, so the activation runs the uploaded code and not
+the module Node cached. Accepted: only the entry module is loaded anew; a package whose entry imports further files of
+its own needs a restart after such a re-upload.
+Tested by: `test/entryImportUrl.test.ts` › a package uploaded again under the same version runs its new entry module
+
 ## Agent templates and data-only plugins
 
 <a id="plg-191"></a>**PLG-191** — A manifest block `agent_templates:` is read strictly, only for kinds `integration`,

@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
 import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 
@@ -72,6 +71,7 @@ import { assertStartable, PluginNotStartableError } from './coreCompat.js';
 import type { InstalledRegistry } from './installedRegistry.js';
 import type { JobScheduler } from './jobScheduler.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
+import { EntryImportUrls } from './entryImportUrl.js';
 import { isDataOnlyPlugin, pluginRuntimeOf } from './pluginRuntimeOf.js';
 import { topoSortByDependsOn } from './topoSort.js';
 import type { UploadedPackageStore } from './uploadedPackageStore.js';
@@ -288,6 +288,7 @@ export class ToolPluginRuntime {
   private readonly deactivating = new Map<string, Promise<boolean>>();
   /** ADR 0448 — the lease of the running or active activation, per id. */
   private readonly leases = new ActivationLeases();
+  private readonly entryImportUrls = new EntryImportUrls();
 
   /** Issue #1453 — binds and backgrounds each plugin's credential check. The
    *  sink guard asks `active` on every write, so a verdict cannot outlive the
@@ -561,7 +562,10 @@ export class ToolPluginRuntime {
       }
     }
 
-    const mod = (await import(pathToFileURL(entryAbs).href)) as ToolPluginModuleShape;
+    // A package uploaded again under the version this process already
+    // imported must not run the module loaded before (EntryImportUrls).
+    const entryUrl = this.entryImportUrls.urlFor(entryAbs, this.deps.uploadedStore.get(agentId)?.sha256);
+    const mod = (await import(entryUrl)) as ToolPluginModuleShape;
     const activateFn = mod.activate ?? mod.default?.activate;
     if (typeof activateFn !== 'function') {
       throw new Error(
