@@ -160,3 +160,4 @@ from an area spec, and that every redirect resolves.
 | 0491 | [A team assignment stores the consultation settings it implies](0491-a-team-assignment-stores-the-consultation-settings-it-implies.md) | 2026-12-18 | [agent-model](../areas/agent-model.md) |
 | 0492 | [A replayed server-rendered answer reaches the model as its model view](0492-a-replayed-rendered-answer-reaches-the-model-as-its-model-view.md) | 2026-12-18 | [privacy](../areas/privacy.md), [channels](../areas/channels.md) |
 | 0493 | [A web chat id is used once: its first turn stores the chat, a deleted id stays deleted](0493-a-web-chat-id-is-used-once.md) | 2026-12-18 | [auth](../areas/auth.md), [channels](../areas/channels.md) |
+| 0494 | [A result that bypasses the Privacy Shield is personal unless the kernel knows it is not](0494-a-bypassed-result-is-personal-unless-cleared.md) | 2026-12-19 | [privacy](../areas/privacy.md) |

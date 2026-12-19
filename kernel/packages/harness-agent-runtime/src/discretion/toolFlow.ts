@@ -3,8 +3,9 @@
  *
  * - **Entry:** a capability result carries the label of its source system
  *   (`restricted` when the administrator declared the system restricted) and, when
- *   the privacy shield let classified fields through unmasked (an administrator
- *   bypass), the classification `personal`.
+ *   the privacy shield let personal data through unmasked (an administrator
+ *   bypass of a tool that declares personal fields, or of an MCP server), the
+ *   classification `personal`.
  * - **Egress:** a call that may write data out is checked against the
  *   integration's declared readership BEFORE it runs. A refused call returns a
  *   structured refusal to the model; it never runs and is audited, with label
@@ -73,6 +74,25 @@ export function integrationRefusal(toolName: string, system?: string, decision?:
 }
 
 /**
+ * One log line per refused call: the tool, the system and the reason codes,
+ * and the classification that was not accepted. A context or scope label is
+ * never named: its key identifies a chat or a group of people.
+ */
+function logRefusedEgress(toolName: string, system: string, decision: FlowDecision): void {
+  if (decision.allowed) return;
+  const reasons = [...new Set(decision.violations.map((v) => v.reason))].sort();
+  const classes = [
+    ...new Set(
+      decision.violations.flatMap((v) => (v.label.kind === 'classification' ? [`classification:${v.label.class}`] : [])),
+    ),
+  ].sort();
+  console.warn(
+    `[discretion] refused \`${toolName}\`: target=${system} reasons=${reasons.join(',')}` +
+      (classes.length > 0 ? ` labels=${classes.join(',')}` : ''),
+  );
+}
+
+/**
  * Check an outbound call before it runs. Returns the refusal text, or
  * undefined when the call may proceed. Outside a labelled turn: undefined.
  */
@@ -112,6 +132,7 @@ export async function guardIntegrationEgress(
       violations: violationSummary(decision),
     });
   }
+  logRefusedEgress(toolName, tool.system, decision);
   return decision.allowed ? undefined : integrationRefusal(toolName, tool.system, decision);
 }
 
@@ -147,6 +168,7 @@ async function guardScopeLabelEgress(
     labels: labelSummary(unionLabels(scoped)),
     violations: violationSummary(decision),
   });
+  logRefusedEgress(toolName, tool.system, decision);
   return integrationRefusal(toolName, tool.system, decision);
 }
 
@@ -176,11 +198,15 @@ export async function labelToolRead(
   const labels: DiscretionLabel[] = [
     { kind: 'source', system: tool.system, restricted: declaration?.sensitivity === 'restricted' },
   ];
-  // The shield let classified fields through for this turn (administrator bypass):
-  // the model saw personal data unmasked.
-  if (turnContext.current()?.privacyHandle?.hasBypassed?.() === true) {
-    labels.push({ kind: 'classification', class: 'personal' });
-  }
+  // The shield let personal data through for this turn (administrator bypass of
+  // a tool that declares personal fields, or of an MCP server): the model saw
+  // it unmasked. A handle that cannot tell counts every bypass (fail closed).
+  const privacy = turnContext.current()?.privacyHandle;
+  const sawPersonal =
+    privacy?.hasBypassedPersonalData !== undefined
+      ? privacy.hasBypassedPersonalData()
+      : privacy?.hasBypassed?.() === true;
+  if (sawPersonal) labels.push({ kind: 'classification', class: 'personal' });
   addTurnLabels(labels);
 }
 

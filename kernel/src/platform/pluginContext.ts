@@ -961,6 +961,7 @@ export function createPluginContext(
         ...(options?.nonPersonalFields !== undefined
           ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
           : {}),
+        ...(options?.publicResults === true ? { publicResults: true } : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
         // discretion integration egress (`AgentRuntime.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
@@ -1013,6 +1014,7 @@ export function createPluginContext(
         ...(options?.nonPersonalFields !== undefined
           ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
           : {}),
+        ...(options?.publicResults === true ? { publicResults: true } : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
         // discretion integration egress (`AgentRuntime.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),

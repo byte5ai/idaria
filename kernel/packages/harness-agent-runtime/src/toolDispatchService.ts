@@ -19,6 +19,7 @@ import {
   kernelStateModelCopy,
 } from './privacyInternPolicy.js';
 import { capToolResultText } from './toolResultCap.js';
+import { noteBypassedResult } from './bypassedResult.js';
 import { redactReadableHelperAnswer } from './helperReadableAnswer.js';
 import { remaskEchoedValues } from './promptSurrogateToolInput.js';
 import {
@@ -698,6 +699,12 @@ export class ToolDispatchService {
     // Criterion 18 — mask at entry: no bypass where a member lacks the field right.
     const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(name);
     if (bypass !== undefined) {
+      noteBypassedResult(privacy, {
+        tool: name,
+        mcpServer: bypass.mcpServer === true,
+        piiFields: [served?.piiFields, this.domainTools().find((t) => t.name === name)?.piiFields],
+        publicResults: served?.publicResults === true,
+      });
       // A replayed bypass is on the first run's receipt already.
       if (!replayed) {
         try {

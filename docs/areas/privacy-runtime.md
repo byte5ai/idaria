@@ -35,13 +35,23 @@ scope and channel chips on every answer), `per_answer`, `per_chat` (the first an
 change, and after a pause, default 60 minutes); a publisher without the field counts as `channel_default`; any doubt (no
 scope, no store, a throwing store) shows the marker. A capability result's label carries the privacy field
 classification; a label is lowered only by a named deterministic transformation, Privacy Shield masking being one:
-masked fields add no classification label, and a turn whose shield let classified fields through (administrator bypass) gets
-`classification:personal`.
-*Source: ADR 0013; ADR 0019; ADR 0021.*
+masked fields add no classification label. A turn gets `classification:personal` when a result passed the shield raw
+(administrator bypass), unless the tool is cleared: its registration declares `publicResults` (Web Search), or the
+field classification holds fields of the tool and every one is `confirmed` or `auto_approved`. A tool of an MCP server
+and a tool that declares `piiFields` (on its registration or its helper wrapper) are never cleared. The turn is stored
+as unprotected either way ([PRV-3](privacy.md#prv-3)). The result is not read; the classification is answered from a
+list in memory that is reloaded at most once a minute and clears no tool before its first load, after a failed load or
+without a Postgres store; a privacy handle that cannot tell counts every bypass as personal. A tool
+call refused at the integration egress writes one log line `[discretion] refused` with the tool, the target system, the
+reason codes and the classification that was not accepted, never a context or scope label. Accepted
+([ADR-0494](../adr/0494-a-bypassed-result-is-personal-unless-cleared.md)): `publicResults` is the plugin author's
+unchecked word, and a field taken back keeps its tool cleared for up to a minute.
+*Source: ADR 0013; ADR 0019; ADR 0021; ADR 0494.*
 Tested by: `test/channelSdkPlainText.test.ts` › channel_default is today: line on the first answer, chip on every answer · per_answer marks every answer · per_chat marks the first answer, a speaker change and a pause
 Tested by: `test/aiDisclosure.test.ts` › the structured field rides EVERY turn, even when the line is not folded · AC2: off is honoured only through explicit administrator configuration
 Tested by: `test/aiDisclosureFrequencySetup.test.ts` › treats a publisher without the field as channel_default
 Tested by: `test/discretion/fieldRights.test.ts` › criterion 18: a classification label passes the people egress only with every reader's field right · criterion 18: under an administrator bypass the model gets the field only when every member may know it
+Tested by: `test/discretion/bypassedResultLabel.test.ts` › a plugin tool without declared personal fields is not personal; declared fields and MCP servers are · a bypass of an MCP server is marked as one; a plugin setting is not · the handle reports the bypass, and personal data only when a noted result was personal · a bypassed result without personal fields adds only the source label · a bypassed personal result adds classification:personal · a handle that cannot tell counts every bypass as personal · a bypassed web search leaves the turn without a classification label; declared fields add it · a refusal logs the tool, the target and the classification, never a context key
 
 ## The subscription-CLI runtime
 

@@ -10,6 +10,15 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.6.0 — 2026-12-19
+
+**Minor.** `ToolRegistrationOptions` gains the optional `publicResults`: the tool returns public
+information only (a web search, a public register). It matters only where the administrator set the
+plugin to bypass the Privacy Shield: the raw result then does not label the chat as holding personal
+data. A bypassed plugin tool without it counts as personal until the administrator's field
+classification passes every field of the tool unmasked. Never set it on a tool that reads records
+of the instance's own systems. An older kernel ignores the option. No existing type changes.
+
 ## 2.5.0 — 2026-12-18
 
 **Minor.** `NativeToolCallContext` gains the optional `callSequence`: a number that rises in the order

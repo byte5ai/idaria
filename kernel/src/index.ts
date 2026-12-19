@@ -38,7 +38,7 @@ import {
   createAttachmentKeyCheck,
   ownStoreUrlMatcher,
 } from '@idaria/orchestrator';
-import { fieldClassesOfReaders, liveTurns } from '@idaria/orchestrator';
+import { fieldClassesOfReaders, liveTurns, setClearedFieldsLookup } from '@idaria/orchestrator';
 import { applyInstanceTimeZone } from './scheduler/instanceTimeZone.js';
 import { routineAgentRuntimeOf } from './plugins/routines/routineAgentRuntime.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
@@ -137,6 +137,7 @@ import {
   recomputeFieldClassification,
 } from './privacy/fieldClassification/recompute.js';
 import { createFieldClassificationRoutes } from './privacy/fieldClassification/routes.js';
+import { createClearedTools } from './privacy/fieldClassification/clearedTools.js';
 import { createNonPersonalFieldsEditor } from './privacy/fieldClassification/configEditor.js';
 import { PgFieldClassificationStore } from './privacy/fieldClassification/store.js';
 import {
@@ -8832,6 +8833,11 @@ async function main(): Promise<void> {
     ? new PgFieldClassificationStore(graphPool)
     : undefined;
   if (fieldClassificationStore) {
+    // A result that bypasses the shield counts as personal unless every
+    // known field of its tool passes unmasked.
+    const clearedTools = createClearedTools({ store: fieldClassificationStore, log: (m) => console.warn(m) });
+    setClearedFieldsLookup((toolName) => clearedTools.isCleared(toolName));
+    void clearedTools.refresh();
     // ONE writer of `non_personal_fields` for the routes and the recompute,
     // so their read-modify-writes share the plugin lock.
     const nonPersonalFieldsEditor = createNonPersonalFieldsEditor({

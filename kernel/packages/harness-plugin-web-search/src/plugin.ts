@@ -167,6 +167,7 @@ export async function activate(
     createWebSearchToolHandler(service),
     {
       promptDoc: WEB_SEARCH_PROMPT_DOC,
+      publicResults: true,
     },
   );
 

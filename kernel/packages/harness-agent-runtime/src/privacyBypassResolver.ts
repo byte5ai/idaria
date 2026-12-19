@@ -48,9 +48,20 @@ export interface PrivacyBypassResolverDeps {
   readonly env: NodeJS.ProcessEnv;
 }
 
+/** A bypass in force for a tool, attributed to the plugin whose setting decided. */
+export interface PrivacyBypassHit {
+  readonly pluginId: string;
+  /**
+   * The tool belongs to an MCP server. Such a tool has no way to declare
+   * which fields of its result are personal, so what it returns raw counts
+   * as personal data (`bypassedResult.ts`).
+   */
+  readonly mcpServer?: true;
+}
+
 export function createPrivacyBypassResolver(
   deps: PrivacyBypassResolverDeps,
-): (toolName: string) => { pluginId: string } | undefined {
+): (toolName: string) => PrivacyBypassHit | undefined {
   const decide = (
     pluginId: string,
     toolName: string,
@@ -76,7 +87,7 @@ export function createPrivacyBypassResolver(
 
   return (toolName) => {
     const mcp = deps.mcpBypassInForce(toolName);
-    if (mcp) return mcp;
+    if (mcp) return { ...mcp, mcpServer: true };
     // Path 1 — a kernel registration is authoritative for its tool. With an
     // owner it follows the owner's setting; without one it is a kernel
     // meta-tool and stays shielded.

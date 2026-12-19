@@ -112,6 +112,7 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import { noteBypassedResult } from './bypassedResult.js';
 import { runAsNextToolCall, withCallSequence } from './toolCallSequence.js';
 import type { CallAudience } from './callAudience.js';
 import { currentWebSessionAccount, statedRunAudience } from './toolAccessScope.js';
@@ -4650,6 +4651,7 @@ export class AgentRuntime {
     if (privacy === undefined) return rawResult;
 
     if (isMcpServerBypassInForce(record.serverId, record.toolName)) {
+      noteBypassedResult(privacy, { mcpServer: true });
       try {
         await privacy.recordBypassedTool({
           toolName: record.toolName,
@@ -12076,6 +12078,12 @@ export class AgentRuntime {
       // not know personal fields.
       const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(name);
       if (bypass !== undefined) {
+        noteBypassedResult(privacy, {
+          tool: name,
+          mcpServer: bypass.mcpServer === true,
+          piiFields: [this.nativeTools.get(name)?.piiFields, this.domainToolsByName.get(name)?.piiFields],
+          publicResults: this.nativeTools.get(name)?.publicResults === true,
+        });
         // Mark the enclosing helper scope (if any) so the parent
         // dispatch knows the helper saw real values.
         const flag = turnContext.current()?.helperBypassFlag;

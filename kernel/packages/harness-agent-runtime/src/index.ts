@@ -1379,6 +1379,7 @@ export {
   type WorkflowStepTurnScope,
 } from './discretion/workflowStepTurn.js';
 export * from './discretion/fieldRights.js';
+export { setClearedFieldsLookup, type ClearedFieldsLookup } from './bypassedResult.js';
 export * from './privacyAudience.js';
 // Spec 2042 §5.4 (#2047) — consultation instead of delegation.
 // #2716 / ADR 0442 — the reader only; the opener is a boot handle (`installRoutedSenders`).

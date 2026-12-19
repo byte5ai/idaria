@@ -177,6 +177,13 @@ abschließendes `[N]` (Odoo-many2one `[id, label]`) maskiert die ganze Spalte.
 Tiefere Pfade ignoriert der Kernel. Die Option gibt es seit plugin-api 1.83.0, jeder
 2.x-Kernel liest sie; `compat.core: ">=2.0 <3.0"` genügt.
 
+Stellt der Administrator das Plugin auf „Bypass", bekommt der Turn das
+Discretion-Label `classification:personal` (ADR 0494). Liefert ein Tool nur
+öffentliche Informationen (Websuche, öffentliches Register), registriere es mit
+`publicResults: true`: dann entfällt das Label unter Bypass. Setze die Option
+nie für ein Tool, das Datensätze aus den Systemen der Instanz liest. Ein Tool
+mit `piiFields` behält das Label immer.
+
 ```ts
 ctx.tools.register(spec, handler, {
   piiFields: [{ path: '[].name', idPath: '[].id', type: 'PERSON' }],

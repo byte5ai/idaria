@@ -49,6 +49,7 @@ import {
   runHandlerAtMostOnce,
 } from './toolReplayLedger.js';
 import { turnContext } from './turnContext.js';
+import { noteBypassedResult } from './bypassedResult.js';
 import { personalFieldsWithheld } from './discretion/fieldRights.js';
 
 // `LocalHelperTool` and `LocalHelperToolSpec` were inlined here
@@ -772,6 +773,11 @@ export class LocalHelper {
       // Criterion 18 — mask at entry: no bypass where a member lacks the field right.
       const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(toolName);
       if (bypass !== undefined) {
+        noteBypassedResult(privacy, {
+          tool: toolName,
+          mcpServer: bypass.mcpServer === true,
+          piiFields: [this.toolsByName.get(toolName)?.piiFields],
+        });
         const flag = turnContext.current()?.helperBypassFlag;
         if (flag) flag.value = true;
         // A replayed bypass is on the first run's receipt already.
