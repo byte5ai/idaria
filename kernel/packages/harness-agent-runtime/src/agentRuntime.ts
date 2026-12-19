@@ -110,6 +110,7 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import { runAsNextToolCall, withCallSequence } from './toolCallSequence.js';
 import type { CallAudience } from './callAudience.js';
 import { currentWebSessionAccount, statedRunAudience } from './toolAccessScope.js';
 import { scopedHrReader, type ScopedOdooReader, type VerificationContext } from './factCheckScope.js';
@@ -8878,13 +8879,15 @@ export class AgentRuntime {
           toolUses.map((use: ContentBlock, i: number) =>
             // ADR 0368: a non-streamed turn has no events to read its tool
             // calls from, so the loop lists them itself.
-            trackLiveTurnTool(String(use.id), String(use.name), () =>
-              this.dispatchTool(
-                use.name,
-                use.input,
-                subToolTally.observe(use.id, invocations[i]?.observer),
-                turnMemory,
-                metas[i],
+            runAsNextToolCall(() =>
+              trackLiveTurnTool(String(use.id), String(use.name), () =>
+                this.dispatchTool(
+                  use.name,
+                  use.input,
+                  subToolTally.observe(use.id, invocations[i]?.observer),
+                  turnMemory,
+                  metas[i],
+                ),
               ),
             ),
           ),
@@ -11165,7 +11168,9 @@ export class AgentRuntime {
     // streamed as the `tool_result` event, sent to the provider and persisted
     // in the session carries the class name, a sanitised code and the log ref.
     const meta: ToolDispatchMeta = { replayed: false };
-    const promise = this.dispatchTool(use.name, use.input, observer, turnMemory, meta).catch(
+    const promise = runAsNextToolCall(() =>
+      this.dispatchTool(use.name, use.input, observer, turnMemory, meta),
+    ).catch(
       (err: unknown) => {
         // Settling the slot must not cost the administrator the STACK: the full
         // error goes to the log under the same ref the notice carries.
@@ -12376,7 +12381,7 @@ export class AgentRuntime {
       }
       // #2043 — the second argument tells the handler where the call comes
       // from; kernel-stated, never from `input`.
-      return reg.handler(input, currentToolCallContext() ?? { agentSlug: this.agentId });
+      return reg.handler(input, withCallSequence(currentToolCallContext() ?? { agentSlug: this.agentId }));
     }
     if (name === QUERY_DATASET_TOOL_NAME && this.queryDatasetTool) {
       return this.queryDatasetTool.handle(input);

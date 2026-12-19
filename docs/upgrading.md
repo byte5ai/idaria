@@ -777,6 +777,15 @@ image is a licence risk.
   do not sign in again.
 - API-key agents are not affected. No schema change and no new environment variable.
 
+## Next release — several diagrams or files of one answer arrive in the order the answer names them
+
+When the agent builds two diagrams or two Office files in one step, they used to arrive in the order they were
+finished, so the quicker one came first whatever the answer text said. They now arrive in the order the agent asked for
+them ([TLS-20](areas/builtin-tools.md#tls-20)). Nothing has to be done. `@idaria/plugin-api` 2.5.0 adds the optional
+`NativeToolCallContext.callSequence`; a plugin that collects outputs for its own attachment sink sorts them by it, and
+one that does not keeps the order in which its handlers finished, as before. A file or diagram a helper agent built
+has no place among the agent's own calls and stays where it arrived.
+
 ## Next release — earlier chats show open plans again
 
 The "From earlier chats" block lists under "Open plans" an earlier plan of the same agent whose turn ended before every
