@@ -7,6 +7,10 @@ import {
   LlmServiceUnavailableError,
 } from '@idaria/plugin-api';
 import type { LlmProvider } from '@idaria/plugin-api';
+import { runInExecutionContext } from '@idaria/usage-telemetry';
+import { turnContext } from '@idaria/orchestrator';
+import { modelForClass } from '@idaria/llm-provider';
+import { useBuiltinProviders } from '../_helpers/builtinProviders.js';
 
 import type { Plugin } from '../../src/api/admin-v1.js';
 import type {
@@ -14,7 +18,11 @@ import type {
   PluginCatalogEntry,
 } from '../../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
+import { NotificationRouter } from '../../src/platform/notificationRouter.js';
+import { UiRouteCatalog } from '../../src/platform/uiRouteCatalog.js';
 import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
+
+useBuiltinProviders();
 
 const stubVault = {
   get: async () => undefined,
@@ -252,6 +260,133 @@ describe('agent-reference / LlmAccessor (OB-29-3)', () => {
       }),
       LlmBudgetExceededError,
     );
+  });
+
+  it('follows global provider changes for both the class gate and dispatch unless pinned', async () => {
+    const fast = modelForClass('fast', 'openai');
+    const original = modelForClass('fast', 'anthropic');
+    assert.ok(fast && original);
+    const calls: LlmCalls = { count: 0, lastModel: '', lastMaxTokens: undefined };
+    const openaiCalls: string[] = [];
+    const anthropic = makeFakeLlm(calls);
+    let openai = {
+      id: 'openai',
+      capabilities: {
+        tools: false,
+        vision: false,
+        streaming: false,
+        promptCaching: false,
+        forcedToolChoice: false,
+        parallelToolCalls: false,
+      },
+      async complete(req: { model: string }) {
+        openaiCalls.push(req.model);
+        return {
+          content: [{ type: 'text', text: `openai-response for ${req.model}` }],
+          finishReason: 'stop',
+          model: req.model,
+          usage: { inputTokens: 1, outputTokens: 1 },
+        };
+      },
+    };
+    registry.provide('llm', anthropic);
+    registry.provide('llmProviderPool', {
+      get: async (providerId: string) => (providerId === 'openai' ? openai : undefined),
+    });
+    const global = { llm_provider: 'anthropic' };
+    const caller: Record<string, unknown> = {};
+    const installed = {
+      ...stubInstalledRegistry,
+      get(id: string) {
+        const config = id === 'caller' ? caller : global;
+        return {
+          id,
+          config,
+          status: 'active' as const,
+          installed_version: '1.0.0',
+          installed_at: '2026-01-01T00:00:00Z',
+        };
+      },
+    };
+    const catalog = makeFakeCatalog([makePlugin('caller', { llm_models_allowed: ['class:fast'] })]);
+    const ctx = createPluginContext({
+      agentId: 'caller',
+      vault: stubVault,
+      registry: installed,
+      notificationRouter: new NotificationRouter(),
+      uiRouteCatalog: new UiRouteCatalog(),
+      catalog,
+      serviceRegistry: registry,
+      nativeToolRegistry: stubNativeToolRegistry,
+      routeRegistry: stubRouteRegistry,
+      jobScheduler: stubJobScheduler,
+    });
+
+    const complete = (model: string) =>
+      ctx.llm!.complete({ model, messages: [{ role: 'user', content: 'hello' }] });
+    await complete(original.modelId);
+    global.llm_provider = 'openai';
+    await assert.rejects(complete(original.modelId), LlmModelNotAllowedError);
+    assert.equal((await complete(fast.modelId)).text, `openai-response for ${fast.modelId}`);
+    const first = openai;
+    openai = {
+      ...first,
+      async complete() {
+        throw new Error('rotated');
+      },
+    };
+    await assert.rejects(complete(fast.modelId), /rotated/);
+    caller.llm_provider = 'anthropic';
+    await complete(original.modelId);
+    assert.equal(calls.count, 2);
+    assert.deepEqual(openaiCalls, [fast.modelId]);
+  });
+
+  it('resets the LLM budget for each agent turn', async () => {
+    const calls: LlmCalls = { count: 0, lastModel: '', lastMaxTokens: undefined };
+    const catalog = makeFakeCatalog([
+      makePlugin('caller', {
+        llm_models_allowed: ['claude-haiku-4-5'],
+        llm_calls_per_invocation: 1,
+      }),
+    ]);
+    const ctx = createPluginContext({
+      agentId: 'caller',
+      vault: stubVault,
+      registry: stubInstalledRegistry,
+      notificationRouter: new NotificationRouter(),
+      uiRouteCatalog: new UiRouteCatalog(),
+      catalog,
+      serviceRegistry: registry,
+      nativeToolRegistry: stubNativeToolRegistry,
+      routeRegistry: stubRouteRegistry,
+      jobScheduler: stubJobScheduler,
+    });
+    const complete = () =>
+      ctx.llm!.complete({
+        model: 'claude-haiku-4-5',
+        messages: [{ role: 'user', content: 'turn' }],
+      });
+
+    const turn = (turnId: string) => ({ turnId, turnDate: '2026-12-07', agentSlug: 'caller' });
+    await turnContext.run(turn('a'), async () => {
+      await assert.rejects(complete, LlmServiceUnavailableError);
+      registry.provide('llm', makeFakeLlm(calls));
+      const results = await Promise.allSettled([complete(), complete()]);
+      assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+      assert.ok(
+        results.some((r) => r.status === 'rejected' && r.reason instanceof LlmBudgetExceededError),
+      );
+      await turnContext.run(turn('b'), complete);
+      await assert.rejects(complete, LlmBudgetExceededError);
+    });
+    await runInExecutionContext(
+      { kind: 'agent_turn', ownerId: 'caller', agentSlug: 'caller' },
+      async () => {
+        await complete();
+      },
+    );
+    assert.equal(calls.count, 3);
   });
 
   it('clamps maxTokens to manifest cap (silent)', async () => {

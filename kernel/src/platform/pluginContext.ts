@@ -65,6 +65,7 @@ import type { Pool } from 'pg';
 import type { DiscretionPort } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
+  currentAgentTurnKey,
   kernelTurnIdentity,
   today,
   turnContext,
@@ -1422,7 +1423,7 @@ export function createPluginContext(
     permissions: extractLlmPermissions(agentId, catalog),
     serviceRegistry,
     serviceCaller,
-    activeProvider: resolveActiveProvider(registry, agentId),
+    resolveActiveProvider: () => resolveActiveProvider(registry, agentId),
   });
 
   // US4 Conductor Surface — ctx.events.emit, gated on permissions.events.emit and deny-by-default
@@ -2077,10 +2078,10 @@ interface LlmAccessorOptions {
   permissions: LlmPermissions | undefined;
   serviceRegistry: ServiceRegistry;
   serviceCaller: ServiceCaller;
-  /** Provider that serves THIS plugin's `ctx.llm` (per-plugin pin → global →
-   *  anthropic). Drives both class-ref whitelist resolution AND which provider
-   *  the call is built on, so gate and execution stay in lockstep. */
-  activeProvider: ProviderId;
+  /** Resolves the provider that serves THIS plugin's `ctx.llm` (per-plugin pin
+   *  → global → anthropic). It is intentionally called for every completion so
+   *  administrator changes take effect without rebuilding plugin contexts. */
+  resolveActiveProvider: () => ProviderId;
 }
 
 function createLlmAccessor(
@@ -2092,11 +2093,13 @@ function createLlmAccessor(
     permissions,
     serviceRegistry,
     serviceCaller,
-    activeProvider,
+    resolveActiveProvider,
   } = opts;
   if (!permissions) return undefined;
 
-  let callsUsed = 0;
+  const turnBudgets = new WeakMap<object, { used: number }>();
+  // Calls outside a turn retain the original per-accessor limit.
+  const unscopedBudget = { used: 0 };
   const log = (...args: unknown[]): void =>
     console.log(`[${callerAgentId}/llm]`, ...args);
 
@@ -2109,7 +2112,9 @@ function createLlmAccessor(
   // service. The bridge to the narrow plugin-facing LlmProvider is cached per
   // pooled instance; concurrent first callers share the pool's in-flight build.
   let bridged: { neutral: NeutralLlmProvider; provider: LlmProvider } | undefined;
-  const resolveServingProvider = async (): Promise<LlmProvider | undefined> => {
+  const resolveServingProvider = async (
+    activeProvider: ProviderId,
+  ): Promise<LlmProvider | undefined> => {
     if (activeProvider === 'anthropic') {
       return serviceRegistry.get<LlmProvider>('llm', serviceCaller);
     }
@@ -2140,15 +2145,22 @@ function createLlmAccessor(
       // plugin only the execution scope of its process.
       // A scoped turn is an agent turn nested in the scope: the scope may sit
       // anywhere along the chain.
-      if (requiresScope && !executionContextChain().some((c) => c.kind === 'execution_scope')) {
+      const chain = executionContextChain();
+      if (requiresScope && !chain.some((c) => c.kind === 'execution_scope')) {
         throw new LlmScopeRequiredError(callerAgentId);
       }
-      if (callsUsed >= permissions.callsPerInvocation) {
-        throw new LlmBudgetExceededError(
-          callerAgentId,
-          permissions.callsPerInvocation,
-        );
+      const turn = turnContext.current();
+      const key =
+        currentAgentTurnKey() ?? (turn?.turnId ? turn : chain.find((c) => c.kind === 'agent_turn'));
+      let budget = unscopedBudget;
+      if (key) {
+        budget = turnBudgets.get(key) ?? { used: 0 };
+        turnBudgets.set(key, budget);
       }
+      if (budget.used >= permissions.callsPerInvocation) {
+        throw new LlmBudgetExceededError(callerAgentId, permissions.callsPerInvocation);
+      }
+      const activeProvider = resolveActiveProvider();
       const allowed = permissions.modelsAllowed.some((p) =>
         modelMatch(p, req.model, activeProvider),
       );
@@ -2157,7 +2169,7 @@ function createLlmAccessor(
       }
       // Fail loud if the pinned provider has no configured key — never silently
       // serve a different provider than the one the gate authorised against.
-      const provider = await resolveServingProvider();
+      const provider = await resolveServingProvider(activeProvider);
       if (!provider) throw new LlmServiceUnavailableError(callerAgentId);
 
       // Silent-clamp of maxTokens to manifest cap. Plugin-side larger
@@ -2193,7 +2205,11 @@ function createLlmAccessor(
         callerAgentId,
         req,
       );
-      callsUsed += 1;
+      // Concurrent calls can finish preparation together. Charge only at dispatch.
+      if (budget.used >= permissions.callsPerInvocation) {
+        throw new LlmBudgetExceededError(callerAgentId, permissions.callsPerInvocation);
+      }
+      budget.used += 1;
       const result = await provider.complete({
         ...shielded.request,
         model,
