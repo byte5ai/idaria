@@ -66,7 +66,8 @@ export const COMPLEX_QUESTION =
   'sources — more than a greeting, a short confirmation or a one-step answer?';
 export const PLAN_QUESTION =
   'Does answering the USER TURN need an explicit multi-step plan — several distinct sub-goals or tool steps ' +
-  'that must be done in sequence?';
+  'that must be done in sequence? No when the turn only asks to remember, save or store a procedure, process ' +
+  'or checklist for later: storing it is one step, and the steps it describes are content, not work of this turn.';
 export const DIRECT_QUESTION =
   'Which stored question asks EXACTLY what the USER TURN asks? Placeholders like {{text_1}} stand for a name or ' +
   'value the turn names. Pick plan_new when the turn adds or changes anything else — a number, a date or period, ' +

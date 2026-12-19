@@ -201,6 +201,10 @@ export async function readBlueprintObjects(
  * owns in this database; setup never lets them create elsewhere, but a later
  * grant could. Anything found makes the purge refuse instead of dropping
  * objects the preview never showed.
+ *
+ * PostgreSQL keeps the TOAST table and TOAST index of a table in `pg_toast`
+ * under the table's owner. Those of the schema's own tables are part of
+ * their table and go with `DROP SCHEMA … CASCADE`, so they are not outside.
  */
 export async function ownedOutsideSchema(
   client: PoolClient,
@@ -210,10 +214,20 @@ export async function ownedOutsideSchema(
   if (roles.length === 0) return [];
   const res = await client.query<{ what: string }>(
     `WITH r AS (SELECT oid FROM pg_roles WHERE rolname = ANY($1::text[])),
-          ns AS (SELECT oid FROM pg_namespace WHERE nspname = $2)
+          ns AS (SELECT oid FROM pg_namespace WHERE nspname = $2),
+          toasted AS (
+            SELECT t.reltoastrelid AS oid FROM pg_class t
+             WHERE t.relnamespace IN (SELECT oid FROM ns) AND t.reltoastrelid <> 0
+          ),
+          own_toast AS (
+            SELECT oid FROM toasted
+            UNION ALL
+            SELECT i.indexrelid FROM pg_index i WHERE i.indrelid IN (SELECT oid FROM toasted)
+          )
      SELECT 'relation ' || n.nspname || '.' || c.relname AS what
        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relowner IN (SELECT oid FROM r) AND c.relnamespace NOT IN (SELECT oid FROM ns)
+        AND c.oid NOT IN (SELECT oid FROM own_toast)
      UNION ALL
      SELECT 'function ' || n.nspname || '.' || p.proname
        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -222,6 +236,7 @@ export async function ownedOutsideSchema(
      SELECT 'type ' || n.nspname || '.' || t.typname
        FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
       WHERE t.typowner IN (SELECT oid FROM r) AND t.typnamespace NOT IN (SELECT oid FROM ns)
+        AND t.typrelid NOT IN (SELECT oid FROM own_toast)
      UNION ALL
      SELECT 'schema ' || n.nspname
        FROM pg_namespace n
