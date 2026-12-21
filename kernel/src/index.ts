@@ -8766,6 +8766,7 @@ async function main(): Promise<void> {
       '/api/v1/install/packages',
       requireAuth,
       createPackagesRouter({
+        withPackageLock: installService.withPackageLock,
         service: packageUploadService,
         store: uploadedPackageStore,
         registry: installedRegistry,

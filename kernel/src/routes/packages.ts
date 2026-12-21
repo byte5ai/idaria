@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import multer from 'multer';
+import { createKeyedMutex, type KeyedMutex } from '../platform/keyedMutex.js';
 
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import type { PackageUploadService } from '../plugins/packageUploadService.js';
@@ -33,6 +34,7 @@ export interface PackagesRouterDeps {
   registry: InstalledRegistry;
   catalog: PluginCatalog;
   maxBytes: number;
+  withPackageLock?: KeyedMutex;
   log?: (msg: string) => void;
   /** #1490 — package removal is an admin action like uninstall. Optional:
    *  without it (no database) only the log line is written. */
@@ -41,6 +43,7 @@ export interface PackagesRouterDeps {
 
 export function createPackagesRouter(deps: PackagesRouterDeps): Router {
   const router = Router();
+  const withPackageLock = deps.withPackageLock ?? createKeyedMutex();
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -182,30 +185,27 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
       });
       return;
     }
-    if (deps.registry.has(id)) {
-      res.status(409).json({
-        code: 'package.still_installed',
-        message:
-          'Package ist noch installiert. Erst deinstallieren, dann entfernen.',
-      });
-      return;
-    }
-    const removed = deps.store.get(id);
-    const ok = await deps.store.remove(id);
-    if (!ok) {
-      res.status(404).json({
-        code: 'package.not_found',
-        message: `kein Upload mit id '${id}'`,
-      });
-      return;
-    }
-    // Catalog mirrors uploaded packages at boot + after upload. Without a
-    // reload the plugin entry would be gone from the store after DELETE,
-    // but the in-memory catalog would still know it — a subsequent
-    // install-create call would then create a "ghost job" whose
-    // onInstalled hook silently activates nothing.
-    // Reload here = accurate state for all following store/install calls.
-    await deps.catalog.load();
+    const removed = await withPackageLock(id, async () => {
+      if (deps.registry.has(id)) {
+        res.status(409).json({
+          code: 'package.still_installed',
+          message: 'Package ist noch installiert. Erst deinstallieren, dann entfernen.',
+        });
+        return;
+      }
+      const pkg = deps.store.get(id);
+      if (!pkg || !await deps.store.remove(id)) {
+        res.status(404).json({
+          code: 'package.not_found',
+          message: `kein Upload mit id '${id}'`,
+        });
+        return;
+      }
+      // Until the reload completes, configure would still see a removed package.
+      await deps.catalog.load();
+      return pkg;
+    });
+    if (!removed) return;
     // #1490 — the removal used to leave no trace at all.
     const actor = auditActorFromRequest(req);
     log(

@@ -174,6 +174,68 @@ const noopVault: SecretVault = {
   list: async () => [],
 } as unknown as SecretVault;
 
+describe('InstallService — pending jobs for the same package', () => {
+  function fixture() {
+    const catalog = makeCatalog([{ id: 'fleet', provides: [], requires: [], depends_on: [] }]);
+    const entry = catalog.get('fleet')!;
+    entry.manifest = { setup: { fields: [{ key: 'token', type: 'secret' }] } };
+    const registry = makeRegistry();
+    const writes: string[] = [];
+    const service = new InstallService({
+      catalog, registry,
+      vault: { ...noopVault, setMany: async () => { writes.push('vault'); } },
+      tearDownPluginSandbox: async () => { writes.push('sandbox'); },
+      onInstalled: async () => { writes.push('activate'); },
+    });
+    return { service, registry, catalog, writes };
+  }
+
+  for (const parallel of [false, true]) {
+    it(`rejects a second ${parallel ? 'concurrent' : 'stale'} submission before cleanup`, async () => {
+      const { service, writes } = fixture();
+      const first = service.create('fleet');
+      const second = service.create('fleet');
+      const installing = service.configure(first.id, { token: 'first' });
+      if (!parallel) await installing;
+      await assert.rejects(service.configure(second.id, { token: 'second' }),
+        { code: 'install.already_installed', status: 409 });
+      assert.equal((await installing).state, 'active');
+      assert.equal(second.state, 'failed');
+      assert.equal(second.error?.code, 'install.already_installed');
+      assert.deepEqual(writes, ['sandbox', 'vault', 'activate']);
+    });
+  }
+
+  it('allows another job after a failed write', async (t) => {
+    const { service, registry } = fixture();
+    const first = service.create('fleet');
+    const second = service.create('fleet');
+    t.mock.method(registry, 'register', async () => {
+      throw new Error('registry unavailable');
+    }, { times: 1 });
+    await service.configure(first.id, { token: 'first' });
+    assert.equal(first.error?.code, 'install.write_failed');
+    assert.equal((await service.configure(second.id, { token: 'second' })).state, 'active');
+  });
+
+  it('refuses a removed package without writing anything', async (t) => {
+    const { service, catalog, registry, writes } = fixture();
+    const job = service.create('fleet');
+    const removal = service.withPackageLock('fleet', async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      t.mock.method(catalog, 'get', () => undefined);
+    });
+    const submission = service.configure(job.id, { token: 'old' });
+    await removal;
+    await assert.rejects(submission,
+      { code: 'store.plugin_not_found', status: 404 });
+    assert.equal(job.state, 'failed');
+    assert.equal(job.error?.code, 'store.plugin_not_found');
+    assert.equal(registry.has('fleet'), false);
+    assert.deepEqual(writes, []);
+  });
+});
+
 describe('InstallService — agent-plugin binding cleanup (OM-95)', () => {
   it('uninstall deletes every binding for the plugin and preserves other plugins', async (t) => {
     const registry = makeRegistry([makeActive('removed'), makeActive('kept')]);

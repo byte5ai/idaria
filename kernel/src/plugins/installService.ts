@@ -28,6 +28,7 @@ import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { createKeyedMutex } from '../platform/keyedMutex.js';
 import { runStep } from '../platform/optionalTransaction.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { DirectMessageGrantStore } from '../channels/adminDirectSend/grantStore.js';
@@ -268,6 +269,8 @@ export class InstallService {
   /** ADR 0448 — uninstalls in progress, until the registry entry is gone: no
    *  activation starts meanwhile, and a second uninstall joins the first. */
   private readonly uninstalling = new Map<string, Promise<void>>();
+  /** Shared with package deletion until its catalog reload completes. */
+  readonly withPackageLock = createKeyedMutex();
 
   constructor(private readonly deps: InstallServiceDeps) {}
 
@@ -302,16 +305,7 @@ export class InstallService {
     return job;
   }
 
-  /**
-   * Every gate `create` applies, without creating a job. #2650 (ADR 0441):
-   * the install route runs these first, then asks about kept data, so the
-   * kept-data question never comes before a refusal the administrator could not
-   * get past anyway. Throws `InstallError`; returns the catalog entry.
-   */
-  assertInstallable(
-    pluginId: string,
-    opts: { readonly confirmedBlueprint?: boolean } = {},
-  ): PluginCatalogEntry {
+  private assertAvailable(pluginId: string): PluginCatalogEntry {
     const entry = this.deps.catalog.get(pluginId);
     if (!entry) {
       // ADR 0458 — a package in the store whose kind is gone has no catalog
@@ -346,6 +340,20 @@ export class InstallService {
         409,
       );
     }
+    return entry;
+  }
+
+  /**
+   * Every gate `create` applies, without creating a job. #2650 (ADR 0441):
+   * the install route runs these first, then asks about kept data, so the
+   * kept-data question never comes before a refusal the administrator could not
+   * get past anyway. Throws `InstallError`; returns the catalog entry.
+   */
+  assertInstallable(
+    pluginId: string,
+    opts: { readonly confirmedBlueprint?: boolean } = {},
+  ): PluginCatalogEntry {
+    const entry = this.assertAvailable(pluginId);
 
     if (entry.plugin.install_state === 'incompatible') {
       throw new InstallError(
@@ -617,6 +625,25 @@ export class InstallService {
       templateManifests = loaded.manifests;
     }
 
+    // Validation and template loading can yield. A different job may
+    // have installed the plugin, or DELETE may have removed the package.
+    return this.withPackageLock(job.plugin_id, async () => {
+      try {
+        this.assertAvailable(job.plugin_id);
+      } catch (err) {
+        if (err instanceof InstallError) this.fail(job, { code: err.code, message: err.message });
+        throw err;
+      }
+      return this.install(job, secrets, config, templateManifests);
+    });
+  }
+
+  private async install(
+    job: InstallJob,
+    secrets: Record<string, string>,
+    config: Record<string, unknown>,
+    templateManifests: TemplateManifest[],
+  ): Promise<InstallJob> {
     // #825 — the activation hook's verdict, captured where it happens. The
     // hook's failure is swallowed (the install itself completed and must not be
     // rolled back over it), so without this the only surviving trace inside
