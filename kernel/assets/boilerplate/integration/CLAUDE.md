@@ -989,6 +989,10 @@ User sagt: "Bau mir ein Plugin `@idaria/sharepoint` für Dokument-Suche."
 
 ---
 
+Öffne **Fähigkeiten → Plugins → Plugin-ZIP hochladen** (`/capabilities/plugins`).
+Wähle das ZIP aus `out/` und öffne danach das Plugin unter **Herkunft → Lokal**,
+um die Installation zu starten.
+
 ## Stolperfallen
 
 1. **Hardcoded paths / URLs**: alles über `ctx.config` — keine Magic Strings.

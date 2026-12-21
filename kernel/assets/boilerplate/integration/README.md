@@ -11,6 +11,9 @@ gewährt. Es hat keine Identität und keinen System-Prompt.
 Referenz-Implementierungen: `kernel/packages/agent-reference-maximum/`
 (alle Patterns) und `kernel/packages/agent-seo-analyst/` (kompakt).
 
+Lade das fertige ZIP in der Admin-UI unter **Fähigkeiten → Plugins → Plugin-ZIP hochladen**
+(`/capabilities/plugins`) hoch. Unter **Herkunft → Lokal** findest du es danach zur Installation.
+
 ## Layout (flach, am Package-Root)
 
 ```

@@ -7,6 +7,9 @@ der vollständige Package-Contract steht in `../integration/CLAUDE.md`.
 Ein Capability-Plugin liefert Tools, die der Administrator einzelnen Agenten
 gewährt. Es hat keine Identität und keinen System-Prompt.
 
+Lade das fertige ZIP in der Admin-UI unter **Fähigkeiten → Plugins → Plugin-ZIP hochladen**
+(`/capabilities/plugins`) hoch. Unter **Herkunft → Lokal** findest du es danach zur Installation.
+
 ## Layout
 
 ```

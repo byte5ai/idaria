@@ -39,10 +39,16 @@ keine Persönlichkeit und keinen System-Prompt; Persönlichkeits-Vorlagen liefer
 nur, wenn sein Bereich die plugin-api-Version des Kernels zulässt. Ein Kernel mit plugin-api
 2.x lehnt jeden Bereich ab, der unter 2.0 endet (`">=1.0 <2.0"`, `">=1.83.0 <2.0"`), beim
 Upload mit `409 package.incompatible_core` und beim Installieren mit
-`409 install.incompatible_core`. Ein Plugin deklariert `compat.core: ">=2.0 <3.0"`; die
-Untergrenze ist mindestens 2.0.0 und steigt nur, wenn das Plugin etwas nutzt, das erst
-eine spätere 2.x-Version bringt (`">=2.3.0 <3.0"`). Fehlt `compat.core`, gilt
-`">=2.0 <3.0"`.
+`409 install.incompatible_core`. Ohne Angabe gilt `>=2.0 <3.0`.
+
+Wähle die Untergrenze nach der neuesten API-Funktion, die dein Plugin braucht.
+Der Kernel prüft nur den Bereich und stellt zur Laufzeit seine eigene Kopie von
+`@idaria/plugin-api` bereit. Wer zum Beispiel `isUnfinishedPlanStep` importiert,
+braucht [mindestens 2.4.0](../kernel/packages/plugin-api/CHANGELOG.md).
+Mit `>=2.0 <3.0` würde ein Host mit 2.3.0 das Paket annehmen, könnte den Import
+aber nicht laden. Wenn du das SDK in `devDependencies` festlegst, verwende dort
+und als Untergrenze dieselbe exakte Version. Prüfe vor dem Veröffentlichen,
+ob der Core mit dieser API bereits erschienen ist.
 
 > **Quellen der Wahrheit (nicht halluzinieren):**
 > - Capability-Plugin (`integration` / `tool`): Referenzen
@@ -389,7 +395,9 @@ identity:
   categories: ["<kategorie>"]
 
 compat:
-  core: ">=2.0 <3.0"               # ein Bereich unter 2.0 wird abgelehnt (package.incompatible_core)
+  # Für Funktionen ab 2.4.0 wie isUnfinishedPlanStep: ">=2.4.0 <3.0".
+  # Bei festem SDK entspricht die Untergrenze der Version in devDependencies.
+  core: ">=2.0 <3.0"
   node: ">=20"
 
 multi_instance: true
@@ -657,14 +665,18 @@ Extension-Allowlist im Host-Extractor: `.yaml .md .json .js .mjs .cjs .map .png
 
 ## 7. Lokal installieren (Smoke-Test vor dem Publish)
 
-In der Admin-UI: **Store → Tab „Lokal" → Upload-Dropzone** → `out/<id>-<version>.zip`
-hineinziehen. Der Server validiert das Manifest und registriert das Package im
-Katalog; es erscheint als **Verfügbar** im Lokal-Tab. Ein Klick auf die Kachel →
-Detailseite → **Jetzt installieren** (Setup-Felder rendern automatisch aus
-`setup.fields`; bei Channels öffnet sich nach Install die Admin-UI/QR-Sektion).
+1. Öffne **Fähigkeiten → Plugins** (`/capabilities/plugins`, englisch **Capabilities → Plugins**).
+2. Klicke oben auf **Plugin-ZIP hochladen** (**Upload plugin ZIP**). Wähle im Dialog
+   die ZIP-Datei aus `out/` oder ziehe sie in das Feld.
+3. Schließe nach dem Upload den Dialog. Unter **Herkunft → Lokal** (**Origin → Local**)
+   findest du das Paket. Dieser Filter öffnet keinen Upload-Dialog.
+4. Öffne das Plugin und wähle **Jetzt installieren** (**Install now**). Der Assistent fragt
+   die in `setup.fields` angegebenen Werte ab.
 
-Äquivalent per Admin-API (alle JWT-gated):
-`POST /api/v1/install/plugins/:id` → `POST /api/v1/install/jobs/:id/configure`.
+Per Admin-API lädst du das ZIP zuerst als Formularfeld `file` mit
+`POST /api/v1/install/packages/upload` hoch. Starte danach die Installation mit
+`POST /api/v1/install/plugins/:id` und konfiguriere den zurückgegebenen Auftrag
+mit `POST /api/v1/install/jobs/:id/configure`.
 
 ---
 
@@ -778,13 +790,17 @@ Vor dem Publish:
 
 ---
 
-## 9. Im Hub-Tab erscheinen lassen
+## 9. Ein veröffentlichtes Plugin finden
 
-In der Admin-UI ist die Default-Registry `registry.idaria.ai` bereits geseedet
-(verwalten unter **Admin → Registries**). **Store → Tab „Hub"** zieht
-`index.json` und zeigt dein Plugin als **Verfügbar** mit dem Badge
-`Hub · <registry>`. „Jetzt installieren" lädt das ZIP, prüft sha256, ingestet es
-lokal und startet dann den normalen Install-Job.
+Prüfe unter **System → Plugin-Quellen** (`/system/plugin-sources`, englisch
+**System → Plugin sources**) im Reiter **Plugins**, ob der Hub als Quelle
+eingetragen und erreichbar ist. Du erreichst die Seite auch über **Plugin-Quellen**
+im Plugin-Katalog.
+
+Öffne **Fähigkeiten → Plugins** und wähle **Herkunft → Quellen** (**Origin → Sources**).
+Suche nach der Plugin-ID. Bei der Installation lädt der Kernel das ZIP von der
+Quelle, prüft die SHA-256-Prüfsumme und startet nach der Paketprüfung den
+Installationsauftrag.
 
 **Zwei harte Constraints** (aus dem Core-Client — sonst schlägt der Install fehl):
 1. Die ZIP-Route **streamt** das Artefakt (kein 302-Redirect) — der Client
@@ -803,7 +819,7 @@ lokal und startet dann den normalen Install-Job.
 | Plugin crasht zur Laufzeit mit `Cannot find package 'X'` | `X` ist nicht im Host-`node_modules` und wurde nicht gebundelt. Entweder `X` in `dist/` bundeln (esbuild, §5) oder — wenn host-bereitgestellt — als `peerDependencies` deklarieren. |
 | Ingest warnt `peers_missing` | Eine deklarierte Peer-Dep fehlt im Host. Host-Dep ergänzen, oder (für eigene Deps) auf `dependencies` + Bundle umstellen. |
 | `npm install` schlägt mit 404 auf `@idaria/*` fehl | Peers sind privat/nicht-npm. `.npmrc` mit `legacy-peer-deps=true`; `@idaria/*`-Typen via `tsconfig.paths` resolven. |
-| Plugin taucht nicht im **Hub**-Tab auf, obwohl publiziert | Eine **lokale** Kopie gleicher `id` ist installiert → Merge bevorzugt lokal (local-wins). Built-ins (z.B. `@idaria/plugin-office`) sind deshalb nie im Hub-Tab — zum Test ein Nicht-Built-in publishen. Ein Hub-Install einer Built-in-ID scheitert mit `package.id_conflict_bundled` (#789, Override nur via `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`), siehe §8 „In-tree-Pakete". |
+| Veröffentlichtes Plugin fehlt unter **Quellen** | Prüfe zuerst die Plugin-Quelle und dann die ID unter **Lokal** und **Installiert**. Eine lokale Kopie derselben ID hat Vorrang. Teste die Veröffentlichung mit einer eigenen ID. Für mitgelieferte IDs gilt der Schutz aus §8. |
 | `409 publish.version_exists` | Version existiert (immutable). Version bumpen oder `?overwrite=true` (dev). |
 | `401 publish.unauthorized` / `503 publish.disabled` | `HUB_PUBLISH_TOKEN` falsch/fehlt bzw. im Hub-Env nicht gesetzt. |
 | Admin-UI/QR lädt nicht im Store-iframe | `fetch()` war absolut statt relativ, oder Response ohne `{ ok }`, oder `admin_ui_path` zeigt nicht auf `…/index.html`. Siehe §4b + admin-ui CLAUDE.md. |
