@@ -103,7 +103,7 @@ export interface InstalledAgent {
 export const CIRCUIT_BREAKER_THRESHOLD = 3;
 
 /** Max length stored in last_activation_error — keep the registry JSON small. */
-const ERROR_TAIL_MAX = 500;
+export const ERROR_TAIL_MAX = 500;
 
 export interface InstalledRegistry {
   list(): InstalledAgent[];

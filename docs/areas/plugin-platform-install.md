@@ -78,7 +78,10 @@ index, folder and running instance untouched, no migration. Consent is `allow_do
 `isTruthyFlag`). A swap answers `direction`; an exported `onMigrate` runs on every version change of a plugin in
 the installed registry whose previous package is still stored (without one the config carries over 1:1), not for an uploaded but uninstalled one. The replaced version moves
 to `<packagesDir>/<id>/.retired-<version>/` and is removed after a clean `onPackageReady` (at once when the
-plugin is not active); after a failed activation it stays and the log names it. One copy per plugin, removed at
+plugin needs no restart). If the replacement fails to activate, neither version runs. The log names
+the retained directory and recommends restoring it only if that version was active. Fix the activation
+error and retry, or re-upload a working package with explicit downgrade consent if older.
+One copy per plugin, removed at
 the next swap and by `DELETE /packages/:id`; the catalog reads the store index, so a retired folder never
 loads. A dependency-chain parent the catalog resolves is not fetched; a newer stored copy the catalog lacks makes
 the ingest's refusal a `DependencyChainError`.

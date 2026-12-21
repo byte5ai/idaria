@@ -156,6 +156,7 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
         ...(result.replaced_version !== undefined
           ? { replaced_version: result.replaced_version }
           : {}),
+        ...(result.activated ? { activated: true } : {}),
         ...(result.activation_error !== undefined
           ? { activation_error: result.activation_error }
           : {}),

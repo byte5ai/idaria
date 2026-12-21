@@ -22,6 +22,7 @@ import {
 import { checkCoreCompat } from './coreCompat.js';
 import {
   CIRCUIT_BREAKER_THRESHOLD,
+  ERROR_TAIL_MAX,
   recordActivationFailure,
   recordActivationSuccess,
   type InstalledRegistry,
@@ -675,7 +676,7 @@ export class PackageUploadService {
         return fail(
           'package.downgrade_blocked',
           `Version ${plugin.version} von ${plugin.id} ist älter als die installierte Version ${existingUploaded.version}. ` +
-            'Ein Downgrade tauscht die laufende Instanz aus — es muss ausdrücklich bestätigt werden ' +
+            'Ein Downgrade ersetzt die installierte Version und muss ausdrücklich bestätigt werden ' +
             '(allow_downgrade).',
           undefined,
           {
@@ -1098,7 +1099,7 @@ export class PackageUploadService {
             err,
             'onPackageReady threw without a message',
           );
-          activationError = failure.message;
+          activationError = failure.message.slice(0, ERROR_TAIL_MAX);
           log(
             `[upload] onPackageReady hook failed for ${plugin.id}: ${activationError}`,
           );
@@ -1122,16 +1123,20 @@ export class PackageUploadService {
           ? (activationResultOf(this.deps.registry.get(plugin.id)) ?? undefined)
           : undefined;
 
-      // #1455 — the retired copy has served its purpose once the new version
-      // is up. It is kept on a failed activation, and its path is logged
-      // because it is the way back: that folder holds the complete previous
-      // package, so zipping it and uploading it again restores what was
-      // running — with `allow_downgrade`, since going back is itself a
-      // downgrade.
+      // A retained package may itself have failed. Only recommend a version
+      // the registry identified as active before the swap.
       if (retired !== null) {
         if (activationError !== undefined) {
+          const previousStatus = installedBefore?.installed_version === retired.version
+            ? installedBefore.status
+            : undefined;
+          const hint = previousStatus === 'active'
+            ? ' (re-upload that folder with allow_downgrade to go back)'
+            : previousStatus === 'errored'
+              ? ' (this version also failed to activate)'
+              : '';
           log(
-            `[upload] ${plugin.id}: new version did not activate — previous version ${retired.version} kept at ${retired.dir} (re-upload that folder with allow_downgrade to go back)`,
+            `[upload] ${plugin.id}: new version did not activate — previous version ${retired.version} kept at ${retired.dir}${hint}`,
           );
         } else {
           await fs.rm(retired.dir, { recursive: true, force: true }).catch(() => {});

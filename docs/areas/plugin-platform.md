@@ -351,9 +351,10 @@ package is fine but this host says no (the conflict codes, `package.incompatible
 else. Body `{ code, message, params?, details? }`, `message` in one fixed language. Every door answers
 so, the profile-bundle import of a vendored plugin too: the bundle's version pin counts as
 `allowDowngrade` (the administrator chose that bundle), the body adds the refused plugin's `bundle_pin`
-(`id`, `version`), and 502 `bundle.vendored_install_failed` remains only for a host that cannot ingest. `activated: true` appears only when this ingest started the plugin; `activation_error`
-and `activation` only when it tried and failed. Accepted: no publisher signature or import scan; some
-messages are German.
+(`id`, `version`). Only hosts without ingest return 502 `bundle.vendored_install_failed`.
+ZIP and source installs return `activated: true` only when ingest starts the plugin. On failure,
+`activation_error` and `activation.error` share a 500-character limit.
+Accepted: no publisher signature or import scan. Some messages are German.
 *Source: ADR 0048.*
 
 ## Setup fields, secrets and config
