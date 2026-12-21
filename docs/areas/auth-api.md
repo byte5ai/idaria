@@ -100,15 +100,15 @@ Tested by: `test/auth/adminAuthProvidersRoute.test.ts` › POST /providers/entra
 Tested by: `test/auth/adminAuditRoute.test.ts` › refuses malformed paging and filters with 400 · binds an exact action, an escaped prefix and the actor as parameters · passes an action prefix and an actor uuid through · pages newest-first entries and reports has_more by reading one row ahead
 Tested by: none for the session gate on the audit route
 
-<a id="aut-107"></a>**AUT-107** — What the trail records for configuration. `GET /api/v1/admin/audit` answers `{ entries, limit,
+<a id="aut-107"></a>**AUT-107** — `GET /api/v1/admin/audit` answers `{ entries, limit,
 offset, has_more }`, newest first (`has_more` reads one row ahead); the `action` prefix's LIKE metacharacters are escaped.
 Consent: every change of a plugin's public paths, SQL ledger, TLS trust, kernel capabilities, direct messages or MCP
 grants writes one `plugin.grants_change` with the granted sets re-read from the stores (`before: "unknown"` when the
 prior state could not be read; the change still goes through). `plugin.install` when the install wizard ends `active`
 or `errored`, `plugin.uninstall` with the grants that left (omitted when they could not be read); `plugin.package_upload` with version, replaced version and
 source (`upload`, `builder`, `plugin_source` and its parents) after an ingest. `plugin_source.create|update|delete` (target `plugin_source:<name>`) carry
-`url` and `has_token`, never the token. `plugin.config_change` carries counts and only boolean and integer values of
-typed fields (privacy settings apart); `plugin.secret_change` only the operation and count or presence. Routine rows
+`url` and `has_token`, never the token. `plugin.config_change` records counts and typed booleans and integers
+(excluding privacy settings). Scanner egress changes record both validated modes; `plugin.secret_change` only the operation and count or presence. Routine rows
 name the acting administrator and the routine owner (`owner_id`) separately; a delete keeps name, cron and channel (`before: "unknown"` when the routine could not be read). MCP
 OAuth connect rows take the actor saved in the pending flow. Agent instructions and arbitrary config values stay out.
 All of these are best-effort and loud ([AUT-33](#aut-33)).

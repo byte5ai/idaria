@@ -359,11 +359,11 @@ messages are German.
 ## Setup fields, secrets and config
 
 <a id="plg-21"></a>**PLG-21** — Setup field types: `string`, `url`, `secret`, `oauth`, `enum`,
-`boolean`, `integer`, `host_list`, `json_file`. `secret` and `oauth` values go to the vault under the
-plugin's id; everything else to the entry's `config`. Vault invariants: namespaced by plugin id, no
-handle crosses a namespace, values are never listed (only `listKeys`), uninstall purges the namespace.
-`ctx.secrets` offers `get`, `require` (`MissingSecretError`) and `keys`; `ctx.config` offers `get` and
-`require` (`MissingConfigError`). Runtime writes
+`boolean`, `integer`, `host_list`, `json_file`. `secret` and `oauth` use the plugin's vault namespace, other values its `config`.
+Vault handles cannot cross namespaces. Only keys can be listed. Uninstall purges the namespace.
+`ctx.secrets` exposes `get`, `require` (`MissingSecretError`) and `keys`. `ctx.config` exposes `get` and
+`require` (`MissingConfigError`). Setup URLs require HTTP(S) on install and edit.
+Uninstall during save returns `409 runtime.not_installed`. Runtime writes
 (`ctx.secrets` writes, `ctx.config.set` for declared non-secret fields) need
 `permissions.secrets.runtime_write` and stay in the plugin's namespace. OAuth is kernel-owned: the broker
 runs the code flow and stores tokens in the plugin's namespace, and no plugin code runs in the loop.
