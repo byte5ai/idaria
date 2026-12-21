@@ -451,6 +451,18 @@ describe('seedPluginSourcesOnFirstBoot · a failed seed', () => {
 });
 
 describe('pluginSourceSeedFromEnv', () => {
+  it('warns about the public first-boot default only for unusable input', () => {
+    for (const raw of ['[{"token":"private",}]', '{}', '[null]', '[{"name":"x"}]']) {
+      const logs: string[] = [];
+      assert.equal(pluginSourceSeedFromEnv(raw, (line) => logs.push(line)), undefined);
+      assert.match(logs.join(' '), /First boot.*public idaria Hub/);
+      assert.doesNotMatch(logs.join(' '), /no remote source|private/);
+    }
+    for (const raw of [undefined, ' ', '[]', '[{}, {"name":"x","url":"https://x.example"}]']) {
+      pluginSourceSeedFromEnv(raw, (line) => assert.doesNotMatch(line, /public idaria Hub/));
+    }
+  });
+
   it('unset, blank or unusable → undefined (default hub)', () => {
     assert.equal(pluginSourceSeedFromEnv(undefined), undefined);
     assert.equal(pluginSourceSeedFromEnv('  '), undefined);

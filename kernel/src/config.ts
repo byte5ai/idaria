@@ -1097,7 +1097,7 @@ export const config: Config = loadConfig();
  * Parse `PLUGIN_SOURCES` into a validated list of source config entries.
  * Defensive by design: malformed JSON or invalid entries are logged and
  * dropped rather than crashing boot — a misconfigured source must never
- * take the whole kernel down, it just means "no remote store".
+ * take the whole kernel down. The first-boot seeder handles the fallback.
  * Exported standalone so it is unit-testable without booting the server.
  */
 export function parsePluginSources(
@@ -1108,12 +1108,8 @@ export function parsePluginSources(
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch (err) {
-    log(
-      `[config] PLUGIN_SOURCES is not valid JSON — ignoring (no remote source): ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
+  } catch {
+    log('[config] PLUGIN_SOURCES is not valid JSON.');
     return [];
   }
   if (!Array.isArray(parsed)) {
@@ -1172,5 +1168,10 @@ export function pluginSourceSeedFromEnv(
   }
   if (Array.isArray(parsed) && parsed.length === 0) return [];
   const entries = parsePluginSources(raw, log);
-  return entries.length > 0 ? entries : undefined;
+  if (entries.length > 0) return entries;
+  log(
+    '[config] PLUGIN_SOURCES has no usable entries. First boot defaults to the public idaria Hub ' +
+      '(https://registry.idaria.ai). Change saved sources in the admin UI.',
+  );
+  return undefined;
 }

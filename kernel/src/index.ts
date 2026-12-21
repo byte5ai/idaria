@@ -8520,7 +8520,8 @@ async function main(): Promise<void> {
       // by the Hub's newer version of an installed parent.
       // Only offered where the wizard can act on it: Hub installs go through
       // /api/v1/install/source, which needs the package-upload subsystem.
-      ...(pluginSourceClient.hasSources() && config.PACKAGE_UPLOAD_ENABLED
+      // The first source may be added after boot. listAll reads the current list.
+      ...(config.PACKAGE_UPLOAD_ENABLED
         ? {
             enrichMissingCapability: (chain: InstallChainResolution) =>
               addPluginSourceCapabilityProviders(chain, {
