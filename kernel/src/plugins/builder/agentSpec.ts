@@ -53,8 +53,7 @@ const ToolIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9_]*$/, 'Tool ID must be snake_case (lowercase, digits, underscore)');
 
-// Builder-generated agents are npm-scoped (`@idaria/agent-<slug>`), matching
-// the hand-coded platform agents (`@idaria/agent-seo-analyst`). The scope +
+// Use the administrator's namespace for new plugins. The scope +
 // slug flow into the manifest as the package id; `deriveAgentSlug` strips the
 // scope down to a URL-safe directory name. The legacy reverse-FQDN form
 // (`de.byte5.agent.<slug>`) stays accepted so drafts created before the
@@ -63,7 +62,7 @@ const AgentIdSchema = z
   .string()
   .regex(
     /^(?:@[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*|[a-z][a-z0-9.-]*)$/,
-    'Agent ID must be npm-scoped (`@idaria/agent-foo`) or a reverse-FQDN (`de.byte5.agent.foo`)',
+    'Agent ID must be npm-scoped (`@example/my-plugin`) or a reverse-FQDN (`com.example.my-plugin`)',
   );
 
 // `depends_on` and (transitively) downstream cross-plugin references must
@@ -80,7 +79,7 @@ const DependsOnIdSchema = z
   .regex(
     /^(?:@[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*|[a-z][a-z0-9.-]*)$/,
     'depends_on entry must be a reverse-FQDN (`de.byte5.agent.foo`) ' +
-      'OR an npm-scoped name (`@idaria/agent-foo`)',
+      'OR an npm-scoped name (`@example/my-plugin`)',
   );
 
 const SemverSchema = z

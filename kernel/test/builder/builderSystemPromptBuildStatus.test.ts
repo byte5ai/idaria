@@ -23,6 +23,13 @@ const prompt = readFileSync(
   'utf-8',
 );
 
+it('asks for an unknown namespace before setting a custom plugin id', () => {
+  const idRule = prompt.slice(prompt.indexOf('**`spec.id`**'), prompt.indexOf('**`spec.name`**'));
+  assert.match(idRule, /@example\/my-plugin/);
+  assert.match(idRule, /frag den Administrator vor dem\s+Setzen der ID/);
+  assert.doesNotMatch(idRule, /@idaria\//);
+});
+
 describe('builder-system.md · build and smoke status (#1806)', () => {
   it('tells the model to call get_build_status before reporting build state', () => {
     assert.match(prompt, /`get_build_status`[\s\S]{0,200}berichte/);

@@ -80,9 +80,16 @@ const DEFAULT_RESERVED_PREFIXES: ReadonlyArray<string> = [
 ];
 
 const TOOL_ID_RE = /^[a-z][a-z0-9_]*$/;
-/** Bare hostname: at least one label + dot + TLD ≥ 2 chars. No protocol,
- *  no wildcard, no path. Case-insensitive. */
-const HOST_RE = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
+const DOMAIN_RE = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
+const SERVICE_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+function isOutboundHost(host: string): boolean {
+  if (host.startsWith('*.')) return DOMAIN_RE.test(host.slice(2));
+  if (DOMAIN_RE.test(host)) return true;
+  // A single DNS label can name a Compose service. URL parsers also
+  // interpret decimal, octal and hexadecimal integers as IPv4 addresses.
+  return SERVICE_RE.test(host) && !/^(?:localhost|[0-9]+|0x[0-9a-f]*)$/i.test(host);
+}
 
 export interface ValidateSpecResult {
   ok: boolean;
@@ -110,7 +117,7 @@ export function validateSpec(
           path: '/id',
           message:
             `spec.id '${specId}' is in the reserved namespace '${prefix}*'. ` +
-            'Pick a different prefix (e.g. `@idaria/agent-<your-name>`).',
+            'Pick a different prefix (e.g. `@example/my-plugin`).',
         });
         break;
       }
@@ -121,7 +128,7 @@ export function validateSpec(
       violations.push({
         kind: 'reserved_id',
         path: '/id',
-        message: `spec.id '${specId}' belongs to the kernel or a bundled module. Pick a different id (e.g. \`@idaria/agent-<your-name>\`).`,
+        message: `spec.id '${specId}' belongs to the kernel or a bundled module. Pick a different id (e.g. \`@example/my-plugin\`).`,
       });
     }
   }
@@ -187,24 +194,13 @@ export function validateSpec(
   const outbound = Array.isArray(network?.outbound) ? network.outbound : [];
   outbound.forEach((host, i) => {
     if (typeof host !== 'string') return;
-    // #91 — a leading `*.` subdomain wildcard is permitted (the runtime
-    // egress matcher supports it); strip it before the bare-host check.
-    // Any other `*` remains invalid.
-    const bare = host.startsWith('*.') ? host.slice(2) : host;
-    const invalid =
-      host.length === 0 ||
-      host.includes('://') ||
-      host.includes('/') ||
-      bare.includes('*') ||
-      !HOST_RE.test(bare);
-    if (invalid) {
+    if (!isOutboundHost(host)) {
       violations.push({
         kind: 'network_outbound_invalid',
         path: `/network/outbound/${String(i)}`,
         message:
           `network.outbound[${String(i)}] '${host}' must be a bare hostname ` +
-          `or a leading-wildcard host (no protocol, no path; must contain a ` +
-          `TLD). E.g. 'api.example.com' or '*.example.com'.`,
+          `such as 'inventory-api', 'api.example.com' or '*.example.com' (no protocol or path).`,
       });
     }
   });
