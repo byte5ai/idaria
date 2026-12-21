@@ -120,8 +120,9 @@ describe('#2574 D4 — SQL grant over leftover data', () => {
     try {
       const res = await h.put({ sql: true });
       assert.equal(res.status, 409);
-      const body = (await res.json()) as { code: string; existing_data: { relations: unknown[] } };
+      const body = (await res.json()) as { code: string; message: string; existing_data: { relations: unknown[] } };
       assert.equal(body.code, 'runtime.sql_existing_data');
+      assert.doesNotMatch(body.message, /earlier installation/);
       assert.deepEqual(body.existing_data.relations, [{ name: LEDGER, kind: 'table', rows: 3, estimated: false }]);
       assert.equal(h.rows.size, 0);
       assert.equal(h.audits.length, 0);

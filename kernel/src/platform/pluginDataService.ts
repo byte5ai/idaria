@@ -298,7 +298,7 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
 
     async listLeftovers() {
       const pool = requirePool();
-      // S16 — estimates only: the listing reads every uninstalled known id.
+      // S16 — prefer estimates except for unestimated kernel tables: the listing reads every uninstalled known id.
       const ctx = await context(false);
       const ids = ctx.knownIds.filter((id) => !ctx.isInstalled(id));
       const memories = new Map<string, MemoryReading>();
