@@ -33,6 +33,9 @@ identity:
     - "{{CATEGORY}}"                     # productivity | crm | documents | …
 
 compat:
+  # Require the first plugin-api version with every API you use. For example,
+  # importing isUnfinishedPlanStep needs ">=2.4.0 <3.0". If devDependencies
+  # pins @idaria/plugin-api, use that exact version as the lower bound.
   core: ">=2.0 <3.0"
   node: ">=20"
 
