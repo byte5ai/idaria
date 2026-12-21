@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { collectText, textMessage, type LlmProvider } from '@idaria/llm-provider';
+import { withProviderUsageTracking } from '@idaria/usage-telemetry';
 
 import { redactProviderInternals } from './providerInternalsRedaction.js';
 import {
@@ -112,6 +113,7 @@ export function sanitizeVerdictRationale(
  */
 export interface LlmVerifier {
   readonly modelId: string;
+  readonly timeoutMs?: number;
   readonly promptHash: string;
   /** Verifier-like shape: async frontmatter/body scan, but returning one
    *  holistic `LlmVerdict` instead of a list of `SkillRisk`s. */
@@ -188,7 +190,8 @@ No prose. No markdown fences.`;
 export const MAX_SKILL_BODY_CHARS = 20_000;
 
 const IN_FLIGHT_LLM_VERDICTS = new Map<string, Promise<SkillVerdictRow>>();
-const BACKGROUND_LLM_SCANS = new Set<Promise<void>>();
+const BACKGROUND_LLM_SCANS = new Map<string, Promise<void>>();
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 class TimeoutError extends Error {
   constructor(timeoutMs: number) {
@@ -203,7 +206,8 @@ export function createLlmVerifier(opts: {
   timeoutMs?: number;
   maxTokens?: number;
 }): LlmVerifier {
-  const timeoutMs = opts.timeoutMs ?? 30_000;
+  const provider = withProviderUsageTracking(opts.provider, { source: 'skill-verdict' });
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxTokens = opts.maxTokens ?? 1024;
   // Hash the template's structure (a fixed placeholder nonce), not any
   // per-call random token — this must stay stable across calls since it's
@@ -214,6 +218,7 @@ export function createLlmVerifier(opts: {
 
   return {
     modelId: opts.model,
+    timeoutMs,
     promptHash,
     async verify(
       frontmatter: Record<string, unknown>,
@@ -233,7 +238,7 @@ ${body}
       let text: string;
       try {
         const response = await withTimeout(
-          opts.provider.complete({
+          provider.complete({
             model: opts.model,
             system: buildSystemPrompt(nonce),
             messages: [textMessage('user', payload)],
@@ -304,8 +309,14 @@ export async function getOrComputeLlmVerdict(
       modelId,
       promptHash,
     );
-    if (existing) {
-      return existing;
+    if (existing && existing.severity !== 'scan_failed') {
+      if (existing.severity !== 'pending') return existing;
+      // A restart can leave a pending row without a worker. Allow another
+      // process its full timeout and never race a local result being saved.
+      const age = Date.now() - existing.computedAt.getTime();
+      if (BACKGROUND_LLM_SCANS.has(dedupeKey) || age < (verifier.timeoutMs ?? DEFAULT_TIMEOUT_MS)) {
+        return existing;
+      }
     }
 
     const pendingRow = buildVerdictRow({
@@ -317,7 +328,11 @@ export async function getOrComputeLlmVerdict(
       rationale: null,
     });
     await store.upsertVerdict(pendingRow);
-    startBackgroundScan(store, verifier, contentHash, verifierVersion, promptHash, frontmatter, body);
+    const scan = startBackgroundScan(store, verifier, contentHash, verifierVersion, promptHash, frontmatter, body);
+    BACKGROUND_LLM_SCANS.set(dedupeKey, scan);
+    void scan.finally(() => {
+      if (BACKGROUND_LLM_SCANS.get(dedupeKey) === scan) BACKGROUND_LLM_SCANS.delete(dedupeKey);
+    });
     return pendingRow;
   })();
 
@@ -332,7 +347,7 @@ export async function getOrComputeLlmVerdict(
 
 /** Used by tests and graceful shutdown to await in-flight background scans. */
 export async function drainLlmVerdictScans(): Promise<void> {
-  await Promise.all([...BACKGROUND_LLM_SCANS]);
+  await Promise.all(BACKGROUND_LLM_SCANS.values());
 }
 
 function startBackgroundScan(
@@ -343,8 +358,8 @@ function startBackgroundScan(
   promptHash: string,
   frontmatter: Record<string, unknown>,
   body: string,
-): void {
-  const background = (async (): Promise<void> => {
+): Promise<void> {
+  return (async (): Promise<void> => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     try {
       const verdict = await verifier.verify(frontmatter, body);
@@ -380,11 +395,6 @@ function startBackgroundScan(
       );
     }
   })().catch(() => {});
-
-  BACKGROUND_LLM_SCANS.add(background);
-  void background.finally(() => {
-    BACKGROUND_LLM_SCANS.delete(background);
-  });
 }
 
 function buildVerdictRow(input: {
