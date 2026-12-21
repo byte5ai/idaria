@@ -102,11 +102,11 @@
     "@types/ws": "^8.5.13",
     "@types/yazl": "^3.3.1",
     "fast-check": "^4.11.0",
-    "postcss": "8.5.34",
-    "prettier": "^3.10.2",
+    "postcss": "8.5.35",
+    "prettier": "^3.10.3",
     "tailwindcss": "4.3.5",
     "ts-node": "^10.9.2",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.2"
   },
   "overrides": {
@@ -115,7 +115,7 @@
     "brace-expansion": "5.0.12",
     "esbuild": "^0.28.1",
     "fast-uri": "3.1.8",
-    "postcss": "8.5.34",
+    "postcss": "8.5.35",
     "sharp": "^0.35.5",
     "tar": "^8.0.5",
     "unzipper": "^0.12.5",
