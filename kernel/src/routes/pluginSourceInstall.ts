@@ -20,7 +20,7 @@ import {
   resolveDependencyParents,
 } from '../plugins/dependencyChainResolver.js';
 import { isTruthyFlag } from '../http/requestFlags.js';
-import { checkCoreCompat } from '../plugins/coreCompat.js';
+import { checkCoreCompat, packageCompatFailure } from '../plugins/coreCompat.js';
 import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 
@@ -193,10 +193,8 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
         compat_core: verEntry.compat_core,
       });
       if (coreRefusal) {
-        res.status(ingestFailureStatus('package.incompatible_core')).json({
-          code: 'package.incompatible_core',
-          message: coreRefusal.message,
-        });
+        const failure = packageCompatFailure(coreRefusal);
+        res.status(ingestFailureStatus(failure.code)).json(ingestFailureBody(failure));
         return;
       }
 

@@ -178,14 +178,14 @@ api:update` and bumps the version. `channel-sdk`, `plugin-ui-helpers` and `llm-p
 same rule without a snapshot. A published version is immutable in content.
 *Source: ADR 0049; ADR 0405 item 6.*
 
-<a id="plg-36"></a>**PLG-36** — `compat.core` is a semver range over the host's plugin-api version,
-default `>=1.0 <2.0`, prereleases included; an invalid range is refused (`invalid_range`). Every ingest
-refuses a mismatch with `409 package.incompatible_core` before storing; `InstallService.create` refuses
-`409 install.incompatible_core`; profile apply and the boot of installed plugins are not gated.
+<a id="plg-36"></a>**PLG-36** — `compat.core` targets plugin-api (default `>=2.0 <3.0`, including
+prereleases). Ingest and source preflight reject malformed ranges with `422 package.compat_core_invalid`
+and `params.compat_core`, incompatible versions with `409 package.incompatible_core` before storage.
+`InstallService.create` returns `409 install.incompatible_core` on mismatch. Profile apply and boot skip this check.
 `MINIMUM_STARTABLE_VERSIONS` lists published versions the host admits but cannot start (today
 `@idaria/integration-odoo` 0.2.1, `@idaria/agent-odoo-hr` 0.2.8, `@idaria/agent-odoo-accounting` 0.1.4,
 `@idaria/agent-confluence` 0.3.3, `@idaria/agent-facilitator` 1.0.0); refused `below_minimum` at ingest,
-and the tool runtime's `assertStartable` runs before `activate()`. Accepted: major 1 holds only while
+and the tool runtime's `assertStartable` runs before `activate()`. Accepted: major 2 holds only while
 every change is additive; plugins raise their floor by hand; the list is hand-kept; an installed plugin
 whose range no longer admits the host still boots and fails at first use.
 *Source: ADR 0049.*

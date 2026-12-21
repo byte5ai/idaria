@@ -502,7 +502,21 @@ describe('source install router (C2)', () => {
       sources: [{ name: 'idaria-public', url: HUB }],
       log: () => {},
       fetchImpl: mockFetch({
-        [`${HUB}/registry/index.json`]: () => new Response(indexJson()),
+        [`${HUB}/registry/index.json`]: () => new Response(indexJson([
+          {
+            id: '@test/invalid-range',
+            name: 'Invalid range',
+            kind: 'tool',
+            latest_version: '1.0.0',
+            versions: [{
+              version: '1.0.0',
+              compat_core: '>=2.0,<3.0',
+              sha256: ZIP_SHA,
+              size_bytes: ZIP.byteLength,
+              download_url: HUB + '/invalid.zip',
+            }],
+          },
+        ])),
         [`${HUB}/registry/@idaria/plugin-office/0.1.0/plugin.zip`]: () => new Response(ZIP),
       }),
     });
@@ -547,6 +561,16 @@ describe('source install router (C2)', () => {
 
   const post = (idPath: string) =>
     fetch(`${base}/${idPath}`, { method: 'POST', headers: { 'content-type': 'application/json' } });
+
+  it('reports an invalid index range before fetching the ZIP', async () => {
+    reset();
+    const res = await post(encodeURIComponent('@test/invalid-range'));
+    assert.equal(res.status, 422);
+    const body = await res.json() as { code: string; params: unknown };
+    assert.equal(body.code, 'package.compat_core_invalid');
+    assert.deepEqual(body.params, { compat_core: '>=2.0,<3.0' });
+    assert.equal(ingestCalls.length, 0);
+  });
 
   it('fetches, verifies sha256, ingests, returns the next step', async () => {
     reset();

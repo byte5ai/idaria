@@ -12,7 +12,8 @@
  * Enforced where a package comes in:
  *  - `PackageUploadService.ingest` — every ZIP (administrator upload, source install,
  *    depends_on chain, builder install, vendored profile bundle) is refused as
- *    `package.incompatible_core` before it is stored;
+ *    `package.compat_core_invalid` for malformed ranges or
+ *    `package.incompatible_core` for incompatible versions before storage;
  *  - `InstallService.create` — installing a catalog entry, which also covers a
  *    package uploaded before the ingest check existed (`install.incompatible_core`).
  * Also refused there: the versions in {@link MINIMUM_STARTABLE_VERSIONS}
@@ -199,6 +200,17 @@ export function checkCoreCompat(
       `Install a version of the plugin whose compat.core includes ${host}, or update idaria.`,
     compat_core: range,
     host_plugin_api: host,
+  };
+}
+
+/** The Hub index check and ZIP ingest must give the same answer. */
+export function packageCompatFailure(refusal: CoreCompatRefusal) {
+  const { compat_core, host_plugin_api, message, reason } = refusal;
+  return {
+    code: reason === 'invalid_range' ? 'package.compat_core_invalid' : 'package.incompatible_core',
+    message,
+    details: { compat_core, host_plugin_api },
+    ...(reason === 'invalid_range' ? { params: { compat_core } } : {}),
   };
 }
 
