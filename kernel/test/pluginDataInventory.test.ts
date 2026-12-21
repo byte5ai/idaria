@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { strict as assert } from 'node:assert';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ import {
   existingSqlData,
   hasLeftoverData,
   hasSqlData,
+  readKernelTables,
   inventoryDigest,
   type PluginDataInventory,
 } from '../src/platform/pluginDataInventory.js';
@@ -62,6 +64,32 @@ function evidence(ledger: string | null, created: string[] = [], opts: Partial<P
     ...opts,
   };
 }
+
+describe('owned kernel tables in the leftover listing', () => {
+  it('counts only tables without a planner estimate and preserves unknown on timeout', async () => {
+    for (const rows of [0, 4, null]) {
+      const counts: string[] = [];
+      const client = {
+        async query(sql: string) {
+          if (sql.includes('FROM pg_class')) return { rows: [
+            { name: 'teams_attachments', relkind: 'r', reltuples: -1 },
+            { name: 'teams_chat_refs', relkind: 'r', reltuples: 42 },
+          ] };
+          if (sql.includes('count(*)')) {
+            counts.push(sql);
+            if (rows === null) throw Object.assign(new Error('timeout'), { code: '57014' });
+            return { rows: [{ n: String(rows) }] };
+          }
+          return { rows: [] };
+        },
+      } as unknown as PoolClient;
+      const tables = await readKernelTables(client, '@idaria/channel-teams', { exactCounts: false, statementTimeoutMs: 5000 });
+      assert.equal(counts.length, 1);
+      assert.match(counts[0]!, /teams_attachments/);
+      assert.deepEqual(tables.map(t => [t.rows, t.estimated]), [[rows, rows === null], [42, true]]);
+    }
+  });
+});
 
 describe('#2574 scanner: what a migration file creates', () => {
   it('reads tables, views and sequences, IF NOT EXISTS and a public qualifier', () => {

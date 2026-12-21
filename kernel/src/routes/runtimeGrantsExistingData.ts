@@ -7,7 +7,7 @@ import type { GrantRequest, GrantRouteDeps, GrantSnapshot } from './runtimeGrant
 
 /**
  * #2574 (ADR 0425, D4) — a SQL grant for a plugin with no grant on record,
- * over data an earlier installation left (tables, a blueprint schema or
+ * over existing plugin data (tables, a blueprint schema or
  * roles, rows in its kernel tables), would attach that data without anyone
  * being asked: the old ledger reads "applied". Refused with a summary (names
  * and counts, never row data) unless the body says `adopt_existing_data: true`.
@@ -32,7 +32,7 @@ export async function checkExistingSqlData(
     console.error(`[grants] could not check leftover data of ${JSON.stringify(id)} before a SQL grant: ${messageOf(err)}`);
     res.status(503).json({
       code: 'runtime.sql_existing_data_unreadable',
-      message: 'whether an earlier installation left data could not be checked — try again',
+      message: 'could not check for existing plugin data — try again',
     });
     return null;
   };
@@ -65,7 +65,7 @@ export async function checkExistingSqlData(
   res.status(409).json({
     code: 'runtime.sql_existing_data',
     message:
-      `an earlier installation of '${id}' left data in the database; grant again with ` +
+      `the database contains data for '${id}'. Grant again with ` +
       '`adopt_existing_data: true` to let the plugin use it, or delete it first under plugin data',
     existing_data: summary,
   });

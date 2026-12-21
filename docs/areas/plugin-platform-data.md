@@ -70,7 +70,9 @@ knowledge-graph entities and facts, secrets (uninstall deletes them), persons (u
 uninstalled known ids with leftovers (own-prefix relations, ledger, blueprint schema or roles, owned
 rows, memory trees, unattributed relations, stored declarations) and unaccounted `plg_` names, each with an
 estimate summary (`estimated_rows`, `rows_estimated: true`, `has_blueprint`, `owned_rows`,
-`memory_trees`). `GET /plugin-data/:id` returns the inventory (also for installed plugins, read-only) and,
+`memory_trees`). For owned kernel tables without a planner estimate, count under the same
+2 s timeout as the inventory. Zero rows do not count as leftovers. An unreadable or timed-out
+count remains unknown and counts as possible data. `GET /plugin-data/:id` returns the inventory (also for installed plugins, read-only) and,
 for a plugin not installed, a `previewToken`: an HMAC (key = HMAC-SHA256 of the session signing key,
 `idaria/plugin-data-preview/v1`) over id, selection (attributed inventory plus exactly the included
 relations, `?include=a,b`, at most 200 names of 63 characters) and an expiry 10 minutes ahead. `DELETE
@@ -107,7 +109,8 @@ stable code; a connection whose `ROLLBACK` or `COMMIT` failed is destroyed; a fa
 ## Reinstall with kept data
 
 <a id="plg-105"></a>**PLG-105** — `PUT /installed/:id/grants` with `sql: true` and no SQL grant on record
-answers `409 runtime.sql_existing_data` with a summary while leftover database data exists (attributed,
+answers `409 runtime.sql_existing_data` with a summary, including after revocation on the same
+installation, while leftover database data exists (attributed,
 unattributed and outside-prefix relations, blueprint schema or roles, owned rows, declared tables; not
 contested ones or ones under an installed plugin's prefix), unless the body says `adopt_existing_data:
 true`, recorded as `after.sql.adopted_existing_data`; unreadable state is `503

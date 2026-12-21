@@ -140,7 +140,7 @@ export interface InventoryContext {
   readonly catalogKind: (id: string) => string | undefined;
   /** `statement_timeout` the surrounding transaction runs with. */
   readonly statementTimeoutMs: number;
-  /** False: planner estimates only (the leftover listing). */
+  /** False: prefer estimates, counting owned kernel tables with no estimate. */
   readonly exactCounts: boolean;
 }
 
@@ -177,6 +177,7 @@ export async function readKernelTables(
   );
   const tables = await counted(client, SHARED_SCHEMA, rows, {
     exact: ctx.exactCounts,
+    countIfUnknown: true,
     statementTimeoutMs: ctx.statementTimeoutMs,
   });
   return tables.map((t) => ({

@@ -21,8 +21,10 @@ const OBJECT_NOT_IN_PREREQUISITE_STATE = '55000';
 const COUNTABLE: ReadonlySet<string> = new Set(['table', 'partitioned_table', 'materialized_view']);
 
 export interface CountOptions {
-  /** False: the planner's estimate only (the leftover listing, S16). */
+  /** False: prefer the planner's estimate (the leftover listing, S16). */
   readonly exact: boolean;
+  /** Only owned kernel tables need a count to distinguish an empty table from leftovers. */
+  readonly countIfUnknown?: boolean;
   /** `statement_timeout` the surrounding transaction runs with. */
   readonly statementTimeoutMs: number;
 }
@@ -67,7 +69,7 @@ async function countRows(
     rows: row.reltuples >= 0 ? Math.round(row.reltuples) : null,
     estimated: true,
   });
-  if (!opts.exact) return estimate();
+  if (!opts.exact && (!opts.countIfUnknown || row.reltuples >= 0)) return estimate();
   return inSavepoint(
     client,
     async () => {
