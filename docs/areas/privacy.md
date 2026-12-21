@@ -46,7 +46,8 @@ Tested by: `test/publicMcp/publicMcpEndpoint.e2e.test.ts` › carries the proven
 
 <a id="prv-3"></a>**PRV-3** — Every non-channel plugin gets the kernel-synthetic setup fields `_privacy_mode`
 (`shielded` | `bypass` | `per_tool`, default `shielded`, not required) and `_privacy_bypass_scopes` (tool names, used only
-for `per_tool`). `resolveEffectivePrivacyMode` is the one pure resolver: unset or unknown → `shielded`; `bypass` → every
+for `per_tool`). Labels, choices, help and recommendation introductions ship in German and English.
+`resolveEffectivePrivacyMode` is the one pure resolver: unset or unknown → `shielded`; `bypass` → every
 tool; `per_tool` → only listed tool names; `IDARIA_PRIVACY_FORCE_SHIELDED` exactly `"true"` → always `shielded`; an
 unknown mode is refused on write. An MCP server's `privacyBypass` flag is read live per dispatch through the same
 resolver. The owner decides: a kernel-registered tool follows the plugin that registered it; an ownerless native or

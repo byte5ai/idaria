@@ -371,13 +371,13 @@ runs the code flow and stores tokens in the plugin's namespace, and no plugin co
 
 <a id="plg-22"></a>**PLG-22** — Typed values have one parser (`setupFieldValue.ts`) for defaults, install
 submissions, the post-install patch and old stored values; `boolean` and `integer` reach the plugin as
-real types. Validation runs on the server in one module (`setupFieldPattern.ts`). A manifest `pattern`
+real types. The server validates patterns in `setupFieldPattern.ts`. A manifest `pattern`
 is screened at load: no backreferences, no quantified group containing alternation or another
 quantifier, group depth at most 2, counted repetition at most 100, source at most 512 characters; it is
 anchored like an HTML `pattern`; each match runs in a worker under 250 ms (an overrun is a violation);
 values over 8,192 characters are refused unmatched; a pattern the screen rejects or that fails to compile
-(`RegExp` throws) is dropped, never a 500, and the field marked `pattern_unavailable`. `host_list` widens `ctx.http` only within the plugin's own allowlist; `json_file`
-maps an uploaded document onto other fields. Accepted: legitimate patterns may be rejected (visibly
+(`RegExp` throws) is dropped, never a 500, and marked `pattern_unavailable`. `host_list` widens `ctx.http` only within the plugin's own allowlist; `json_file`
+is optional. Uploads are checked, targets validated as usual. Only targets are stored. Accepted: legitimate patterns may be rejected (visibly
 unchecked); the vault is one encrypted blob, and losing `VAULT_KEY` loses every secret; namespacing is no
 boundary against hostile in-process code.
 *Source: ADR 0054.*

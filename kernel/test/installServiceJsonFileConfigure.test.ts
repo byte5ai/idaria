@@ -44,7 +44,7 @@ const MANIFEST: Record<string, unknown> = {
         key: 'sa_key_file',
         type: 'json_file',
         label: 'Key file',
-        required: false,
+        default: 'ignored',
         expect: { type: 'service_account' },
         extracts: {
           sa_email: '$.client_email',
@@ -152,6 +152,22 @@ describe('#603 — configure() with an uploaded json_file document', () => {
     for (const v of secrets.values()) {
       assert.equal(v.includes('project_id'), false, 'raw doc must not be stored');
     }
+  });
+
+  it('requires the targets, never the picker, when entered manually', async () => {
+    const { service, pluginId, secrets } = makeDeps();
+    const job = service.create(pluginId);
+    const picker = job.setup_schema?.fields.find((f) => f.key === 'sa_key_file');
+    assert.equal(picker?.required, false);
+    assert.equal(picker?.default, undefined);
+    const values = { sa_email: 'svc@proj.iam.gserviceaccount.com' };
+    const missing = await service.configure(job.id, values);
+    assert.equal(missing.state, 'awaiting_config');
+    const errors = missing.error?.details as Array<{ key: string; code: string }>;
+    assert.deepEqual(errors.map(({ key, code }) => [key, code]), [['sa_private_key', 'required']]);
+    const result = await service.configure(job.id, { ...values, sa_private_key: PEM });
+    assert.equal(result.state, 'active');
+    assert.equal(secrets.get(`${pluginId}:sa_private_key`), PEM);
   });
 
   it('the extracted email still runs through the pattern check', async () => {

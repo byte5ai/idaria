@@ -34,6 +34,7 @@ const SETUP_FIELDS: Array<Record<string, unknown>> = [
     help: { en: 'From the provider console', de: 'Aus der Anbieter-Konsole' },
     required: true,
   },
+  { key: 'file', type: 'json_file', required: true, default: 'ignored', extracts: { api_key: '$.token' } },
   { key: 'note', type: 'string', label: 'Note', required: false },
   {
     key: 'tenant',
@@ -86,6 +87,12 @@ function loadedFields() {
   assert.ok(plugin, 'manifest must load');
   return new Map(plugin.setup_fields.map((f) => [f.key, f]));
 }
+
+test('the file picker is optional even with an explicit required:true', () => {
+  const file = loadedFields().get('file');
+  assert.equal(file?.required, false);
+  assert.equal(file?.default, undefined);
+});
 
 test('required:false is parsed onto Plugin.setup_fields', () => {
   assert.equal(loadedFields().get('note')?.required, false);
