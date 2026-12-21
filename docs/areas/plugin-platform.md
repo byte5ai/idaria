@@ -34,16 +34,16 @@ trust root, and the catalog reports `signed: false` for every plugin. The manife
 (`package.duplicate_version`).
 *Source: ADR 0001.*
 
-<a id="plg-2"></a>**PLG-2** — Plugin sources are runtime config (`PluginSourceConfigStore`): name and URL in the
-platform settings (`plugin_source.list`), bearer tokens in the vault under owner `__registries__`, listed
-only as `has_token`. URLs must be `http:` or `https:` (`400 source_config.invalid_url`); a duplicate
-name is `409 source_config.duplicate`. The list is seeded once on first boot from `PLUGIN_SOURCES` (if
-set; `[]` = none), else `idaria-public` → `https://registry.idaria.ai`; afterwards the variable is not
-read and an emptied list stays empty; a seed where every entry failed is not written, so the next boot
-retries. `hub.idaria.ai` stays a valid URL: the website forwards `/registry/*` to the Hub service, which
-(`HUB_ALIAS_URLS`) lists `registry.url` and every `download_url` on the hub host, so an older instance's host pin
-matches without a redirect; no migration rewrites stored lists. Without a database
-the list is in memory.
+<a id="plg-2"></a>**PLG-2** — Plugin sources are runtime config (`PluginSourceConfigStore`).
+Platform settings (`plugin_source.list`) hold names and URLs, the vault (`__registries__`) holds
+bearer tokens (listed as `has_token`). Require HTTP(S) (`400 source_config.invalid_url`) and unique
+names (`409 source_config.duplicate`). First boot seeds `PLUGIN_SOURCES` (`[]` disables sources).
+Unset/blank defaults to `idaria-public` → `https://registry.idaria.ai`. Malformed JSON, non-arrays
+and nonempty arrays without parseable entries warn and use that default. Saved lists, even emptied,
+survive environment changes. If every seed write fails, retry next boot. Without a database use memory.
+Stored `hub.idaria.ai` URLs remain valid without migration: the website forwards `/registry/*` to the
+Hub service, which keeps `registry.url` and every `download_url` on that host (`HUB_ALIAS_URLS`),
+preserving host pins without redirects.
 *Source: ADR 0051; ADR 0365.*
 
 <a id="plg-3"></a>**PLG-3** — `listAll` fetches all plugin sources in parallel; on an id collision the
@@ -75,7 +75,8 @@ boot the provider with the older `installed_at` wins and the younger plugin is d
 recorded `errored` with `provider_conflict` (equal or missing dates: the first eligible id); install
 time throws (`409 install.capability_already_provided`). A consumer whose `requires` has no provider
 is dropped the same way, cascading; install answers `409 install.missing_capability` with
-`available_providers`. Decoration is the one sanctioned stacking: `replace` wraps the current provider
+`available_providers`. With uploads enabled, missing local providers are sought in current sources.
+Decoration is the one sanctioned stacking: `replace` wraps the current provider
 and restores it on dispose (LIFO). Several model providers coexist only through the model catalog.
 *Source: ADR 0003; ADR 0053.*
 

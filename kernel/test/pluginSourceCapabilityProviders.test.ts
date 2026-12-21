@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import type { PluginSourcePluginEntry } from '../src/api/plugin-source-v1.js';
 import type { InstallChainResolution } from '../src/plugins/capabilityResolver.js';
+import { PluginSourceClient } from '../src/plugins/pluginSourceClient.js';
 import type { InstalledAgent } from '../src/plugins/installedRegistry.js';
 import { addPluginSourceCapabilityProviders } from '../src/plugins/pluginSourceCapabilityProviders.js';
 
@@ -67,6 +68,26 @@ const installedOdoo = {
 };
 
 describe('#1463 — addPluginSourceCapabilityProviders', () => {
+  it('sees sources added and removed after an empty boot', async () => {
+    const client = new PluginSourceClient({
+      sources: [],
+      fetchImpl: async () => Response.json({
+        schema_version: '1',
+        registry: { name: 'hub', url: 'https://hub.example' },
+        plugins: HUB,
+      }),
+    });
+    const enrich = () => addPluginSourceCapabilityProviders(chain('odoo.client@^1'), {
+      listSourcePlugins: async () => (await client.listAll()).plugins.map((p) => p.entry),
+      registry: registryWith([]),
+    });
+    assert.deepEqual(await enrich(), chain('odoo.client@^1'));
+    client.setSources([{ name: 'hub', url: 'https://hub.example' }]);
+    assert.equal((await enrich()).available_providers[0]?.providers[0]?.id, '@idaria/integration-odoo');
+    client.setSources([]);
+    assert.deepEqual(await enrich(), chain('odoo.client@^1'));
+  });
+
   it('offers the Hub update of an installed, outdated provider', async () => {
     const out = await addPluginSourceCapabilityProviders(chain('odoo.client@^1'), {
       listSourcePlugins: async () => HUB,
