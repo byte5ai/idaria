@@ -199,6 +199,8 @@ unrepresentable frontmatter lines are reported. The deterministic `skillGuard` (
 as an admin job, never from a GET; the worse of both counts; bodies over 20,000 characters are
 `too_large_to_scan`; order `no_signals` < `pending` < `scan_failed` < `too_large_to_scan` < `flagged` <
 `high_risk`; a failed scan stores `scan_failed:<code>` and logs provider text only on the server.
+An explicit retry replaces a failure or a pending scan past its timeout. In-process requests share
+a running scan. Completed verdicts are reused. Only model calls record usage (`skill-verdict`, MOD-23).
 Acknowledgement is per `(content_hash, verifier_version)` with who and when; a description that differs
 from the frontmatter is part of the hash. Accepted: nothing stops attaching a `high_risk` skill, and there is no policy for who may acknowledge a
 verdict (every account is an administrator); the regex

@@ -1,6 +1,8 @@
 import { afterEach, describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
+import type { Pool } from 'pg';
+
 import type {
   ChatMessage,
   LlmErrorClassification,
@@ -9,6 +11,11 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
+import {
+  flushUsageRecorder,
+  initUsageRecorder,
+  shutdownUsageRecorder,
+} from '@idaria/usage-telemetry';
 
 import {
   combineWithLlmSeverity,
@@ -70,6 +77,75 @@ describe('combineWithLlmSeverity', () => {
 });
 
 describe('getOrComputeLlmVerdict', () => {
+  it('retries a failure once for concurrent requests and reuses the successful result', async () => {
+    const store = new FakeLlmVerdictStore();
+    const failed = createFakeLlmVerifier({
+      respond: { severity: 'scan_failed', rationale: 'scan_failed:auth' },
+    });
+    const retry = createFakeLlmVerifier();
+    const scan = (verifier = retry) =>
+      getOrComputeLlmVerdict(store, verifier, 'same-content', {}, 'body');
+    await scan(failed);
+    await drainLlmVerdictScans();
+    const [first, second] = await Promise.all([scan(), scan()]);
+    assert.equal(first.severity, 'pending');
+    assert.equal(second.severity, 'pending');
+    assert.equal((await scan()).severity, 'pending');
+    await drainLlmVerdictScans();
+    assert.equal((await scan()).severity, 'no_signals');
+    assert.equal(retry.calls, 1);
+  });
+
+  it('recovers an abandoned pending scan after the verifier timeout', async () => {
+    const store = new FakeLlmVerdictStore();
+    const verifier = createFakeLlmVerifier();
+    const scan = () => getOrComputeLlmVerdict(store, verifier, 'interrupted', {}, 'body');
+    const pending = await scan();
+    await drainLlmVerdictScans();
+    // A second process may still be working on a fresh pending row.
+    await store.upsertVerdict(pending);
+    assert.equal((await scan()).severity, 'pending');
+    await drainLlmVerdictScans();
+    assert.equal(verifier.calls, 1);
+    await store.upsertVerdict({ ...pending, computedAt: new Date(0) });
+    assert.equal((await scan()).severity, 'pending');
+    await drainLlmVerdictScans();
+    assert.equal(verifier.calls, 2);
+    assert.equal((await scan()).severity, 'no_signals');
+  });
+
+  it('records the real completion once, including price, and skips cache hits', async (t) => {
+    const inserts: unknown[][] = [];
+    initUsageRecorder({
+      async query(_sql: string, values: unknown[]) {
+        inserts.push(values);
+        return { rows: [] };
+      },
+    } as unknown as Pool);
+    t.after(shutdownUsageRecorder);
+    const store = new FakeLlmVerdictStore();
+    const model = 'claude-haiku-4-5';
+    const verifier = createLlmVerifier({
+      model,
+      provider: createStubProvider(async () => ({
+        ...responseWithText('{"severity":"no_signals","rationale":"ok"}'),
+        model,
+        usage: { inputTokens: 123, outputTokens: 45 },
+      })),
+    });
+    const scan = () => getOrComputeLlmVerdict(store, verifier, 'metered', {}, 'body');
+    await scan();
+    await drainLlmVerdictScans();
+    assert.equal((await scan()).severity, 'no_signals');
+    await flushUsageRecorder();
+    assert.equal(inserts.length, 1);
+    const row = inserts[0]!;
+    assert.equal(row.length, 14);
+    assert.deepEqual(row.slice(0, 4), ['skill-verdict', model, 123, 45]);
+    assert.ok(Number(row[6]) > 0);
+    assert.equal(row[11], 'stub');
+  });
+
   it('persists too_large_to_scan without calling the verifier', async () => {
     const store = new FakeLlmVerdictStore();
     const verifier = createFakeLlmVerifier();
