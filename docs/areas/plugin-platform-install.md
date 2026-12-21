@@ -94,7 +94,11 @@ passes `params`; `DependencyChainError` carries the refused parent's `params` an
 
 <a id="plg-144"></a>**PLG-144** — `install.validation_failed` returns the install job to `awaiting_config` with
 the field errors and the next `configure` on the same job runs; other refusals (`install.template_invalid`,
-activation) end the job. A source install whose version and SHA-256 already sit in the upload store answers
+activation) end the job. Before cleanup, `configure` rechecks the catalog and registry under the same per-plugin
+lock that package deletion holds through catalog reload. A removed package fails the job with
+`404 store.plugin_not_found`. A previous installation fails it with `409 install.already_installed`.
+Neither refusal changes grants, sandbox, vault or registry or records a successful install.
+A source install whose version and SHA-256 already sit in the upload store answers
 `200 already_present: true` without download or ingest. A package in the upload store whose plugin is not
 installed is `removable_package: true` (`DELETE /api/v1/install/packages/:id`, removing empty id and scope
 folders); an upload replacing another version answers `replaced_version`.

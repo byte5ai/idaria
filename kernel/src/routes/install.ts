@@ -181,13 +181,14 @@ export function createInstallRouter(deps: InstallDeps): Router {
         if (kept) adoptions.set(jobId, kept);
         else adoptions.delete(jobId);
       }
+      const adoptedKept = adoptions.get(jobId);
       const job = await deps.service.configure(
         jobId,
         incoming.values as Record<string, unknown>,
         jsonFiles,
-      );
-      const adoptedKept = adoptions.get(job.id);
-      if (job.state !== 'awaiting_config') adoptions.delete(job.id);
+      ).finally(() => {
+        if (pending.state !== 'awaiting_config') adoptions.delete(jobId);
+      });
       if (job.state === 'active' || job.state === 'errored') {
         // ADR 0441 §5 — the adoption is on record with the administrator who did it.
         await recordAudit(deps, {
