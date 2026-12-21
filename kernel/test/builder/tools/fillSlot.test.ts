@@ -60,8 +60,20 @@ describe('fillSlotTool', () => {
     assert.throws(() => fillSlotTool.input.parse({ slotKey: '', source: 'x' }));
   });
 
-  it('rejects an empty source via Zod', () => {
-    assert.throws(() => fillSlotTool.input.parse({ slotKey: 'activate-body', source: '' }));
+  it('clears blank source and keeps code in other slots verbatim', async () => {
+    for (const source of ['', '  \n ']) {
+      await harness.draftStore.update(harness.userEmail, harness.draftId, {
+        slots: { imports: 'old();', other: '  init();  ' },
+      });
+      const input = fillSlotTool.input.parse({ slotKey: 'imports', source });
+      const result = await fillSlotTool.run(input, harness.context());
+      assert.equal(result.bytes, 0);
+      const draft = await harness.draftStore.load(harness.userEmail, harness.draftId);
+      assert.deepEqual(draft?.slots, { other: '  init();  ' });
+      assert.deepEqual(harness.events.at(-1), {
+        type: 'slot_patch', cause: 'agent', slotKey: 'imports', source: '',
+      });
+    }
   });
 
   it('returns ok=false when the draft does not exist', async () => {

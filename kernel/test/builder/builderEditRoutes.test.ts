@@ -333,6 +333,20 @@ describe('PATCH /api/v1/builder/drafts/:id/slot', () => {
     assert.equal(app.rebuilds.length, 1);
   });
 
+  it('clears a slot on empty or whitespace-only edits', async () => {
+    app = await createTestApp();
+    const url = `/api/v1/builder/drafts/${app.draftId}/slot`;
+    for (const source of ['', '  \n']) {
+      const slotKey = 'plugin-module-imports';
+      await patchJson(app.baseUrl, url, { slotKey, source: 'init();' });
+      const cleared = await patchJson(app.baseUrl, url, { slotKey, source });
+      assert.equal(cleared.status, 200);
+      const draft = await app.draftStore.load(app.userEmail, app.draftId);
+      assert.equal(Object.hasOwn(draft!.slots, slotKey), false);
+      assert.deepEqual(app.events.at(-1), { type: 'slot_patch', slotKey, source: '', cause: 'user' });
+    }
+  });
+
   it('keeps a slot another save wrote between the load and the write, and audits its own slot', async () => {
     app = await createTestApp();
     const store = app.draftStore;

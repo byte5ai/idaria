@@ -322,14 +322,6 @@ function lintSlots(slots: Record<string, string | undefined>): LintIssue[] {
         path: `/slots/${key}`,
       });
     }
-    if (source.trim().length === 0) {
-      issues.push({
-        severity: 'error',
-        code: 'empty_slot',
-        message: `slot '${key}' is empty — remove it or fill it`,
-        path: `/slots/${key}`,
-      });
-    }
   }
   return issues;
 }

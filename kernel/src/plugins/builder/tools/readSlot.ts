@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { filledSlots } from '../slots.js';
 import type { BuilderTool } from './types.js';
 
 /**
@@ -8,14 +9,6 @@ import type { BuilderTool } from './types.js';
  * in any slot — for self-debugging, cross-slot consistency checks, or
  * resumed sessions where a previous turn filled the slot. Pure read, no
  * side effects, no tsc gate.
- *
- * "Filled" semantics match the rest of the builder (agentSpec.ts ui_route
- * slot-existence check,
- * lintSpec.ts empty-slot diagnostic): a slot counts as filled iff its
- * source is a non-empty string. `fill_slot` rejects empty source via
- * Zod (`min(1)`), so the empty-string branch only triggers on DB drift
- * or external mutation — but treating empty as filled would lie to the
- * agent and contradict codegen, which skips empty entries entirely.
  *
  * On miss, returns the list of currently-filled (non-empty) slot keys
  * so the agent can recover without a second round-trip.
@@ -70,12 +63,10 @@ export const readSlotTool: BuilderTool<Input, Result> = {
       return { ok: false, error: `draft ${ctx.draftId} not found for user` };
     }
 
-    const source = draft.slots[slotKey];
-    if (source === undefined || source.length === 0) {
-      const available = Object.entries(draft.slots)
-        .filter(([, v]) => v.length > 0)
-        .map(([k]) => k)
-        .sort();
+    const slots = filledSlots(draft.slots);
+    const source = slots[slotKey];
+    if (!Object.hasOwn(slots, slotKey) || source === undefined) {
+      const available = Object.keys(slots).sort();
       return {
         ok: false,
         error: `slot '${slotKey}' is not filled in this draft`,

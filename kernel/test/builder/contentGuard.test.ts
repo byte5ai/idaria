@@ -47,6 +47,10 @@ describe('checkSpecDelta', () => {
     assert.equal(result.violations.length, 1);
     assert.equal(result.violations[0]?.field, 'tools');
     assert.deepEqual(result.violations[0]?.removed, ['get_history']);
+    const guidance = formatViolations(result.violations);
+    assert.match(guidance, /administrator.*tool ID.*new message/);
+    assert.match(guidance, /do not retry.*this turn/i);
+    assert.doesNotMatch(guidance, /reasoning|echo/i);
   });
 
   it('flags silent removal of a depends_on entry', () => {

@@ -491,6 +491,20 @@ describe('codegen.generate', () => {
     assert.notDeepEqual(listTeams.input_schema, getForecast.input_schema);
   });
 
+  it('ignores blank optional slots and reports blank required slots as missing', async () => {
+    const { spec, slots } = loadFixture();
+    const optional = 'plugin-module-imports';
+    const blank = { ...slots, [optional]: '  ' };
+    const absent = { ...slots };
+    delete absent[optional];
+    assert.deepEqual(await generate({ spec, slots: blank }), await generate({ spec, slots: absent }));
+    await assert.rejects(
+      () => generate({ spec, slots: { ...slots, 'toolkit-impl': '  ' } }),
+      (err: unknown) => err instanceof CodegenError &&
+        err.issues.some((i) => i.code === 'missing_required_slot' && i.detail.includes('toolkit-impl')),
+    );
+  });
+
   it('throws CodegenError when a required slot is missing', async () => {
     const { spec, slots } = loadFixture();
     const partial = { ...slots };
