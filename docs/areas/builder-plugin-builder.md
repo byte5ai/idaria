@@ -13,7 +13,9 @@ drafts are owner-scoped and installed through the upload ingest
 
 <a id="bld-18"></a>**BLD-18** — A draft is data: an `AgentSpec` (Zod, JSON) and a map of slots; the model
 changes them only through `patch_spec` (RFC 6902 add, replace, remove) and `fill_slot`, the administrator's editor
-writes the same two fields, and both emit on one `SpecEventBus`. Templates live in
+writes the same two fields, and both emit on one `SpecEventBus`. Blank or whitespace-only slot edits
+remove the override in both editors. Reads, lint and codegen ignore blank entries in older drafts.
+Optional slots fall back to the template and required slots still need source. Templates live in
 `kernel/assets/boilerplate/<id>/` with a `template.yaml` (`slots[]`, `placeholders`, `skip_files`), the
 id equal to the directory, registered at boot; today `integration` and `tool`. The model writes only regions
 `template.yaml` declares as slots; `registerTools.ts`, `index.ts`, `types.ts`, `tsconfig.json` and
@@ -43,7 +45,9 @@ be generated; historical names (`AgentSpec`, `@idaria/agent-<slug>`) stay.
 
 <a id="bld-20"></a>**BLD-20** — `fill_slot` saves the slot, then runs codegen → import check → `tsc --noEmit`
 under one mutex per draft and returns the errors in the same result; `workspaceImportResolver` refuses
-unresolvable and forbidden imports first. A `patch_spec` that removes entries from `tools`, `setup_fields`,
+unresolvable and forbidden imports first. After a rejected tool removal the Builder asks the
+administrator to name each tool ID in a new message before retrying.
+A `patch_spec` that removes entries from `tools`, `setup_fields`,
 `depends_on` or `network.outbound` is rejected unless the administrator's latest message names the removed id
 (case-insensitive substring). The manifest linter rejects unknown or self-referencing `depends_on`, duplicate
 or non-snake_case tool ids, wildcard or URL-shaped hosts, duplicate setup keys and reserved ids. Caps: 20

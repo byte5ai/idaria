@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { BuilderAuditAction } from '../auditActions.js';
 import type { BuildError } from '../buildErrorParser.js';
 import type { SlotTypecheckReason } from '../slotTypecheckPipeline.js';
+import { editSlot } from '../slots.js';
 import { annotateAll } from '../tscErrorHints.js';
 import type { BuilderTool } from './types.js';
 
@@ -16,7 +17,7 @@ const InputSchema = z
         /^[a-z][a-z0-9-]*$/,
         'slotKey must be kebab-case (lowercase, digits, dashes; start with a letter)',
       ),
-    source: z.string().min(1, 'source must be non-empty'),
+    source: z.string(),
   })
   .strict();
 
@@ -64,16 +65,16 @@ export const fillSlotTool: BuilderTool<Input, Result> = {
     'the project does not typecheck — re-call fill_slot with a corrected source ' +
     'to fix them. The slot is persisted regardless of the gate result so the user ' +
     'sees it in the editor with Monaco markers. Idempotent — re-calling overwrites ' +
-    'the previous source.',
+    'the previous source. Pass an empty string to clear a slot. Required slots still need code.',
   input: InputSchema,
-  async run({ slotKey, source }, ctx) {
+  async run({ slotKey, source: input }, ctx) {
     const draft = await ctx.draftStore.load(ctx.userEmail, ctx.draftId);
     if (!draft) {
       return { ok: false, error: `draft ${ctx.draftId} not found for user` };
     }
 
-
-    const nextSlots: Record<string, string> = { ...draft.slots, [slotKey]: source };
+    const nextSlots = editSlot(draft.slots, slotKey, input);
+    const source = nextSlots[slotKey] ?? '';
     await ctx.draftStore.update(ctx.userEmail, ctx.draftId, { slots: nextSlots });
 
     ctx.bus.emit(ctx.draftId, {

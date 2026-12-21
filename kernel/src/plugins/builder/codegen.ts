@@ -1,4 +1,5 @@
 import yaml from 'yaml';
+import { mergeSlots } from './slots.js';
 
 import {
   type AgentSpec,
@@ -1083,7 +1084,7 @@ export async function generate(
   const manifest = bundle.manifest;
 
   // 3. Required-slot check (combine spec.slots + opts.slots)
-  const allSlots: Record<string, string> = { ...spec.slots, ...slots };
+  const allSlots = mergeSlots(spec.slots, slots);
   for (const slot of manifest.slots) {
     if (slot.required && allSlots[slot.key] === undefined) {
       issues.push({

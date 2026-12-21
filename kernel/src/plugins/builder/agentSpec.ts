@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mergeSlots } from './slots.js';
 import { RETIRED_PERMISSION_KEY, RETIRED_PERMISSION_PATH } from '../retiredPluginPermissions.js';
 
 import {
@@ -1120,10 +1121,7 @@ export function validateSpecForCodegen(
   // `opts.slots` from the codegen pipeline — see fillSlot Catch-22 above)
   // before checking ui_route slot-existence. Only non-empty values count
   // as filled, mirroring the codegen's own check.
-  const mergedSlots: Record<string, string> = { ...spec.slots };
-  for (const [k, v] of Object.entries(additionalSlots)) {
-    if (typeof v === 'string' && v.length > 0) mergedSlots[k] = v;
-  }
+  const mergedSlots = mergeSlots(spec.slots, additionalSlots);
   const slotKeys = new Set(Object.keys(mergedSlots));
 
   // ADR 0424 — access scopes: declared once, every reference declared, and

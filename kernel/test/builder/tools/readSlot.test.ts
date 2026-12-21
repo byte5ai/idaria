@@ -70,10 +70,9 @@ describe('readSlotTool', () => {
   });
 
   it('treats an empty-string slot as not filled (mirrors codegen/lintSpec semantics)', async () => {
-    // `fill_slot` Zod-blocks empty source, so this only happens via DB drift
-    // or external mutation. Write directly through draftStore to simulate it.
+    // Older drafts can still contain blank values.
     await harness.draftStore.update(harness.userEmail, harness.draftId, {
-      slots: { 'activate-body': '', 'toolkit-impl': 'real();' },
+      slots: { 'activate-body': '  ', imports: '', 'toolkit-impl': 'real();' },
     });
 
     const miss = await readSlotTool.run({ slotKey: 'activate-body' }, harness.context());

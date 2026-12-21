@@ -341,15 +341,13 @@ describe('lintSpecTool', () => {
     );
   });
 
-  it('flags empty slot source', async () => {
+  it('treats a blank optional slot in an older draft as absent', async () => {
     await patchSpecTool.run({ patches: validBaseline }, harness.context());
-    // fillSlot won't accept empty, so go through DraftStore directly to seed
-    // an invalid state and make sure lint catches it.
     await harness.draftStore.update(harness.userEmail, harness.draftId, {
       slots: { 'activate-body': '   ' },
     });
     const result = await lintSpecTool.run({}, harness.context());
-    assert.ok(result.issues.some((i) => i.code === 'empty_slot'));
+    assert.equal(result.ok, true, JSON.stringify(result.issues));
   });
 
   it('sees fillSlot-written react-ssr component slot (Catch-22 fix)', async () => {

@@ -64,9 +64,8 @@ export function checkSpecDelta(
       removed: removedTools,
       message:
         `would silently remove tool(s): ${removedTools.join(', ')}. ` +
-        'If this is intentional, restate the removal in the user-facing chat ' +
-        '(or echo the tool name in your reasoning before patching) so the ' +
-        'guard can confirm intent. Otherwise, add the tool back to the patch.',
+        'Keep the tools unless removal is intended. For removal, ask the administrator now ' +
+        'to name each tool ID in a new message. Do not retry the removal in this turn.',
     });
   }
 

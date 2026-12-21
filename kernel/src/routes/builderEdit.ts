@@ -1,6 +1,7 @@
 import type { Router, Request, Response } from 'express';
 import { isDeepStrictEqual } from 'node:util';
 
+import { editSlot } from '../plugins/builder/slots.js';
 import { BuilderAuditAction } from '../plugins/builder/auditActions.js';
 import { StaleDraftSpecError, type DraftStore } from '../plugins/builder/draftStore.js';
 import {
@@ -186,7 +187,7 @@ export function registerBuilderEditRoutes(
     const updated = await deps.draftStore.updateWithAudit(
       email,
       draftId,
-      (current) => ({ slots: { ...current.slots, [slotKey]: source } }),
+      (current) => ({ slots: editSlot(current.slots, slotKey, source) }),
       undefined,
       (before, after) =>
         before.slots[slotKey] === after.slots[slotKey]
@@ -199,7 +200,7 @@ export function registerBuilderEditRoutes(
     deps.bus.emit(draftId, {
       type: 'slot_patch',
       slotKey,
-      source,
+      source: updated?.slots[slotKey] ?? '',
       cause: 'user',
     });
     deps.rebuildScheduler.schedule(email, draftId);
