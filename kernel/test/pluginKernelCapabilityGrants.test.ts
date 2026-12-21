@@ -16,7 +16,8 @@ import {
 } from '../src/plugins/blueprintUpdateConfirmation.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import { extractPermissions, type PluginCatalog } from '../src/plugins/manifestLoader.js';
-import { PackageUploadService } from '../src/plugins/packageUploadService.js';
+import { MigrationHookError, MigrationTimeoutError } from '@idaria/plugin-api';
+import { PackageUploadService, type PackageUploadServiceDeps } from '../src/plugins/packageUploadService.js';
 import type { UploadedPackage, UploadedPackageStore } from '../src/plugins/uploadedPackageStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import {
@@ -238,6 +239,7 @@ describe('ADR-0407 the ingest of an update', () => {
     granted: string[];
     installed?: boolean;
     brokenStore?: boolean;
+    migration?: Pick<PackageUploadServiceDeps, 'migrationRunner' | 'directMessageGrantStore' | 'mcpToolGrantStore' | 'log' | 'onPackageReady'>;
   }) {
     const seedDir = path.join(packagesDir, ID, '1.0.0');
     await fs.mkdir(seedDir, { recursive: true });
@@ -296,6 +298,7 @@ describe('ADR-0407 the ingest of an update', () => {
       },
       onPackageReady: () => Promise.resolve(),
       log: () => undefined,
+      ...opts.migration,
     });
     const zip = await buildZip({
       'manifest.yaml': manifestOf('1.1.0', opts.nextCaps),
@@ -323,6 +326,61 @@ describe('ADR-0407 the ingest of an update', () => {
     assert.equal(done.ok, true, done.message ?? 'no message');
     assert.equal(h.grants.rows.get(ID)?.size ?? 0, 0, 'the update confirmation is not a grant');
   });
+
+  for (const outcome of ['failed', 'timeout', 'success'] as const) {
+    it(`reconciles grants only after migration succeeds (hook: ${outcome})`, async () => {
+      const events: string[] = [];
+      const logs: string[] = [];
+      const h = await setup({
+        installedCaps: [SANDBOX], nextCaps: [], granted: [SANDBOX],
+        migration: {
+          migrationRunner: {
+            run: async () => {
+              events.push('migrate');
+              if (outcome === 'timeout') throw new MigrationTimeoutError(ID, '1.0.0', '1.1.0', 100);
+              if (outcome === 'failed') throw new MigrationHookError(ID, '1.0.0', '1.1.0', 'private hook text');
+              return { newConfig: {} };
+            },
+          } as unknown as PackageUploadServiceDeps['migrationRunner'],
+          directMessageGrantStore: {
+            revoke: async () => { events.push('direct'); return true; },
+            get: async () => undefined,
+            put: async () => assert.fail('unexpected grant'),
+            narrowChannels: async () => assert.fail('unexpected narrowing'),
+          },
+          mcpToolGrantStore: {
+            listForPlugin: async () => { events.push('mcp'); return []; },
+            listServers: async () => [],
+            revoke: async () => assert.fail('no MCP tools in the fixture'),
+            setTools: async () => assert.fail('no MCP tools in the fixture'),
+          },
+          log: (line) => logs.push(line),
+          onPackageReady: async () => {
+            assert.equal(h.grants.rows.get(ID)?.size, 0);
+            assert.deepEqual(h.sandboxTeardowns, [[ID, 'revoke']]);
+            events.push('activate');
+          },
+        },
+      });
+      const result = await h.ingest();
+      if (outcome === 'success') {
+        assert.equal(result.ok, true);
+        assert.deepEqual(events, ['migrate', 'direct', 'mcp', 'activate']);
+        assert.equal(h.packages.get(ID)?.version, '1.1.0');
+        return;
+      }
+      assert.equal(result.code, `package.migration_${outcome}`);
+      assert.deepEqual(events, ['migrate']);
+      assert.equal(h.packages.get(ID)?.version, '1.0.0');
+      assert.deepEqual([...(h.grants.rows.get(ID) ?? [])], [SANDBOX]);
+      assert.deepEqual(h.sandboxTeardowns, []);
+      const rejected = logs.filter((line) => line.includes(`package.migration_${outcome}`));
+      assert.equal(rejected.length, 1);
+      assert.ok(rejected[0]?.includes(ID));
+      assert.match(rejected[0]!, /1\.0\.0.*1\.1\.0/);
+      assert.doesNotMatch(rejected[0]!, /private hook text/);
+    });
+  }
 
   it('a version that no longer declares a granted capability removes the grant', async () => {
     const h = await setup({ installedCaps: [SANDBOX], nextCaps: [], granted: [SANDBOX] });
