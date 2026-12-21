@@ -169,6 +169,7 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
     });
     assert.equal((await store.listHelpersBySkillId(originId)).length, 1);
 
+    await store.addWorkingMode(rows[0]!.id, originId, 7);
     await store.replaceSkillResources(originId, [{ name: 'ref.md', content: 'R' }]);
 
     const fork = await store.forkSkill(originId);
@@ -180,6 +181,9 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
     assert.notEqual(fork.slug, imp.skill.slug);
     assert.equal(fork.sourcePath, 'f/SKILL.md', 'provenance preserved');
     assert.equal((await store.listHelpersBySkillId(originId)).length, 0, 'origin ref migrated away');
+    assert.deepEqual(await store.listAgentsByWorkingModeSkillId(originId), []);
+    const modes = await store.listWorkingModes(rows[0]!.id);
+    assert.deepEqual(modes.map(({ skillId, position }) => [skillId, position]), [[fork.id, 7]]);
     const onFork = await store.listHelpersBySkillId(fork.id);
     assert.equal(onFork.length, 1);
     assert.equal(onFork[0]?.id, sub.id);
