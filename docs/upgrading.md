@@ -367,6 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — plugin package checks
+
+Remove `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE` unless you intend to replace shipped plugins.
+Setting it to exactly `1` now allows the first upload under a bundled id even when the
+shipped package is in the catalog. The default still blocks it.
+
+Clients handling ZIP or source installs should report `422 package.compat_core_invalid`
+as a manifest syntax error. A valid range excluding the host still returns
+`409 package.incompatible_core`.
+
 ## Next release — a bypassed web search no longer labels its chat "personal" (plugin API 2.6.0)
 
 With a plugin's privacy mode on "Bypass", every result that reached the model raw labelled the turn

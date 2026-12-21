@@ -267,6 +267,16 @@ describe('compat.core at upload and install', () => {
     assert.equal(store.stored(), 0);
   });
 
+  it('identifies malformed ranges before storing a ZIP', async () => {
+    const store = fakeStore();
+    const range = '>=2.0,<3.0';
+    const result = await ingest(uploadService(store, HOST), range);
+    assert.ok(!result.ok);
+    assert.equal(result.code, 'package.compat_core_invalid');
+    assert.deepEqual(result.params, { compat_core: range });
+    assert.equal(store.stored(), 0);
+  });
+
   it('ingest accepts a package whose compat.core admits the host', async () => {
     const store = fakeStore();
     const pinned = await ingest(uploadService(store, '2.30.2'), TOO_NEW);

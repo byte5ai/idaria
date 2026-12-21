@@ -335,9 +335,9 @@ Caps before anything is stored: `PACKAGE_UPLOAD_MAX_BYTES` 15 MiB, `PACKAGE_UPLO
 outside the allowlist (`zip.path_escape`, `zip.symlink`, `zip.forbidden_extension`,
 `zip.too_many_entries`, `zip.file_too_large`, `zip.total_too_large`, `zip.invalid`). Manifest and
 `package.json` shape, id and version agreement and a scannable entry file are checked; then the
-ADR 0014 boundary, `compat.core` (`package.incompatible_core`), and id conflicts with built-in or bundled
-packages (`package.id_conflict_builtin`, `package.id_conflict_bundled`; overriding needs the host
-variable `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`, never a request parameter).
+ADR 0014 boundary, `compat.core` (PLG-36), and id conflicts (`package.id_conflict_builtin`,
+`package.id_conflict_bundled`). Only bundled ids allow override via `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`
+on the host, never by request.
 *Source: ADR 0048.*
 
 <a id="plg-20"></a>**PLG-20** — Versions: the same again is `package.duplicate_version`; an older one

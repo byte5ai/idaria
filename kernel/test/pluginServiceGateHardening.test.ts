@@ -37,8 +37,7 @@ import yazl from 'yazl';
 import { ServiceNotDeclaredError } from '@idaria/plugin-api';
 
 import type { Plugin } from '../src/api/admin-v1.js';
-import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
-import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
+import { adaptManifestV1, PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { PackageUploadService } from '../src/plugins/packageUploadService.js';
 import type {
   UploadedPackage,
@@ -602,8 +601,20 @@ describe('#789 — uploads may not claim a bundled plugin id', () => {
   ): Promise<{ ok: boolean; code?: string }> {
     const packagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'idaria-789-'));
     tempDirs.push(packagesDir);
-    const bundled = new Set(bundledIds);
     const stored = new Map<string, UploadedPackage>();
+    const shipped = path.join(packagesDir, 'shipped');
+    await fs.mkdir(shipped);
+    const plugin = pluginOf({ id: BUNDLED_ID });
+    await fs.writeFile(path.join(shipped, 'manifest.yaml'), JSON.stringify(rawManifests.get(plugin)));
+    const catalog = new PluginCatalog({
+      manifestDir: packagesDir,
+      extraSources: () => [
+        { packageRoot: shipped, origin: bundledIds.includes(BUNDLED_ID) ? 'bundled' : 'installed' },
+        ...[...stored.values()].map((pkg) => ({ packageRoot: pkg.path })),
+      ],
+    });
+    await catalog.load();
+    assert.ok(catalog.get(BUNDLED_ID));
     const service = new PackageUploadService({
       store: {
         get: (id: string) => stored.get(id),
@@ -612,12 +623,7 @@ describe('#789 — uploads may not claim a bundled plugin id', () => {
           stored.set(pkg.id, pkg);
         },
       } as unknown as UploadedPackageStore,
-      catalog: {
-        get: () => undefined,
-        list: () => [],
-        load: async () => undefined,
-        isBundledId: (id: string) => bundled.has(id),
-      } as unknown as PluginCatalog,
+      catalog,
       packagesDir,
       limits: {
         maxBytes: 1024 * 1024,
@@ -633,6 +639,10 @@ describe('#789 — uploads may not claim a bundled plugin id', () => {
       originalFilename: 'shadow.zip',
       uploadedBy: 'test@byte5.de',
     });
+    if (result.ok && pluginId === BUNDLED_ID) {
+      assert.equal(catalog.get(pluginId)?.origin, 'installed');
+      assert.deepEqual(legacyServiceGrantsFor(pluginId, catalog), []);
+    }
     return result.ok ? { ok: true } : { ok: false, code: result.code };
   }
 
@@ -654,6 +664,12 @@ describe('#789 — uploads may not claim a bundled plugin id', () => {
       true,
       'an administrator with a genuine need must have a documented way through, or they will patch the gate out',
     );
+  });
+
+  it('still protects an ordinary catalog collision when the override is enabled', async () => {
+    process.env[OVERRIDE_ENV] = '1';
+    const result = await ingest(BUNDLED_ID, []);
+    assert.equal(result.code, 'package.id_conflict_builtin');
   });
 
   it('is not disarmed by a near-miss override value', async () => {

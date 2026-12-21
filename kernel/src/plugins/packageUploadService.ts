@@ -19,7 +19,7 @@ import {
   describeActivationFailure,
   type ActivationFailure,
 } from './activationFailure.js';
-import { checkCoreCompat } from './coreCompat.js';
+import { checkCoreCompat, packageCompatFailure } from './coreCompat.js';
 import {
   CIRCUIT_BREAKER_THRESHOLD,
   recordActivationFailure,
@@ -410,10 +410,7 @@ export class PackageUploadService {
       // fail to load. Refused before anything is stored.
       const coreRefusal = checkCoreCompat(plugin, this.deps.hostPluginApiVersion);
       if (coreRefusal) {
-        return fail('package.incompatible_core', coreRefusal.message, {
-          compat_core: coreRefusal.compat_core,
-          host_plugin_api: coreRefusal.host_plugin_api,
-        });
+        return { ok: false, ...packageCompatFailure(coreRefusal) };
       }
 
       // --- 5b'. At most 16 public paths (PLG-46, #2796) ---------------------
@@ -617,7 +614,8 @@ export class PackageUploadService {
       // `graphPool` and `tigrisStore` among them. The grant gate already
       // refuses those to a shadowing package (`legacyServiceGrantsFor`); this
       // is the second lock — on the door rather than on the safe.
-      if (this.deps.catalog.isBundledId(plugin.id) && !allowBundledIdOverride()) {
+      const bundled = this.deps.catalog.isBundledId(plugin.id);
+      if (bundled && !allowBundledIdOverride()) {
         return fail(
           'package.id_conflict_bundled',
           `Plugin-ID "${plugin.id}" gehört zu einem mitgelieferten (bundled) Plugin dieser Installation. ` +
@@ -628,7 +626,7 @@ export class PackageUploadService {
         );
       }
 
-      if (catalogEntry && !existingUploaded) {
+      if (catalogEntry && !existingUploaded && !bundled) {
         return fail(
           'package.id_conflict_builtin',
           `Plugin-ID "${plugin.id}" kollidiert mit einem Built-in-Eintrag im Katalog.`,
