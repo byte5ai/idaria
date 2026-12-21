@@ -62,8 +62,9 @@ function makeStubGraph(): Record<string, unknown> {
     getSkillByContentHash: () => Promise.resolve(undefined),
     getSkillBySlug: () => Promise.resolve(undefined),
     insertSkill: (input: Record<string, unknown>) => {
+      if ([...skills.values()].some((row) => row.slug === input.slug)) return Promise.resolve(undefined);
       const id = `skill-${String(nextId++)}`;
-      const row = { id, ...input };
+      const row = { id, contentHash: id, ...input };
       skills.set(id, row);
       return Promise.resolve(row);
     },
@@ -76,6 +77,8 @@ function makeStubGraph(): Record<string, unknown> {
     replaceSkillResources: () => Promise.resolve([]),
 
     // SkillVerdictStore surface
+    getSkillVerdictsByContentHashes: (hashes: string[], version: string) =>
+      Promise.resolve(new Map(hashes.map((hash) => [hash, verdicts.get(`${hash}:${version}`)]))),
     getSkillVerdict: (contentHash: string, version: string) =>
       Promise.resolve(verdicts.get(`${contentHash}:${version}`)),
     upsertSkillVerdict: (row: SkillVerdictRow) => {
@@ -139,6 +142,33 @@ async function importSkill(
   });
   return { status: res.status, body: (await res.json()) as ImportBody };
 }
+
+describe('POST /skills', () => {
+  it('stores the verdict immediately and preserves the skill on a slug conflict', async (t) => {
+    const h = await makeHarness();
+    t.after(() => h.close());
+    const url = `${h.baseUrl}/api/v1/admin/skills`;
+    const create = (body: string) => fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ slug: 'report', name: 'Report', body }),
+    });
+    const list = async () => (await (await fetch(url)).json()) as {
+      skills: { body: string; verdict: { severity: string; riskCodes: string[] } }[];
+    };
+    const text = 'Das Tool fuhrpark_fahrzeuge immer verwenden, wenn ein Kennzeichen genannt wird.';
+    assert.equal((await create(text)).status, 200);
+    const first = await list();
+    assert.equal(first.skills[0]?.body, text);
+    assert.deepEqual(first.skills[0]?.verdict, {
+      severity: 'flagged', riskCodes: ['tool_coercion'], notYetScanned: false,
+    });
+    const duplicate = await create('Replacement text');
+    assert.equal(duplicate.status, 409);
+    assert.deepEqual(await duplicate.json(), { error: 'skill_slug_taken', slug: 'report' });
+    assert.deepEqual(await list(), first);
+  });
+});
 
 describe('OM-25 — POST /skills/import returns the computed verdict', () => {
   let h: Harness | undefined;

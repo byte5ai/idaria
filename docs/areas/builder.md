@@ -189,7 +189,10 @@ refuses a request without `req.teamsSsoUser`; its manifest requires `compat.core
 
 ## Skills
 
-<a id="bld-13"></a>**BLD-13** — Skill import brings text only (SKILL.md body, frontmatter, resource files as
+<a id="bld-13"></a>**BLD-13** — `POST /api/v1/admin/skills` inserts only. An existing slug returns
+`409 { error: "skill_slug_taken", slug }` and leaves the skill and verdict intact. Creation, committed import
+and editing store the deterministic verdict for the content hash before reporting success.
+Skill import brings text only (SKILL.md body, frontmatter, resource files as
 data), as preview (`dryRun`) then confirm, converging on a content hash (`unchanged` for identical content);
 unrepresentable frontmatter lines are reported. The deterministic `skillGuard` (bilingual codes
 `instruction_override`, `system_prompt_reference`, `tool_coercion`, `data_exfiltration`, `hidden_content`,

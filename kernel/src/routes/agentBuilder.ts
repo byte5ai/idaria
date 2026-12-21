@@ -434,7 +434,7 @@ function llmVerdictStoreFor(l: Live): LlmVerdictStore {
 
 /** Adapter for the deterministic (regex) verifier's cache-aside compute —
  *  cheap and synchronous-safe (no LLM/network I/O), so it's fine to `await`
- *  directly in a mutating request handler (import/patch), unlike the LLM
+ *  directly in a mutating request handler (create/import/patch), unlike the LLM
  *  path which stays explicit-trigger + backgrounded. */
 function deterministicVerdictStoreFor(l: Live): SkillVerdictStore {
   return {
@@ -444,6 +444,10 @@ function deterministicVerdictStoreFor(l: Live): SkillVerdictStore {
     upsertAcknowledgement: (contentHash, verifierVersion, acknowledgedBy) =>
       l.graph.upsertSkillVerdictAcknowledgement(contentHash, verifierVersion, acknowledgedBy).then(() => undefined),
   };
+}
+
+function storeSkillVerdict(l: Live, hash: string, skill: Pick<SkillRow, 'frontmatter' | 'body' | 'description'>) {
+  return getOrComputeVerdict(deterministicVerdictStoreFor(l), hash, skill.frontmatter, skill.body, skill.description);
 }
 
 /** Flattens the nested per-verifier risk-code entries to a plain list of
@@ -1842,8 +1846,9 @@ export function createAgentBuilderRouter(
         b.frontmatter && typeof b.frontmatter === 'object' && !Array.isArray(b.frontmatter)
           ? (b.frontmatter as Record<string, unknown>)
           : undefined;
-      const row = await l.graph.upsertSkill({
-        slug: String(b.slug ?? '').trim(),
+      const slug = String(b.slug ?? '').trim();
+      const row = await l.graph.insertSkill({
+        slug,
         name: String(b.name ?? '').trim(),
         description: b.description ?? null,
         body: b.body ?? '',
@@ -1851,6 +1856,11 @@ export function createAgentBuilderRouter(
         source,
         sourcePath: typeof b.sourcePath === 'string' ? b.sourcePath : null,
       });
+      if (!row) {
+        res.status(409).json({ error: 'skill_slug_taken', slug });
+        return;
+      }
+      if (row.contentHash !== null) await storeSkillVerdict(l, row.contentHash, row);
       res.json(skillNode(row));
     } catch (err) {
       fail(res, err);
@@ -1913,13 +1923,7 @@ export function createAgentBuilderRouter(
           // same pure thresholding the persisted path uses, so the preview and
           // the committed verdict cannot disagree.
           computeVerdict(result.contentHash, result.risks)
-        : await getOrComputeVerdict(
-            deterministicVerdictStoreFor(l),
-            result.contentHash,
-            result.skill.frontmatter,
-            result.skill.body,
-            result.skill.description,
-          );
+        : await storeSkillVerdict(l, result.contentHash, result.skill);
       res.json({
         ...result,
         // Flatten to the plain code list the web-ui's `SkillVerdict.riskCodes`
@@ -1971,20 +1975,7 @@ export function createAgentBuilderRouter(
       }
       const row = await l.graph.updateSkill(str(req.params.id), patch);
       await reload(l);
-      // Post-review fix: re-scan on edit — the same "never scanned outside
-      // manual backfill" gap as the import route, for the edit path. #1219:
-      // the description is part of both the hash and the scan, so a
-      // description-only edit lands on a new hash and is scanned, not served
-      // the old verdict.
-      if (row.contentHash !== null) {
-        await getOrComputeVerdict(
-          deterministicVerdictStoreFor(l),
-          row.contentHash,
-          row.frontmatter,
-          row.body,
-          row.description,
-        );
-      }
+      if (row.contentHash !== null) await storeSkillVerdict(l, row.contentHash, row);
       res.json(skillNode(row));
     } catch (err) {
       fail(res, err);
