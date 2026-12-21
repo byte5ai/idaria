@@ -746,10 +746,8 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         });
         return;
       }
-      const isWebScanner =
-        deps.catalog?.get(id)?.plugin.permissions_summary
-          ?.network_web_scanner === true;
-      if (!isWebScanner) {
+      const permissions = deps.catalog?.get(id)?.plugin.permissions_summary;
+      if (permissions?.network_web_scanner !== true) {
         res.status(400).json({
           code: 'runtime.not_web_scanner',
           message:
@@ -758,11 +756,23 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         });
         return;
       }
+      const stored = installed.config?.['audit_mode'];
+      const fallback = permissions.network_default_audit_mode;
+      const previous = isAuditMode(stored) ? stored : isAuditMode(fallback) ? fallback : 'single-host';
       try {
         await deps.installedRegistry.updateConfig(id, {
           ...installed.config,
           audit_mode: mode,
         });
+        // The override is durable even if reactivation fails. Audit only the effective modes.
+        if (previous !== mode) {
+          await recordAdminAudit(deps.audit, req, {
+            action: 'plugin.config_change',
+            target: 'plugin:' + id,
+            before: { settings: { audit_mode: previous } },
+            after: { settings: { audit_mode: mode }, fieldsChanged: 1 },
+          });
+        }
         if (deps.reactivate) {
           await deps.reactivate(id);
         }
@@ -1436,7 +1446,14 @@ async function applySetupValues(
     });
     const keys = await vault.listKeys(id);
     const updated = deps.installedRegistry.get(id);
-    const configValues = stringifyConfigValues(updated?.config);
+    if (!updated) {
+      res.status(409).json({
+        code: 'runtime.not_installed',
+        message: 'The plugin was uninstalled while its setup was being saved.',
+      });
+      return;
+    }
+    const configValues = stringifyConfigValues(updated.config);
     const configKeys = Object.keys(configValues);
     // Key NAMES only — never a value, not even masked. Identical on both paths.
     res.json({
@@ -1496,7 +1513,7 @@ function dependentRebuildFailure(err: ProviderDependentRebuildError | ProviderPl
 }
 
 /**
- * The plugin's `boolean` / `integer` / `enum` setup fields by key — the types
+ * The plugin's typed setup fields by key — the types
  * the install path coerces or checks beyond the string the patch body carries
  * (#1998: an `enum` edit refuses a value the manifest does not list, as the
  * install does — ADR-0054, one validation for both paths). Empty without a
@@ -1513,7 +1530,8 @@ function resolveTypedFields(
     (schema?.fields ?? [])
       .filter(
         (f) =>
-          f.type === 'boolean' || f.type === 'integer' || f.type === 'enum' || f.type === 'mcp_server',
+          f.type === 'boolean' || f.type === 'integer' || f.type === 'enum' ||
+          f.type === 'url' || f.type === 'mcp_server',
       )
       .map((f) => [f.key, f]),
   );
@@ -1521,6 +1539,7 @@ function resolveTypedFields(
 
 /** English (no request locale) tail of the 400 message for a typed field. */
 function typedValueExpectation(field: InstallSetupField): string {
+  if (field.type === 'url') return 'must be an HTTP or HTTPS URL';
   if (field.type === 'boolean') return "must be 'true' or 'false'";
   if (field.type === 'mcp_server') return 'must be the id of a connected MCP server';
   if (field.type === 'enum') {

@@ -1,5 +1,6 @@
 import { describe, it, afterEach } from 'node:test';
 import { strict as assert } from 'node:assert';
+import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import express from 'express';
 import type { Express } from 'express';
 import type { Server } from 'node:http';
@@ -26,11 +27,13 @@ interface Harness {
   server: Server;
   baseUrl: string;
   registry: InMemoryInstalledRegistry;
+  audits: AuditEntryInput[];
   close(): Promise<void>;
 }
 
 async function makeHarness(opts: {
   webScanner: boolean;
+  defaultMode?: 'allowlist';
   initialConfig?: Record<string, unknown>;
 }): Promise<Harness> {
   const registry = new InMemoryInstalledRegistry();
@@ -47,7 +50,7 @@ async function makeHarness(opts: {
       id: TEST_ID,
       name: 'Scanner Agent',
       version: '0.1.0',
-      permissions_summary: { network_web_scanner: opts.webScanner },
+      permissions_summary: { network_web_scanner: opts.webScanner, network_default_audit_mode: opts.defaultMode },
     } as never,
     manifest: {},
     source_path: '<test>',
@@ -62,8 +65,10 @@ async function makeHarness(opts: {
   } as unknown as PluginCatalog;
 
   const stubReg = { names: () => [], counts: () => ({}) };
+  const audits: AuditEntryInput[] = [];
   const router = createRuntimeRouter({
     installedRegistry: registry,
+    audit: { record: async (entry) => { audits.push(entry); } },
     // #1453 — required dependency; this suite does not exercise the verify
     // endpoint, so it answers "this plugin declares no probe".
     verifyConnection: async () => undefined,
@@ -87,6 +92,7 @@ async function makeHarness(opts: {
     server,
     baseUrl: `http://127.0.0.1:${String(port)}`,
     registry,
+    audits,
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
@@ -126,12 +132,30 @@ describe('runtime audit-mode route — PATCH /installed/:id/audit-mode', () => {
     assert.equal(stored?.['other'], 'keep');
   });
 
+  it('audits only effective changes in both directions, starting at the manifest default', async () => {
+    h = await makeHarness({
+      webScanner: true, defaultMode: 'allowlist',
+      initialConfig: { audit_mode: 'private-value', other: 'private-value' },
+    });
+    for (const mode of ['allowlist', 'public-web', 'public-web', 'single-host']) {
+      assert.equal((await patchMode(h.baseUrl, TEST_ID, { mode })).status, 200);
+    }
+    assert.deepEqual(h.audits.map(({ action, target, before, after }) => ({ action, target, before, after })), [
+      ['allowlist', 'public-web'], ['public-web', 'single-host'],
+    ].map(([from, to]) => ({
+      action: 'plugin.config_change', target: 'plugin:' + TEST_ID,
+      before: { settings: { audit_mode: from } }, after: { settings: { audit_mode: to }, fieldsChanged: 1 },
+    })));
+    assert.doesNotMatch(JSON.stringify(h.audits), /private-value/);
+  });
+
   it('rejects an invalid mode with 400', async () => {
     h = await makeHarness({ webScanner: true });
     const res = await patchMode(h.baseUrl, TEST_ID, { mode: 'wide-open' });
     assert.equal(res.status, 400);
     const body = (await res.json()) as { code: string };
     assert.equal(body.code, 'runtime.invalid_audit_mode');
+    assert.deepEqual(h.audits, []);
   });
 
   it('rejects a plugin that does not declare web_scanner with 400', async () => {
@@ -199,6 +223,7 @@ describe('#2730 · an unexpected write error answers a neutral text', () => {
         body: JSON.stringify(body),
       });
       assert.equal(res.status, 500);
+      assert.deepEqual(h.audits, []);
       const text = await res.text();
       assert.doesNotMatch(text, /internal-detail/);
       const answer = JSON.parse(text) as { code: string; message: string };

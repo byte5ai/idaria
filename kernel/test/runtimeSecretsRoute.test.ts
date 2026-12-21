@@ -32,6 +32,7 @@ interface Harness {
 
 interface HarnessOpts {
   wireVault?: boolean;
+  reactivate?: (id: string) => Promise<void>;
   /** When provided, the harness wires a stub catalog whose `get('de.byte5.agent.test')`
    *  returns a manifest declaring these setup fields. Mirrors the install-time
    *  schema-driven secret-vs-config split. Other plugin IDs return undefined. */
@@ -92,6 +93,7 @@ async function makeHarness(opts: HarnessOpts = {}): Promise<Harness> {
   };
   const router = createRuntimeRouter({
     installedRegistry: registry,
+    ...(opts.reactivate ? { reactivate: opts.reactivate } : {}),
     // #1453 — required dependency; this suite does not exercise the verify
     // endpoint, so it answers "this plugin declares no probe".
     verifyConnection: async () => undefined,
@@ -630,7 +632,7 @@ describe('runtime secrets route — integer setup fields edited after install (#
   });
 });
 
-describe('runtime secrets route — enum setup fields edited after install (#1998)', () => {
+describe('runtime secrets route — setup fields edited after install (#1998)', () => {
   let h: Harness;
   afterEach(async () => {
     if (h) await h.close();
@@ -649,6 +651,35 @@ describe('runtime secrets route — enum setup fields edited after install (#199
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ set }),
     });
+
+  it('checks URLs before writing config or secrets and reactivating', async () => {
+    let starts = 0;
+    h = await makeHarness({
+      setupFields: [{ key: 'endpoint', type: 'url' }, { key: 'token', type: 'secret' }],
+      reactivate: async () => { starts++; },
+    });
+    const id = 'de.byte5.agent.test';
+    const endpoint = 'https://example.org/api';
+    assert.equal((await patch({ endpoint })).status, 200);
+    for (const invalid of ['bad url', 'ftp://example.org']) {
+      const res = await patch({ endpoint: invalid, token: 'new' });
+      assert.equal(res.status, 400);
+      const body = await res.json() as { code: string; field: string; reason: string };
+      assert.equal(body.code, 'runtime.setup_field_invalid');
+      assert.equal(body.field, 'endpoint');
+      assert.equal(body.reason, 'invalid_url');
+    }
+    assert.equal(h.registry.get(id)?.config?.['endpoint'], endpoint);
+    assert.deepEqual(await h.vault.listKeys(id), []);
+    assert.equal(starts, 1);
+  });
+
+  it('reports a conflict when uninstall finishes during reactivation', async () => {
+    h = await makeHarness({ reactivate: (id) => h.registry.remove(id) });
+    const res = await patch({ token: 'new' });
+    assert.equal(res.status, 409);
+    assert.equal((await res.json() as { code: string }).code, 'runtime.not_installed');
+  });
 
   it('stores a listed value', async () => {
     h = await makeHarness({ setupFields: [policy] });

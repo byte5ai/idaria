@@ -128,7 +128,8 @@ async function makeHarness(opts: {
       restartPending: () => harness.restartPending === true,
       audit: {
         record: async (entry: AuditEntryInput) => {
-          await opts.duringAudit?.(harness as Harness);
+          // A mode change inside the consent step also writes its own config audit.
+          if (entry.action === 'plugin.grants_change') await opts.duringAudit?.(harness as Harness);
           if (opts.failAudit) throw new Error('admin_audit is unwritable');
           harness.auditRows?.push(entry);
         },
