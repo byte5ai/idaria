@@ -595,6 +595,6 @@ permissions:
 integrations:
   - id: "anthropic_api"
     kind: "http"
-    target: "Anthropic Claude API (Hauptmodel für die agentic-tool-loop)"
+    target: "Anthropic Claude API (main model for the agent tool loop)"
     auth_from: "anthropic_api_key"
     docs: "https://docs.anthropic.com/en/api/messages"

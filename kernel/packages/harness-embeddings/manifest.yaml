@@ -89,8 +89,8 @@ setup:
         en: "Max. concurrent embeddings"
         de: "Max. parallele Embeddings"
       help:
-        en: "FIFO limit against Ollama CPU bursts (boot replay + backfill + live ingest). Default 4. 0 or negative → no limit."
-        de: "FIFO-Limit gegen Ollama-CPU-Burst (boot replay + backfill + live ingest). Default 4. 0 oder negativ → kein Limit."
+        en: "Limits concurrent requests to reduce CPU spikes in Ollama. The kernel sets the initial value from GRAPH_EMBEDDING_MAX_CONCURRENT or uses 2. The plugin uses 4 only if it receives no value. Set 0 or less for no limit."
+        de: "Begrenzt parallele Anfragen, um CPU-Spitzen bei Ollama zu vermeiden. Der Kernel übernimmt den Startwert aus GRAPH_EMBEDDING_MAX_CONCURRENT. Ohne diese Variable setzt er 2. Nur wenn das Plugin keinen Wert erhält, verwendet es 4. Bei 0 oder weniger gilt kein Limit."
       required: false
       default: 4
 
@@ -119,7 +119,7 @@ permissions:
 integrations:
   - id: "ollama_sidecar"
     kind: "http"
-    target: "Ollama-Sidecar /api/embeddings (Standard-Modell: nomic-embed-text)"
+    target: "Ollama sidecar /api/embeddings (default model: nomic-embed-text)"
     auth_from: ""
     docs: "https://github.com/ollama/ollama/blob/main/docs/api.md#generate-embeddings"
 
