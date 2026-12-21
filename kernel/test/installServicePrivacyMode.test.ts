@@ -50,6 +50,25 @@ describe('extractSetupSchema — synthetic _privacy_mode field', () => {
     assert.deepEqual(values, ['shielded', 'bypass', 'per_tool']);
   });
 
+  for (const kind of ['tool', 'integration']) {
+    it(`localizes the privacy fields and choices for ${kind}`, () => {
+      const fields = extractSetupSchema(entry({ kind, setup: { fields: [] } }))!.fields;
+      const mode = fields.find((f) => f.key === PRIVACY_MODE_CONFIG_KEY)!;
+      const tools = fields.find((f) => f.key === PRIVACY_BYPASS_SCOPES_CONFIG_KEY)!;
+      assert.equal(mode.label.en, 'Privacy mode');
+      assert.match(mode.help?.en ?? '', /model/);
+      assert.match(tools.label.en ?? '', /tools/i);
+      assert.match(tools.help?.en ?? '', /Per tool/);
+      assert.deepEqual(mode.enum?.map((o) => o.label_localized?.en), [
+        'Shielded (default)', 'Bypass', 'Per tool',
+      ]);
+      for (const option of mode.enum ?? []) {
+        assert.equal(option.label, option.label_localized?.en);
+        assert.ok(option.label_localized?.de);
+      }
+    });
+  }
+
   it('skips injection for channel-kind plugins (no tools)', () => {
     const schema = extractSetupSchema(
       entry({ kind: 'channel', setup: { fields: [] } }),
@@ -76,7 +95,7 @@ describe('extractSetupSchema — synthetic _privacy_mode field', () => {
       }),
     );
     const f = schema?.fields.find((x) => x.key === PRIVACY_MODE_CONFIG_KEY);
-    // #602 (OM-17) — help is a localized map now; this kernel copy is German.
+    assert.match(f?.help?.en ?? '', /author recommends.*Bypass.*Document-shaped bodies/);
     const help = f?.help?.de ?? '';
     assert.ok(help);
     assert.ok(help.includes('📌'), 'help text marks the author recommendation');

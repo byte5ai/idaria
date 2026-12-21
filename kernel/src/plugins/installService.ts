@@ -1569,7 +1569,7 @@ export function extractSetupSchema(
       // catalog projection in manifestLoader (bare string → English, empty →
       // the field key). The shared-fixture test guards that agreement.
       label: normalizeLocalized(f['label']) ?? { en: key },
-      required: f['required'] !== false,
+      required: type !== 'json_file' && f['required'] !== false,
     };
     const help = normalizeLocalized(f['help']);
     if (help) field.help = help;
@@ -1617,7 +1617,7 @@ export function extractSetupSchema(
       // on every later edit. Parsed exactly like the catalog projection.
       const min = parseIntegerSetupValue(f['min']);
       if (min !== undefined) field.min = min;
-    } else if (f['default'] !== undefined) {
+    } else if (type !== 'json_file' && f['default'] !== undefined) {
       field.default = f['default'];
     }
     // OM-17 — same load-time compile gate as manifestLoader: an uncompilable or
@@ -1714,40 +1714,35 @@ function pluginContributesTools(entry: PluginCatalogEntry): boolean {
   return kind !== 'channel';
 }
 
+const privacyModeLabels = {
+  shielded: { de: 'Geschützt (Standard)', en: 'Shielded (default)' },
+  bypass: { de: 'Bypass', en: 'Bypass' },
+  per_tool: { de: 'Pro Werkzeug', en: 'Per tool' },
+};
+
 function privacyModeField(entry: PluginCatalogEntry): InstallSetupField {
-  const baseHelp =
-    'Wie behandelt der Privacy Shield die Tool-Ergebnisse dieses Plugins? ' +
-    '"Geschützt" (Default) interniert jedes rohe Tool-Ergebnis hinter dem ' +
-    'Privacy Shield v4 — der LLM sieht nur einen identitätsfreien Digest. ' +
-    '"Bypass" reicht rohe Ergebnisse unmaskiert durch (für vertrauenswürdige ' +
-    'interne Quellen, deren Inhalte v4 strukturell nicht sinnvoll digestieren ' +
-    'kann — z.B. Confluence-Seiten-Bodies). "Per-Tool" erlaubt eine ' +
-    'Whitelist einzelner Tools (Advanced).';
-  // Slice 2.5c — Plugin-author recommendation. Optional block on the
-  // manifest (`privacy.recommendation: { mode, reason }`). When present
-  // and the mode is valid, prepend it as a 📌 hint to the help text so
-  // the administrator sees the author's intent before choosing. NOT a
-  // constraint — the administrator is always free to override.
   const recommendation = readPrivacyRecommendation(entry);
-  const help = recommendation
-    ? `📌 Plugin-Autor empfiehlt: »${privacyModeLabel(recommendation.mode)}«` +
-      (recommendation.reason ? ` — ${recommendation.reason}` : '') +
-      `\n\n${baseHelp}`
-    : baseHelp;
+  const mode = recommendation && privacyModeLabels[recommendation.mode];
+  const reason = recommendation?.reason ? ` — ${recommendation.reason}` : '';
   return {
     key: PRIVACY_MODE_CONFIG_KEY,
     type: 'enum',
-    // #602 (OM-17) — label/help are localized maps now. These kernel-injected
-    // fields carry German copy, so tag them `de`; a non-German UI resolves via
-    // the same fallback and still shows this text (unchanged from before).
-    label: { de: 'Privacy Mode' },
+    label: { de: 'Datenschutzmodus', en: 'Privacy mode' },
     required: false,
     default: PRIVACY_MODE_DEFAULT,
-    help: { de: help },
-    enum: PRIVACY_MODE_VALUES.map((value) => ({
-      value,
-      label: privacyModeLabel(value),
-    })),
+    help: {
+      de:
+        (mode ? `📌 Der Plugin-Autor empfiehlt „${mode.de}“${reason}\n\n` : '') +
+        'Bei „Geschützt“ maskiert der Privacy Shield die Ergebnisse, bevor das Modell sie erhält. ' +
+        'Bei „Bypass“ erhält es die vollständigen, unmaskierten Ergebnisse aller Werkzeuge. ' +
+        'Bei „Pro Werkzeug“ gilt der Bypass nur für die unten genannten Werkzeuge.',
+      en:
+        (mode ? `📌 The plugin author recommends “${mode.en}”${reason}\n\n` : '') +
+        'In “Shielded” mode, the Privacy Shield masks tool results before they reach the model. ' +
+        '“Bypass” sends the full, unmasked results of all tools to the model. ' +
+        '“Per tool” bypasses the Privacy Shield only for the tools listed below.',
+    },
+    enum: PRIVACY_MODE_VALUES.map((value) => enumOption(value, privacyModeLabels[value])),
   };
 }
 
@@ -1776,31 +1771,17 @@ function privacyBypassScopesField(): InstallSetupField {
   return {
     key: PRIVACY_BYPASS_SCOPES_CONFIG_KEY,
     type: 'string',
-    // #602 (OM-17) — German kernel copy tagged `de`; see privacyModeField.
-    label: { de: 'Bypass-Tool-Whitelist (nur bei Privacy Mode = Per-Tool)' },
+    label: { de: 'Werkzeuge mit Bypass', en: 'Tools with bypass' },
     required: false,
     help: {
       de:
-        'Komma- oder Leerzeichen-getrennte Liste von Tool-Namen, die bei ' +
-        'Privacy Mode "Per-Tool" unmaskiert durchgelassen werden. Beispiel: ' +
-        '"confluence_get_page, confluence_get_page_by_title". Tools die hier ' +
-        'NICHT stehen bleiben "shielded". Wird ignoriert wenn Privacy Mode auf ' +
-        '"Geschützt" oder "Bypass" steht.',
+        'Nur bei „Pro Werkzeug“. Trenne die Werkzeugnamen durch Kommas oder Leerzeichen. ' +
+        'Alle anderen Werkzeuge bleiben geschützt.',
+      en:
+        'Only used in “Per tool” mode. Separate tool names with commas or spaces. ' +
+        'All other tools stay shielded.',
     },
   };
-}
-
-function privacyModeLabel(value: string): string {
-  switch (value) {
-    case 'shielded':
-      return 'Geschützt (Default — Privacy Shield v4)';
-    case 'bypass':
-      return 'Bypass (Roh durchlassen — Administrator übernimmt Verantwortung)';
-    case 'per_tool':
-      return 'Per-Tool (Advanced — Tool-Whitelist)';
-    default:
-      return value;
-  }
 }
 
 // ---------------------------------------------------------------------------

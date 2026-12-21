@@ -661,11 +661,11 @@ export function adaptManifestV1(
     if (!isSetupFieldType(type)) continue;
     const entry: PluginSetupField = { key, label, type };
     // OM-16 — required-by-default. MUST stay byte-for-byte the same rule as
-    // installService.ts's install-schema projection (`f['required'] !== false`),
+    // installService.ts's install-schema projection (file pickers are optional),
     // otherwise the store's "configuration required" view and the install
     // wizard's validation silently disagree. A shared-fixture test asserts the
     // two paths agree (test/manifestLoaderSetupFields.test.ts).
-    entry.required = f['required'] !== false;
+    entry.required = type !== 'json_file' && f['required'] !== false;
     // OM-17 — compile the pattern at LOAD time, not at request time. A manifest
     // is untrusted input: an uncompilable or catastrophically-backtracking
     // pattern is dropped here with a warning (never a throw, never a 500), so a
@@ -712,7 +712,7 @@ export function adaptManifestV1(
       // #1958 — lower bound, parsed exactly like installService's projection.
       const min = parseIntegerSetupValue(f['min']);
       if (min !== undefined) entry.min = min;
-    } else {
+    } else if (type !== 'json_file') {
       const defaultValue = asString(f['default']);
       if (defaultValue !== undefined) entry.default = defaultValue;
     }
