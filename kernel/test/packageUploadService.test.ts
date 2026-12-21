@@ -58,9 +58,9 @@ function buildZip(files: Record<string, string>): Promise<Buffer> {
   });
 }
 
-function fixtureZip(): Promise<Buffer> {
+function fixtureZip(version = '1.0.0'): Promise<Buffer> {
   return buildZip({
-    'manifest.yaml': MANIFEST_YAML,
+    'manifest.yaml': MANIFEST_YAML.replace('version: "1.0.0"', `version: "${version}"`),
     'dist/plugin.js': 'module.exports = { activate() {} };\n',
   });
 }
@@ -573,8 +573,14 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     const seed = await seedInstalled('@test/scan-target', '0.9.0');
     const { store } = seededStore(seed);
     const logs: string[] = [];
+    const registry = new InMemoryInstalledRegistry();
+    await registry.register({
+      id: '@test/scan-target', status: 'active', installed_version: '0.9.0',
+      installed_at: new Date().toISOString(), config: {},
+    });
     const svc = new PackageUploadService({
       store,
+      registry,
       catalog: fakeCatalog(),
       packagesDir,
       limits: { maxBytes: 1024 * 1024, maxExtractedBytes: 4 * 1024 * 1024, maxEntries: 50 },
@@ -599,7 +605,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
     // The retired package is intact, not an empty husk.
     await fs.access(path.join(pluginDir, '.retired-0.9.0', 'manifest.yaml'));
     assert.ok(
-      logs.some((l) => l.includes('.retired-0.9.0')),
+      logs.some((l) => l.includes('.retired-0.9.0') && l.includes('allow_downgrade')),
       `no log line pointing at the retired copy in ${JSON.stringify(logs)}`,
     );
 
@@ -615,6 +621,9 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
       uploadedBy: 'admin@example.com',
     });
     assert.equal(second.ok, true);
+    const recovery = logs.find((line) => line.includes('.retired-1.0.0'));
+    assert.match(recovery ?? '', /also failed to activate/);
+    assert.doesNotMatch(recovery ?? '', /allow_downgrade/);
     assert.deepEqual((await fs.readdir(pluginDir)).sort(), ['.retired-1.0.0', '1.1.0']);
   });
 
@@ -668,6 +677,7 @@ describe('PackageUploadService ingest × version direction (issue #1455)', () =>
 
       const confirmed = await post('true');
       assert.equal(confirmed.status, 201);
+      assert.equal(Object.hasOwn(await confirmed.json(), 'activated'), false);
       assert.equal(packages.get('@test/scan-target')?.version, '1.0.0');
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
@@ -747,6 +757,41 @@ describe('PackageUploadService ingest × activation failure (issue #1452)', () =
       uploadedBy: 'test@example.com',
     });
   }
+
+  it('reports a restart and bounds both error fields on the ZIP route', async () => {
+    const registry = await activeRegistry();
+    const app = express();
+    app.use(signedInAs());
+    let fail = false;
+    app.use('/packages', createPackagesRouter({
+      service: service(registry, async () => {
+        if (fail) throw new Error('x'.repeat(700));
+      }),
+      store: fakeStore(),
+      registry,
+      catalog: fakeCatalog(),
+      maxBytes: 1024 * 1024,
+    }));
+    const server = await listenLoopback(app);
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/packages/upload`;
+      const upload = async (version: string) => {
+        const form = new FormData();
+        form.append('file', new Blob([new Uint8Array(await fixtureZip(version))]), 'scan-target.zip');
+        const res = await fetch(url, { method: 'POST', body: form });
+        assert.equal(res.status, 201);
+        return await res.json() as { activated?: true; activation_error?: string; activation: { error: string | null } };
+      };
+      assert.equal((await upload('1.0.0')).activated, true);
+      fail = true;
+      const failed = await upload('1.1.0');
+      assert.equal(failed.activated, undefined);
+      assert.equal(failed.activation_error, 'x'.repeat(500));
+      assert.equal(failed.activation_error, failed.activation.error);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 
   it('flips the entry to errored and records the reason when the hook throws', async () => {
     const registry = await activeRegistry();

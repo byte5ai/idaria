@@ -174,7 +174,8 @@ installed manifest (`builder.install_review_stale` otherwise). Self-extension in
 and is not bound to this route's review. A downgrade needs explicit confirmation of plugin id, current and requested
 version. Statuses: 404 `draft_not_found`; 409 `conflict`; 413 `too_large`; 422 `spec_invalid`,
 `codegen_failed`, `build_failed`, `manifest_invalid`, `builder.activation_failed` (stored but not activated;
-the draft's publish state is untouched), `builder.install_review_stale`; 500 `pipeline_failed`,
+the draft's publish state is untouched, but the previously active version has stopped too.
+No version runs until recovery under [PLG-142](plugin-platform-install.md#plg-142)), `builder.install_review_stale`; 500 `pipeline_failed`,
 `ingest_failed`. Success says `activated: true`.
 *Source: ADR 0058; ADR 0237.*
 
