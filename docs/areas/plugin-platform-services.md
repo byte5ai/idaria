@@ -220,7 +220,8 @@ through `ctx.tools.register`; `activate(ctx)` returns `{ close }`. No system pro
 keys or `prompt_partial` skills. Input schemas are converted by `z.toJSONSchema` (unions → `anyOf`,
 discriminated unions → `oneOf`, intersections → `allOf`, records → `additionalProperties`, tuples →
 `prefixItems`). Budgets: `activate` 10 s, `verifyConnection` 5 s, `close` 5 s. `scripts/build-zip.mjs`
-writes `out/<id>-<version>.zip`. The contract itself imports nothing from the kernel packages, its
+uses the installed TypeScript compiler and writes `out/<id>-<version>.zip`. If TypeScript is missing,
+the script exits with setup instructions without fetching a compiler. The contract itself imports nothing from the kernel packages, its
 examples included; it lists the conversion per Zod type, and a type `z.toJSONSchema` cannot represent
 becomes `{}`.
 *Source: ADR 0060 points 1–10.*

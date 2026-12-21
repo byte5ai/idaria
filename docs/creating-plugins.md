@@ -333,10 +333,17 @@ und keinen System-Prompt; Rolle und Charakter gehören einem Agenten (Agent
 Builder), siehe Spec 2042 §5.10 und ADR-0014.
 
 ```bash
-cp -R kernel/assets/boilerplate/tool \
-      kernel/packages/<slug>
-cd kernel/packages/<slug>
+# Im Core mit Node 26 vor dem Kopieren einmal die Abhängigkeiten installieren
+(cd kernel && npm ci)
+cp -R kernel/assets/boilerplate/tool kernel/packages/my-plugin
+cd kernel/packages/my-plugin
 ```
+
+Für eine Integration verwende `integration` anstelle von `tool`. Für ein eigenes
+Repository kopiere den Vorlageninhalt stattdessen in dessen Wurzelverzeichnis.
+Dort entfällt der Schritt in `kernel/`. Ersetze in beiden Fällen die Platzhalter,
+insbesondere `name` und `version` in `package.json` passend zu `identity.id` und
+`identity.version` im Manifest.
 
 Package-Layout (flach, am Root):
 
@@ -464,9 +471,20 @@ Details + Zod-Support-Matrix + Lifecycle-Budgets (`activate` ≤10s, `close` ≤
 die 10 Punkte in `kernel/assets/boilerplate/integration/CLAUDE.md`.
 Kanonische Vorlage: `kernel/packages/agent-seo-analyst/`.
 
+Im Core stellt `npm ci` aus Schritt 2 TypeScript und Zod bereit. **Nur im
+eigenen Repository** installierst du beide im Plugin-Verzeichnis. Die Vorlagen
+importieren Zod direkt. Mit `--legacy-peer-deps` überspringt npm die übrigen
+Peers, die der Kernel zur Laufzeit bereitstellt.
+
 ```bash
-npm install
-npm run lint:fix && npm run typecheck   # nicht bauen — nur prüfen
+npm install --legacy-peer-deps --save-dev typescript@^5.4.0 zod@^4
+```
+
+Prüfe in beiden Fällen den Code im Plugin-Verzeichnis ohne Build-Ausgabe.
+Die Vorlagen enthalten keine eigenen npm-Skripte für Lint oder Typprüfung.
+
+```bash
+npm exec --no -- tsc --noEmit -p tsconfig.json
 ```
 
 ---
@@ -635,23 +653,33 @@ Hinweise:
 
 ## 6. ZIP bauen
 
+Für die Vorlagen `tool` und `integration` brauchst du Node.js ab 20.6, die Abhängigkeiten
+aus Schritt 4a und den Befehl `zip` im Suchpfad. Starte im Plugin-Verzeichnis
+
 ```bash
 node scripts/build-zip.mjs
-# agent (tsc):     ▶ tsc … ✓ built out/de.byte5.agent.<slug>-0.1.0.zip
-# channel (esbuild): ▶ esbuild bundle … ✓ built out/idaria-channel-whatsapp-0.1.0.zip
 ```
 
-Das Script: kompiliert/bundelt nach `dist/`, kopiert Runtime-Artefakte
-(`manifest.yaml`, `package.json`, `README.md`, `dist/`, `skills/`, `assets/`,
-`LICENSE`) nach `out/<id>-<version>-package/`, verifiziert dass der `dist/`-Entry
-existiert, und zippt nach `out/<id>-<version>.zip`. **Im ZIP sind nur
-Runtime-Artefakte** — keine `*.ts`-Quellen außerhalb `dist/`, kein
-`node_modules`, kein `.env`. Der `safeName` strippt `@` und ersetzt `/` durch `-`
-(`@idaria/channel-whatsapp` → `idaria-channel-whatsapp`).
+Das Skript verwendet das lokal installierte TypeScript und prüft nach dem
+Kompilieren, ob der Einstiegspunkt existiert. Es kopiert die vorhandenen
+Einträge `manifest.yaml`, `package.json`, `dist/`, `migrations/`, `skills/`,
+`assets/`, `README.md`, `LICENSE` und `NOTICE` in ein Paketverzeichnis und
+packt es als `out/<id>-<version>.zip`. Aus `@example/my-plugin` wird dabei
+`example-my-plugin`. Die TypeScript-Quellen im Projektstamm, `node_modules/`
+und `.env` bleiben draußen.
 
-Extension-Allowlist im Host-Extractor: `.yaml .md .json .js .mjs .cjs .map .png
-.svg .jpg .txt` + `LICENSE / README / NOTICE`. Ein gebundeltes `dist/plugin.js`
-(auch mehrere MB) ist nur eine `.js`-Datei — passt.
+Beim Upload prüft der [ZIP-Entpacker](../kernel/src/plugins/zipExtractor.ts)
+jede Datei unabhängig davon, wie das Paket gebaut wurde. Für Plugin-ZIPs gelten
+folgende Regeln für Dateinamen und Endungen.
+
+- Allgemein erlaubt sind `.yaml`, `.yml`, `.md`, `.json`, `.js`, `.mjs`, `.cjs`,
+  `.map`, `.png`, `.svg`, `.jpg`, `.jpeg`, `.txt`, `.license`, `.html` und `.sql`.
+- Die Prüfung akzeptiert auch `.ts`, `.mts` und `.cts`, darunter die erzeugten
+  Deklarationen wie `dist/index.d.ts`.
+- Erlaubte Dateinamen ohne diese Endungen sind `LICENSE`, `README`, `NOTICE`
+  und `.npmignore`.
+- `.woff2` ist nur unter `ui/` erlaubt, `.template` nur unter `appPackage/`.
+  Eine eigene `.css`-Datei ist auch unter `ui/` unzulässig.
 
 ---
 
