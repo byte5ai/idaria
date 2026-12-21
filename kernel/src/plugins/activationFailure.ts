@@ -47,6 +47,7 @@ const ACTIVATION_ERROR_CODES: ReadonlySet<string> = new Set<ActivationErrorCode>
   'dependency_unresolved',
   'provider_conflict',
   'target_unreachable',
+  'activation_timed_out',
   'database_not_available',
   'kind_retired',
   'manifest_name_retired',
@@ -74,6 +75,7 @@ const UNREACHABLE_ERRNOS: ReadonlySet<string> = new Set([
 ]);
 
 const BY_NAME: Readonly<Record<string, ActivationErrorCode>> = {
+  ActivationTimeoutError: 'activation_timed_out',
   MissingSecretError: 'secret_missing',
   MissingConfigError: 'config_missing',
   ServiceNotDeclaredError: 'capability_not_declared',

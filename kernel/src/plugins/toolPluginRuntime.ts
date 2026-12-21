@@ -899,14 +899,15 @@ export class ToolPluginRuntime {
    *
    * Backs `POST /api/v1/admin/runtime/installed/:id/verify`, so an administrator who
    * fixed a key upstream can clear a red badge without saving a field to force
-   * a reactivation. Returns `undefined` when the plugin is not active here or
-   * exports no `verifyConnection` — "no answer", which the route must not
-   * render as a healthy one.
+   * a reactivation. Only a running instance can lack a probe.
+   * The registry can still say active after a failed boot.
    */
   async verifyConnectionNow(
     agentId: string,
-  ): Promise<ConnectionProbeOutcome | undefined> {
-    const probe = this.active.get(agentId)?.probe;
+  ): Promise<ConnectionProbeOutcome | 'not_active' | undefined> {
+    const instance = this.active.get(agentId);
+    if (!instance) return 'not_active';
+    const { probe } = instance;
     if (!probe) return undefined;
     // `force`: a "check now" that answers from a cache is not a check.
     return this.probes.run(agentId, probe, { force: true });

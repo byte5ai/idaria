@@ -177,7 +177,9 @@ export async function settleActivation<H extends { close(): unknown }>(
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       timedOut = true;
-      reject(new Error(`activate(${pluginId}) timed out after ${String(opts.timeoutMs / 1000)}s`));
+      const error = new Error(`activate(${pluginId}) timed out after ${String(opts.timeoutMs / 1000)}s`);
+      error.name = 'ActivationTimeoutError';
+      reject(error);
     }, opts.timeoutMs);
   });
   try {

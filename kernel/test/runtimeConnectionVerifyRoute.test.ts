@@ -34,7 +34,7 @@ interface Harness {
 
 async function makeHarness(
   opts: {
-    readonly verify?: (id: string) => Promise<ConnectionProbeOutcome | undefined>;
+    readonly verify?: (id: string) => Promise<ConnectionProbeOutcome | 'not_active' | undefined>;
     readonly status?: 'active' | 'errored';
   } = {},
 ): Promise<Harness> {
@@ -68,7 +68,7 @@ async function makeHarness(
       pluginStatusRegistry: statusRegistry,
       verifyConnection: async (
         id: string,
-      ): Promise<ConnectionProbeOutcome | undefined> => {
+      ): Promise<ConnectionProbeOutcome | 'not_active' | undefined> => {
         verifyCalls.push(id);
         return opts.verify ? opts.verify(id) : { status: 'connected' };
       },
@@ -147,6 +147,13 @@ describe('POST /installed/:id/verify (#1453)', () => {
       { method: 'POST' },
     );
   }
+
+  it('reports a missing runtime instance even with an active registry entry', async () => {
+    h = await makeHarness({ verify: async () => 'not_active' });
+    const res = await post(h.baseUrl);
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as { code: string }).code, 'runtime.not_active');
+  });
 
   it('re-runs the plugin probe and answers its verdict', async () => {
     h = await makeHarness({

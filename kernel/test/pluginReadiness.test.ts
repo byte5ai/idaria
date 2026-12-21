@@ -154,6 +154,19 @@ test('a required config key present but EMPTY → config_required (the OM-16 rep
   assert.deepEqual(r.missing_fields, ['client_id']);
 });
 
+test('the first boot failure hides a previous success until activation succeeds again', async () => {
+  const registry = await registryWith({});
+  await registry.markActivationSucceeded(PLUGIN_ID);
+  await registry.markActivationFailed(PLUGIN_ID, { code: 'activation_timed_out', message: 'deadline' });
+  assert.equal(registry.get(PLUGIN_ID)?.status, 'active');
+  assert.deepEqual(await computeReadiness(plugin([]), registry), {
+    state: 'errored', missing_fields: [], verified_at: null,
+    error_code: 'activation_timed_out', error_detail: 'deadline',
+  });
+  await registry.markActivationSucceeded(PLUGIN_ID);
+  assert.equal((await computeReadiness(plugin([]), registry)).state, 'ready');
+});
+
 test('status errored wins over a fully-configured plugin', async () => {
   const registry = await registryWith({
     status: 'errored',

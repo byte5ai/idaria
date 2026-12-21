@@ -170,7 +170,7 @@ interface RuntimeDeps {
    *  did before this issue. */
   pluginStatusRegistry?: Pick<PluginStatusRegistry, 'get'>;
   /** #1453 — re-run one plugin's `verifyConnection` export in place. Resolves
-   *  to `undefined` when that plugin declares no probe.
+   *  to `not_active` without an instance and `undefined` without a probe.
    *
    *  REQUIRED, unlike most of this interface: an optional verifier would ship
    *  a 503 branch, and administrator-facing copy for it, describing a state no
@@ -178,7 +178,7 @@ interface RuntimeDeps {
    *  stub. */
   verifyConnection: (
     agentId: string,
-  ) => Promise<ConnectionProbeOutcome | undefined>;
+  ) => Promise<ConnectionProbeOutcome | 'not_active' | undefined>;
   /** #1556 follow-up — open field-classification candidates for the posture
    *  banner; `visitor` (the requesting admin, `fieldVisitorKey`) scopes the
    *  "auto-approved since your last visit" count. Absent on the in-memory
@@ -381,25 +381,23 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       });
       return;
     }
-    if (entry.status !== 'active') {
+    let outcome: ConnectionProbeOutcome | 'not_active' | undefined;
+    try {
+      outcome = entry.status === 'active' ? await deps.verifyConnection(id) : 'not_active';
+    } catch (err) {
+      // A probe never rejects. Only kernel wiring can fail here.
+      answerInternalError(res, { status: 502, code: 'runtime.verify_failed', text: REQUEST_FAILED_TEXT }, err, 'runtime');
+      return;
+    }
+    if (outcome === 'not_active') {
       // A plugin that never came up has no context to probe with, and the
       // answer the administrator needs is already in `last_activation_error`.
       // Answering 'inconclusive' here would blur the two failures #1452 and
       // #1453 exist to keep apart.
       res.status(409).json({
         code: 'runtime.not_active',
-        message: `agent '${id}' is not active (status '${entry.status}') — there is nothing running to probe`,
+        message: `agent '${id}' is not running — there is nothing to probe`,
       });
-      return;
-    }
-    let outcome: ConnectionProbeOutcome | undefined;
-    try {
-      outcome = await deps.verifyConnection(id);
-    } catch (err) {
-      // `runConnectionProbe` never rejects, so reaching this means the kernel
-      // wiring itself failed, not the plugin's check. Still not a 500 story
-      // about the credentials: say what is unknown.
-      answerInternalError(res, { status: 502, code: 'runtime.verify_failed', text: REQUEST_FAILED_TEXT }, err, 'runtime');
       return;
     }
 

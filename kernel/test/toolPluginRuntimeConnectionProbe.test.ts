@@ -383,6 +383,6 @@ describe('ToolPluginRuntime — connection probe (#1453)', () => {
     await h.runtime.activate(PLUGIN_ID);
 
     assert.equal(await h.runtime.verifyConnectionNow(PLUGIN_ID), undefined);
-    assert.equal(await h.runtime.verifyConnectionNow('@test/not-active'), undefined);
+    assert.equal(await h.runtime.verifyConnectionNow('@test/not-active'), 'not_active');
   });
 });
