@@ -140,17 +140,12 @@ export function createStoreRouter(deps: StoreDeps): Router {
             applyInstallState(entry, deps.registry),
             deps.uploadedPackages,
           ),
-        )
-        // OB-29-0: builder-reference plugins (`is_reference_only: true`)
-        // are not intended for administrator install — they are a pattern source
-        // for the BuilderAgent via BUILDER_REFERENCE_ESSENTIALS.
-        .filter((plugin) => plugin.is_reference_only !== true);
-      // Every local id, BEFORE search/category: a source copy whose local twin
-      // was filtered out must be dropped, not re-added as a source-only
-      // `available` entry — that would list an installed plugin as
-      // installable as soon as `?search=` matches only the source's text.
+        );
+      // Reserve even hidden local ids so a source cannot reintroduce a
+      // reference-only plugin or a local entry excluded by the filters.
       const localIds = new Set(local.map((p) => p.id));
       const items: Plugin[] = local
+        .filter((plugin) => plugin.is_reference_only !== true)
         .filter((plugin) => matchesSearch(plugin, search))
         .filter((plugin) => matchesCategory(plugin, category));
 
@@ -256,8 +251,10 @@ export function createStoreRouter(deps: StoreDeps): Router {
       if (!entry) {
         // Not local — try the remote sources so a source-only plugin's detail
         // page resolves (otherwise the store list would link to a 404).
-        const remote = await resolveRemotePlugin(deps.client, id);
-        if (remote) {
+        const listing = await deps.client?.listAll();
+        const match = listing?.plugins.find((p) => p.entry.id === id);
+        if (match) {
+          const remote = sourceEntryToPlugin(match);
           // OM-06 / #671 — a source-only entry is exactly where this used to go
           // wrong: no local manifest, so nothing checked whether an active
           // plugin already provides the same capability, and the store
@@ -291,6 +288,15 @@ export function createStoreRouter(deps: StoreDeps): Router {
               : {}),
           };
           res.json(body);
+          return;
+        }
+        if (listing?.errors.length) {
+          const sources = listing.errors.map((e) => e.source).join(', ');
+          res.status(502).json({
+            code: 'store.source_unavailable',
+            message: `could not check all plugin sources: ${sources}`,
+            params: { sources },
+          });
           return;
         }
         res
@@ -593,8 +599,6 @@ function matchesCategory(plugin: Plugin, category: string | undefined): boolean 
   return plugin.categories.includes(category);
 }
 
-/** Resolve a single plugin id against the remote sources (for the detail
- *  endpoint). Returns null if absent or any source is unreachable. */
 /** The English fallback line for `blocking_reasons` (OM-06 / #671).
  *
  *  `blocking_reasons` is a list of server-authored strings the client can only
@@ -603,14 +607,6 @@ function matchesCategory(plugin: Plugin, category: string | undefined): boolean 
  *  to the page that manages the capability, is built client-side from
  *  `blocked_by_active_provider`. */
 const alreadyProvidedReason = describeProviderCollision;
-
-async function resolveRemotePlugin(
-  client: PluginSourceClient | undefined,
-  id: string,
-): Promise<Plugin | null> {
-  const resolved = await resolveSourceEntry(client, id);
-  return resolved ? sourceEntryToPlugin(resolved) : null;
-}
 
 /** The source entry for `id`, or null — no sources, not listed, or a
  *  source hiccup (which must never fail a store response). */

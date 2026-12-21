@@ -199,13 +199,17 @@ function pkg(id: string, version: string, uploaded_by: string, sha256: string): 
 async function withStore(
   opts: {
     catalog: Plugin[];
+    offlineSource?: boolean;
     installed?: Record<string, string>;
     packages?: UploadedPackage[];
   },
   fn: (base: string) => Promise<void>,
 ): Promise<void> {
   const client = new PluginSourceClient({
-    sources: [{ name: 'idaria-public', url: HUB }],
+    sources: [
+      { name: 'idaria-public', url: HUB },
+      ...(opts.offlineSource ? [{ name: 'mirror', url: 'https://mirror.test' }] : []),
+    ],
     log: () => {},
     fetchImpl: fetchImpl(),
   });
@@ -241,6 +245,38 @@ function tabOf(p: Plugin): 'installed' | 'source' | 'local' {
   }
   return p.source ? 'source' : 'local';
 }
+
+describe('store · partial source results', () => {
+  it('reserves reference ids even when a source lists them and another fails', async () => {
+    await withStore({
+      catalog: [plugin(TODOIST, { is_reference_only: true })],
+      offlineSource: true,
+    }, async (base) => {
+      for (const qs of ['', '?search=Todoist']) {
+        assert.ok(!(await list(base, qs)).some((p) => p.id === TODOIST));
+      }
+      const res = await fetch(`${base}/${encodeURIComponent(TODOIST)}`);
+      assert.equal(res.status, 404);
+      assert.equal((await res.json() as { code: string }).code, 'store.plugin_not_found');
+    });
+  });
+
+  it('names failed sources only when neither local nor remote entries match', async () => {
+    await withStore({ catalog: [plugin('local')], offlineSource: true }, async (base) => {
+      for (const id of ['local', TODOIST]) {
+        assert.equal((await fetch(`${base}/${encodeURIComponent(id)}`)).status, 200);
+      }
+      const res = await fetch(`${base}/unknown`);
+      assert.equal(res.status, 502);
+      const body = await res.json() as { code: string; params: unknown };
+      assert.equal(body.code, 'store.source_unavailable');
+      assert.deepEqual(body.params, { sources: 'mirror' });
+    });
+    await withStore({ catalog: [] }, async (base) => {
+      assert.equal((await fetch(`${base}/unknown`)).status, 404);
+    });
+  });
+});
 
 describe('store · source provenance (#1459)', () => {
   it('an administrator upload of a source id keeps no source, whatever its version', async () => {
