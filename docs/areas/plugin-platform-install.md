@@ -114,7 +114,10 @@ Tested by: `test/storeCatalogProjection.test.ts`
 `checked_at`, `plugin_count` or `error.code`/`error.message`; absent without sources); the list is partial on a
 failure, local and installed plugins always present. `GET /api/v1/admin/plugin-sources` adds `status` per row.
 `POST /api/v1/install/source/:id` answers `502 source_install.source_unavailable` with `params.sources` when the
-plugin is not found and a source could not be read. Writes to plugin sources are audited
+plugin is not found and a source could not be read. The same miss on `GET /api/v1/store/plugins/:id`
+returns `502 store.source_unavailable` with `params.sources`. A confirmed miss and a hidden reference
+([PLG-39](plugin-platform-services.md#plg-39)) return `404 store.plugin_not_found`.
+Writes to plugin sources are audited
 `plugin_source.create|update|delete` (`url`, `has_token`: `after` on create, `before` on delete, both on update; never the token), best effort.
 *Source: #1458, #1482, #1483 (no ADR); ADR 0051.*
 Tested by: `test/pluginSourceResilience.test.ts`, `test/pluginSourceConfig.test.ts`

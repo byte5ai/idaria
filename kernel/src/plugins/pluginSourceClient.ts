@@ -441,19 +441,27 @@ export class PluginSourceClient {
   ): Promise<Buffer> {
     const declared = Number(res.headers.get('content-length') ?? '');
     if (Number.isFinite(declared) && declared > cap) {
+      void res.body?.cancel().catch(() => {});
       throw new PluginSourceError(
         'plugin_source.too_large',
         `${kind} declares ${declared} bytes, exceeds cap ${cap}`,
       );
     }
-    const ab = await res.arrayBuffer();
-    if (ab.byteLength > cap) {
-      throw new PluginSourceError(
-        'plugin_source.too_large',
-        `${kind} is ${ab.byteLength} bytes, exceeds cap ${cap}`,
-      );
+    if (!res.body) return Buffer.alloc(0);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of res.body) {
+      size += chunk.byteLength;
+      if (size > cap) {
+        // Leaving the async iterator cancels the rest of the response.
+        throw new PluginSourceError(
+          'plugin_source.too_large',
+          `${kind} exceeds cap ${cap} after ${size} bytes`,
+        );
+      }
+      chunks.push(chunk);
     }
-    return Buffer.from(ab);
+    return Buffer.concat(chunks, size);
   }
 
   /**

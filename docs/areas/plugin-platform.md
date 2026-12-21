@@ -51,10 +51,10 @@ earlier source in the configured order wins and the other entry is dropped with 
 failure is data: the result carries `plugins`, `errors` and one `sources` status per source. The
 index fetch has one deadline for headers and body, 5 s by default, at most 8 s; a good index is
 reused for 5 minutes, a failure for 1 minute; concurrent callers share one fetch; a changed list
-clears the cache. An index is at most 5 MiB; entries of a kind not in `PLUGIN_KINDS` are dropped.
-Downloads come only from the source's own host and port (`plugin_source.host_mismatch`; the scheme is not
-compared, and the bearer token is sent on `http:` too), refuse redirects, are capped at 50 MiB and
-120 s, and enter the same ingest pipeline as an upload.
+clears the cache. Drop entries outside `PLUGIN_KINDS`.
+Cancel indexes over 5 MiB and downloads over 50 MiB on declared or streamed size (`plugin_source.too_large`).
+Downloads require the source's host and port (`plugin_source.host_mismatch`; scheme unchecked, bearer
+token sent even over `http:`), refuse redirects, time out after 120 s and follow the upload ingest pipeline.
 *Source: ADR 0051; ADR 0001.*
 
 <a id="plg-4"></a>**PLG-4** — Accepted by the maintainers: integrity rests on the index SHA-256 and the

@@ -356,3 +356,42 @@ describe('PluginSourceClient.fetchPackage', () => {
     );
   });
 });
+
+describe('PluginSourceClient response limits', () => {
+  for (const kind of ['index', 'artifact'] as const) {
+    const source = { name: 'idaria-public', url: 'https://hub.test' };
+    const downloadUrl = 'https://hub.test/plugin.zip';
+    const read = (c: PluginSourceClient) => kind === 'index'
+      ? c.fetchIndex(source)
+      : c.fetchPackage({ source: source.name, downloadUrl, sha256: ZIP_SHA });
+
+    it(`cancels a chunked ${kind} at the first byte over the cap`, async () => {
+      let cancelled = false;
+      let pulls = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (++pulls > 3) controller.close();
+          else controller.enqueue(new Uint8Array(4));
+        },
+        cancel() { cancelled = true; },
+      }, { highWaterMark: 0 });
+      const c = client({
+        maxIndexBytes: 4,
+        maxArtifactBytes: 4,
+        fetchImpl: async () => new Response(body),
+      });
+      await assert.rejects(read(c), hasCode('plugin_source.too_large'));
+      assert.equal(cancelled, true);
+      assert.equal(pulls, 2);
+    });
+
+    it(`accepts a ${kind} exactly at the cap`, async () => {
+      const bytes = kind === 'index' ? Buffer.from(JSON.stringify(indexFixture())) : ZIP;
+      await read(client({
+        maxIndexBytes: bytes.length,
+        maxArtifactBytes: bytes.length,
+        fetchImpl: async () => new Response(bytes),
+      }));
+    });
+  }
+});
