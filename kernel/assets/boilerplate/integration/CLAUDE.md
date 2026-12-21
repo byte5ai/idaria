@@ -224,6 +224,10 @@ Modell aber schwerer zu befüllen.
 - `activate(ctx)`: **10s**. Kein Vollcrawl, kein Bulk-Sync. Der Credential-Check
   gehört **nicht** hierher, sondern in `verifyConnection` (siehe unten) — eine
   Aktivierung darf an einer Störung des Zielsystems nicht scheitern.
+- Die manuelle Kopie deklariert `API_TOKEN` (Secret) und `base_url` (URL).
+  Gib den Host in `permissions.network.outbound` frei und passe den benannten
+  Export `verifyConnection` in `index.ts` an die API an. Der Builder übernimmt
+  die Felder aus dem Bauplan und lässt den Beispielaufruf von `/ping` weg.
 - `verifyConnection(ctx)` (optional, #1453): **5s**. Ein billiger
   authentifizierter Request, der beantwortet, ob die Credentials akzeptiert
   werden. Läuft **nach** `activate()`, bei jeder Aktivierung (Install, Boot,

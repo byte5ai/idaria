@@ -440,6 +440,12 @@ permissions:
 
 ## 4a. Implementieren — Capability-Plugin (`tool`, `integration`, `skill`)
 
+Die Integrationsvorlage fragt bei der Installation nach `API_TOKEN` (Secret) und
+`base_url` (URL). Trage den API-Host in `permissions.network.outbound` ein.
+Passe den authentifizierten Aufruf von `/ping` in `index.ts` an deine API an.
+Der Kernel ruft `verifyConnection(ctx)` nach der Aktivierung und beim manuellen
+Verbindungstest auf. Ein vorübergehender Ausfall ergibt `inconclusive`.
+
 - **`activate(ctx)`** registriert jedes Tool mit
   `ctx.tools.register(spec, handler, options?)` und gibt `{ close() }` zurück;
   `close()` ruft die Dispose-Funktionen der Registrierungen auf
