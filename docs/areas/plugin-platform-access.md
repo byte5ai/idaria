@@ -25,12 +25,12 @@ origin `bundled`. The pool is borrowed (PLG-31). Arbitrary SQL by a granted plug
 behaviour.
 *Source: ADR 0050.*
 
-<a id="plg-42"></a>**PLG-42** — Consent has one route, `GET|PUT /api/v1/admin/runtime/installed/:id/grants`,
-for the SQL grant, the public-path grant, TLS trust and access-scope bindings; the ledger name comes from the
-manifest and `granted_by` from the session, never the body; a grant takes effect by re-activation
-without a restart; one change per plugin at a time (`409 runtime.grants_in_flight`). Without a database
-`PUT` answers 503 (`runtime.sql_grants_unavailable`, `runtime.public_paths_unavailable`) and nothing can
-be granted; `GET` answers with the view. The ledger name is the only plugin string that reaches SQL as
+<a id="plg-42"></a>**PLG-42** — One route handles SQL, public paths, TLS trust and access-scope bindings:
+`GET|PUT /api/v1/admin/runtime/installed/:id/grants`. The manifest supplies the ledger, the session
+`granted_by`. Re-activation applies grants immediately. Concurrent changes per plugin get
+`409 runtime.grants_in_flight`. Without a database, combined `GET` works but SQL and path writes
+and `GET /public-paths` return 503 (`runtime.sql_grants_unavailable`, `runtime.public_paths_unavailable`).
+Unchanged paths retain approver and timestamp. The ledger name is the only plugin string that reaches SQL as
 an identifier: `^[a-z][a-z0-9_]{2,62}$`, inside `plg_<folded plugin id>_…`, unique in the grant table.
 A `PUT` (and its alias `PUT /installed/:id/public-paths`) writes every consent row it names (public paths,
 SQL, kernel capabilities, MCP tool lists, direct messages, access-scope bindings) with its

@@ -143,7 +143,7 @@ interface RuntimeDeps {
   publicPathGrants?: PublicPathGrantRegistry;
   /** Epic #470 C16 (#817) — durable administrator consent for `permissions.sql`.
    *  Optional for the same reason as the two above; the grants endpoint answers
-   *  503 for an `sql: true` request when it is absent, and reports the SQL grant
+   *  503 for a SQL grant or revoke request when it is absent, and reports the SQL grant
    *  as ungranted (the fail-closed reading the activation path already uses). */
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — administrator grants of kernel capabilities without an agent. */
@@ -648,7 +648,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       res.status(400).json({ code: 'runtime.invalid_id', message: 'missing id' });
       return;
     }
-    if (!deps.publicPathGrantStore) {
+    if (!deps.publicPathGrantStore || deps.publicPathGrantStore.available === false) {
       res.status(503).json({
         code: 'runtime.public_paths_unavailable',
         message: 'public-path grants require a database — none is configured',
@@ -677,7 +677,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       res.status(400).json({ code: 'runtime.invalid_id', message: 'missing id' });
       return;
     }
-    if (!deps.publicPathGrantStore) {
+    if (!deps.publicPathGrantStore || deps.publicPathGrantStore.available === false) {
       res.status(503).json({
         code: 'runtime.public_paths_unavailable',
         message: 'public-path grants require a database — none is configured',

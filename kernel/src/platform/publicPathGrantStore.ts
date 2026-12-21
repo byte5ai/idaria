@@ -28,11 +28,13 @@ export interface PublicPathGrantRow {
 }
 
 export interface PublicPathGrantStore {
+  /** Lazy stores resolve the pool per request. A concrete store is available by default. */
+  readonly available?: boolean;
   /** Prefixes the administrator has consented to for one plugin. */
   listForPlugin(pluginId: string, tx?: Transaction): Promise<ReadonlySet<string>>;
   /** Every grant, for the admin surface. */
   listAll(): Promise<readonly PublicPathGrantRow[]>;
-  /** Idempotent by primary key — re-granting refreshes who and when. */
+  /** Idempotent by primary key — preserve the original approval until revoked. */
   grant(pluginId: string, pathPrefix: string, grantedBy: string, tx?: Transaction): Promise<void>;
   /** Returns true when a row was actually removed. */
   revoke(pluginId: string, pathPrefix: string, tx?: Transaction): Promise<boolean>;
@@ -47,6 +49,7 @@ export interface PublicPathGrantStore {
 
 /** The store used when no database is configured: consents to nothing, ever. */
 export const NULL_PUBLIC_PATH_GRANT_STORE: PublicPathGrantStore = {
+  available: false,
   listForPlugin: () => Promise.resolve(new Set<string>()),
   listAll: () => Promise.resolve([]),
   grant: () =>
@@ -118,8 +121,7 @@ export class PostgresPublicPathGrantStore implements PublicPathGrantStore {
     await (tx?.db ?? this.pool).query(
       `INSERT INTO plugin_public_path_grants (plugin_id, path_prefix, granted_by)
        VALUES ($1, $2, $3)
-       ON CONFLICT (plugin_id, path_prefix)
-       DO UPDATE SET granted_by = EXCLUDED.granted_by, granted_at = now()`,
+       ON CONFLICT (plugin_id, path_prefix) DO NOTHING`,
       [pluginId, pathPrefix, grantedBy],
     );
   }
@@ -166,6 +168,7 @@ export function createLazyPublicPathGrantStore(
       : NULL_PUBLIC_PATH_GRANT_STORE;
   };
   return {
+    get available() { return getPool() !== undefined; },
     listForPlugin: (pluginId, tx) => resolve().listForPlugin(pluginId, tx),
     listAll: () => resolve().listAll(),
     grant: (pluginId, pathPrefix, grantedBy, tx) =>

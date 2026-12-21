@@ -705,15 +705,14 @@ function putPaths(url: string, paths: readonly string[]): Promise<Response> {
 
 describe('#470 C4/H1 — consent writes close the live surface', () => {
   it('closes a revoked prefix even when a later grant write fails', async () => {
-    // Both consented. The administrator drops P_ONE and keeps P_TWO — and the
-    // re-grant of P_TWO dies after P_ONE's row is already gone.
+    // Granting the new P_TWO fails after the administrator revokes P_ONE.
     const state: StoreState = {
-      rows: new Set([P_ONE, P_TWO]),
+      rows: new Set([P_ONE]),
       failGrantFor: P_TWO,
       listCalls: 0,
     };
     const h = await makeConsentHarness({
-      granted: [P_ONE, P_TWO],
+      granted: [P_ONE],
       store: stubStore(state),
     });
     try {

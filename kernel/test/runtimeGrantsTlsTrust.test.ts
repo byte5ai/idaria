@@ -111,6 +111,12 @@ async function makeHarness(opts: {
     '/api/v1/admin/runtime',
     createRuntimeRouter({
       installedRegistry: registry,
+      sqlGrantStore: {
+        get: async () => undefined,
+        listAll: async () => [],
+        grant: async () => {},
+        revoke: async () => false,
+      },
       verifyConnection: async () => undefined,
       serviceRegistry: stub as never,
       turnHookRegistry: stub as never,
