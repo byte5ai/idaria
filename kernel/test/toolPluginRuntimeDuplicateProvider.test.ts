@@ -79,6 +79,7 @@ async function makeRuntime(
     readonly previousFailureCount?: number;
     readonly pluginIds?: readonly string[];
     readonly activationError?: string;
+    readonly unreachable?: boolean;
   } = {},
 ): Promise<RuntimeHarness> {
   const root = await mkdtemp(join(tmpdir(), 'om87-runtime-'));
@@ -121,7 +122,9 @@ async function makeRuntime(
          if (!provider) throw new Error('fooClient was not activated first');
          const dispose = ctx.services.provide('consumerResult', provider);`
       : `const dispose = ctx.services.provide('fooClient', { providerId: '${id}' });`;
-    const activationBody = options.activationError
+    const activationBody = options.unreachable
+      ? "throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } });"
+      : options.activationError
       ? `throw new Error(${JSON.stringify(options.activationError)});`
       : `${body}
          return { close: async (): Promise<void> => { dispose(); } };`;
@@ -299,6 +302,46 @@ describe('ToolPluginRuntime.activateAllInstalled — duplicate providers (OM-87)
     assert.deepEqual(harness.registry.get(YOUNGER), blockedAgain,
       'the refreshed error timestamp prevents another reset for the same manifest touch');
   });
+
+  for (const change of ['unchanged', 'removed', 'reinstalled']) {
+    it(`resolves a saved conflict with the original provider ${change}`, async (t) => {
+      const { registry, runtime, activated, retryDeps } = await makeRuntime(t);
+      await registry.markActivationBlocked(YOUNGER, { code: 'provider_conflict', message: DUPLICATE_MESSAGE });
+      if (change === 'removed') await registry.remove(OLDER);
+      if (change === 'reinstalled') {
+        await registry.register({ ...registry.get(OLDER)!, installed_at: '2026-10-01T00:00:00Z' });
+      }
+      await retryErroredPlugins(retryDeps);
+      await runtime.activateAllInstalled();
+      const winner = change === 'unchanged' ? OLDER : YOUNGER;
+      assert.deepEqual(activated, [winner, CONSUMER]);
+      assert.equal(registry.get(winner)?.status, 'active');
+      assert.equal(registry.get(winner)?.activation_failure_count, undefined);
+      if (change !== 'removed') {
+        const loser = registry.get(winner === OLDER ? YOUNGER : OLDER);
+        assert.equal(loser?.status, 'errored');
+        assert.equal(loser?.last_activation_error_code, 'provider_conflict');
+        assert.equal(loser?.activation_failure_count, CIRCUIT_BREAKER_THRESHOLD);
+      }
+    });
+  }
+
+  for (const recovered of [false, true]) {
+    it(`tries an unreachable target once at boot (recovered: ${recovered})`, async (t) => {
+      const { registry, runtime, retryDeps, starts } = await makeRuntime(t, {
+        pluginIds: [OLDER], unreachable: !recovered,
+      });
+      await registry.markActivationBlocked(OLDER, { code: 'target_unreachable', message: 'fetch failed' });
+      await retryErroredPlugins(retryDeps);
+      await runtime.activateAllInstalled();
+      assert.equal(starts.length, 1);
+      const entry = registry.get(OLDER)!;
+      assert.equal(entry.status, recovered ? 'active' : 'errored');
+      assert.equal(entry.activation_failure_count, recovered ? undefined : CIRCUIT_BREAKER_THRESHOLD + 1);
+      assert.equal(entry.last_activation_error, recovered ? undefined : 'fetch failed');
+      assert.equal(entry.last_activation_error_code, recovered ? undefined : 'target_unreachable');
+    });
+  }
 
   it('keeps ordinary activate() throws on the counted circuit-breaker path', async (t) => {
     const activationError = 'ECONNREFUSED: provider dependency unavailable';
