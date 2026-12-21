@@ -33,7 +33,7 @@ export const PLUGIN_ID = '{{AGENT_ID}}' as const;
  * Capability plugin of kind `integration` (spec 2042 §5.10, ADR-0014).
  *
  * Runtime contract (tool runtime):
- *   - activate(ctx) has a 10s budget (self-test: 1 GET, no full crawl).
+ *   - activate(ctx) has a 10s budget (no network self-test).
  *   - close()       has a 5s budget — REALLY release timers/connections/watches.
  *   - Every toolkit tool is registered via `ctx.tools.register` (see
  *     `registerTools.ts`). The kernel offers the tools to the agents the
@@ -62,10 +62,6 @@ export async function activate(ctx: PluginContext): Promise<PluginHandle> {
     timeoutMs,
     log: ctx.log,
   });
-
-  // Self-test: lightweight, one GET. NOT a full crawl / bulk sync.
-  await client.ping();
-  ctx.log('self-test ok', { baseUrl });
 
   const toolkit: Toolkit = createToolkit({
     client,

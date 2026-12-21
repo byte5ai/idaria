@@ -26,6 +26,10 @@ description: |
   kernel/packages/agent-reference-maximum/.
 
 slots:
+  - key: connection-probe
+    target_file: index.ts
+    required: false
+    description: Optional verifyConnection export for this integration's credentials and protocol.
   - key: client-interface
     target_file: client.ts
     required: false

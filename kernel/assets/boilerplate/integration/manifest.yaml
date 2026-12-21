@@ -55,7 +55,7 @@ lifecycle:
   entry: "dist/index.js"
   hooks:
     onInstall: false
-    onConfigure: true                    # Pflicht wenn setup.self_test: true
+    onConfigure: false
     onActivate: true
     onDeactivate: true
     onUninstall: true
@@ -63,8 +63,16 @@ lifecycle:
 
 # Eigene Secrets/Config-Felder dieses Plugins. Erbt sonst von depends_on.
 setup:
-  fields: []
-  self_test: true                        # wenn true: onConfigure MUSS pingen
+  fields:
+    - key: API_TOKEN
+      type: secret
+      required: true
+      label: { en: "API token", de: "API-Token" }
+    - key: base_url
+      type: url
+      required: true
+      label: { en: "Base URL", de: "Basis-URL" }
+  self_test: false                       # verifyConnection runs after activation
 
 # ---------------------------------------------------------------------------
 # Capabilities = die Tools, die ein berechtigter Agent aufrufen kann.
@@ -120,6 +128,7 @@ permissions:
     reads: []
     writes: []
   network:
+    # For a manual copy, add the API host used by base_url and /ping here.
     # Static default — codegen overwrites this from spec.network.outbound via
     # the YAML AST. Stays `[]` for integration-backed agents that egress only
     # through a depended-on service (e.g. odoo.client); self-contained agents

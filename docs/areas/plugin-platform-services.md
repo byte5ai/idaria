@@ -211,7 +211,10 @@ use a host feature only after the release containing it is published.
 `kernel/assets/boilerplate/integration/CLAUDE.md` (ten points); `tool/CLAUDE.md` names the
 differences. `PluginContext` is duplicated in the package's `./types.ts` and the package compiles
 standalone, so a breaking change to `PluginContext` is carried into both boilerplates, both reference
-plugins and every external plugin. Accessors: `ctx.agentId` readonly string; `ctx.secrets.get` /
+plugins and every external plugin. A manual integration copy requires `API_TOKEN` (secret) and
+`base_url` (URL). Its entry point exports `verifyConnection` for the authenticated `/ping` after
+activation (PLG-138). Generated integrations use their own setup fields and omit this example probe.
+Accessors: `ctx.agentId` readonly string; `ctx.secrets.get` /
 `require` / `keys` async; `ctx.config.get<T>` / `require<T>` sync; `ctx.log(...args)`. `package.json`
 `name` and `version` equal the manifest's (checked at ingest); `"type": "module"`, `main`, peers and
 `"private": true` are convention; the runtime entry is manifest `lifecycle.entry`. `tsconfig.json` uses

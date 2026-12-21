@@ -91,6 +91,8 @@ describe('codegen.generate', () => {
     assert.ok(out.has('toolkit.ts'));
     assert.ok(out.has('types.ts'));
     assert.ok(out.has('index.ts'));
+    assert.doesNotMatch(out.get('index.ts')!.toString(), /verifyConnection|API_TOKEN|\/ping/);
+    assert.doesNotMatch(out.get('manifest.yaml')!.toString(), /key: (API_TOKEN|base_url)/);
     assert.ok(out.has('tsconfig.json'));
     assert.ok(out.has('registerTools.ts'));
     // Spec 2042 §5.10 — no identity file, no skill partials.

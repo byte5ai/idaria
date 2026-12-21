@@ -1116,6 +1116,10 @@ export async function generate(
     bundle.files.has('client.ts'),
   );
 
+  // Only a manual copy assumes a bearer token and /ping. Generated clients
+  // have their own setup fields and protocol, possibly inherited from a parent.
+  if (manifest.id === 'integration') allSlots['connection-probe'] ??= '';
+
   // 3b. Theme A — codegen-managed slots from spec.external_reads. These
   //     overwrite anything the LLM (or a clone-from-installed) might have
   //     left in the slot map; the slots are auto-managed and the
