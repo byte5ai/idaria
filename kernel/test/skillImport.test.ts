@@ -159,6 +159,31 @@ describe('importSkillMarkdown', () => {
     store = new FakeStore();
   });
 
+  it('matches the creation form for composed and decomposed accents', () => {
+    assert.equal(slugify('Störungsmeldung aufnehmen'), 'storungsmeldung-aufnehmen');
+    assert.equal(slugify('Reisekostenabrechnung prüfen'.normalize('NFD')), 'reisekostenabrechnung-prufen');
+  });
+
+  it('keeps the original slug on preview, update and unchanged re-import', async () => {
+    const sourcePath = 'alerts/SKILL.md';
+    const slug = 'sto-rungsmeldung';
+    const name = 'Störungsmeldung';
+    const old = await store.upsertSkill({ slug, name, body: 'old', source: 'file', sourcePath });
+    store.seedDb('storungsmeldung', name, 'unrelated');
+    const req = { raw: '---\nname: Störungsmeldung\n---\n\nupdated', sourcePath };
+    for (const dryRun of [true, false]) {
+      const result = await importSkillMarkdown(store, req, { dryRun });
+      assert.equal(result.outcome, 'updated');
+      assert.equal(result.skillId, old.id);
+      assert.equal(result.skill.slug, slug);
+    }
+    const again = await importSkillMarkdown(store, req);
+    assert.equal(again.outcome, 'unchanged');
+    assert.equal(again.skill.slug, slug);
+    assert.equal(store.bySlug.get('storungsmeldung')?.body, 'unrelated');
+    assert.equal(store.bySlug.size, 2);
+  });
+
   it('creates a source:file skill on first import', async () => {
     const r = await importSkillMarkdown(store, { raw: CLAUDE_SKILL });
     assert.equal(r.outcome, 'created');

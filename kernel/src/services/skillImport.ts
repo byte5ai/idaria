@@ -74,9 +74,11 @@ const MAX_SLUG_LEN = 63;
 
 /** lowercase kebab-case slug; falls back to `imported-skill` when empty. */
 export function slugify(input: string): string {
+  return slugFromNormalized(input.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+}
+
+function slugFromNormalized(input: string): string {
   const slug = input
-    .toLowerCase()
-    .normalize('NFKD')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, MAX_SLUG_LEN)
@@ -254,7 +256,7 @@ export async function importSkillMarkdown(
     // Body/frontmatter unchanged, but the caller may still be re-syncing the
     // bundle (content_hash intentionally excludes resources).
     if (providedResources !== undefined) await store.replaceSkillResources(byHash.id, resources);
-    return { outcome: 'unchanged', skill: normalized, contentHash, risks, resourceCount, unparsedFrontmatter, skillId: byHash.id };
+    return { outcome: 'unchanged', skill: { ...normalized, slug: byHash.slug }, contentHash, risks, resourceCount, unparsedFrontmatter, skillId: byHash.id };
   }
 
   // 2. Newer version of the same origin file → update in place. Requires a
@@ -262,17 +264,21 @@ export async function importSkillMarkdown(
   //    (e.g. two nameless imports, or a name collision) never overwrite one
   //    another.
   const bySlug = await store.getSkillBySlug(normalized.slug);
-  if (
-    bySlug &&
-    bySlug.source === 'file' &&
-    normalized.sourcePath !== null &&
-    bySlug.sourcePath === normalized.sourcePath
-  ) {
+  const sameFile = (row: SkillRow | undefined) =>
+    row?.source === 'file' && normalized.sourcePath !== null && row.sourcePath === normalized.sourcePath;
+  let existing = bySlug;
+  if (normalized.sourcePath !== null && !sameFile(existing)) {
+    // Older imports treated combining marks as separators. Keep their public slugs.
+    const legacy = slugFromNormalized(normalized.name.toLowerCase().normalize('NFKD'));
+    if (legacy !== normalized.slug) existing = await store.getSkillBySlug(legacy);
+  }
+  if (existing && sameFile(existing)) {
+    const skill = { ...normalized, slug: existing.slug };
     if (opts.dryRun) {
-      return { outcome: 'updated', skill: normalized, contentHash, risks, resourceCount, unparsedFrontmatter, skillId: bySlug.id };
+      return { outcome: 'updated', skill, contentHash, risks, resourceCount, unparsedFrontmatter, skillId: existing.id };
     }
     const row = await store.upsertSkill({
-      slug: bySlug.slug,
+      slug: existing.slug,
       name: normalized.name,
       description: normalized.description,
       body: normalized.body,
@@ -281,7 +287,7 @@ export async function importSkillMarkdown(
       sourcePath: normalized.sourcePath,
     });
     if (providedResources !== undefined) await store.replaceSkillResources(row.id, resources);
-    return { outcome: 'updated', skill: { ...normalized, slug: bySlug.slug }, contentHash, risks, resourceCount, unparsedFrontmatter, skillId: row.id };
+    return { outcome: 'updated', skill, contentHash, risks, resourceCount, unparsedFrontmatter, skillId: row.id };
   }
 
   // 3. Create, disambiguating the slug against any existing skill.

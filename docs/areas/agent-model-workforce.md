@@ -242,7 +242,9 @@ and keys; rows are unchanged. Routes: `POST /api/v1/admin/agents/:slug/working-m
 `working_mode:<agentId>:<skillId>`. The blueprint omission is `working_mode` (`BLUEPRINT_OMISSIONS`,
 `blueprint.omits`, `omission` of `409 blueprint_omission`); the old manifest value is refused
 ([PLG-132](plugin-platform.md#plg-132)). New audit rows carry `agent.working_mode_change`; earlier rows
-keep `agent.persona_skill_change`. Accepted: no rollback across the migration.
+keep `agent.persona_skill_change`. Creating an editable copy of an imported skill moves helper
+and working mode links to it in the same transaction, preserving working mode order. Reopening an
+existing copy leaves assignments unchanged. Accepted: no rollback across the migration.
 *Source: ADR 0460.*
 
 <a id="agt-153"></a>**AGT-153** — An agent's personality is stored and served under that name. Core

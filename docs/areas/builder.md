@@ -191,7 +191,9 @@ refuses a request without `req.teamsSsoUser`; its manifest requires `compat.core
 
 <a id="bld-13"></a>**BLD-13** — Skill import brings text only (SKILL.md body, frontmatter, resource files as
 data), as preview (`dryRun`) then confirm, converging on a content hash (`unchanged` for identical content);
-unrepresentable frontmatter lines are reported. The deterministic `skillGuard` (bilingual codes
+unrepresentable frontmatter lines are reported. Generated slugs strip combining accents as in the
+creation form. For a matching file path, re-import also recognises the former slug with separators
+in place of accents and preserves it. Preview and import report the stored slug. The deterministic `skillGuard` (bilingual codes
 `instruction_override`, `system_prompt_reference`, `tool_coercion`, `data_exfiltration`, `hidden_content`,
 `credential_harvest`, `silent_permission_escalation`) only warns. Verdict: none → `no_signals`; one or two →
 `flagged`; three or more, or `data_exfiltration`, `credential_harvest`, `silent_permission_escalation` →

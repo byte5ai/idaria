@@ -2385,7 +2385,7 @@ export class AgentGraphStore {
    * Fork an imported (`source:'file'`) skill into an editable `source:'db'`
    * copy so it can be edited without mutating the import record (fork-on-edit,
    * #397). Preserves provenance (`forked_from` = origin id, `source_path`
-   * copied), disambiguates the slug, and migrates every helper reference
+   * copied), disambiguates the slug, and migrates every helper and working mode reference
    * from the origin to the fork — all in one transaction so references never
    * dangle. Returns the existing skill unchanged if it is already a `db` skill.
    */
@@ -2448,8 +2448,12 @@ export class AgentGraphStore {
         ],
       );
       const fork = ins[0]!;
-      // Migrate helper references from the import to the editable fork.
+      // Keep helpers and working modes on the same editable copy.
       await client.query('UPDATE agent_helpers SET skill_id = $2, updated_at = now() WHERE skill_id = $1', [
+        origin.id,
+        fork.id,
+      ]);
+      await client.query('UPDATE agent_working_modes SET skill_id = $2 WHERE skill_id = $1', [
         origin.id,
         fork.id,
       ]);
