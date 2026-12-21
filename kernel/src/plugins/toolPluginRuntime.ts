@@ -68,7 +68,7 @@ import {
   type ReleaseStep,
 } from './activationLease.js';
 import { assertStartable, PluginNotStartableError } from './coreCompat.js';
-import type { InstalledRegistry } from './installedRegistry.js';
+import { recordActivationSuccess, type InstalledRegistry } from './installedRegistry.js';
 import type { JobScheduler } from './jobScheduler.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { EntryImportUrls } from './entryImportUrl.js';
@@ -321,9 +321,7 @@ export class ToolPluginRuntime {
     }))(msg);
   }
 
-  /** Activates every package of this runtime that the registry
-   *  marks as active. Fails per-plugin (logs + circuit-breaker) rather
-   *  than failing the whole boot. */
+  /** Resolve providers and retry recoverable failures once per boot. */
   async activateAllInstalled(): Promise<void> {
     const log = this.deps.log ?? ((m) => console.log(m));
 
@@ -333,8 +331,8 @@ export class ToolPluginRuntime {
       for (const pkg of this.deps.builtInStore.list()) ids.add(pkg.id);
     }
 
-    // Pre-filter to candidates of this runtime that are registry-active, then
-    // topologically sort so a plugin's dependencies activate first.
+    // Let the same resolver judge old conflicts and new ones, including
+    // installation order after a reinstall. Keep the breaker until success.
     const eligible: string[] = [];
     const installedAtById = new Map<string, string>();
     for (const id of ids) {
@@ -346,7 +344,10 @@ export class ToolPluginRuntime {
       // OB-29-5 — builder-reference plugins never run (see activate()).
       if (catalogEntry.plugin.is_reference_only === true) continue;
       const reg = this.deps.registry.get(id);
-      if (!reg || reg.status !== 'active') continue;
+      if (!reg || reg.status === 'inactive') continue;
+      if (reg.status === 'errored' &&
+          reg.last_activation_error_code !== 'provider_conflict' &&
+          reg.last_activation_error_code !== 'target_unreachable') continue;
       eligible.push(id);
       installedAtById.set(id, reg.installed_at);
     }
@@ -851,7 +852,7 @@ export class ToolPluginRuntime {
     }
 
     try {
-      await this.deps.registry.markActivationSucceeded(agentId);
+      await this.markStarted(agentId);
       // ADR-0423 — what runs now is what the next version is compared with.
       await recordConductorOnlyAccepted(this.deps.registry, agentId, catalogEntry.plugin);
     } catch (err) {
@@ -1086,6 +1087,16 @@ export class ToolPluginRuntime {
     return Array.from(this.active.keys());
   }
 
+  private async markStarted(id: string): Promise<void> {
+    const { registry } = this.deps;
+    if (registry.get(id)?.status === 'errored') {
+      // Only a successful retry may lift the breaker.
+      await recordActivationSuccess(registry, id);
+    } else {
+      await registry.markActivationSucceeded(id);
+    }
+  }
+
   /** A data-only package is active once it is in the catalog: no code, no
    *  context, nothing to close. */
   private async activateDataOnly(catalogEntry: PluginCatalogEntry, packagePath: string): Promise<void> {
@@ -1093,7 +1104,7 @@ export class ToolPluginRuntime {
     const agentId = catalogEntry.plugin.id;
     this.active.set(agentId, { agentId, handle: { close: async () => {} }, extDisposes: [] });
     try {
-      await this.deps.registry.markActivationSucceeded(agentId);
+      await this.markStarted(agentId);
     } catch (err) {
       log(
         `[tool-runtime] registry markActivationSucceeded FAILED for ${agentId}: ${err instanceof Error ? err.message : String(err)}`,

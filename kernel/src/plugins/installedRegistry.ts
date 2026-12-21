@@ -53,8 +53,7 @@ export interface InstalledAgent {
   /** Circuit-breaker: count of consecutive activation failures since the last
    *  successful activation. Reset to 0 on success. When it reaches
    *  CIRCUIT_BREAKER_THRESHOLD the entry's status flips to 'errored' and
-   *  `activateAllInstalled` will skip it on subsequent boots until manual
-   *  intervention (remove + reinstall, or dedicated /reactivate endpoint).
+   *  subsequent boots skip it unless a recovery rule applies (PLG-14).
    *  A terminal activation block floors this count at the threshold without
    *  counting another attempt; repeated blocks do not increase it. */
   activation_failure_count?: number;

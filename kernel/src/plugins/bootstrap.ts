@@ -205,6 +205,10 @@ export async function retryErroredPlugins(
   for (const entry of deps.registry.list()) {
     if (entry.status !== 'errored') continue;
 
+    // The runtime retries an unreachable target with the breaker still
+    // latched. Even a matching errno in the message must not reset its count.
+    if (entry.last_activation_error_code === 'target_unreachable') continue;
+
     const reasons: string[] = [];
 
     const mtimeReason = await maybeMtimeReason(deps, entry);
