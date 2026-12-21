@@ -44,12 +44,13 @@ plugin id plus `credentialFingerprint` (SHA-256 over the plugin's vault keys and
 config, never the secret); `inconclusive` is never cached; without a fingerprint nothing is. `POST
 /api/v1/admin/runtime/installed/:id/verify` probes again with `force`, without reactivation, and answers the
 verdict; `404 runtime.not_installed`, `409 runtime.not_active`, `502 runtime.verify_failed` (kernel wiring
-threw); a plugin without `verifyConnection` answers `{ status: 'inconclusive', reason: 'no_probe' }`, never a
+threw); a missing runtime instance answers 409 even with registry status `active`. A running
+plugin without `verifyConnection` answers `{ status: 'inconclusive', reason: 'no_probe' }`, never a
 positive verdict. `GET /api/v1/admin/runtime/installed` carries `action_status`.
 *Source: #1453 (no ADR).*
 
-<a id="plg-140"></a>**PLG-140** — `computeReadiness` decides in order: `not_installed`, `errored` (with
-`error_code`, `unknown` for old entries), `config_required` (a required checkable field empty),
+<a id="plg-140"></a>**PLG-140** — `computeReadiness` decides in order: `not_installed`, `errored` (from the
+first failed boot until success, even before the breaker trips, with `error_code`, `unknown` for old entries), `config_required` (a required checkable field empty),
 `connection_failed` (pushed status `error`; `needs_action` stays `ready`), `awaiting_llm` (only when the caller
 passes an LLM probe, which the workforce inventory does not; the plugin's provider has no verified credential; a
 keyless provider's `not_checked` does not count), `ready`. A failing vault, status or LLM probe skips only its own

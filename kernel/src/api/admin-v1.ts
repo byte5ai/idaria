@@ -1209,6 +1209,7 @@ export type MissingGrant =
  *    not running.
  *  - `provider_conflict` — another installed plugin already provides the same
  *    capability.
+ *  - `activation_timed_out` — activation exceeded its time budget.
  *  - `target_unreachable` — a host the plugin talks to during activation did
  *    not answer (DNS, refused, timeout).
  *  - `kind_retired` — the plugin is of the retired kind `agent` (spec 2042
@@ -1228,6 +1229,7 @@ export type ActivationErrorCode =
   | 'permission_not_granted'
   | 'dependency_unresolved'
   | 'provider_conflict'
+  | 'activation_timed_out'
   | 'target_unreachable'
   // #2088 — the plugin's own database (schema and roles) could not be set up,
   // or its roles are not limited to its schema.

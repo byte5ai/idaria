@@ -288,7 +288,7 @@ startup), when it was process-local (duplicate service registration), or when it
 
 <a id="plg-15"></a>**PLG-15** — Failure codes: `secret_missing`, `config_missing`,
 `capability_not_declared`, `network_not_permitted`, `permission_not_granted`, `dependency_unresolved`,
-`provider_conflict`, `target_unreachable`, `database_not_available`, `kind_retired`,
+`provider_conflict`, `target_unreachable`, `activation_timed_out`, `database_not_available`, `kind_retired`,
 `update_confirmation_required`, `person_data_invalid`, `unknown`. The code comes from the error's `name`
 (not `instanceof`), typed fields and errno, never the message; a missing code reads `unknown`. The raw
 message is kept as `last_activation_error`, at most 500 characters; older entries carry no code and are

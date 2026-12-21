@@ -120,7 +120,7 @@ function verifiedAt(entry: InstalledAgent): string | null {
  *
  * Resolution order (first match wins):
  *   1. not in the installed registry              → 'not_installed'
- *   2. registry entry status === 'errored'        → 'errored' (+ error detail)
+ *   2. activation failed (even before lockout)   → 'errored' (+ error detail)
  *   3. a required, checkable setup field is empty → 'config_required'
  *   4. the plugin's pushed status is `error` —
  *      a probe `rejected` verdict or the plugin's
@@ -143,7 +143,8 @@ export async function computeReadiness(
     return { state: 'not_installed', missing_fields: [], verified_at: null };
   }
 
-  if (entry.status === 'errored') {
+  // A boot failure is visible before the breaker trips. Success clears the count.
+  if (entry.status === 'errored' || (entry.status === 'active' && (entry.activation_failure_count ?? 0) > 0)) {
     const detail = entry.last_activation_error;
     return {
       state: 'errored',

@@ -21,6 +21,7 @@ import { describe, it, type TestContext } from 'node:test';
 import { NativeToolRegistry } from '@idaria/orchestrator';
 import type { PluginContext } from '@idaria/plugin-api';
 
+import { classifyActivationError } from '../src/plugins/activationFailure.js';
 import { NotificationRouter } from '../src/platform/notificationRouter.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
@@ -205,7 +206,11 @@ describe('ToolPluginRuntime — revocable activation (ADR 0448, #2733)', () => {
       return { close: async () => undefined };
     }, TIMEOUT_MS);
 
-    await assert.rejects(h.runtime.activate(PLUGIN), /timed out/);
+    await assert.rejects(h.runtime.activate(PLUGIN), (err: Error) => {
+      assert.match(err.message, /timed out/);
+      assert.equal(classifyActivationError(err), 'activation_timed_out');
+      return true;
+    });
     assert.equal(h.tools.has('lease_probe_tool'), false, 'rolled back');
 
     await h.runtime.activate(PLUGIN);
