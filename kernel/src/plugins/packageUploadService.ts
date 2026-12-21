@@ -759,7 +759,52 @@ export class PackageUploadService {
         input.confirmBlueprint === true &&
         removedConductorOnlyTools(installedDeclaration, plugin).length > 0;
 
-      // --- 9a''. Kernel-capability grants follow the declaration (ADR-0407) --
+      // --- 9b. Migration-Hook (onMigrate) ----------------------------------
+      // Runs on a version CHANGE of an agent already installed in the
+      // registry. Fresh uploads (no registry entry) or re-uploads of the same
+      // version (caught above) do not trigger migration. The hook runs BEFORE
+      // grant reconciliation and the package swap — if it throws, v1 stays unchanged and the
+      // upload is rejected.
+      //
+      // #1455 — a change, not strictly an upgrade: a confirmed downgrade runs
+      // the hook too, with `fromVersion` above `toVersion`. The direction is
+      // in the log line the runner writes, and a plugin that needs to tell the
+      // two apart can compare the versions its `onMigrate` is handed.
+      const shouldMigrate =
+        !!existingUploaded && !!installedBefore && existingUploaded.version !== plugin.version;
+      let migratedConfig: Record<string, unknown> | null = null;
+      if (shouldMigrate && this.deps.migrationRunner) {
+        try {
+          const result = await this.deps.migrationRunner.run({
+            agentId: plugin.id,
+            fromVersion: existingUploaded.version,
+            toVersion: plugin.version,
+            previousConfig: installedBefore.config,
+            stagingPackageRoot: packageRoot,
+            entryPath: entryRel,
+            catalogEntry: entry,
+          });
+          migratedConfig = result.newConfig;
+        } catch (err) {
+          // Hook errors can include credentials or configuration. Log only the failure category.
+          const timeout = err instanceof MigrationTimeoutError;
+          const code = timeout ? 'package.migration_timeout' : 'package.migration_failed';
+          const reason = timeout ? 'onMigrate timed out' : err instanceof MigrationHookError
+            ? 'onMigrate hook failed' : 'migration runner aborted';
+          log(`[package-upload] ${plugin.id} ${existingUploaded.version} → ${plugin.version} rejected: ${code} (${reason})`);
+          if (timeout || err instanceof MigrationHookError) return fail(code, err.message);
+          return fail(
+            code,
+            `onMigrate-Lauf abgebrochen: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      } else if (shouldMigrate) {
+        // No runner injected (e.g. bare-bones setup) → handle like opt-in
+        // without hook: carry old config over unchanged, bump version.
+        migratedConfig = installedBefore.config;
+      }
+
+      // --- 9b'. Kernel-capability grants follow the declaration (ADR-0407) --
       // A grant survives a version change only for a capability BOTH versions
       // declare. Rows for capabilities the new version drops, and for ones it
       // newly asks for (a leftover row from an earlier version must not answer
@@ -799,8 +844,8 @@ export class PackageUploadService {
         }
       }
 
-      // --- 9a'''. The direct-message grant follows the declaration (ADR-0420)
-      // Like 9a'': the grant survives a version change only for channel types
+      // --- 9b''. The direct-message grant follows the declaration (ADR-0420)
+      // Like 9b': the grant survives a version change only for channel types
       // BOTH versions declare; a version that drops the declaration ends it, a
       // plugin that is not installed keeps none. A failed write fails the
       // ingest for the same reason.
@@ -841,8 +886,8 @@ export class PackageUploadService {
         }
       }
 
-      // --- 9a''''. MCP tool grants follow `mcp_dependencies` (ADR-0418) -------
-      // Same rule as 9a'': a tool stays granted only when BOTH versions declare
+      // --- 9b'''. MCP tool grants follow `mcp_dependencies` (ADR-0418) -------
+      // Same rule as 9b': a tool stays granted only when BOTH versions declare
       // it for the server's catalog entry; a newly declared tool is asked anew.
       // A failed write fails the ingest, for the same reason.
       if (this.deps.mcpToolGrantStore) {
@@ -871,50 +916,6 @@ export class PackageUploadService {
             { pluginId: plugin.id, toVersion: plugin.version },
           );
         }
-      }
-
-      // --- 9b. Migration-Hook (onMigrate) ----------------------------------
-      // Runs on a version CHANGE of an agent already installed in the
-      // registry. Fresh uploads (no registry entry) or re-uploads of the same
-      // version (caught above) do not trigger migration. The hook runs BEFORE
-      // the packages are swapped — if it throws, v1 stays unchanged and the
-      // upload is rejected.
-      //
-      // #1455 — a change, not strictly an upgrade: a confirmed downgrade runs
-      // the hook too, with `fromVersion` above `toVersion`. The direction is
-      // in the log line the runner writes, and a plugin that needs to tell the
-      // two apart can compare the versions its `onMigrate` is handed.
-      const shouldMigrate =
-        !!existingUploaded && !!installedBefore && existingUploaded.version !== plugin.version;
-      let migratedConfig: Record<string, unknown> | null = null;
-      if (shouldMigrate && this.deps.migrationRunner) {
-        try {
-          const result = await this.deps.migrationRunner.run({
-            agentId: plugin.id,
-            fromVersion: existingUploaded.version,
-            toVersion: plugin.version,
-            previousConfig: installedBefore.config,
-            stagingPackageRoot: packageRoot,
-            entryPath: entryRel,
-            catalogEntry: entry,
-          });
-          migratedConfig = result.newConfig;
-        } catch (err) {
-          if (err instanceof MigrationTimeoutError) {
-            return fail('package.migration_timeout', err.message);
-          }
-          if (err instanceof MigrationHookError) {
-            return fail('package.migration_failed', err.message);
-          }
-          return fail(
-            'package.migration_failed',
-            `onMigrate-Lauf abgebrochen: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      } else if (shouldMigrate) {
-        // No runner injected (e.g. bare-bones setup) → handle like opt-in
-        // without hook: carry old config over unchanged, bump version.
-        migratedConfig = installedBefore.config;
       }
 
       // --- 9c. Access-scope bindings follow the declaration (ADR 0424) -----

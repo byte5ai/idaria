@@ -76,7 +76,10 @@ registry, and refuses whole (`409 package.downgrade_blocked`, `params: { pluginI
 index, folder and running instance untouched, no migration. Consent is `allow_downgrade` (query on `POST
 /api/v1/install/source/:id`, query or multipart field on `POST /api/v1/install/packages/upload`, read by
 `isTruthyFlag`). A swap answers `direction`; an exported `onMigrate` runs on every version change of a plugin in
-the installed registry whose previous package is still stored (without one the config carries over 1:1), not for an uploaded but uninstalled one. The replaced version moves
+the installed registry whose previous package is still stored (without one the config carries over 1:1), not for an uploaded but uninstalled one. Only after migration succeeds and before the swap does ingest reconcile
+kernel capabilities (including sandbox teardown), direct messages, MCP tools and access scopes. On failure
+or timeout the old grants and sandbox stay intact. The rejection log names the plugin, both versions, code
+and failure category without the hook’s error text. The replaced version moves
 to `<packagesDir>/<id>/.retired-<version>/` and is removed after a clean `onPackageReady` (at once when the
 plugin is not active); after a failed activation it stays and the log names it. One copy per plugin, removed at
 the next swap and by `DELETE /packages/:id`; the catalog reads the store index, so a retired folder never
