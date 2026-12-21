@@ -99,14 +99,14 @@ kennen. Folge: eigene `setup.fields` **nur** deklarieren wenn Parent sie nicht h
 - Keine Includes außerhalb des Package-Baums.
 
 ### 5. Zip-Inhalt = NUR Runtime-Artefakte
-**Drin**: `manifest.yaml`, `package.json`, `dist/` (JS + `.d.ts`),
-`assets/` (optional), `README.md`, `LICENSE` (optional). Kein `AGENT.md`, keine
-`prompt_partial`-Skills — der Ingest lehnt sie ab.
-**Nicht drin**: TS-Quellen (`*.ts` außerhalb `dist/`), `node_modules/`, `.env`,
-`out/`, `.git`.
+Das Skript übernimmt vorhandene Einträge aus `INCLUDE` in
+`scripts/build-zip.mjs`, darunter `dist/` mit JS und Deklarationen sowie
+`migrations/`, `skills/` und `assets/`. Quellcode im Projektstamm,
+`node_modules/` und `.env` bleiben draußen. Kein `AGENT.md`, keine
+`prompt_partial`-Skills. Der Ingest lehnt sie ab.
 
-Extension-Allowlist im Host-Extractor:
-`.yaml .md .json .js .mjs .cjs .map .png .svg .jpg .txt` + `LICENSE / README / NOTICE`.
+Die Dateiregeln beim Upload stehen in `kernel/src/plugins/zipExtractor.ts`
+und in Abschnitt 6 von `docs/creating-plugins.md` im Core.
 
 ### 6. Tools über `ctx.tools.register`, `activate(ctx)` gibt `{ close }` zurück
 ```ts
@@ -322,15 +322,10 @@ Modell aber schwerer zu befüllen.
   `activate()` oder einen Job der neuen Version.
 
 ### 10. Build-Script `scripts/build-zip.mjs`
-Im Template mitgeliefert. Pipeline:
-1. `npx tsc --project ./tsconfig.json` → `dist/`
-2. Copy `manifest.yaml` + `package.json` + `README.md` + `dist/` +
-   `assets/` nach `out/<id>-<version>-package/`
-3. Verifiziert `dist/<entry>` existiert (sonst Abbruch)
-4. Zippt → `out/<id>-<version>.zip`
-
-User-seitig: `node scripts/build-zip.mjs` → `out/<id>-<version>.zip` ist das
-uploadbare Artefakt.
+Installiere die Build-Abhängigkeiten wie in `README.md` beschrieben.
+`node scripts/build-zip.mjs` kompiliert mit dem lokal installierten TypeScript
+nach `dist/`, prüft den Einstiegspunkt und packt die Dateien aus Punkt 5 mit
+`zip` in `out/<id>-<version>.zip`. Fehlt TypeScript, bricht das Skript ab.
 
 ### Sichtbarer Manifest-Text ist `{ en, de }` (#1401)
 
@@ -937,6 +932,7 @@ User sagt: "Bau mir ein Plugin `@idaria/sharepoint` für Dokument-Suche."
 
 1. **Kopieren**
    ```bash
+   (cd kernel && npm ci)
    cp -R kernel/assets/boilerplate/integration \
          kernel/packages/sharepoint
    ```
@@ -971,20 +967,17 @@ User sagt: "Bau mir ein Plugin `@idaria/sharepoint` für Dokument-Suche."
 4. **Playbook + Tool-Beschreibungen** präzise schreiben — sie sind alles,
    was der aufrufende Agent über das Plugin liest.
 
-5. **Build + Install**
+5. **Typen prüfen** (im eigenen Repository zuerst die Abhängigkeiten laut
+   `README.md` installieren und direkt im Plugin-Verzeichnis starten)
    ```bash
    cd kernel/packages/sharepoint
-   npm install          # oder bun install
-   node scripts/build-zip.mjs
-   # → out/idaria-sharepoint-0.1.0.zip
-
-   # Upload via Admin-UI (<your-idaria-host> → Store → Upload)
-   # oder via Admin-API POST /api/v1/install/plugins/:id (job-basiert).
+   npm exec --no -- tsc --noEmit -p tsconfig.json
    ```
 
-6. **Lint + Typecheck** im Kernel-Root, nicht bauen:
+6. **ZIP für den Upload in der Admin-UI bauen**
    ```bash
-   npm run lint:fix && npm run typecheck
+   node scripts/build-zip.mjs
+   # → out/idaria-sharepoint-0.1.0.zip
    ```
 
 ---
@@ -997,7 +990,7 @@ User sagt: "Bau mir ein Plugin `@idaria/sharepoint` für Dokument-Suche."
 3. **i18nexus**: UI-Strings (Manifest `ui.commands[].label`) nicht direkt in
    JSON — werden überschrieben.
 4. **`[0]` nicht verwenden** → Lodash `_.first()` / `_.head()`.
-5. **`npm run lint:fix` + `typecheck`** nach jeder Änderung — nicht `npm run build`.
+5. **Typen prüfen** wie in Schritt 5 nach jeder Änderung.
 6. **Kein `any`** — `unknown` + Zod-Parse bei externen Payloads.
 7. **Keine Tests/Docs/PR-Marker** generieren die nicht explizit gefragt sind.
 8. **Keine Feature-Flags / Backwards-Compat-Shims** auf Vorrat.

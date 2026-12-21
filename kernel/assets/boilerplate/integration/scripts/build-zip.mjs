@@ -1,25 +1,12 @@
 #!/usr/bin/env node
 /**
- * build-zip.mjs — builds an uploadable agent package.
- *
- * Steps:
- *   1) npx tsc --project ./tsconfig.json      (→ dist/)
- *   2) Copy runtime artefacts into out/<id>-<version>-package/
- *   3) Verify dist/<entry> exists (abort otherwise)
- *   4) Zip into out/<id>-<version>.zip
- *
- * Zip contents (strict): manifest.yaml, package.json, dist/, skills/,
- *                        assets/ (optional), README.md, LICENSE (optional)
- * NOT included: TS sources (*.ts outside dist/), node_modules, .env, out/
- *
- * Extension allowlist in the host extractor:
- *   .yaml .md .json .js .mjs .cjs .map .png .svg .jpg .txt
- *   + LICENSE / README / NOTICE (without extension)
+ * Compile with the installed TypeScript, check the entry point, then
+ * stage the paths in INCLUDE and zip them. The kernel checks each file
+ * separately on upload (kernel/src/plugins/zipExtractor.ts).
  */
 
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { createWriteStream } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -50,16 +37,21 @@ function readJson(p) {
   }
 }
 
-function run(cmd, args, cwd) {
-  const res = spawnSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
-  if (res.status !== 0) {
-    fail(`${cmd} ${args.join(' ')} failed with code ${res.status}`);
-  }
-}
-
 // --- 1) TypeScript compile ----------------------------------------------
 console.log('▶ tsc');
-run('npx', ['tsc', '--project', './tsconfig.json'], pkgRoot);
+let compiler;
+try {
+  compiler = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
+} catch {
+  fail('TypeScript missing: run npm ci in kernel or npm install --legacy-peer-deps --save-dev typescript@^5.4.0 zod@^4 in the plugin');
+}
+const compile = spawnSync(process.execPath, [compiler, '--project', './tsconfig.json'], {
+  cwd: pkgRoot,
+  stdio: 'inherit',
+});
+if (compile.status !== 0) {
+  fail(`tsc --project ./tsconfig.json failed with code ${compile.status}`);
+}
 
 // --- 2) Metadata --------------------------------------------------------
 const pkg = readJson(join(pkgRoot, 'package.json'));
