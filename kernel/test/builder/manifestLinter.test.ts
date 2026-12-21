@@ -215,12 +215,12 @@ describe('manifestLinter.validateSpec — network.outbound checks', () => {
     }
   });
 
-  it('rejects bare strings without TLD', () => {
-    const result = validateSpec(
-      { ...validSpec, network: { outbound: ['localhost'] } },
-      { knownPluginIds: knownPlugins },
-    );
-    assert.equal(result.violations[0]?.kind, 'network_outbound_invalid');
+  it('rejects loopback, IP literals, invalid labels and single-label wildcards', () => {
+    for (const host of ['localhost', 'LOCALHOST', '127.0.0.1', '2130706433', '0x7f000001',
+      '::1', '*.inventory', '-stock', 'stock-', 'stock:8080', 'a'.repeat(64)]) {
+      const result = validateSpec({ ...validSpec, network: { outbound: [host] } });
+      assert.equal(result.violations[0]?.kind, 'network_outbound_invalid', host);
+    }
   });
 
   it('rejects paths', () => {
@@ -232,7 +232,7 @@ describe('manifestLinter.validateSpec — network.outbound checks', () => {
   });
 
   it('accepts canonical hostnames', () => {
-    const cases = ['api.example.com', 'api-v2.example.org', 'sub.domain.co.uk'];
+    const cases = ['inventory-api', 'db', 'api.example.com', 'api-v2.example.org', 'sub.domain.co.uk'];
     for (const host of cases) {
       const result = validateSpec(
         { ...validSpec, network: { outbound: [host] } },
@@ -287,7 +287,12 @@ describe('manifestLinter.validateSpec — reserved id checks', () => {
 
   it("flags a bundled module's id; an installed plugin's id stays editable (ADR 0446)", () => {
     const opts = { knownPluginIds: knownPlugins, bundledPluginIds: () => ['@idaria/orchestrator'] };
-    assert.equal(validateSpec({ ...validSpec, id: '@idaria/orchestrator' }, opts).violations[0]?.kind, 'reserved_id');
+    for (const id of ['@hansen/inventory', '@idaria/legacy-inventory']) {
+      assert.equal(validateSpec({ ...validSpec, id }, opts).ok, true);
+    }
+    const reserved = validateSpec({ ...validSpec, id: '@idaria/orchestrator' }, opts);
+    assert.equal(reserved.violations[0]?.kind, 'reserved_id');
+    assert.match(reserved.violations[0]?.message ?? '', /@example\/my-plugin/);
     const installed = validateSpec({ ...validSpec, id: 'de.byte5.integration.openweather' }, opts);
     assert.equal(installed.violations.some((v) => v.kind === 'reserved_id'), false);
   });

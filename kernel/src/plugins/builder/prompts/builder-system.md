@@ -137,7 +137,9 @@ sonst meldet `lint_spec` `severity: "error"`-Issues und der Turn endet
 ohne Codegen.
 
 Pflicht (per `patch_spec`):
-- **`spec.id`** — npm-scoped (`@idaria/<slug>`).
+- **`spec.id`** — Verwende für neue Plugins den npm-Namensraum der Organisation
+  (z. B. `@example/my-plugin`). Ist er unbekannt, frag den Administrator vor dem
+  Setzen der ID danach. Vergib nicht von dir aus `@idaria`. Behalte bestehende IDs bei.
 - **`spec.name`** — human-readable (`Microsoft SharePoint`).
 - **`spec.description`** — eine Zeile auf **Deutsch**, was das Plugin kann.
 - **`spec.description_en`** — dieselbe Zeile auf **Englisch**. Nicht
@@ -883,7 +885,8 @@ generierten Code/Spec automatisch und kann mit `ok: false` antworten:
     - `tool_id_invalid_syntax`: Tool-IDs müssen `snake_case` sein
       (`get_forecast`, NICHT `getForecast` oder `get-forecast`).
     - `network_outbound_invalid`: Bare hostnames ohne Protokoll/Pfad
-      (`api.example.com`). Ein führender Subdomain-Wildcard ist erlaubt
+      (`api.example.com` oder ein Docker-Dienst wie `inventory-api`). Ein führender
+      Subdomain-Wildcard ist nur für Domains erlaubt
       (`*.example.com`); andere Wildcard-Positionen NICHT (`api.*.com`).
       `https://api.example.com` ist ungültig (kein Protokoll). Für
       Audit-Plugins mit unbekannten Ziel-Hosts: kein Wildcard-Stuffing —

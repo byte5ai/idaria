@@ -46,7 +46,10 @@ under one mutex per draft and returns the errors in the same result; `workspaceI
 unresolvable and forbidden imports first. A `patch_spec` that removes entries from `tools`, `setup_fields`,
 `depends_on` or `network.outbound` is rejected unless the administrator's latest message names the removed id
 (case-insensitive substring). The manifest linter rejects unknown or self-referencing `depends_on`, duplicate
-or non-snake_case tool ids, wildcard or URL-shaped hosts, duplicate setup keys and reserved ids. Caps: 20
+or non-snake_case tool ids, invalid outbound hosts, duplicate setup keys and reserved ids. Outbound hosts
+may be DNS names, leading `*.` patterns on domains or exact single-label service names. No IP literals,
+`localhost`, URLs or paths. For new plugin ids the Builder asks for the organisation's namespace if
+unknown. Existing ids stay editable subject to the same reserved-id checks. Caps: 20
 model iterations, 8 consecutive slot type-check failures, 15 minutes per turn. AutoFix is opt-in
 (`builder_settings.auto_fix_enabled`, default `false`): one synthetic turn per failed build or smoke, deduped
 only by a real `buildN`; the key is released on every non-firing return; the same fingerprint 3 times
