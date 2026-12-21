@@ -463,7 +463,7 @@ function checkGrantRequest(
           'to grant, and consent cannot exceed the declaration',
       };
     }
-    if (request.sql && !deps.sqlGrantStore) {
+    if (!deps.sqlGrantStore || deps.sqlGrantStore.available === false) {
       return {
         status: 503,
         code: 'runtime.sql_grants_unavailable',
@@ -473,7 +473,7 @@ function checkGrantRequest(
   }
 
   if (request.publicPaths !== undefined) {
-    if (!deps.publicPathGrantStore) {
+    if (!deps.publicPathGrantStore || deps.publicPathGrantStore.available === false) {
       return {
         status: 503,
         code: 'runtime.public_paths_unavailable',
@@ -583,7 +583,7 @@ export async function applyGrants(
       if (!next.has(path)) await deps.publicPathGrantStore?.revoke(id, path, tx);
     }
     for (const path of next) {
-      await deps.publicPathGrantStore?.grant(id, path, actor, tx);
+      if (!current.has(path)) await deps.publicPathGrantStore?.grant(id, path, actor, tx);
     }
   }
 

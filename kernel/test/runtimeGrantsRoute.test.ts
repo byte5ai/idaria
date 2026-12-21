@@ -28,6 +28,8 @@ import { createSqlGate } from '../src/platform/pluginSqlGrants.js';
 import type { PluginSqlGrantRow, PluginSqlGrantStore } from '../src/platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../src/platform/pluginSqlGrantStore.js';
 import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
+import { createLazyPublicPathGrantStore } from '../src/platform/publicPathGrantStore.js';
+import { createServiceRegistryBackedSqlGrantStore } from '../src/platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantRow, PublicPathGrantStore } from '../src/platform/publicPathGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import type { SecretVault } from '../src/secrets/vault.js';
@@ -229,6 +231,7 @@ async function makeHarness(
      *  public-path-only fixtures, so their state does not move for an
      *  unrelated reason. */
     activationNeedsSql?: boolean;
+    pathStore?: PublicPathGrantStore;
     sqlStore?: PluginSqlGrantStore | null;
     /** ADR-0407 — declared and already granted kernel capabilities; `null`
      *  wires no capability store (no database). */
@@ -296,7 +299,7 @@ async function makeHarness(
   const kernelCapabilityGrantStore = opts.capStore === null ? undefined : makeCapStore(capState);
   const sqlStore =
     opts.sqlStore === null ? undefined : (opts.sqlStore ?? makeSqlStore(sqlState));
-  const publicPathGrantStore = makePathStore(pathState);
+  const publicPathGrantStore = opts.pathStore ?? makePathStore(pathState);
   const catalog = makeCatalog({ declareSql, declarePaths, declareCaps: opts.declareCaps ?? [], declareMcp: opts.declareMcp === true });
 
   const harness: Partial<Harness> = { activations: 0 };
@@ -769,6 +772,37 @@ void describe('#2730 · a failed grant write answers a neutral text', () => {
 // ── no database ────────────────────────────────────────────────────────────
 
 void describe('#470 C16 — no database configured', () => {
+  void it('keeps the combined view but refuses reads and writes that need a pool', async () => {
+    const h = await makeHarness({
+      pathStore: createLazyPublicPathGrantStore(() => undefined),
+      sqlStore: createServiceRegistryBackedSqlGrantStore(() => undefined),
+    });
+    try {
+      assert.equal((await fetch(grantsUrl(h))).status, 200);
+      const alias = grantsUrl(h).replace(/grants$/, 'public-paths');
+      for (const response of [
+        await fetch(alias),
+        await fetch(alias, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ paths: [P_ONE] }),
+        }),
+        await putGrants(h, { public_paths: [P_ONE] }),
+        await putGrants(h, { public_paths: [] }),
+      ]) {
+        assert.equal(response.status, 503);
+        assert.equal((await response.json() as { code: string }).code, 'runtime.public_paths_unavailable');
+      }
+      for (const sql of [true, false]) {
+        const response = await putGrants(h, { sql });
+        assert.equal(response.status, 503);
+        assert.equal((await response.json() as { code: string }).code, 'runtime.sql_grants_unavailable');
+      }
+    } finally {
+      await h.close();
+    }
+  });
+
   void it('answers 503 rather than pretending the grant was recorded', async () => {
     const h = await makeHarness({ sqlStore: null, activationNeedsSql: false });
     try {
@@ -785,6 +819,20 @@ void describe('#470 C16 — no database configured', () => {
 // ── the old route still works ──────────────────────────────────────────────
 
 void describe('#470 C16 — the /public-paths alias keeps its contract', () => {
+  void it('keeps the original approval when another path changes or the same set is saved', async () => {
+    const h = await makeHarness({ grantedPaths: [P_ONE, P_TWO] });
+    try {
+      const first = h.pathState.rows.get(pathKey(PLUGIN, P_ONE));
+      for (const paths of [[P_ONE], [P_ONE], [P_ONE, P_TWO]]) {
+        assert.equal((await putGrants(h, { public_paths: paths })).status, 200);
+        assert.equal(h.pathState.rows.get(pathKey(PLUGIN, P_ONE)), first);
+      }
+      assert.equal(h.pathState.rows.get(pathKey(PLUGIN, P_TWO))?.grantedBy, ADMIN);
+    } finally {
+      await h.close();
+    }
+  });
+
   void it('GET answers the old shape', async () => {
     const h = await makeHarness({
       grantedPaths: [P_ONE],

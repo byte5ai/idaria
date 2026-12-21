@@ -41,6 +41,8 @@ export interface PluginSqlGrantRow {
 }
 
 export interface PluginSqlGrantStore {
+  /** Lazy stores resolve the pool per request. A concrete store is available by default. */
+  readonly available?: boolean;
   /** The grant on record for one plugin, or undefined when there is none. */
   get(pluginId: string, tx?: Transaction): Promise<PluginSqlGrantRow | undefined>;
   /** Every grant, for the admin surface. */
@@ -86,6 +88,7 @@ export class LedgerAlreadyOwnedError extends Error {
  *  Without a database there is no pool to hand out either, so this is the
  *  consistent answer rather than a degraded one. */
 export const NULL_PLUGIN_SQL_GRANT_STORE: PluginSqlGrantStore = {
+  available: false,
   get: () => Promise.resolve(undefined),
   listAll: () => Promise.resolve([]),
   grant: () =>
@@ -196,6 +199,7 @@ export function createServiceRegistryBackedSqlGrantStore(
       : NULL_PLUGIN_SQL_GRANT_STORE;
   };
   return {
+    get available() { return resolvePool() !== undefined; },
     get: (pluginId, tx) => delegate().get(pluginId, tx),
     listAll: () => delegate().listAll(),
     grant: (pluginId, ledger, grantedBy, tx) =>
