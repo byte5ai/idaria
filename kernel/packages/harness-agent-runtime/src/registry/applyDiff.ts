@@ -268,7 +268,8 @@ export function buildForAgent(
 ): BuiltAgentRuntime {
   // Agent Builder P5 — overlay the agent's persisted model_routing onto the
   // platform default: `main` overrides the model, `triage` mode adds per-turn
-  // Haiku→Sonnet/Opus routing. Falls back to the platform runtime when unset.
+  // Haiku→Sonnet/Opus routing. Falls back to the platform model and routing
+  // when unset.
   const routing = resolveAgentModelRouting(agent.modelRouting);
 
   // The agent runtime hands `model` to a SINGLE concrete provider adapter, which
@@ -353,7 +354,9 @@ export function buildForAgent(
   // Resolve the per-turn routing sub-models the same way. Any sub-model that
   // does not resolve to the active provider falls back to the resolved `model`
   // so every id the turn loop sends is a valid same-provider `modelId`.
-  // A pinned primary turns triage OFF: routing is part of `auto`.
+  // A pinned primary turns triage OFF: routing is part of `auto`. So does the
+  // agent's own main model for the PLATFORM routing (#3469): "One model" means
+  // every turn runs on it. Only an agent without either inherits that routing.
   const overlayRouting =
     routing.modelRouting && !policy.pinned
       ? {
@@ -363,6 +366,8 @@ export function buildForAgent(
           complexModel: resolveOverlay(routing.modelRouting.complexModel) ?? model,
         }
       : undefined;
+  const choosesOwnModel = policy.pinned || Boolean(routing.model?.trim());
+  const modelRouting = overlayRouting ?? (choosesOwnModel ? undefined : runtime.modelRouting);
 
   return buildAgentRuntime(
     {
@@ -379,13 +384,7 @@ export function buildForAgent(
       model,
       maxTokens: runtime.maxTokens,
       maxToolIterations: runtime.maxToolIterations,
-      // Per-turn model routing: prefer the agent's own persisted routing
-      // (Agent Builder P5); otherwise fall back to the platform default
-      // `runtime.modelRouting` so registry-managed agent runtimes still emit
-      // `turn_routing` and the UI renders the Haiku-triage badge (origin/main).
-      ...((overlayRouting ?? (policy.pinned ? undefined : runtime.modelRouting))
-        ? { modelRouting: overlayRouting ?? runtime.modelRouting }
-        : {}),
+      ...(modelRouting ? { modelRouting } : {}),
       // #1033 — the policy's effort rides on every request of this agent.
       ...(policy.effort !== undefined ? { effort: policy.effort } : {}),
       // #1033 W3 — the policy's providers. An explicit primary is handed

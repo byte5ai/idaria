@@ -568,6 +568,55 @@ test('issue #296 acceptance #4: `agent added` log includes effectiveModel + effe
   );
 });
 
+test("#3469: the platform's per-turn routing serves only agents without a model choice of their own", async () => {
+  const platformRouting = {
+    classifierModel: 'claude-haiku-4-5',
+    simpleModel: 'platform-simple',
+    complexModel: 'platform-complex',
+  };
+  const snapshot: ConfigSnapshot = {
+    agents: [
+      {
+        ...agentRow('single', '00000000-0000-0000-0000-0000000000e1'),
+        modelRouting: { mode: 'single', main: 'claude-haiku-4-5' },
+      },
+      {
+        ...agentRow('own-triage', '00000000-0000-0000-0000-0000000000e2'),
+        modelRouting: { mode: 'triage', main: 'claude-opus-4-8', triage: 'claude-haiku-4-5', simple: 'claude-haiku-4-5' },
+      },
+      {
+        ...agentRow('pinned', '00000000-0000-0000-0000-0000000000e3'),
+        modelPolicy: { primary: { provider: 'anthropic', model: 'claude-opus-4-8' }, fallback: 'none' },
+      },
+      agentRow('inherits', '00000000-0000-0000-0000-0000000000e4'),
+    ],
+    agentPlugins: [],
+    channelBindings: [],
+  };
+  const registry = new AgentRuntimeRegistry(fakeStore(snapshot), depsWithProvider('anthropic'), {
+    defaultRuntimeConfig: {
+      model: 'claude-opus-4-8',
+      modelRouting: platformRouting,
+      maxTokens: 100,
+      maxToolIterations: 4,
+    },
+  });
+  await registry.start();
+  const built = (slug: string) => {
+    const b = registry.get(slug)?.built;
+    assert.ok(b, `${slug} was built`);
+    return { model: b.effectiveModel, routing: b.effectiveModelRouting };
+  };
+
+  assert.deepEqual(built('single'), { model: 'claude-haiku-4-5', routing: undefined });
+  assert.deepEqual(built('pinned'), { model: 'claude-opus-4-8', routing: undefined });
+  assert.deepEqual(built('own-triage'), {
+    model: 'claude-opus-4-8',
+    routing: { classifierModel: 'claude-haiku-4-5', simpleModel: 'claude-haiku-4-5', complexModel: 'claude-opus-4-8' },
+  });
+  assert.deepEqual(built('inherits'), { model: 'claude-opus-4-8', routing: platformRouting });
+});
+
 test('issue #296 acceptance #4: `agent rebuilt` log includes the new effectiveModel after a routing change', async () => {
   // Hot-apply path: a routing edit triggers a rebuild (see
   // `runtimeChangeReasons:model_routing`). The rebuild log must carry the

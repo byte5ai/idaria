@@ -95,8 +95,11 @@ duplicate the provider plugins' blocks and are synced by hand.
 gates writes: the provider is registered and has a credential (or is keyless), the model is in the catalog,
 a named effort is one the model declares, fallback differs from primary, a `claude-cli` ref is refused
 (`400 model_policy_tool_incompatible`). Providers are pooled by id (built on first use, concurrent first
-calls share one resolution, dropped when a key changes).
+calls share one resolution, dropped when a key changes). The platform's per-turn routing
+(`AGENT_RUNTIME_MODEL_ROUTING`) serves only agents without a model choice of their own: an explicit primary or
+the agent's `model_routing.main` switches it off; the agent's own `triage` mode routes on its own models.
 *Source: ADR 0081.*
+Tested by: `test/agentRuntimeRegistry.test.ts` › #3469: the platform's per-turn routing serves only agents without a model choice of their own
 
 <a id="mod-6"></a>**MOD-6** — One fallback hop per turn, before any text was forwarded; a hop to another
 provider only before the turn's first model call, later iterations only within the provider; the fallback

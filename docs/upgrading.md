@@ -410,6 +410,17 @@ answers of every agent without a display name. It now names the assistant only w
 speaks; to keep that name on an agent's answers, set it as the agent's display name. The system prompt
 of every agent without a display name gains one line, so its prompt cache starts fresh once.
 
+## Next release — an agent set to "One model" runs on that model while per-turn routing is on
+
+With "Per-turn model routing" on (System > LLM), an agent whose Model tab says "One model" with a main model
+of its own was still routed: simple turns ran on the platform's simple model, complex ones on its complex
+model. Such an agent is no longer routed: its turns run on its main model, or on the fallback of its model
+policy while that model is unavailable. Its small internal checks (working mode, boundaries, identity) use the
+main model too, as with a fixed primary model.
+
+Nothing has to be done. Costs and answer quality of these agents can change with the update; to keep per-turn
+routing for one of them, set its Model tab to triage or clear its main model.
+
 ## Next release — a team lead answers for members that have no bot of their own in the chat
 
 A lead asking a member of its team in a messenger used to be refused wherever the member had no bot
