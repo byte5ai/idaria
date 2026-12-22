@@ -1,6 +1,8 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
+import type { PublicPathGrantRegistry } from './publicPathGrants.js';
+import { publicGrantFor } from './publicPathMount.js';
 
 /**
  * Epic #470 C6 / G3 — the pre-`express.json` slot for plugin raw-body routes.
@@ -56,6 +58,9 @@ import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
  * body-parser's `_body` marker makes every later parser a no-op. The rule is
  * "the parser that runs here belongs to the router that will answer".
  *
+ * A route that cannot answer does not count (#3451): beneath a granted public
+ * prefix every other plugin's, elsewhere every route without a session gate.
+ *
  * THE COST, STATED PLAINLY
  * ------------------------
  * This runs before authentication, because it has to. A raw route therefore
@@ -83,6 +88,7 @@ import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 
 export interface PluginRawBodyMountOptions {
   readonly routes: PluginRouteRegistry;
+  readonly grants: Pick<PublicPathGrantRegistry, 'resolve'>;
   /** Injected for tests; defaults to `console.warn`. */
   readonly logger?: (message: string) => void;
 }
@@ -100,7 +106,10 @@ export function createPluginRawBodyMount(
     // `req.path` is already decoded and query-free, the same value the grant
     // machinery matches on — one representation of a path across both, so a
     // raw route and its grant can never disagree about which URL they mean.
-    const route = opts.routes.resolveRawBodyRoute(req.path);
+    const route = opts.routes.resolveRawBodyRoute(
+      req.path,
+      publicGrantFor(opts.grants, req)?.pluginId,
+    );
     if (!route) {
       next();
       return;

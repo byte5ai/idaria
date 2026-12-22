@@ -69,7 +69,13 @@ async function buildApp(opts: {
   const app = express();
 
   // C6/G3 — BEFORE the global JSON parser. This is the whole mechanism.
-  app.use(createPluginRawBodyMount({ routes: opts.routes, logger: () => undefined }));
+  app.use(
+    createPluginRawBodyMount({
+      routes: opts.routes,
+      grants: opts.grants,
+      logger: () => undefined,
+    }),
+  );
 
   app.use(express.json({ limit: '10mb' }));
   app.use(cookieParser());
@@ -404,6 +410,84 @@ describe("#470 C6 — auth:'custom' + body:'raw' webhook through the generic pat
         parsed: { hello: 'child-route' },
         rawBodyPresent: false,
       });
+    } finally {
+      h.server.close();
+    }
+  });
+
+  // #3451 — beneath a granted prefix only the owner answers, so only the
+  // owner's routes may choose the parser. Registration order must not matter.
+  for (const order of ['first', 'last'] as const) {
+    it(`another plugin's deeper session route registered ${order} leaves the raw body alone (#3451)`, async () => {
+      const auth = kernelRequireAuth();
+      const routes = newRegistry(auth);
+      const grants = new PublicPathGrantRegistry();
+      let foreignCalls = 0;
+      const foreign = Router();
+      foreign.use((req, res) => {
+        foreignCalls += 1;
+        res.status(200).json({ parsed: req.body });
+      });
+      const registerForeign = () =>
+        routes.register(`${HOOK_PREFIX}/webhook`, foreign, 'other');
+      if (order === 'first') registerForeign();
+      routes.register(HOOK_PREFIX, webhookRouter({}), 'acme', {
+        auth: 'custom',
+        body: 'raw',
+      });
+      if (order === 'last') registerForeign();
+      grants.claim('acme', [HOOK_PREFIX], {
+        ...CLAIM_CTX,
+        grantedPrefixes: new Set([HOOK_PREFIX]),
+      });
+      const h = await buildApp({ routes, grants, sessionAuth: auth });
+      const body = '{"id":   7}';
+      const post = (headers: Record<string, string> = {}) =>
+        postWithHeaders(h.baseUrl, `${HOOK_PREFIX}/webhook`, body, {
+          'content-type': 'application/json',
+          'X-Hub-Signature-256': sign(body),
+          ...headers,
+        });
+      try {
+        for (const headers of [{}, { cookie: await adminCookie() }]) {
+          const res = await post(headers);
+          assert.deepEqual(JSON.parse(res.text), { ok: true, bytes: body.length });
+          assert.equal(res.status, 200);
+        }
+        assert.equal(foreignCalls, 0);
+
+        // Without the grant the ordinary stack answers: the session route
+        // keeps its gate and its parsed JSON.
+        grants.setGranted('acme', new Set());
+        assert.equal((await post()).status, 401);
+        assert.equal(foreignCalls, 0);
+        const signedIn = await post({ cookie: await adminCookie() });
+        assert.deepEqual(JSON.parse(signedIn.text), { parsed: { id: 7 } });
+      } finally {
+        h.server.close();
+      }
+    });
+  }
+
+  it('an ungranted raw route does not take the body of the session route that answers (#3451)', async () => {
+    const auth = kernelRequireAuth();
+    const routes = newRegistry(auth);
+    routes.register(`${ADMIN_PREFIX}/echo`, webhookRouter({}), 'acme', {
+      auth: 'custom',
+      body: 'raw',
+    });
+    routes.register(ADMIN_PREFIX, jsonRouter(), 'other');
+    const h = await buildApp({
+      routes,
+      grants: new PublicPathGrantRegistry(),
+      sessionAuth: auth,
+    });
+    try {
+      const res = await postWithHeaders(h.baseUrl, `${ADMIN_PREFIX}/echo`, '{"id":7}', {
+        'content-type': 'application/json',
+        cookie: await adminCookie(),
+      });
+      assert.deepEqual(JSON.parse(res.text), { parsed: { id: 7 }, rawBodyPresent: false });
     } finally {
       h.server.close();
     }
