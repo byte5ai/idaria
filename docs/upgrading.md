@@ -398,6 +398,13 @@ message stays, the answer text and the embedding are removed, and no facts are e
 Nothing has to be done. Turns stored before the update keep the draft and the facts learned from it; they are not
 cleaned up. `shadow` mode is unchanged, because it withholds nothing.
 
+## Next release — `request_self_extension` is no longer served over the public MCP endpoint
+
+An agent can now read whether its self-extension request was filed, so the Privacy Shield hands it the
+receipt in clear. The public MCP endpoint serves no tool with such an exemption: a binding that lists
+`request_self_extension` keeps working for its other tools and no longer offers this one. Nothing has to be
+done.
+
 ## Next release — an agent without a display name uses its registry name everywhere
 
 An agent whose profile has no display name answered under its registry name, but its system prompt

@@ -305,10 +305,11 @@ describe('privacyInternPolicy', () => {
 });
 
 describe('#1768 / ADR 0241 — field-level interning exemption', () => {
-  it('lists manage_routine and the trigger tools (#2339), withholding their free text', async () => {
+  it('lists manage_routine, the trigger tools (#2339) and request_self_extension (#3467), withholding their free text', async () => {
     const { INTERN_FIELD_EXEMPT_TOOLS } = await import('@idaria/orchestrator/dist/privacyInternPolicy.js');
     const { TRIGGER_TOOL_NAMES } = await import('../src/triggers/triggerTools.js');
-    assert.deepEqual([...INTERN_FIELD_EXEMPT_TOOLS.keys()], ['manage_routine', ...TRIGGER_TOOL_NAMES]);
+    assert.deepEqual([...INTERN_FIELD_EXEMPT_TOOLS.keys()], ['manage_routine', ...TRIGGER_TOOL_NAMES, 'request_self_extension']);
+    assert.equal(isInternExemptTool('request_self_extension'), false, 'not exempt as a whole');
     assert.equal(isInternExemptTool('manage_routine'), false, 'not exempt as a whole');
     for (const name of TRIGGER_TOOL_NAMES) {
       assert.equal(isInternExemptTool(name), false, `${name} is not exempt as a whole`);
@@ -364,5 +365,6 @@ describe('#1768 / ADR 0241 — field-level interning exemption', () => {
     const { isPubliclyServableTool } = await import('../src/mcp/publicMcpPrivacy.js');
     assert.equal(isPubliclyServableTool('manage_routine'), false);
     assert.equal(isPubliclyServableTool('wake_at'), false);
+    assert.equal(isPubliclyServableTool('request_self_extension'), false);
   });
 });

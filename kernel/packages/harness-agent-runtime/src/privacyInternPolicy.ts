@@ -162,6 +162,10 @@ export const INTERN_FIELD_EXEMPT_TOOLS: ReadonlyMap<string, readonly string[]> =
   // reason (may quote a failed tool's error) and an administrator's target label
   // are withheld.
   ...TRIGGER_TOOL_NAMES.map((name): [string, readonly string[]] => [name, TRIGGER_WITHHELD_FIELDS]),
+  // #3467 — the receipt of a filed proposal (`requestSelfExtensionTool.ts`):
+  // status, proposal id, and the plugin and template ids the kernel looked up.
+  // Nothing to withhold: the rationale and the params never enter it.
+  ['request_self_extension', []],
 ]);
 
 /** True when a tool's result reaches the model as a projected clear copy. */

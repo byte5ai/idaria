@@ -138,6 +138,10 @@ and unprovable coverage is widening. A widening is `denied_escalation` and never
 narrowing patches on approval must stay within the proposed surface (`NarrowingWidensError`). Agents may
 only ask: the kernel tool `request_self_extension` (registered for every agent) submits template proposals
 as `pending`, at most 5 pending per plugin, and notifies; spec proposals come only through administrator routes.
+The model can tell the outcomes apart behind the Privacy Shield: a filed proposal is a JSON receipt (`status`
+`pending_approval`, proposal, plugin and template id; never the rationale or the params) it reads in clear
+([PRV-21](privacy-attachments.md#prv-21)); every refusal (already pending, limit reached, denied, invalid) is an
+`Error:` text with the reason, redacted like any tool error ([PRV-27](privacy-tools.md#prv-27)).
 Spec path: a new draft with the approved spec, then the Builder install; template path: an
 `ApprovedExtension` in `data/self-extensions.json`, replayed into the plugin's `selfExtend.apply(ctx)` on
 every activation with the same scoped `ctx` as `activate()`; the package stays read-only. New tools run through
@@ -147,6 +151,7 @@ the same per-call privacy and tool dispatch as every other tool. Audit events
 approved template extensions persist); the surface still names retired concepts and a new permission
 dimension not added to it is invisible to the guard; the guard proves the manifest, not the code.
 *Source: ADR 0065.*
+Tested by: `test/agentRuntime/selfExtensionResultReadable.test.ts` › a filed proposal is a readable receipt without the rationale · a template that is already pending is a readable error · the pending cap is a readable error
 
 ## Plugin UI
 
