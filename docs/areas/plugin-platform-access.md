@@ -150,7 +150,7 @@ terminates: a request under a granted prefix goes to the owning router; unhandle
 router, it ends 404 and never reaches the authenticated stack; anything unknown continues into the normal
 gate. Only GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS pass. `public`/`custom` entries are reachable
 only through this mount; revoking the grant stops them. Raw bodies are parsed before the global JSON
-parser, for the longest live prefix if it is registered `raw`, limit 512 KB (`PLUGIN_RAW_BODY_LIMIT`;
+parser if the longest live prefix that can answer is `raw`, limit 512 KB (`PLUGIN_RAW_BODY_LIMIT`;
 a route may set `bodyLimit`), at least two segments. The static public-path list is a kernel-owned
 literal; plugins never extend it. Accepted: a raw route buffers up to its limit before authentication;
 `custom` is an assertion the kernel cannot check; Express cannot remove a router (a deactivated route

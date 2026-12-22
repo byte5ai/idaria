@@ -1,7 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
-import type { PublicPathGrantRegistry } from './publicPathGrants.js';
+import type { PublicPathGrantRegistry, PublicPathMatch } from './publicPathGrants.js';
 
 /**
  * Epic #470 C4 / H1 — the terminating early mount.
@@ -75,6 +75,18 @@ const ALLOWED_METHODS = new Set([
   'OPTIONS',
 ]);
 
+/**
+ * The grant that hands `req` to one plugin, or `null` when the ordinary stack
+ * answers it. The raw-body mount asks the same question, so the parser and the
+ * router always come from the same plugin (#3451).
+ */
+export function publicGrantFor(
+  grants: Pick<PublicPathGrantRegistry, 'resolve'>,
+  req: Request,
+): PublicPathMatch | null {
+  return ALLOWED_METHODS.has(req.method) ? grants.resolve(req.path) : null;
+}
+
 export function createPublicPathMount(
   opts: PublicPathMountOptions,
 ): RequestHandler {
@@ -96,12 +108,8 @@ export function createPublicPathMount(
     // to `requireAuth` — the fail-closed direction. Containment of anything
     // exotic that does match (dot segments, `..;/`, doubled slashes) comes from
     // TERMINATION below, never from normalisation.
-    const match = opts.grants.resolve(req.path);
+    const match = publicGrantFor(opts.grants, req);
     if (!match) {
-      next();
-      return;
-    }
-    if (!ALLOWED_METHODS.has(req.method)) {
       next();
       return;
     }

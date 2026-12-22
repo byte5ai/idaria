@@ -5034,7 +5034,7 @@ async function main(): Promise<void> {
   // paths (C4's terminating public mount, or the boot-time flush behind
   // requireAuth), so this adds no reachable surface. See pluginRawBodyMount.ts
   // for why `express.json`'s `verify` hook is NOT the mechanism.
-  app.use(createPluginRawBodyMount({ routes: pluginRouteRegistry }));
+  app.use(createPluginRawBodyMount({ routes: pluginRouteRegistry, grants: publicPathGrants }));
 
   // Issue #437 — Conductor's generic inbound webhook route. Mounted unconditionally
   // (mirrors the forward-reference pattern, not the `if (graphPool)` gate above): on

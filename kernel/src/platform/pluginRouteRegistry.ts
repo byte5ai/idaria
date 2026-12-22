@@ -583,9 +583,18 @@ export class PluginRouteRegistry {
    * severe: if a shorter raw prefix beats a longer non-raw prefix, the pre-
    * `express.json` mount buffers a path the raw route does not own and hands a
    * Buffer to a router that explicitly asked for parsed JSON.
+   *
+   * Only routes that can answer count: those of `grantedTo`, the plugin the
+   * public-path mount hands `path` to, as in {@link resolvePublicDispatch}, and
+   * without a grant the session routes, the only ones {@link mountEntry} mounts.
    */
-  resolveRawBodyRoute(path: string): PluginRawBodyRoute | null {
-    const entry = this.bestLiveEntry(path, () => true);
+  resolveRawBodyRoute(
+    path: string,
+    grantedTo?: string,
+  ): PluginRawBodyRoute | null {
+    const entry = this.bestLiveEntry(path, (e) =>
+      grantedTo === undefined ? e.auth === 'session' : e.source === grantedTo,
+    );
     if (!entry?.rawParser) return null;
     return {
       prefix: entry.prefix,
