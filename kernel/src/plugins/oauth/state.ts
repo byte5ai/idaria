@@ -17,7 +17,7 @@
  * doesn't carry the right audience.
  */
 
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT, errors, jwtVerify } from 'jose';
 
 const ALG = 'HS512';
 const ISSUER = 'idaria';
@@ -81,4 +81,9 @@ export async function verifyOAuthState(
   const claims: OAuthStateClaims = { flowId, pluginId, providerId, fieldKey };
   if (jobId) claims.jobId = jobId;
   return claims;
+}
+
+/** `verifyOAuthState` refused a state of ours only because its lifetime is over. */
+export function isExpiredStateError(err: unknown): boolean {
+  return err instanceof errors.JWTExpired;
 }

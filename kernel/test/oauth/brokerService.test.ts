@@ -18,6 +18,7 @@ import {
   OAuthBrokerService,
   OAuthBrokerError,
   PendingFlowStore,
+  signOAuthState,
   verifyOAuthState,
   readStoredTokens,
 } from '../../src/plugins/oauth/index.js';
@@ -246,6 +247,30 @@ test('callback: a tampered/garbage state lands on the store list with bad_state'
     code: 'x',
   });
   assert.equal(redirectUrl, 'https://app.example/store?connected=error&reason=bad_state');
+});
+
+test('callback: a state past its lifetime lands on the store list with expired', async () => {
+  const h = makeHarness();
+  try {
+    const claims = await verifyOAuthState(await startAndExtractState(h), h.signingKey);
+    const callback = async (key: Uint8Array) => {
+      const state = await signOAuthState(claims, key, '-1s');
+      return (await h.broker.callback({ state, code: 'auth-code' })).redirectUrl;
+    };
+    assert.equal(
+      await callback(h.signingKey),
+      'https://app.example/store?connected=error&reason=expired',
+    );
+    // An expired state of a foreign key proves nothing about its age.
+    assert.equal(
+      await callback(new Uint8Array(crypto.randomBytes(64))),
+      'https://app.example/store?connected=error&reason=bad_state',
+    );
+    assert.equal(h.lastExchangeBody(), '', 'no code exchange');
+    assert.equal(h.pendingFlows.size(), 1, 'the pending flow is not consumed');
+  } finally {
+    h.pendingFlows.clear();
+  }
 });
 
 test('callback: replay of a consumed flow is rejected (single-use)', async () => {

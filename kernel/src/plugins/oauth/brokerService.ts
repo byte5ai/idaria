@@ -30,7 +30,7 @@ import {
   resolveOAuthProvider,
   type ResolvedOAuthProvider,
 } from './providerResolve.js';
-import { signOAuthState, verifyOAuthState } from './state.js';
+import { isExpiredStateError, signOAuthState, verifyOAuthState } from './state.js';
 import { writeStoredTokens } from './tokenStore.js';
 
 export { OAuthBrokerError } from './providerResolve.js';
@@ -136,8 +136,9 @@ export class OAuthBrokerService {
     let claims;
     try {
       claims = await verifyOAuthState(input.state, this.deps.signingKey);
-    } catch {
-      return { redirectUrl: this.storeListUrl('error', 'bad_state') };
+    } catch (err) {
+      const reason = isExpiredStateError(err) ? 'expired' : 'bad_state';
+      return { redirectUrl: this.storeListUrl('error', reason) };
     }
 
     // Single-use: consume the pending flow up-front, whatever happens next.

@@ -20,7 +20,8 @@ token accessor. Tokens are one JSON value per plugin and field in the vault unde
 own router. The callback trusts only `state`: a JWT, HS512, issuer `idaria`, audience `plugin-oauth`, 10 minutes,
 signed with the session key, carrying `flowId`, `pluginId`, `providerId`, `fieldKey`; a token without that audience is
 refused. The PKCE verifier (S256) and scopes stay in an in-memory pending-flow store for 10 minutes; the callback takes
-the flow once and refuses (`expired`) a missing flow or one of another plugin. The callback never throws to the browser:
+the flow once and refuses (`expired`) a missing flow or one of another plugin. A validly signed `state` past its 10
+minutes is `expired` too, any other that does not verify `bad_state`. The callback never throws to the browser:
 every outcome redirects with `connected=ok|error` and a short reason (`missing_state`, `bad_state`, `expired`,
 `no_code`, `not_configured`, `exchange_failed`, a sanitized provider error); after success the plugin is re-activated
 best effort. `ctx.oauthTokens` exists only with an `oauth` setup field; `get(fieldKey)` returns only an access token,
@@ -31,7 +32,7 @@ when both its own status and the tracker say ready. Accepted: pending flows are 
 with optional PKCE and refresh is supported; state and session tokens differ only by audience.
 *Source: ADR 0164.*
 Tested by: `test/oauth/engine.test.ts` › MS fixture: exchangeCode posts the form body to the interpolated token URL · Atlassian: exchangeCode posts a JSON body with creds + code_verifier · basic style sends Authorization: Basic and omits creds from the body · interpolation throws when a referenced config field is absent · pkce descriptor without a challenge/verifier is rejected · MS fixture: refreshAccessToken sends grant_type=refresh_token + propagates rotated RT
-Tested by: `test/oauth/brokerService.test.ts` › start: missing client_secret throws OAuthBrokerError (409) · start: missing client_id throws OAuthBrokerError (409) · callback: exchanges the code, persists tokens, redirects connected=ok · callback: replay of a consumed flow is rejected (single-use) · callback: user-deny stores nothing and redirects with the error reason · callback: a tampered/garbage state lands on the store list with bad_state · callback: a failed token exchange redirects connected=error, stores nothing
+Tested by: `test/oauth/brokerService.test.ts` › start: missing client_secret throws OAuthBrokerError (409) · start: missing client_id throws OAuthBrokerError (409) · callback: exchanges the code, persists tokens, redirects connected=ok · callback: replay of a consumed flow is rejected (single-use) · callback: user-deny stores nothing and redirects with the error reason · callback: a tampered/garbage state lands on the store list with bad_state · callback: a state past its lifetime lands on the store list with expired · callback: a failed token exchange redirects connected=error, stores nothing
 Tested by: `test/auth/requestIdentity.test.ts` › serve the two OAuth callbacks from their own routers, without a session
 Tested by: `test/auth/staticPublicPathsClosedSet.test.ts` › holds exactly one entry per core-owned exemption, and no others
 Tested by: `test/oauth/state.test.ts` › signOAuthState + verifyOAuthState round-trip · verify fails with wrong key · verify fails for tampered token · verify fails for expired token · verify fails when a required claim is missing · verify rejects JWTs without the plugin-oauth audience
