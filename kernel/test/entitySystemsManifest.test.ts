@@ -13,6 +13,24 @@ describe('manifest loader: graph.entity_systems (ADR-0167)', () => {
   const systemsOf = (entity_systems: unknown): readonly string[] =>
     extractPermissions({ graph: { entity_systems } }, '@test/p').graph_entity_systems ?? [];
 
+  it('warns about discarded declarations and leaves reserved trees to their owner', (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const permissions = extractPermissions({
+      graph: { entity_systems: ['turn', 'odoo:res.partner', 'example'] },
+      memory: { trees: ['Pairings', 'core', 'example'] },
+    }, '@test/p');
+    assert.deepEqual(permissions.memory_trees, ['example']);
+    assert.deepEqual(permissions.graph_entity_systems, ['example']);
+    assert.deepEqual(
+      extractPermissions({ memory: { trees: ['pairings'] } }, '@idaria/channel-telegram').memory_trees,
+      ['pairings'],
+    );
+    const messages = warn.mock.calls.map((call) => String(call.arguments[0]));
+    for (const name of ['Pairings', 'core', 'turn', 'odoo:res.partner']) {
+      assert.ok(messages.some((msg) => msg.includes('@test/p') && msg.includes(name)), name);
+    }
+  });
+
   it('keeps odoo and confluence as declared', () => {
     assert.deepEqual(systemsOf(['odoo']), ['odoo']);
     assert.deepEqual(systemsOf(['confluence', 'notes']), ['confluence', 'notes']);

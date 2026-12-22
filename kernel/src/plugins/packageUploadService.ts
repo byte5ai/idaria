@@ -36,7 +36,7 @@ import type { DirectMessageGrantStore } from '../channels/adminDirectSend/grantS
 import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
-import { MAX_DECLARED_PUBLIC_PATHS } from '../platform/publicPathGrants.js';
+import { MAX_DECLARED_PUBLIC_PATHS, reservedPublicPathRoot } from '../platform/publicPathGrants.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
 import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
@@ -431,6 +431,21 @@ export class PackageUploadService {
           { field: 'permissions.public_paths' },
           { count: String(declaredPublicPaths.length), max: String(MAX_DECLARED_PUBLIC_PATHS) },
         );
+      }
+
+      if (Array.isArray(declaredPublicPaths)) {
+        for (const path of declaredPublicPaths) {
+          if (typeof path !== 'string') continue;
+          const root = reservedPublicPathRoot(path);
+          if (root) {
+            return fail(
+              'package.public_path_reserved',
+              `Public path '${path}' overlaps the core-reserved root '${root}'.`,
+              { field: 'permissions.public_paths' },
+              { path, root },
+            );
+          }
+        }
       }
 
       // --- 5c. Agent/plugin boundary (spec 2042 §5.10) ---------------------

@@ -134,13 +134,13 @@ not publish it.
 
 <a id="plg-46"></a>**PLG-46** — A public prefix passes three gates. Declaration: slash-separated
 unreserved characters only (`[A-Za-z0-9._~-]`), no wildcard, query, percent-encoding or dot segment, at
-least two segments, at most 256 characters, at most 16 entries (the ingest refuses more with `422
-package.public_paths_too_many`; a manifest that reaches the catalog otherwise keeps the first 16 and the
-dropped ones are logged); under
+least two segments, ≤256 characters, ≤16 entries (ingest rejects excess with `422
+package.public_paths_too_many`; the catalog logs and drops entries beyond 16); under
 `/api/plugins/` or a prefix the plugin itself registers; never overlapping a kernel-reserved root
 (`/api/auth`, `/api/chat`, `/api/hooks`, `/api/messages`, `/api/public`, `/api/v1/admin`,
 `/api/v1/auth`, `/api/v1/install`, `/api/v1/memory`, `/api/v1/operator`, `/api/v1/setup`) or a static
-public path. Ownership: claimed exclusively at activation, first wins, an overlapping second plugin fails
+public path. Ingest rejects reserved overlaps before storage with `422 package.public_path_reserved`,
+naming the path and root. Ownership: claimed exclusively at activation, first wins, an overlapping second plugin fails
 to activate, a failed claim rolls back. Consent: a row in `plugin_public_path_grants`; a declared,
 ungranted prefix is reserved but not served.
 *Source: ADR 0052; ADR 0063.*
