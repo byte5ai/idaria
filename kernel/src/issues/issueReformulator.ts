@@ -51,12 +51,25 @@ export interface ReformulateInput {
   model: string;
   rawText: string;
   category: IssueCategory;
+  /** A diagnostics block will follow the body. Only this fact reaches the
+   *  model, never the excerpt. */
+  diagnosticsAttached: boolean;
 }
+
+/** Without it the model takes "I attach the errors" for a missing attachment
+ *  and asks for logs the issue already carries. */
+const DIAGNOSTICS_ATTACHED_NOTE =
+  'Attachment: a "Diagnostics" block with the recent browser errors is appended below the body automatically. ' +
+  'Never write that these errors or logs are missing, and never ask for them.';
 
 export async function reformulateIssue(
   input: ReformulateInput,
 ): Promise<ReformulatedIssue> {
-  const userMessage = `Category: ${input.category}\n\nUser note:\n${input.rawText}`;
+  const userMessage = [
+    `Category: ${input.category}`,
+    ...(input.diagnosticsAttached ? [DIAGNOSTICS_ATTACHED_NOTE] : []),
+    `User note:\n${input.rawText}`,
+  ].join('\n\n');
   let text: string;
   try {
     const response = await input.provider.complete({
