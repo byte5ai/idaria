@@ -159,7 +159,14 @@ function makeHarness(opts?: {
 
   const draftStore = {
     load: async (_email: string, id: string) => (id === 'd1' ? fakeDraft() : null),
-    update: async (_email: string, _id: string, _patch: unknown) => fakeDraft(),
+    update: async (
+      _email: string,
+      _id: string,
+      patch: { spec: { builder_settings: { auto_fix_enabled: boolean } } },
+    ) => {
+      autoFixEnabled = patch.spec.builder_settings.auto_fix_enabled;
+      return fakeDraft();
+    },
   } as unknown as DraftStore;
 
   const builderAgent = {
@@ -348,6 +355,77 @@ describe('AutoFixCoordinator integration', () => {
     const streakAfterOk = h.agentRuntime.inspectStreak('d1');
     assert.equal(streakAfterOk?.consecutiveCount, 0);
     assert.equal(streakAfterOk?.lastFp, null);
+  });
+
+  it('#3460: stops identical smoke failures although every build is green', async () => {
+    const h = makeHarness();
+    h.agentRuntime.ensureSubscribed('d1', 'op@example.com');
+    for (let i = 1; i <= MAX_IDENTICAL_ATTEMPTS + 1; i += 1) {
+      h.bus.emit('d1', { type: 'build_status', phase: 'ok', buildN: i });
+      h.bus.emit('d1', smokeFailed([{ toolId: 't', status: 'threw' }], i));
+      await settle();
+    }
+    assert.equal(h.fired.length, MAX_IDENTICAL_ATTEMPTS);
+    const stops = h.emitted.filter(
+      (e) => e.type === 'auto_fix_status' && e.phase === 'stopped_loop',
+    );
+    assert.deepEqual(stops, [
+      {
+        type: 'auto_fix_status',
+        phase: 'stopped_loop',
+        kind: 'smoke_failed',
+        buildN: MAX_IDENTICAL_ATTEMPTS + 1,
+        identicalCount: MAX_IDENTICAL_ATTEMPTS,
+      },
+    ]);
+    // Auto-fix is off now: the next identical failure starts nothing.
+    h.bus.emit('d1', smokeFailed([{ toolId: 't', status: 'threw' }], MAX_IDENTICAL_ATTEMPTS + 2));
+    await settle();
+    assert.equal(h.fired.length, MAX_IDENTICAL_ATTEMPTS);
+  });
+
+  it('#3460: ignores the result of a smoke that a newer one overtook', async () => {
+    const h = makeHarness();
+    h.agentRuntime.ensureSubscribed('d1', 'op@example.com');
+    const running = (buildN: number): void =>
+      h.bus.emit('d1', { type: 'runtime_smoke_status', phase: 'running', buildN });
+    running(1);
+    h.bus.emit('d1', smokeFailed([{ toolId: 't', status: 'threw' }], 1));
+    await settle();
+    running(2);
+    running(3);
+    h.bus.emit('d1', smokeFailed([{ toolId: 't', status: 'threw' }], 3));
+    await settle();
+    h.bus.emit('d1', { type: 'runtime_smoke_status', phase: 'ok', buildN: 2, reason: 'ok' });
+    assert.equal(h.agentRuntime.inspectStreak('d1', 'smoke_failed')?.consecutiveCount, 2);
+
+    running(4);
+    running(5);
+    h.bus.emit('d1', smokeFailed([{ toolId: 't', status: 'threw' }], 4));
+    await settle();
+    assert.equal(h.fired.length, 2);
+  });
+
+  it('#3460: a passed smoke ends the smoke streak, a build failure in between does not', async () => {
+    const h = makeHarness();
+    h.agentRuntime.ensureSubscribed('d1', 'op@example.com');
+    const smokeStreak = (): number | undefined =>
+      h.agentRuntime.inspectStreak('d1', 'smoke_failed')?.consecutiveCount;
+    h.bus.emit('d1', smokeFailed([{ toolId: 't', status: 'threw' }], 1));
+    await settle();
+    h.bus.emit('d1', buildFailed([{ code: 'TS2322' }], 2));
+    await settle();
+    h.bus.emit('d1', { type: 'build_status', phase: 'ok', buildN: 3 });
+    h.bus.emit('d1', smokeFailed([{ toolId: 't', status: 'threw' }], 3));
+    await settle();
+    assert.equal(smokeStreak(), 2);
+    assert.equal(h.agentRuntime.inspectStreak('d1')?.consecutiveCount, 0);
+
+    h.bus.emit('d1', { type: 'runtime_smoke_status', phase: 'ok', buildN: 4, reason: 'ok' });
+    assert.equal(smokeStreak(), 0);
+    h.bus.emit('d1', smokeFailed([{ toolId: 't', status: 'threw' }], 5));
+    await settle();
+    assert.equal(smokeStreak(), 1);
   });
 
   it('different fingerprints reset the count', async () => {

@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
+import { z } from 'zod';
+
 import { generateInputForSchema } from '../../src/plugins/builder/syntheticInput.js';
 
 describe('generateInputForSchema — primitive types', () => {
@@ -42,6 +44,86 @@ describe('generateInputForSchema — primitive types', () => {
 
   it('returns null for null type', () => {
     assert.equal(generateInputForSchema({ type: 'null' }), null);
+  });
+});
+
+describe('generateInputForSchema — string constraints (#3459)', () => {
+  const DATE = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
+
+  it('meets the date pattern of a required tool input', () => {
+    assert.deepEqual(
+      generateInputForSchema({
+        type: 'object',
+        required: ['datum'],
+        properties: { datum: { type: 'string', pattern: DATE } },
+      }),
+      { datum: '2000-01-01' },
+    );
+  });
+
+  it('passes what Zod checks for the common formats', () => {
+    for (const schema of [
+      z.iso.date(),
+      z.iso.datetime(),
+      z.iso.datetime({ local: true }),
+      z.iso.time(),
+      z.iso.duration(),
+      z.email(),
+      z.hostname(),
+      z.url(),
+      z.uuid(),
+      z.ipv4(),
+      z.ipv6(),
+      z.string().regex(/^\d{2}\.\d{2}\.\d{4}$/),
+      z.string().regex(/^\d{5}$/),
+      z.string().regex(/^\d{4}-/).regex(/-01$/),
+      z.string().regex(/^[A-Z]{3}$/),
+    ]) {
+      const json = z.toJSONSchema(schema);
+      const value = generateInputForSchema(json);
+      assert.ok(schema.safeParse(value).success, `${JSON.stringify(json)} got ${String(value)}`);
+    }
+  });
+
+  it('prefers a declared example, then the default, when it is valid', () => {
+    const plate = { type: 'string', pattern: '^[A-Z]{1,3}-[A-Z]{2} [0-9]{1,4}$' };
+    assert.equal(
+      generateInputForSchema({ ...plate, examples: ['invalid', 'K-HH 204'], default: 'K-HH 1' }),
+      'K-HH 204',
+    );
+    assert.equal(
+      generateInputForSchema({ ...plate, examples: ['invalid'], default: 'K-HH 1' }),
+      'K-HH 1',
+    );
+    assert.equal(generateInputForSchema({ type: 'string', default: '' }), 'test');
+  });
+
+  it('keeps "test" when it already meets the pattern, and within the length', () => {
+    assert.equal(generateInputForSchema({ type: 'string', pattern: '^[a-z]+$' }), 'test');
+    assert.equal(generateInputForSchema({ type: 'string', maxLength: 2 }), 'te');
+    assert.equal(
+      generateInputForSchema({ type: 'string', maxLength: 3, examples: ['too long'] }),
+      'tes',
+    );
+  });
+
+  it('reports a pattern it has no value for and keeps "test"', () => {
+    const unknown: string[] = [];
+    const value = generateInputForSchema(
+      { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^XQ#[0-9]{9}$' } } },
+      { onUnknown: (path) => unknown.push(path) },
+    );
+    assert.deepEqual(value, { id: 'test' });
+    assert.deepEqual(unknown, ['.id']);
+  });
+
+  it('reads patterns outside the Unicode syntax and ignores invalid ones', () => {
+    assert.equal(
+      generateInputForSchema({ type: 'string', pattern: '^\\d{4}\\-\\d{2}\\-\\d{2}$' }),
+      '2000-01-01',
+    );
+    assert.equal(generateInputForSchema({ type: 'string', pattern: '([' }), 'test');
+    assert.equal(generateInputForSchema({ type: 'string', format: 'constructor' }), 'test');
   });
 });
 

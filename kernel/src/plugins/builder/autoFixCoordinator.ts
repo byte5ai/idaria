@@ -11,9 +11,9 @@
  *   1. computes a stable fingerprint of the failure shape,
  *   2. dedupes per-buildN (one trigger per build, even if SSE replay
  *      delivers the same event twice),
- *   3. compares the fingerprint to the previous auto-attempt; if the
- *      same fingerprint has now persisted for `MAX_IDENTICAL_ATTEMPTS`
- *      consecutive auto-attempts, it surfaces `stopped_loop`, flips
+ *   3. compares the fingerprint to the previous auto-attempt of the same
+ *      kind (build or smoke); if the same fingerprint has now persisted
+ *      for `MAX_IDENTICAL_ATTEMPTS` consecutive auto-attempts, it surfaces `stopped_loop`, flips
  *      the spec flag back to `auto_fix_enabled: false`, and refuses
  *      to fire again,
  *   4. otherwise emits `auto_fix_status: triggered` and fires a
@@ -72,15 +72,33 @@ export interface AutoFixCoordinatorDeps {
   runAsJob?: <T>(startedBy: string, work: () => Promise<T>) => Promise<T>;
 }
 
-interface DraftAutoFixState {
-  userEmail: string;
+type FailureKind = 'build_failed' | 'smoke_failed';
+
+interface FailureStreak {
   /** Last fingerprint we triggered for. */
   lastFp: string | null;
   /** Number of consecutive auto-attempts with `lastFp`. */
   consecutiveCount: number;
+}
+
+const emptyStreak = (): FailureStreak => ({ lastFp: null, consecutiveCount: 0 });
+
+const emptyStreaks = (): Record<FailureKind, FailureStreak> => ({
+  build_failed: emptyStreak(),
+  smoke_failed: emptyStreak(),
+});
+
+interface DraftAutoFixState {
+  userEmail: string;
+  /** One streak per kind: every smoke follows a green build, so a green
+   *  build must not end a streak of failed smokes (#3460). */
+  streaks: Record<FailureKind, FailureStreak>;
   /** buildN values for which we've already triggered (per kind) so SSE
    *  replay doesn't fire twice for the same build. */
-  triggeredByKind: Map<'build_failed' | 'smoke_failed', Set<number>>;
+  triggeredByKind: Map<FailureKind, Set<number>>;
+  /** Newest build whose smoke started. Smokes run detached, so an older one
+   *  can report last; its result says nothing about the current build. */
+  latestSmokeN: number;
   /**
    * Pause-lock: serialises auto-turns per draft. Set to the active
    * `turnId` when an auto-turn fires; cleared in the turn's finally
@@ -176,9 +194,9 @@ export class AutoFixCoordinator {
 
     const state: DraftAutoFixState = {
       userEmail,
-      lastFp: null,
-      consecutiveCount: 0,
+      streaks: emptyStreaks(),
       triggeredByKind: new Map(),
+      latestSmokeN: 0,
       inFlightTurnId: null,
       unsubscribe: () => {},
     };
@@ -190,23 +208,16 @@ export class AutoFixCoordinator {
     this.perDraft.set(draftId, state);
   }
 
-  /** Test-only inspector — exposes the fingerprint streak + in-flight
-   *  pause-lock so loop-detection and serialisation can be asserted
-   *  without poking private state. */
+  /** Test-only inspector — exposes the fingerprint streak of one kind +
+   *  in-flight pause-lock so loop-detection and serialisation can be
+   *  asserted without poking private state. */
   inspectStreak(
     draftId: string,
-  ): {
-    lastFp: string | null;
-    consecutiveCount: number;
-    inFlightTurnId: string | null;
-  } | null {
+    kind: FailureKind = 'build_failed',
+  ): (FailureStreak & { inFlightTurnId: string | null }) | null {
     const s = this.perDraft.get(draftId);
     if (!s) return null;
-    return {
-      lastFp: s.lastFp,
-      consecutiveCount: s.consecutiveCount,
-      inFlightTurnId: s.inFlightTurnId,
-    };
+    return { ...s.streaks[kind], inFlightTurnId: s.inFlightTurnId };
   }
 
   /** Drop all per-draft state. Test-only convenience. */
@@ -220,13 +231,20 @@ export class AutoFixCoordinator {
     if (!state) return;
 
     // We care about exactly two failure surfaces. Everything else
-    // (spec_patch, build_status:building/ok, etc.) is irrelevant to
-    // the AutoFix loop. We DO listen for build_status:ok to clear
-    // the streak — a successful build means whatever the agent did
-    // worked, even if it happened in a non-auto turn.
+    // (spec_patch, build_status:building, etc.) is irrelevant to the
+    // AutoFix loop. A success clears the streak of its own kind —
+    // whatever the agent did worked, even if it happened in a non-auto
+    // turn. A green build says nothing about the smoke that follows it.
     if (ev.type === 'build_status' && ev.phase === 'ok') {
-      state.lastFp = null;
-      state.consecutiveCount = 0;
+      state.streaks.build_failed = emptyStreak();
+      return;
+    }
+    if (ev.type === 'runtime_smoke_status') {
+      if (ev.buildN < state.latestSmokeN) return;
+      state.latestSmokeN = ev.buildN;
+    }
+    if (ev.type === 'runtime_smoke_status' && ev.phase === 'ok') {
+      state.streaks.smoke_failed = emptyStreak();
       return;
     }
     if (ev.type === 'build_status' && ev.phase === 'failed') {
@@ -245,7 +263,7 @@ export class AutoFixCoordinator {
     ev:
       | Extract<SpecBusEvent, { type: 'build_status' }>
       | Extract<SpecBusEvent, { type: 'runtime_smoke_status' }>,
-    kind: 'build_failed' | 'smoke_failed',
+    kind: FailureKind,
   ): Promise<void> {
     const buildN = ev.buildN ?? 0;
 
@@ -323,14 +341,15 @@ export class AutoFixCoordinator {
     }
 
     const fp = computeFingerprint(ev);
-    if (state.lastFp === fp) {
-      state.consecutiveCount += 1;
+    const streak = state.streaks[kind];
+    if (streak.lastFp === fp) {
+      streak.consecutiveCount += 1;
     } else {
-      state.lastFp = fp;
-      state.consecutiveCount = 1;
+      streak.lastFp = fp;
+      streak.consecutiveCount = 1;
     }
 
-    if (state.consecutiveCount > MAX_IDENTICAL_ATTEMPTS) {
+    if (streak.consecutiveCount > MAX_IDENTICAL_ATTEMPTS) {
       // Already MAX_IDENTICAL_ATTEMPTS triggers fired with this fp;
       // refuse to fire a (MAX+1)-th. Flip the toggle back so the next
       // failure doesn't silently re-arm, and surface the loop-stop
@@ -349,11 +368,10 @@ export class AutoFixCoordinator {
         phase: 'stopped_loop',
         kind,
         buildN,
-        identicalCount: state.consecutiveCount - 1,
+        identicalCount: streak.consecutiveCount - 1,
       });
       // Also reset so a future re-enable starts fresh.
-      state.consecutiveCount = 0;
-      state.lastFp = null;
+      state.streaks = emptyStreaks();
       return;
     }
 

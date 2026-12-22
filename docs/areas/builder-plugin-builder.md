@@ -49,8 +49,10 @@ unresolvable and forbidden imports first. A `patch_spec` that removes entries fr
 or non-snake_case tool ids, wildcard or URL-shaped hosts, duplicate setup keys and reserved ids. Caps: 20
 model iterations, 8 consecutive slot type-check failures, 15 minutes per turn. AutoFix is opt-in
 (`builder_settings.auto_fix_enabled`, default `false`): one synthetic turn per failed build or smoke, deduped
-only by a real `buildN`; the key is released on every non-firing return; the same fingerprint 3 times
-(`MAX_IDENTICAL_ATTEMPTS`) emits `stopped_loop` and switches AutoFix off.
+only by a real `buildN`; the key is released on every non-firing return; after 3 attempts at the same fingerprint
+(`MAX_IDENTICAL_ATTEMPTS`) the next such failure emits `stopped_loop` and switches AutoFix off. Build and smoke
+failures count separately: a green build ends only the build count, a passed smoke the smoke count. A smoke result
+older than the newest started smoke is ignored.
 *Source: ADR 0056; ADR 0230.*
 
 <a id="bld-21"></a>**BLD-21** — `POST /drafts/:id/turn` streams NDJSON with monotonic frame ids; a client
@@ -104,10 +106,12 @@ message; after a restart the status is `idle` until the next build.
 <a id="bld-24"></a>**BLD-24** — Runtime smoke after a successful build, on its own stub activation of the
 fresh ZIP (every setup value `'smoke-test'`, `ctx.smokeMode === true`, directory `<draft>-<rev>-smoke`,
 closed after; the warm preview and its secrets are never used): per tool 10 s, input built from the
-schema the plugin registered; `ok`, `auth_rejected` (the handler ran and upstream refused: 401/403 on the
-error, its `response` or `cause`, else an HTTP-shaped message) and `skipped` pass; `validation_failed`,
-`threw` and `timeout` fail; admin routes are probed. A tool with `side_effects: 'write'` is skipped; all
-skipped is `ok` with `writes_skipped`. A cache hit builds and smokes nothing; dedup per `(draft, rev)`.
+schema the plugin registered. An enum gives its first value; any other string the first non-empty value
+that meets its patterns and length: a declared example, the default, a sample of its `format`, `test`, another common sample; if none does, `test`. `ok`,
+`auth_rejected` (the handler ran and upstream refused: 401/403 on the error, its `response` or `cause`, else an
+HTTP-shaped message) and `skipped` pass; `validation_failed`, `threw` and `timeout` fail; admin routes are
+probed. A tool with `side_effects: 'write'` is skipped; all skipped is `ok` with `writes_skipped`. A cache hit
+builds and smokes nothing; dedup per `(draft, rev)`.
 Accepted: smoke proves "does not crash"; an undeclared writing tool can write through live kernel services;
 an HTTP-shaped message passes.
 *Source: ADR 0232; ADR 0056.*
