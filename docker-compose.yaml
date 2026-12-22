@@ -137,7 +137,8 @@ services:
       # via `env_file` above). `DEV_ENDPOINTS_LOOPBACK_ONLY=true` additionally
       # refuses every /api/dev request that is not from loopback — note that
       # requests from the host and from web-ui reach this container from a
-      # Docker bridge address, so that flag closes the routes here entirely.
+      # Docker bridge address, so that flag leaves only requests from inside
+      # this container (docs/deployment.md, "Developer endpoints").
       # **NEVER set DEV_ENDPOINTS_ENABLED on a public deployment.**
       # Redirect kernel persistent state (vault, installed.json, builder
       # drafts.db, uploaded plugin packages) to the volume mount below.

@@ -115,6 +115,17 @@ describe('createLoopbackOnly', () => {
     assert.equal(result.status, 403);
   });
 
+  it('names both settings that restrict access in the refusal log', () => {
+    // The guard does not know which of the two applies, so it claims neither.
+    const lines: string[] = [];
+    const handler = createLoopbackOnly({ enabled: true, log: (line) => lines.push(line) });
+    run(handler, '::ffff:192.168.215.1');
+    assert.deepEqual(lines, [
+      '[kernel] /api/dev refused non-loopback request from ::ffff:192.168.215.1 ' +
+        '(loopback-only under NODE_ENV=production or DEV_ENDPOINTS_LOOPBACK_ONLY=true)',
+    ]);
+  });
+
   it('refuses a request with no discoverable socket address', () => {
     const handler = createLoopbackOnly({ enabled: true, log: () => {} });
     assert.equal(run(handler, undefined).status, 403);
