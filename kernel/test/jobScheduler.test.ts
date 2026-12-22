@@ -412,6 +412,102 @@ describe('JobScheduler — bounded recovery (#2082)', () => {
     assert.equal(Date.parse(job?.nextProbeAt ?? '') - now, MAX_BACKOFF_MS);
   });
 
+  it('counts a run that returns after its timeout as a timeout and backs off (#3462)', async () => {
+    const timers = makeMockTimers();
+    let now = 0;
+    const logs: string[] = [];
+    const scheduler = new JobScheduler({ log: (m) => logs.push(m), timers, now: () => now });
+    let finish = (): void => {};
+    let starts = 0;
+    // Ignores its signal and returns normally.
+    scheduler.register(ANY_AGENT, intervalSpec({ timeoutMs: 50 }), async () => {
+      starts += 1;
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    });
+    const run = async (late: boolean): Promise<void> => {
+      now += 60_000;
+      timers.tick();
+      await settle();
+      if (late) timers.fireTimeout();
+      timers.tick();
+      assert.equal(scheduler.list()[0]?.running, true, 'the handler is not stopped');
+      finish();
+      await settle();
+    };
+
+    for (let i = 1; i <= 3; i += 1) {
+      await run(true);
+      const job = scheduler.list()[0];
+      assert.equal(job?.lastStatus, 'timeout');
+      assert.equal(job?.lastError, "job 'demo' exceeded 50ms");
+      assert.equal(job?.consecutiveFailures, i);
+    }
+    assert.equal(starts, 3, 'a tick during a run is still skipped');
+    assert.equal(scheduler.list()[0]?.nextProbeAt, new Date(now + 1000).toISOString());
+    assert.equal(logs.filter((l) => l.includes("failed (timeout): job 'demo' exceeded 50ms")).length, 3);
+
+    await run(false);
+    const recovered = scheduler.list()[0];
+    assert.equal(recovered?.lastStatus, 'ok');
+    assert.equal(recovered?.lastError, null);
+    assert.equal(recovered?.consecutiveFailures, 0);
+    assert.equal(recovered?.nextProbeAt, null);
+  });
+
+  it('names the timeout when the handler fails after it', async () => {
+    const timers = makeMockTimers();
+    const scheduler = new JobScheduler({ log: () => {}, timers });
+    let end = (_err: unknown): void => {};
+    let signal: AbortSignal | undefined;
+    scheduler.register(ANY_AGENT, intervalSpec({ timeoutMs: 50 }), (s) => {
+      signal = s;
+      return new Promise((_, reject) => {
+        end = reject;
+      });
+    });
+    for (const [error, lastError] of [
+      [() => new Error('sync stopped'), "job 'demo' exceeded 50ms: sync stopped"],
+      [() => signal?.reason, "job 'demo' exceeded 50ms"],
+    ] as const) {
+      timers.tick();
+      await settle();
+      timers.fireTimeout();
+      end(error());
+      await settle();
+      assert.equal(scheduler.list()[0]?.lastStatus, 'timeout');
+      assert.equal(scheduler.list()[0]?.lastError, lastError);
+    }
+  });
+
+  it('counts a handler that blocks past its timeout before the timer can fire', async () => {
+    const timers = makeMockTimers();
+    const scheduler = new JobScheduler({ log: () => {}, timers });
+    scheduler.register(ANY_AGENT, intervalSpec({ timeoutMs: 5 }), async () => {
+      const until = performance.now() + 10;
+      while (performance.now() < until);
+    });
+    timers.tick();
+    await settle();
+    assert.equal(scheduler.list()[0]?.lastStatus, 'timeout');
+  });
+
+  it('does not report a run the deactivation aborted as a timeout', async () => {
+    const timers = makeMockTimers();
+    const logs: string[] = [];
+    const scheduler = new JobScheduler({ log: (m) => logs.push(m), timers });
+    scheduler.register(ANY_AGENT, intervalSpec(), (signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('stopped')));
+      }));
+    timers.tick();
+    await settle();
+    scheduler.stopForPlugin(ANY_AGENT);
+    await settle();
+    assert.deepEqual(logs, [`[job-scheduler] ${ANY_AGENT}/demo failed (error): stopped`]);
+  });
+
   it('a run that finds nothing to do is a success', async () => {
     const timers = makeMockTimers();
     const scheduler = new JobScheduler({ log: () => {}, timers });

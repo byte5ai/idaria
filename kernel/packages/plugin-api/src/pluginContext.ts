@@ -257,8 +257,10 @@ export interface PluginContext {
  * `tz` field can land later without breaking existing manifests.
  *
  * `timeoutMs` defaults to 30_000. A handler that runs longer is signalled
- * via the AbortSignal it received and the run is marked failed; the next
- * scheduled tick still fires.
+ * via the AbortSignal it received, unless it blocks the event loop. Once it
+ * ends, the run is recorded as failed (`timeout`), also when the handler
+ * returns normally. The kernel does not stop the handler: until it ends,
+ * ticks follow `overlap`.
  *
  * `overlap` controls what happens when a tick arrives while the previous
  * run is still in flight. `'skip'` (default) drops the late tick — typical

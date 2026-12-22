@@ -262,8 +262,9 @@ a configuration snapshot that enables such a plugin on more than one agent is re
 is metered with a limit of zero model calls, so a completion request inside it is refused (embeddings are
 not model calls of that gate). A failure never ends a job but backs off: after consecutive failures the job
 runs only as a recovery probe, at most once per window, the window doubling up to one hour (a cron job's
-base window is one minute, an interval job's its interval); the first success resets it; a run that
-returns normally is a success. Each job's last run, status, error, failure streak and next probe are kept
+base window is one minute, an interval job's its interval); the first success resets it. A run that
+returns within its `timeoutMs` and had no model call refused is a success; one that ends later is a failure
+(`timeout`), however its handler ends. Each job's last run, status, error, failure streak and next probe are kept
 for the administrator view.
 *Source: ADR 0020.*
 

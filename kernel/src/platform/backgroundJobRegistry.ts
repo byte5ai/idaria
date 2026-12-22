@@ -1,19 +1,15 @@
 /**
  * Background-job registry.
  *
- * Long-running or periodic work that a plugin contributes — today this is
- * implicit in the kernel (entity syncers for Odoo/Confluence, graph backfill,
- * embedding backfill, NorthData/OpenRegister ingest). As those move into
- * plugin packages in Phase 1+, each package's `activate()` will register
- * its job(s) here instead of starting them directly from `index.ts`.
+ * Long-running or periodic work the kernel itself registers, today
+ * `teams-identity-provisioning`. Jobs a plugin registers with
+ * `ctx.jobs.register(...)` do not land here: they run in the `JobScheduler`
+ * (`plugins/jobScheduler.ts`), and `GET /api/v1/admin/triggers` lists them.
  *
  * v1 semantics: fire-and-forget lifecycle. `start()` runs every registered
  * job once (for interval-based jobs, the job itself arms its own timer);
  * `stopAll()` invokes each job's returned dispose handle. No built-in
  * scheduler — a job that needs cron-like scheduling brings its own.
- *
- * No registrations land in this registry during Phase 0c; it's infrastructure
- * waiting for its first consumer.
  */
 
 export interface BackgroundJobHandle {
@@ -54,7 +50,7 @@ export class BackgroundJobRegistry {
     const entry: RegisteredJob = { job };
     this.jobs.push(entry);
     // If the registry has already been started, start this new job
-    // immediately so late-registering plugins (e.g. after an upload) work.
+    // immediately.
     if (this.started) {
       void this.startOne(entry);
     }

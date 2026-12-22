@@ -49,8 +49,9 @@ export interface JobStatus {
  *     but it backs off (#2082, spec 2042 §5.12): after N consecutive
  *     failures the job runs only as a recovery probe, at most once per
  *     backoff window, the window doubling up to {@link MAX_BACKOFF_MS}. The
- *     first success resets it. A run that returns normally is a success,
- *     also when it found nothing to do.
+ *     first success resets it. A run that returns within `timeoutMs` and had
+ *     no model call refused is a success, also when it found nothing to do.
+ *     One that ends later is a `timeout`, however its handler ends.
  *   - A job never calls a generative model: its run is metered with a
  *     limit of zero model calls, so a completion request inside it is
  *     refused (embeddings are not model calls of that gate).
@@ -235,9 +236,9 @@ export class JobScheduler {
     const controller = new AbortController();
     entry.abortController = controller;
     const timeoutMs = entry.spec.timeoutMs ?? JOB_DEFAULT_TIMEOUT_MS;
-    const timer = this.timers.setTimeout(() => {
-      controller.abort(new Error(`job '${entry.spec.name}' exceeded ${timeoutMs}ms`));
-    }, timeoutMs);
+    const timeout = new Error(`job '${entry.spec.name}' exceeded ${timeoutMs}ms`);
+    const timer = this.timers.setTimeout(() => controller.abort(timeout), timeoutMs);
+    const startedAt = performance.now();
 
     let failure: { status: JobRunStatus; message: string } | undefined;
     try {
@@ -247,14 +248,19 @@ export class JobScheduler {
         failure = { status: 'error', message: 'a plugin job may not call a generative model' };
       }
     } catch (err) {
-      failure = { status: controller.signal.aborted ? 'timeout' : 'error', message: errorMessage(err) };
-      this.log(
-        `[job-scheduler] ${entry.agentId}/${entry.spec.name} threw: ${failure.message}`,
-      );
+      failure = { status: 'error', message: errorMessage(err) };
     } finally {
       this.timers.clearTimeout(timer);
       entry.abortController = null;
       entry.running = false;
+    }
+    // However the handler ended: it may have ignored the signal, caught the
+    // abort and returned, or blocked the timer. A run the deactivation aborted
+    // first is no timeout.
+    const { aborted, reason } = controller.signal;
+    if (aborted ? reason === timeout : performance.now() - startedAt >= timeoutMs) {
+      const detail = failure && failure.message !== timeout.message ? `: ${failure.message}` : '';
+      failure = { status: 'timeout', message: timeout.message + detail };
     }
     this.settle(entry, failure);
 
@@ -282,6 +288,7 @@ export class JobScheduler {
     entry.lastStatus = failure.status;
     entry.lastError = failure.message;
     entry.consecutiveFailures += 1;
+    this.log(`[job-scheduler] ${entry.agentId}/${entry.spec.name} failed (${failure.status}): ${failure.message}`);
     const over = entry.consecutiveFailures - this.failuresBeforeBackoff;
     if (over >= 0) {
       const wait = Math.min(baseWindowMs(entry.spec) * 2 ** over, MAX_BACKOFF_MS);

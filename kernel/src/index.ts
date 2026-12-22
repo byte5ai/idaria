@@ -10338,10 +10338,8 @@ async function main(): Promise<void> {
     );
   }
 
-  // Fire background jobs registered by plugins. Today no plugin populates
-  // this registry — built-in entity-syncers still start directly from this
-  // file. The call is here so Phase 2 extractions can swap direct boot for
-  // `ctx.jobs.register(...)` without touching the boot sequence.
+  // Start the kernel's own background jobs. Plugin jobs (`ctx.jobs.register`)
+  // are not among them: the `JobScheduler` schedules each one on registration.
   await backgroundJobRegistry.start();
   console.log(
     `[kernel] background jobs: ${backgroundJobRegistry.names().length} registered (turn hooks: before=${turnHookRegistry.counts().onBeforeTurn} afterTool=${turnHookRegistry.counts().onAfterToolCall} afterTurn=${turnHookRegistry.counts().onAfterTurn}, prompt contributors: ${promptContributionRegistry.count()}, agent wrappers: ${chatAgentWrapRegistry.count()})`,

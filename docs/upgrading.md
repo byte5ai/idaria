@@ -388,6 +388,16 @@ public data keeps the label until its author sets `publicResults` or you have co
 A field you take back clears its tool for up to one more minute. Chats labelled before the update
 keep their label; a new chat session starts without it.
 
+## Next release — a plugin job that overruns `timeoutMs` counts as failed
+
+A plugin job that ran longer than its `timeoutMs` (30 seconds unless the plugin sets it) was recorded as a success
+when its handler still returned normally, because it ignored the abort signal or stopped on it without an error.
+It is now recorded as `timeout`. After three failures in a row the job backs off: it runs at most once per window,
+which doubles up to one hour. This also applies to the jobs of the bundled plugins.
+
+Look for `failed (timeout)` in the kernel log after the update. A job of your own that needs longer sets a higher
+`timeoutMs` in `ctx.jobs.register(...)`.
+
 ## Next release — an answer the fact check withheld no longer enters the agent's memory
 
 With the fact check in `enforce`, an answer it withheld never reached the person, but the stored turn kept the
