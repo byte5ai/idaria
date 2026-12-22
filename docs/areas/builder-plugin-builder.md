@@ -94,7 +94,10 @@ script and `tsc`, never slot code); one shared dependency set; queue state in me
 with `buildN` when one exists and a stable `reason` (a build failure, a pipeline code, `preview_failed`,
 `activate_failed:<code>`); the activation message stays server-side. A missing test secret
 (`PreviewSetupValueMissingError`) keeps the build `ok` with `missingSetupKey`; chat and refresh then answer
-`409 builder.preview_secret_missing`. A stale result is neither recorded nor emitted; a green last build on a
+`409 builder.preview_secret_missing`. Any other error the draft throws while starting is `502
+builder.preview_activation_failed` on refresh and tool call, whatever status it carries. Its text is shown,
+unless it carries the HTTP error of a service the draft called (a status, or an HTTP-shaped message): then a fixed text,
+and the answer stays in the log. A stale result is neither recorded nor emitted; a green last build on a
 cold cache reads `{ phase: 'ok', warm: false }`; saving or clearing test secrets schedules a rebuild. The preview
 chat stream follows the same rules: it says `building` only when `warmPreview()` starts a build (a cache hit goes
 straight to `ok`), and its `failed` frame carries `buildN` when one exists. Accepted: the administrator sees `activate_failed:unknown` without the
@@ -116,7 +119,8 @@ an HTTP-shaped message passes.
 
 <a id="bld-25"></a>**BLD-25** — Drafts live in better-sqlite3 (WAL) at `data/builder/drafts.db`, schema 4
 with in-code migrations. Every route-facing draft read and write is scoped to the session's e-mail; another
-administrator gets `404 builder.draft_not_found`, also on resume and event routes. Internal cross-owner reads exist
+administrator gets `404 builder.draft_not_found`, also on resume and event routes and on every preview route, checked
+there before any test secret, build or build event. Internal cross-owner reads exist
 only for profiles and the purge; every `/api/v1/profiles/:id` route re-checks the owner when the id is a draft,
 soft-deleted drafts included, and answers another administrator with its route family's 404
 (`profile_snapshot.not_found`, `profile_storage.not_found` for agent.md and knowledge, `profiles.not_found`); a failed
@@ -129,6 +133,7 @@ clone (`POST /drafts/from-installed/:agentId` copies the administrator's own sou
 quota_exceeded`); republishing needs a version bump. A save is mirrored
 into profile storage without failing the save. Accepted: single owner; the owner key is the e-mail; a local
 SQLite file binds the Builder to one instance per volume; two clones publish independently.
+Tested by: `test/builder/builderPreviewRoutes.test.ts` › answers 404 on every preview route, without a build, an event or a test credential
 Tested by: `test/profilesSnapshotsRouter.test.ts` › #2819: another administrator's draft id answers 404 on snapshot create, list, get, download and mark-ready · #2819: a soft-deleted draft of another administrator stays theirs, on every /:id route
 *Source: ADR 0058.*
 

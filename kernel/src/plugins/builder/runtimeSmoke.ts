@@ -10,6 +10,7 @@ import type {
   PreviewRuntime,
   PreviewToolDescriptor,
 } from './previewRuntime.js';
+import { httpStatusesOf } from './previewDraftFailure.js';
 import { generateInputForSchema } from './syntheticInput.js';
 import type { AgentSpecSkeleton } from './types.js';
 
@@ -410,21 +411,9 @@ const AUTH_MESSAGE_RE =
  * counts this as a controlled exit of a smoke on stub credentials.
  */
 function isAuthRejection(err: unknown): boolean {
-  const candidates = [err, readField(err, 'response'), readField(err, 'cause')];
-  for (const c of candidates) {
-    for (const key of ['status', 'statusCode']) {
-      const v = readField(c, key);
-      if (typeof v === 'number' && AUTH_STATUS_CODES.has(v)) return true;
-    }
-  }
+  if (httpStatusesOf(err).some((status) => AUTH_STATUS_CODES.has(status))) return true;
   const message = err instanceof Error ? err.message : String(err);
   return AUTH_MESSAGE_RE.test(message);
-}
-
-function readField(value: unknown, key: string): unknown {
-  return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)[key]
-    : undefined;
 }
 
 function truncateMessage(s: string, max = 800): string {

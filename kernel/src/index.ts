@@ -394,6 +394,7 @@ import {
 import { BuildPipeline } from './plugins/builder/buildPipeline.js';
 import { RuntimeSmokeRunner } from './plugins/builder/runtimeSmokeRunner.js';
 import { AutoFixCoordinator } from './plugins/builder/autoFixCoordinator.js';
+import { connectedProviders } from './plugins/builder/connectedProviders.js';
 import { BuilderModelRegistry } from './plugins/builder/modelRegistry.js';
 import { SlotTypecheckPipeline } from './plugins/builder/slotTypecheckPipeline.js';
 import { BuildQueue } from './plugins/builder/buildQueue.js';
@@ -9478,30 +9479,16 @@ async function main(): Promise<void> {
     return { provider, modelId };
   };
 
-  const builderConnectedProviders = async (): Promise<ReadonlySet<string>> => {
-    const providerIds = [
-      ...new Set(BuilderModelRegistry.list().map((m) => m.provider)),
-    ];
-    const checks = await Promise.all(
-      providerIds.map(async (providerId) => {
-        const descriptor = llmProviderCatalog.get(providerId);
-        if (descriptor?.policy?.requiresApiKey === false) return providerId;
-        const key = await readProviderApiKey(
-          (k) => secretVault.get(AGENT_RUNTIME_SECRET_SOURCE, k),
-          providerId,
-        );
-        if (key) return providerId;
-        if (
-          providerId === 'anthropic' &&
-          (config.ANTHROPIC_API_KEY ?? '').trim().length > 0
-        ) {
-          return providerId;
-        }
-        return null;
-      }),
+  const builderConnectedProviders = (): Promise<ReadonlySet<string>> =>
+    connectedProviders(
+      [...new Set(BuilderModelRegistry.list().map((m) => m.provider))],
+      {
+        catalog: llmProviderCatalog,
+        getSecret: (k) => secretVault.get(AGENT_RUNTIME_SECRET_SOURCE, k),
+        anthropicEnvKey: config.ANTHROPIC_API_KEY,
+        subscriptionCliLoggedIn,
+      },
     );
-    return new Set(checks.filter((p): p is string => p !== null));
-  };
 
   const previewChatService = new PreviewChatService({
     markKernelBuilt,
