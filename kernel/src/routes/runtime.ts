@@ -1040,6 +1040,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         count: deps.serviceRegistry.names().length,
       },
       turn_hooks: deps.turnHookRegistry.counts(),
+      // The kernel's own jobs. Plugin jobs are in `GET /api/v1/admin/triggers`.
       background_jobs: {
         names: deps.backgroundJobRegistry.names(),
         count: deps.backgroundJobRegistry.names().length,
