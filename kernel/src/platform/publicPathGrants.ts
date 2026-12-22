@@ -130,6 +130,10 @@ function prefixesOverlap(a: string, b: string): boolean {
   return isUnderPrefix(a, b) || isUnderPrefix(b, a);
 }
 
+export function reservedPublicPathRoot(path: string): string | undefined {
+  return CORE_RESERVED_ROOTS.find((root) => prefixesOverlap(path, root));
+}
+
 export interface PublicPathValidationContext {
   /** The core exemption list, passed in rather than imported so tests assert
    *  against the same array production runs (same reason `publicPaths.ts`
@@ -173,7 +177,7 @@ export function validateDeclaredPublicPath(
   }
   const p = parsed.data;
 
-  const reserved = CORE_RESERVED_ROOTS.find((root) => prefixesOverlap(p, root));
+  const reserved = reservedPublicPathRoot(p);
   if (reserved) {
     return {
       ok: false,

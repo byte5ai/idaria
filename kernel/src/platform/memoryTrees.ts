@@ -53,9 +53,19 @@ export const LEGACY_MEMORY_TREE_OWNERS_2026_11_26: Readonly<Record<string, strin
   pairings: '@idaria/channel-telegram',
 });
 
+export function legacyTreeOwner(tree: string): string | undefined {
+  const owners = LEGACY_MEMORY_TREE_OWNERS_2026_11_26;
+  return Object.hasOwn(owners, tree) ? owners[tree] : undefined;
+}
+
+export function canDeclareMemoryTree(pluginId: string, tree: string): boolean {
+  const owner = legacyTreeOwner(tree);
+  return isDeclarableMemoryTree(tree) && (owner === undefined || owner === pluginId);
+}
+
 /** The trees `pluginId` may use: its declaration plus its legacy rows. */
 export function memoryTreesFor(pluginId: string, declared: readonly string[]): ReadonlySet<string> {
-  const trees = new Set(declared.filter(isDeclarableMemoryTree));
+  const trees = new Set(declared.filter((tree) => canDeclareMemoryTree(pluginId, tree)));
   for (const [tree, owner] of Object.entries(LEGACY_MEMORY_TREE_OWNERS_2026_11_26)) {
     if (owner === pluginId) trees.add(tree);
   }

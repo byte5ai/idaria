@@ -88,7 +88,7 @@ import { GRAPH_BOUNDARY_IMPLEMENTERS, holdsRawGraphServices } from './graphBound
 import { isKernelReservedSystem } from './kernelNodeNamespaces.js';
 import {
   CORE_TREE,
-  LEGACY_MEMORY_TREE_OWNERS_2026_11_26,
+  legacyTreeOwner,
   PLUGIN_TREE_OWNERS_TREE,
   PRIVATE_TREES,
   memoryTreesFor,
@@ -883,7 +883,7 @@ function serialised<T>(store: MemoryStore, fn: () => Promise<T>): Promise<T> {
  * record. A lost race re-reads the record the winner wrote.
  */
 function ownsTree(store: MemoryStore, tree: string, pluginId: string): Promise<boolean> {
-  const legacyOwner = LEGACY_MEMORY_TREE_OWNERS_2026_11_26[tree];
+  const legacyOwner = legacyTreeOwner(tree);
   if (legacyOwner !== undefined) return Promise.resolve(legacyOwner === pluginId);
   return serialised(store, () => claimTree(store, tree, pluginId));
 }
@@ -1076,7 +1076,7 @@ export function boundMemoryStore(
     const tree = underRoot(path) && parts.length >= 2 ? `/memories/${parts[0]!}` : 'this path';
     throw new MemoryPathError(
       `plugin '${pluginId}' may not ${access === 'write' ? 'change' : 'read'} ${tree} through memoryStore@1: ` +
-        'a plugin reads core and the _* trees and changes only the top-level trees its manifest declares ' +
+        'private kernel trees are off limits; a plugin reads core and administrator trees and changes only trees it declares ' +
         '(permissions.memory.trees) and owns (ADR-0044, ADR-0256)',
     );
   };
@@ -1100,18 +1100,28 @@ export function boundMemoryStore(
     }
     return path;
   };
-  /** A listing entry the plugin may see: a top-level tree it may read, or
-   *  anything inside one. Entries come from a path `check` already passed. */
-  const listable = (entry: MemoryEntry): boolean => {
-    const parts = segments(canonical(entry.virtualPath));
-    if (parts.length === 0) return false;
-    if (parts.length === 1 && !entry.isDirectory) return false;
-    return treeAccess(parts[0]!, ownTrees) !== 'none';
-  };
   return Object.freeze({
     async list(virtualPath: string): Promise<MemoryEntry[]> {
-      const entries = await store.list(await check(virtualPath, 'read'));
-      return entries.filter(listable);
+      const path = await check(virtualPath, 'read');
+      const visible: MemoryEntry[] = [];
+      const readable = new Map<string, boolean>();
+      for (const entry of await store.list(path)) {
+        const parts = segments(canonical(entry.virtualPath));
+        if (!parts.length || (parts.length === 1 && !entry.isDirectory)) continue;
+        const tree = parts[0]!.toLowerCase();
+        const access = treeAccess(tree, ownTrees);
+        if (access === 'none') continue;
+        // A root listing must not claim a tree. Inspect each owner only once.
+        if (access === 'own' && !confirmed.has(tree)) {
+          if (!readable.has(tree)) {
+            const owner = legacyTreeOwner(tree) ?? await readOwner(store, tree);
+            readable.set(tree, owner === undefined || owner === pluginId);
+          }
+          if (!readable.get(tree)) continue;
+        }
+        visible.push(entry);
+      }
+      return visible;
     },
     fileExists: async (p: string) => store.fileExists(await check(p, 'read-tree')),
     directoryExists: async (p: string) => store.directoryExists(await check(p, 'read')),

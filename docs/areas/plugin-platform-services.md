@@ -89,7 +89,8 @@ every plugin's `ctx.memory` lives, `agents`, `contexts`, `sessions`, `chat-sessi
 Reads: `core`, the `_*` trees and the plugin's own trees; writes: only its own trees; this holds in and outside a
 turn, and tree names compare case-insensitively (private-tree and ownership checks included). A plugin declares
 trees in `permissions.memory.trees` (lower-case slugs `^[a-z0-9][a-z0-9_-]{0,62}$`; private, `core` and
-`_*` names are dropped). Another plugin's or an undeclared tree is refused (`MemoryPathError`, naming
+`_*` names and trees reserved for another plugin are dropped with a warning).
+Root listings check existing owners without claiming trees. Another plugin's or an undeclared tree is refused (`MemoryPathError`, naming
 the tree at most). The first plugin to use a declared tree claims it (`/memories/_plugin-trees/<tree>.json`,
 `{ pluginId, claimedAt }`); claims are serialised in process and by the store's unique path across
 processes; an unreadable record owns the tree for nobody; a confirmed ownership is cached until
@@ -143,7 +144,7 @@ function, `entityWriteGuard`, serves the `ctx.knowledgeGraph` accessor (present 
 system) and the bounded service. Kernel namespaces are never an entity system: `session`, `turn`,
 `plan`, `planstep`, `user`, `mk`, `excerpt`, `inconsistency`, `merge`, `excerpt-merge`, `topic`, `run`,
 `agent`, `tool`, `fact`, `process`, `dataset`, every channel kind, and any value with a colon; the
-loader drops them. `odoo` and `confluence` are declarable; no system belongs to one plugin. Raw-service
+loader drops them with a warning. `odoo` and `confluence` are declarable; no system belongs to one plugin. Raw-service
 holders are not bound. Accepted: any plugin may declare `odoo` or `confluence` (the administrator, who sees
 the declaration before install, is the bound); a fact's `sourceTurnId` is not checked.
 *Source: ADR 0167; ADR 0169.*

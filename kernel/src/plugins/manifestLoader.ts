@@ -40,7 +40,7 @@ import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapa
 import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
 import { parseDirectMessagesDeclaration } from '../channels/adminDirectSend/policy.js';
 import { parseTurnUploadsDeclaration } from '../turnUploads/declaration.js';
-import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
+import { canDeclareMemoryTree, legacyTreeOwner } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
 import { readPersonDataSummary } from '../platform/pluginPersonData.js';
 import { readBlueprintManifest, renamedBlueprintBlockOf, type BlueprintManifestDescriptor } from './blueprintManifest.js';
@@ -1337,9 +1337,26 @@ export function extractPermissions(
   // ADR-0167). The kernel's own node namespaces stay reserved: dropped here,
   // so the summary the administrator sees is what the plugin can write, and
   // refused again by the write guard.
-  const entitySystems = extractStringArray(graph?.['entity_systems']).filter(
-    (s) => !isKernelReservedSystem(s),
-  );
+  const entitySystems = extractStringArray(graph?.['entity_systems']).filter((system) => {
+    if (!isKernelReservedSystem(system)) return true;
+    const reason = system.includes(':') ? 'contains a colon' : 'reserved kernel namespace';
+    console.warn(
+      `[catalog] plugin '${pluginId}': permissions.graph.entity_systems entry ${JSON.stringify(system)} rejected — ${reason}`,
+    );
+    return false;
+  });
+  const memoryTrees = extractStringArray(memory?.['trees'])
+    .filter((name) => {
+      const tree = name.toLowerCase();
+      if (canDeclareMemoryTree(pluginId, tree)) return true;
+      const owner = legacyTreeOwner(tree);
+      const reason = owner ? `reserved for '${owner}'` : 'invalid or kernel-reserved tree name';
+      console.warn(
+        `[catalog] plugin '${pluginId}': permissions.memory.trees entry ${JSON.stringify(name)} rejected — ${reason}`,
+      );
+      return false;
+    })
+    .map((name) => name.toLowerCase());
   // OB-29-3 — LLM permissions.
   const llm = asRecord(permissions?.['llm']);
   const llmModelsAllowed = extractStringArray(llm?.['models_allowed']);
@@ -1372,9 +1389,7 @@ export function extractPermissions(
     // ADR-0256 — a plugin's own top-level `/memories` trees. A name that is
     // private, `core` or an administrator `_*` tree is dropped here, so the
     // summary the administrator sees is what the plugin can change.
-    memory_trees: extractStringArray(memory?.['trees'])
-      .map((tree) => tree.toLowerCase())
-      .filter(isDeclarableMemoryTree),
+    memory_trees: memoryTrees,
     graph_reads: extractStringArray(graph?.['reads']),
     graph_writes: extractStringArray(graph?.['writes']),
     network_outbound: extractStringArray(network?.['outbound']),

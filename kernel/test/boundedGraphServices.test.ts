@@ -482,6 +482,11 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
     await telegram.writeFile('/memories/pairings/dm/u-a.json', '{"a":1}');
     assert.equal(await telegram.readFile('/memories/pairings/dm/u-a.json'), '{"a":1}');
     const rival = boundMemoryStore(store, '@test/rival', ['pairings']);
+    const listsPairings = async (mem: typeof rival) =>
+      (await mem.list('/memories')).some((entry) => entry.virtualPath.startsWith('/memories/pairings'));
+    assert.equal(await listsPairings(telegram), true);
+    assert.equal(await listsPairings(rival), false);
+    await assert.rejects(() => rival.list('/memories/_plugin-trees'), /private/);
     await assert.rejects(() => rival.writeFile('/memories/pairings/x', 'hijack'), MemoryPathError);
     await assert.rejects(() => rival.readFile('/memories/pairings/dm/u-a.json'), MemoryPathError);
   });
@@ -498,6 +503,7 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
     const record = JSON.parse(await store.readFile('/memories/_plugin-trees/notes.json')) as { pluginId: string };
     const [winner, loser] = record.pluginId === '@test/first' ? [first, second] : [second, first];
+    assert.ok(!(await loser.list('/memories')).some((e) => e.virtualPath.startsWith('/memories/notes')));
     await winner.writeFile('/memories/notes/c.md', 'again');
     await assert.rejects(() => loser.readFile('/memories/notes/c.md'), MemoryPathError);
     // A fresh wrapper of the winner (a restart) still owns it.
