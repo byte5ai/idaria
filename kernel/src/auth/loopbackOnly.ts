@@ -7,7 +7,8 @@
  * genuinely local-only can bind it to loopback instead of relying on a code
  * comment saying "LOCAL USE ONLY".
  *
- * Opt-in (`DEV_ENDPOINTS_LOOPBACK_ONLY=true`), NOT the default: in a
+ * Always on under `NODE_ENV=production` (`resolveDevLoopbackOnly`). Elsewhere
+ * opt-in (`DEV_ENDPOINTS_LOOPBACK_ONLY=true`), NOT the default: in a
  * containerised dev setup the browser talks to the Next.js server, which
  * proxies `/bot-api/*` to the kernel from a container address. Defaulting
  * this on would break that flow, and the session gate already closes the hole.
@@ -66,7 +67,7 @@ export function createLoopbackOnly(opts: {
       local = isLoopbackAddress(remote);
       if (!local) {
         log(
-          `[kernel] /api/dev refused non-loopback request from ${remote ?? 'unknown'} (DEV_ENDPOINTS_LOOPBACK_ONLY=true)`,
+          `[kernel] /api/dev refused non-loopback request from ${remote ?? 'unknown'} (loopback-only under NODE_ENV=production or DEV_ENDPOINTS_LOOPBACK_ONLY=true)`,
         );
         res.status(403).json({
           code: 'dev.loopback_only',

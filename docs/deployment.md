@@ -131,6 +131,33 @@ To run agents on a subscription instead of an API key, add the CLI yourself:
 
 Sign-ins live on the volume (`CLAUDE_CONFIG_DIR=/data/claude-cli`), never in the image.
 
+## Developer endpoints
+
+`/api/dev` (graph and memory browser) shows every account's data to any signed-in
+administrator. `DEV_ENDPOINTS_ENABLED=true` turns both browsers on at boot; never
+set that on a public deployment. Under `NODE_ENV=production`, or with
+`DEV_ENDPOINTS_LOOPBACK_ONLY=true`, they answer only requests that reach the kernel
+over its own loopback interface.
+
+In Docker Compose that means from inside the `middleware` container. A request to
+the published port on the host, also through an SSH tunnel, reaches the kernel from
+the Docker bridge address, and one from idaria Admin comes from the `web-ui`
+container. Even with a valid session both get `403 dev.loopback_only`, so idaria
+Admin cannot show the knowledge graph there.
+
+To ask from inside the container, sign in to idaria Admin as an administrator, copy
+the value of the `idaria_session` cookie from the browser's developer tools and paste
+it when `read` waits (nothing is shown):
+
+```bash
+read -rs SESSION
+docker compose exec -e SESSION="$SESSION" middleware node -e '
+  fetch("http://127.0.0.1:8080/api/dev/graph/stats", {
+    headers: { cookie: "idaria_session=" + process.env.SESSION },
+  }).then(async (res) => console.log(res.status, await res.text()))'
+unset SESSION
+```
+
 ## Troubleshooting
 
 **`VAULT_KEY` or `CREDENTIAL_KEYCHAIN_KEY` missing at boot.** A production

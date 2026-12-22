@@ -252,10 +252,13 @@ replaces, review; a fork falls back to browser submit; flows are in memory.
 
 <a id="bld-17"></a>**BLD-17** — `/api/dev` (graph browser and plugin dev routes such as the memory browser)
 is loopback-only when `DEV_ENDPOINTS_LOOPBACK_ONLY` (default `false`) or `NODE_ENV === 'production'`; the
-image bakes `NODE_ENV=production`, compose sets `development`; the boot log says `loopback-only`. Accepted
-by the owner: a reverse proxy on the same host makes every request loopback (keep `DEV_ENDPOINTS_ENABLED`
-off there); the rule follows `NODE_ENV`, which an instance can override.
+image bakes `NODE_ENV=production`, compose sets `development`; the boot log says `loopback-only`, and
+the refusal log names both settings. In Docker Compose only a request from inside the `middleware` container is
+loopback: one to the published port, also through an SSH tunnel, arrives from the bridge address. Accepted
+by the owner: a reverse proxy that connects over loopback makes every request loopback (keep
+`DEV_ENDPOINTS_ENABLED` off there); the rule follows `NODE_ENV`, which an instance can override.
 *Source: ADR 0260.*
+Tested by: `test/devEndpoints/loopbackOnly.test.ts` › names both settings that restrict access in the refusal log
 
 ## The workflow builder
 
