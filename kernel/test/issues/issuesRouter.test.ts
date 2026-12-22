@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import type { AddressInfo } from 'node:net';
 
 import express from 'express';
-import type { LlmAdapter, LlmProvider } from '@idaria/llm-provider';
+import type { LlmAdapter, LlmProvider, LlmRequest } from '@idaria/llm-provider';
 import {
   clearExternalModels,
   defaultLlmAdapters,
@@ -401,7 +401,16 @@ describe('issuesRouter (device flow)', () => {
   // ---- diagnostics attachment (#433) -----------------------------------
 
   it('preview echoes a sanitized, collapsed diagnostics block without sending it to the LLM', async () => {
-    const h = await boot();
+    const asked: string[] = [];
+    const answering = fakeLlm('{"title":"Phrased title","body":"## Summary\\nok"}');
+    const provider = {
+      ...answering,
+      complete: (request: LlmRequest) => {
+        asked.push(JSON.stringify(request));
+        return answering.complete(request);
+      },
+    } as LlmProvider;
+    const h = await boot({ resolveLlm: () => Promise.resolve({ provider, model: 'm' }) });
     try {
       const res = await fetch(`${h.base}/api/v1/issues/preview`, {
         method: 'POST',
@@ -414,10 +423,11 @@ describe('issuesRouter (device flow)', () => {
       });
       const body = (await res.json()) as Record<string, unknown>;
       assert.equal(res.status, 200);
-      // The reformulated body must be untouched by the diagnostics text —
-      // the fake LLM always returns the same fixture body regardless of
-      // input, so this also proves rawText did not carry the excerpt.
       assert.equal(body['body'], '## Summary\nok');
+      // The model learns that a block follows (#3468), never what is in it.
+      assert.equal(asked.length, 1);
+      assert.match(asked[0]!, /Diagnostics/);
+      assert.doesNotMatch(asked[0]!, /TypeError|boom|app\.js/);
       const diagnostics = String(body['diagnostics']);
       assert.match(diagnostics, /<details>/);
       assert.match(diagnostics, /<summary>Diagnostics<\/summary>/);

@@ -14,9 +14,15 @@
  *
  * Registered as a kernel tool via `nativeToolRegistry.register(...)` so it is
  * offered in every agent's tool list; dispatch is the registry's generic path.
+ *
+ * The model must be able to tell a filed proposal from a refused one behind the
+ * Privacy Shield. A filed proposal is a JSON receipt of kernel state (listed in
+ * `INTERN_FIELD_EXEMPT_TOOLS`, so it must never carry the rationale or the
+ * params); every refusal is an `Error:` text, which the shield redacts instead
+ * of masking whole.
  */
 
-import type { NativeToolSpec } from '@idaria/plugin-api';
+import { TOOL_ERROR_PREFIX, type NativeToolSpec } from '@idaria/plugin-api';
 
 import type { PluginCatalog } from '../manifestLoader.js';
 import type { NotificationRouter } from '../../platform/notificationRouter.js';
@@ -35,6 +41,15 @@ export interface RequestSelfExtensionToolDeps {
   maxPendingPerPlugin?: number;
   log?: (msg: string) => void;
 }
+
+/** The receipt's status: the only answer that means a proposal was filed. */
+const SELF_EXTENSION_PENDING_STATUS = 'pending_approval';
+
+/** Widenings a denial names; the audit trail keeps them all. The shield
+ *  withholds a tool error that is too long to check. */
+const MAX_NAMED_WIDENINGS = 10;
+
+const refused = (reason: string): string => `${TOOL_ERROR_PREFIX} ${reason}`;
 
 export interface KernelToolRegistration {
   name: string;
@@ -72,15 +87,17 @@ export function createRequestSelfExtensionTool(
     const rationale = typeof input.rationale === 'string' ? input.rationale : '';
     const templateId = typeof input.templateId === 'string' ? input.templateId : '';
     if (!targetPluginId || !rationale || !templateId) {
-      return 'request_self_extension needs targetPluginId, rationale and templateId.';
+      return refused(`${REQUEST_SELF_EXTENSION_TOOL} needs targetPluginId, rationale and templateId.`);
     }
 
     const plugin = deps.pluginCatalog.get(targetPluginId)?.plugin;
     if (!plugin) {
-      return `No installed plugin '${targetPluginId}'.`;
+      return refused(`No installed plugin '${targetPluginId}'.`);
     }
     if (!deps.selfExtendRegistry.has(targetPluginId)) {
-      return `Plugin '${targetPluginId}' does not support self-extension (it exposes no templates). It must be extended by an administrator instead.`;
+      return refused(
+        `Plugin '${targetPluginId}' does not support self-extension (it exposes no templates). It must be extended by an administrator instead.`,
+      );
     }
 
     // Dedupe + rate-limit against open proposals.
@@ -89,10 +106,14 @@ export function createRequestSelfExtensionTool(
       (r) => r.kind === 'template' && (r.proposal as TemplateProposal).templateId === templateId,
     );
     if (dup) {
-      return `A self-extension for template '${templateId}' on '${targetPluginId}' is already pending administrator review (${dup.id}).`;
+      return refused(
+        `A self-extension for template '${templateId}' on '${targetPluginId}' is already pending administrator review (${dup.id}). No additional proposal was created.`,
+      );
     }
     if (pending.length >= maxPending) {
-      return `Too many pending self-extension proposals for '${targetPluginId}' (${pending.length}); wait for administrator review.`;
+      return refused(
+        `Too many pending self-extension proposals for '${targetPluginId}' (${pending.length}). No proposal was created; an administrator must review the existing ones first.`,
+      );
     }
 
     let proposal: TemplateProposal;
@@ -103,8 +124,9 @@ export function createRequestSelfExtensionTool(
         templateId,
         params: (input.params ?? {}) as Record<string, unknown>,
       });
-    } catch (err) {
-      return `Invalid self-extension request: ${err instanceof Error ? err.message : String(err)}`;
+    } catch {
+      // The other fields were checked above; the parser's text is not for the model.
+      return refused('Invalid self-extension request: params must be an object.');
     }
 
     const template = deps.selfExtendRegistry.getTemplate(targetPluginId, templateId);
@@ -129,14 +151,24 @@ export function createRequestSelfExtensionTool(
           log(`[request_self_extension] notify failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      return `Submitted self-extension proposal ${record.id} for '${targetPluginId}' (template '${templateId}'). It is PENDING administrator approval and will not take effect until an administrator approves it. Continue with what you can do now and tell the user the capability was requested.`;
+      return JSON.stringify({
+        status: SELF_EXTENSION_PENDING_STATUS,
+        proposalId: record.id,
+        targetPluginId,
+        templateId,
+        next: 'It takes effect only after an administrator approves it. Continue with what you can do now and tell the user the capability was requested.',
+      });
     }
 
-    const why =
-      record.evaluation.escalations.length > 0
-        ? record.evaluation.escalations.map((e) => `${e.dimension}:${e.item}`).join(', ')
-        : (record.denialReason ?? 'invalid');
-    return `Self-extension was auto-denied (${why}). The requested capability would exceed the plugin's existing permissions, so it cannot be granted automatically; the user should raise it with an administrator.`;
+    if (record.evaluation.escalations.length === 0) {
+      return refused(`Self-extension was auto-denied (${record.denialReason ?? 'invalid'}). No proposal is pending.`);
+    }
+    const widenings = record.evaluation.escalations.map((e) => `${e.dimension}:${e.item}`);
+    const unnamed = widenings.length - MAX_NAMED_WIDENINGS;
+    const named = widenings.slice(0, MAX_NAMED_WIDENINGS).join(', ') + (unnamed > 0 ? ` and ${unnamed} more` : '');
+    return refused(
+      `Self-extension was auto-denied (${named}). The requested capability would exceed the plugin's existing permissions, so it cannot be granted automatically; the user should raise it with an administrator.`,
+    );
   };
 
   const spec: NativeToolSpec = {
@@ -153,7 +185,10 @@ export function createRequestSelfExtensionTool(
       'on its own, so it does not unblock the current turn — say what is blocked ' +
       'instead of waiting. A proposal that would exceed the plugin\'s existing ' +
       'permissions is auto-denied. A plugin that offers no templates cannot be ' +
-      'extended this way at all and must be extended by an administrator.',
+      'extended this way at all and must be extended by an administrator.\n' +
+      '\n' +
+      `Only a result with status \`${SELF_EXTENSION_PENDING_STATUS}\` means a proposal was filed. ` +
+      'After any other result tell the user the reason, and do not say that a request was submitted.',
     input_schema: {
       type: 'object',
       properties: {

@@ -17,8 +17,9 @@
  *   POST /create                 -> { number, htmlUrl }
  *
  * `diagnostics` (both routes, optional, issue #433): a client-captured
- * stack-trace/log excerpt. It is never sent to the LLM reformulator — logs
- * go verbatim (post-sanitization), not through the rephrasing pass. It is
+ * stack-trace/log excerpt. It is never sent to the model, which only learns
+ * that one is attached — logs go verbatim (post-sanitization), not through
+ * the rephrasing pass. It is
  * redacted with the same secrets scanner as the rest of the body FIRST,
  * over the full excerpt, and only then given its own tail-truncation
  * (newest lines kept — the opposite of the sanitizer's head-preserving
@@ -297,6 +298,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
           // #2816 — credentials and PII in the note never reach the model.
           rawText: sanitizeIssueBody(text).body,
           category,
+          diagnosticsAttached: diagnostics.value !== null,
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

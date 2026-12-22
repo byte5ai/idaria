@@ -54,7 +54,9 @@ Tested by: none for "always published", floor-before-bind, a failed bind, CLI bi
 `fieldExemptModelCopy` removes them at every depth and the rest goes to the model in clear: `manage_routine` withholds
 `prompt`, `lastRunError` and `_pendingRoutineList`; `on_event`, `wake_at`, `wake_every`, `list_triggers` and
 `cancel_trigger` withhold `purpose`, `lastOutcome`, `pausedBecause` and `label`, and run on restored input; the trigger
-tool names in `triggerTools.ts` and `privacyInternPolicy.ts` are pinned equal. The routine-list smart card is captured
+tool names in `triggerTools.ts` and `privacyInternPolicy.ts` are pinned equal; `request_self_extension` withholds
+nothing, because its receipt of a filed proposal carries neither the rationale nor the params
+([BLD-9](builder.md#bld-9)). The routine-list smart card is captured
 from the raw `manage_routine` result in the agent runtime's dispatch, never from the model copy; it lives in its own
 turn's loop state (no turn inherits another's card), comes only from a call that settled as a success, and is withheld
 when the turn completes in a room where personal fields are withheld. All three seams (agent
@@ -64,9 +66,10 @@ array takes the normal path. The map is narrow and
 not configurable; a new tool needs its own reviewed entry. Accepted: the routine name reaches the model in clear; the
 model cannot quote a routine's prompt or a trigger's purpose.
 *Source: ADR 0241; ADR 0297.*
-Tested by: `test/privacyInternPolicy.test.ts` › hands the operational state over in clear and drops prompt/lastRunError at every depth · lists manage_routine and the trigger tools (#2339), withholding their free text · a trigger confirmation reaches the model readable, without its purpose · does not project a non-JSON result or another tool; `test/agentRuntime/routineListCardPrivacy2859.test.ts` › runTurn: the card comes from the raw result while the model gets the copy without it · chatStream: the done block carries the card from the raw result · a turn that failed after listing routines leaves no card for the next turn · a room where someone may not know personal fields gets no card · a room that loses the personal right after the list was taken gets no card at release (#3027) · chatStream: a room that loses the personal right during the completion waits gets no card in done (#3027); `test/cliBridge/toolDispatchPrivacySeam.test.ts` › re-masks echoed prompt values in a FIELD-EXEMPT copy, like the agent runtime (#2860)
+Tested by: `test/privacyInternPolicy.test.ts` › hands the operational state over in clear and drops prompt/lastRunError at every depth · lists manage_routine, the trigger tools (#2339) and request_self_extension (#3467), withholding their free text · a trigger confirmation reaches the model readable, without its purpose · does not project a non-JSON result or another tool; `test/agentRuntime/routineListCardPrivacy2859.test.ts` › runTurn: the card comes from the raw result while the model gets the copy without it · chatStream: the done block carries the card from the raw result · a turn that failed after listing routines leaves no card for the next turn · a room where someone may not know personal fields gets no card · a room that loses the personal right after the list was taken gets no card at release (#3027) · chatStream: a room that loses the personal right during the completion waits gets no card in done (#3027); `test/cliBridge/toolDispatchPrivacySeam.test.ts` › re-masks echoed prompt values in a FIELD-EXEMPT copy, like the agent runtime (#2860)
 Tested by: `test/agentRuntime/guardedToolErrorNotInterned1105.test.ts` › hands a PII-free `Error:` hint to the model unchanged, not as a digest — and receipts it · fails CLOSED with a provider that cannot redact — but kernel refusals still pass
-Tested by: none for the seam-level projection and the smart card
+Tested by: `test/agentRuntime/selfExtensionResultReadable.test.ts` › a filed proposal is a readable receipt without the rationale
+Tested by: none for the projection in `LocalHelper`
 
 <a id="prv-22"></a>**PRV-22** — A stale placeholder is a reserved shape of any earlier turn: `PLATZHALTER-(CUSTOM|NAME|IDNUM)-<n>`
 (at most 3 digits) or a pool name at `example.net`, counted with `countUnresolvedSurrogates({ reservedShapes })`; no

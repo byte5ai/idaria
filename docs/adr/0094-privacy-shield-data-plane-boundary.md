@@ -42,16 +42,16 @@ boolean, date, enum, id, label) may be clear, free text and unknown types are ma
 patterns such as e-mail, IBAN or phone can only add masking. Filtering, sorting, grouping,
 aggregating, counting and joining run on the real rows server-side; a derived result is
 classified again. The answer is materialized from the real rows; a rendered table gives the model
-only its shape, while the cells go to the user's canvas. There is one implementation: the token
-map, its restore pass and the sidecar are removed, and the boundary has no setting. A result
+only its shape, while the cells go to the user's canvas. The token
+map, its restore pass and the sidecar are removed; the boundary has no setting. A result
 whose interning fails never reaches the model; it gets a notice instead. The boundary covers tool
 results; masking what the user types is separate and opt-in (ADR 0095).
 
 ## Consequences
 
-- 🟢 **Good:** A name a detector would have missed does not reach the model through a guarded
-  tool result's digest, because no detector decides it.
-- 🟢 **Good:** Figures in answers come from the rows, not from the model's reading of them.
+- 🟢 **Good:** A name a detector would have missed does not reach the model through a
+  digest, because no detector decides it.
+- 🟢 **Good:** Figures in answers come from the rows, not the model's reading.
 - 🔴 **Bad (accepted residual):** More machinery: dataset store, verb API, materializer, extra tool
   rounds.
 - 🔴 **Bad (accepted residual):** The model cannot read free text in a result; document-shaped
@@ -74,3 +74,4 @@ Implementing rules: [PRV-5](../areas/privacy-shield.md#prv-5),
 - 2026-12-17, #3255 (#3219): start receipts reach the model as kernel-rebuilt copies.
 - 2026-12-17, #3276 (#3190): helper prose is read masked
   ([ADR-0485](0485-a-helpers-prose-answer-is-read-masked.md)).
+- 2026-12-22 (#3467): a filed self-extension proposal's receipt is clear.

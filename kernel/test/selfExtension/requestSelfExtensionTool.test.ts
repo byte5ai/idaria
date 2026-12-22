@@ -31,7 +31,7 @@ const DELTA: ExtensionTemplate = {
   requires: { networkOutbound: ['api.dynamics.com'] },
 };
 
-function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean } = {}) {
+function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean; maxPendingPerPlugin?: number } = {}) {
   let n = 0;
   const gate = new AdminGate({ now: () => 1, genId: () => `q${++n}` });
   const registry = new SelfExtendRegistry();
@@ -43,7 +43,7 @@ function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean } =
   const notificationRouter = {
     dispatch: async (pluginId: string) => { notes.push(pluginId); return { delivered: [], failed: [] }; },
   } as unknown as NotificationRouter;
-  const tool = createRequestSelfExtensionTool({ gate, pluginCatalog: catalog, selfExtendRegistry: registry, notificationRouter });
+  const tool = createRequestSelfExtensionTool({ gate, pluginCatalog: catalog, selfExtendRegistry: registry, notificationRouter, maxPendingPerPlugin: opts.maxPendingPerPlugin });
   return { gate, tool, notes };
 }
 
@@ -51,41 +51,78 @@ describe('request_self_extension (auto-author tool)', () => {
   it('submits a pending proposal + notifies the admin', async () => {
     const { gate, tool, notes } = setup();
     const out = await tool.handler({ targetPluginId: AGENT, rationale: 'delta needed', templateId: 'odata.delta', params: { entitySet: 'salesorders' } });
-    assert.match(out, /PENDING administrator approval/);
+    const { next, ...receipt } = JSON.parse(out) as Record<string, string>;
+    assert.deepEqual(receipt, {
+      status: 'pending_approval',
+      proposalId: 'q1',
+      targetPluginId: AGENT,
+      templateId: 'odata.delta',
+    });
+    assert.match(next!, /only after an administrator approves/);
+    assert.doesNotMatch(out, /delta needed|salesorders/, 'neither the rationale nor the params');
     assert.equal(gate.list({ pluginId: AGENT, status: 'pending' }).length, 1);
     assert.deepEqual(notes, [AGENT]);
   });
 
   it('dedupes a second identical-template request', async () => {
-    const { tool } = setup();
+    const { gate, tool } = setup();
     await tool.handler({ targetPluginId: AGENT, rationale: 'r', templateId: 'odata.delta', params: {} });
     const out = await tool.handler({ targetPluginId: AGENT, rationale: 'r', templateId: 'odata.delta', params: {} });
-    assert.match(out, /already pending/);
+    assert.match(out, /^Error: .*already pending.*No additional proposal was created/);
+    assert.equal(gate.list({ pluginId: AGENT, status: 'pending' }).length, 1);
+  });
+
+  it('refuses a request over the pending cap', async () => {
+    const { gate, tool } = setup({ maxPendingPerPlugin: 0 });
+    const out = await tool.handler({ targetPluginId: AGENT, rationale: 'r', templateId: 'odata.delta' });
+    assert.match(out, /^Error: Too many pending .*No proposal was created/);
+    assert.equal(gate.list({ pluginId: AGENT, status: 'pending' }).length, 0);
+  });
+
+  it('names an unknown template as the reason, not the permissions', async () => {
+    const { tool } = setup();
+    const out = await tool.handler({ targetPluginId: AGENT, rationale: 'r', templateId: 'odata.nope' });
+    assert.match(out, /^Error: .*declares no self-extend template 'odata\.nope'/);
+    assert.doesNotMatch(out, /exceed/);
   });
 
   it('rejects an unknown plugin', async () => {
     const { tool } = setup();
     const out = await tool.handler({ targetPluginId: 'de.byte5.nope', rationale: 'r', templateId: 'odata.delta' });
-    assert.match(out, /No installed plugin/);
+    assert.match(out, /^Error: No installed plugin/);
   });
 
   it('rejects a plugin without self-extend templates', async () => {
     const { tool } = setup({ withTemplates: false });
     const out = await tool.handler({ targetPluginId: AGENT, rationale: 'r', templateId: 'odata.delta' });
-    assert.match(out, /does not support self-extension/);
+    assert.match(out, /^Error: .*does not support self-extension/);
   });
 
   it('reports an auto-denied escalation without leaving a pending proposal', async () => {
     const greedy: ExtensionTemplate = { ...DELTA, requires: { graphWrites: ['odoo:invoices:*'] } };
     const { gate, tool } = setup({ template: greedy });
     const out = await tool.handler({ targetPluginId: AGENT, rationale: 'grab', templateId: 'odata.delta' });
-    assert.match(out, /auto-denied/);
+    assert.match(out, /^Error: .*auto-denied.*exceed the plugin's existing permissions/);
     assert.equal(gate.list({ pluginId: AGENT, status: 'pending' }).length, 0);
+  });
+
+  it('names at most ten widenings, so the denial stays short enough to be read', async () => {
+    const hosts = Array.from({ length: 120 }, (_, i) => `host-${i}.example.com`);
+    const { tool } = setup({ template: { ...DELTA, requires: { networkOutbound: hosts } } });
+    const out = await tool.handler({ targetPluginId: AGENT, rationale: 'r', templateId: 'odata.delta' });
+    assert.match(out, /host-9\.example\.com and 110 more\)/);
+    assert.doesNotMatch(out, /host-10\.example\.com/);
+  });
+
+  it('refuses params that are not an object in its own words', async () => {
+    const { tool } = setup();
+    const out = await tool.handler({ targetPluginId: AGENT, rationale: 'r', templateId: 'odata.delta', params: 'x' });
+    assert.equal(out, 'Error: Invalid self-extension request: params must be an object.');
   });
 
   it('requires the mandatory fields', async () => {
     const { tool } = setup();
     const out = await tool.handler({ targetPluginId: AGENT });
-    assert.match(out, /needs targetPluginId, rationale and templateId/);
+    assert.match(out, /^Error: .*needs targetPluginId, rationale and templateId/);
   });
 });
