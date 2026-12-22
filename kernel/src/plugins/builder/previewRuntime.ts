@@ -21,7 +21,7 @@ import {
   createPreviewMemoryAccessor,
   type PreviewMemoryAccessor,
 } from './previewMemoryStore.js';
-import { showToAdmin } from './previewDraftFailure.js';
+import { showStartFailure, showToAdmin } from './previewDraftFailure.js';
 
 /**
  * PreviewRuntime — activates a builder-built ZIP (a capability plugin of kind
@@ -699,7 +699,7 @@ export class PreviewRuntime {
     } catch (err) {
       unregisterEgress();
       await fs.rm(previewDir, { recursive: true, force: true });
-      throw showToAdmin(err, previewDir);
+      throw showStartFailure(err, previewDir);
     }
 
     return {

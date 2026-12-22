@@ -27,7 +27,11 @@ import { createBuilderRouter } from '../../src/routes/builder.js';
 import type { BuildPipeline } from '../../src/plugins/builder/buildPipeline.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { fakePreviewDraftAgents } from '../_helpers/fakePreviewDraftAgents.js';
-import { showToAdmin } from '../../src/plugins/builder/previewDraftFailure.js';
+import {
+  SERVICE_ERROR_TEXT,
+  showStartFailure,
+  showToAdmin,
+} from '../../src/plugins/builder/previewDraftFailure.js';
 import { signIn } from '../_helpers/requestIdentity.js';
 
 // ---------------------------------------------------------------------------
@@ -172,6 +176,7 @@ interface RouteHarness {
   cache: PreviewCache;
   chatService: PreviewChatService;
   scheduler: PreviewRebuildScheduler;
+  bus: SpecEventBus;
   pipeline: BuildPipeline;
   buildCalls: () => Array<{ userEmail: string; draftId: string }>;
   setSession: (email: string | null) => void;
@@ -283,6 +288,7 @@ async function startHarness(opts: {
     onError: () => {},
   });
 
+  const bus = new SpecEventBus();
   let session: { email?: string } | null = null;
   const setSession = (email: string | null): void => {
     session = email ? { email } : null;
@@ -308,7 +314,7 @@ async function startHarness(opts: {
         buildPipeline: fakePipeline.pipeline,
         previewSecretBuffer: buffer,
         rebuildScheduler: scheduler,
-        bus: new SpecEventBus(),
+        bus,
         turnTimeoutMs: 30_000,
       },
     }),
@@ -337,6 +343,7 @@ async function startHarness(opts: {
     cache,
     chatService,
     scheduler,
+    bus,
     pipeline: fakePipeline.pipeline,
     buildCalls: fakePipeline.buildCalls,
     setSession,
@@ -456,8 +463,9 @@ describe('builder preview routes', () => {
     it('returns 400 for empty message', async () => {
       harness = await startHarness({ tmpDir: tmp });
       harness.setSession('a@x');
+      const { id } = await harness.store.create('a@x', 'Sample');
       const res = await fetch(
-        `${harness.baseUrl}/api/v1/builder/drafts/x/preview/chat/turn`,
+        `${harness.baseUrl}/api/v1/builder/drafts/${id}/preview/chat/turn`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -472,8 +480,9 @@ describe('builder preview routes', () => {
     it('returns 400 for unknown model', async () => {
       harness = await startHarness({ tmpDir: tmp });
       harness.setSession('a@x');
+      const { id } = await harness.store.create('a@x', 'Sample');
       const res = await fetch(
-        `${harness.baseUrl}/api/v1/builder/drafts/x/preview/chat/turn`,
+        `${harness.baseUrl}/api/v1/builder/drafts/${id}/preview/chat/turn`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -670,8 +679,9 @@ describe('builder preview routes', () => {
     it('returns 400 when tool_id is missing', async () => {
       harness = await startHarness({ tmpDir: tmp });
       harness.setSession('alice@example.com');
+      const { id } = await harness.store.create('alice@example.com', 'Sample');
       const res = await fetch(
-        `${harness.baseUrl}/api/v1/builder/drafts/x/preview/tool-call`,
+        `${harness.baseUrl}/api/v1/builder/drafts/${id}/preview/tool-call`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -728,8 +738,42 @@ describe('builder preview routes', () => {
     it("shows what the administrator's own draft threw while starting (#2735)", async () => {
       harness = await startHarness({ tmpDir: tmp, activateError: showToAdmin(new Error('greet is not a function')) });
       assert.deepEqual(await refresh(), {
+        status: 502,
+        body: { code: 'builder.preview_activation_failed', message: 'greet is not a function' },
+      });
+    });
+
+    it('does not pass on the status of a service the draft called while starting (#3456)', async () => {
+      const refused = Object.assign(new Error('fleet: 401 Unauthorized - {"error":"invalid_token"}'), { status: 401 });
+      harness = await startHarness({ tmpDir: tmp, activateError: showStartFailure(refused, '/tmp/preview') });
+      const failed = {
+        status: 502,
+        body: { code: 'builder.preview_activation_failed', message: SERVICE_ERROR_TEXT },
+      };
+      assert.deepEqual(await refresh(), failed);
+
+      const draft = await harness.store.create('alice@example.com', 'Sample');
+      const preview = `${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/preview`;
+      const toolCall = await fetch(`${preview}/tool-call`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ tool_id: 'greet' }),
+      });
+      assert.deepEqual({ status: toolCall.status, body: await toolCall.json() }, failed);
+      assert.equal((await fetch(`${preview}/status`)).status, 200, 'the session is still valid');
+
+      harness.setSession(null);
+      const signedOut = await fetch(`${preview}/refresh`, { method: 'POST' });
+      assert.equal(signedOut.status, 401);
+      assert.equal(((await signedOut.json()) as { code: string }).code, 'auth.missing');
+    });
+
+    it('keeps a status without a draft error in the log (#3456)', async () => {
+      harness = await startHarness({ tmpDir: tmp });
+      harness.buffer.warm = () => Promise.reject(Object.assign(new Error('cause-marker'), { status: 401 }));
+      assert.deepEqual(await refresh(), {
         status: 500,
-        body: { code: 'builder.preview_refresh_failed', message: 'greet is not a function' },
+        body: { code: 'builder.preview_refresh_failed', message: REQUEST_FAILED_TEXT },
       });
     });
 
@@ -824,9 +868,56 @@ describe('builder preview routes', () => {
       const res = await fetch(
         `${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/preview/status`,
       );
-      assert.equal(res.status, 200);
-      const body = (await res.json()) as { phase: string; errorCount?: number };
-      assert.deepEqual(body, { phase: 'idle' });
+      assert.equal(res.status, 404);
+    });
+  });
+
+  describe("another administrator's draft (#3454)", () => {
+    it('answers 404 on every preview route, without a build, an event or a test credential', async () => {
+      harness = await startHarness({ tmpDir: tmp });
+      harness.setSession('alice@example.com');
+      const draft = await harness.store.create('alice@example.com', 'Sample');
+      const call = async (method: string, route: string, body?: unknown) => {
+        const res = await fetch(`${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/preview/${route}`, {
+          method,
+          ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        });
+        return { status: res.status, code: ((await res.json()) as { code?: string }).code };
+      };
+      assert.equal((await call('POST', 'refresh')).status, 200);
+      await harness.buffer.merge('alice@example.com', draft.id, { API_KEY: 'k1' });
+      const status = await call('GET', 'status');
+      const events: unknown[] = [];
+      harness.bus.subscribe(draft.id, (event) => events.push(event));
+      const scheduled: unknown[] = [];
+      harness.scheduler.schedule = (...args) => scheduled.push(args);
+
+      harness.setSession('mallory@example.com');
+      const secrets = { values: { API_KEY: 'foreign' } };
+      const calls: Array<[string, string, unknown?]> = [
+        ['GET', 'status'],
+        ['GET', 'secrets'],
+        ['PUT', 'secrets', secrets],
+        ['DELETE', 'secrets'],
+        ['POST', 'refresh'],
+        ['POST', 'tool-call', { tool_id: 'greet', input: {} }],
+        ['POST', 'chat/turn', { message: 'hi', model: 'sonnet' }],
+        ['GET', 'ui-route/dashboard'],
+      ];
+      for (const [method, route, body] of calls) {
+        assert.deepEqual(
+          await call(method, route, body),
+          { status: 404, code: 'builder.draft_not_found' },
+          `${method} ${route}`,
+        );
+      }
+      assert.equal(harness.buildCalls().length, 1, "only the owner's build ran");
+      assert.deepEqual([events, scheduled], [[], []]);
+      assert.equal(harness.buffer.has('mallory@example.com', draft.id), false);
+
+      harness.setSession('alice@example.com');
+      assert.deepEqual(await call('GET', 'status'), status);
+      assert.deepEqual(harness.buffer.get('alice@example.com', draft.id), { API_KEY: 'k1' });
     });
   });
 
@@ -871,6 +962,7 @@ describe('builder preview routes', () => {
     it('arms the rebuild scheduler instead of only invalidating', async () => {
       harness = await startHarness({ tmpDir: tmp });
       harness.setSession('alice@example.com');
+      const { id } = await harness.store.create('alice@example.com', 'Sample');
       const scheduled: string[] = [];
       const original = harness.scheduler.schedule.bind(harness.scheduler);
       harness.scheduler.schedule = (u: string, d: string): void => {
@@ -878,7 +970,7 @@ describe('builder preview routes', () => {
         original(u, d);
       };
       const put = await fetch(
-        `${harness.baseUrl}/api/v1/builder/drafts/d-sched/preview/secrets`,
+        `${harness.baseUrl}/api/v1/builder/drafts/${id}/preview/secrets`,
         {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
@@ -886,7 +978,7 @@ describe('builder preview routes', () => {
         },
       );
       assert.equal(put.status, 204);
-      assert.deepEqual(scheduled, ['alice@example.com/d-sched']);
+      assert.deepEqual(scheduled, [`alice@example.com/${id}`]);
     });
   });
 
@@ -956,7 +1048,7 @@ describe('builder preview routes', () => {
     it('stores secrets in the buffer and clears them on DELETE', async () => {
       harness = await startHarness({ tmpDir: tmp });
       harness.setSession('alice@example.com');
-      const draftId = 'd-secret';
+      const { id: draftId } = await harness.store.create('alice@example.com', 'Sample');
 
       const put = await fetch(
         `${harness.baseUrl}/api/v1/builder/drafts/${draftId}/preview/secrets`,
@@ -982,8 +1074,9 @@ describe('builder preview routes', () => {
     it('rejects non-string secret values with 400', async () => {
       harness = await startHarness({ tmpDir: tmp });
       harness.setSession('alice@example.com');
+      const { id } = await harness.store.create('alice@example.com', 'Sample');
       const res = await fetch(
-        `${harness.baseUrl}/api/v1/builder/drafts/d/preview/secrets`,
+        `${harness.baseUrl}/api/v1/builder/drafts/${id}/preview/secrets`,
         {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
@@ -998,7 +1091,7 @@ describe('builder preview routes', () => {
     it('returns the buffered keys without leaking values', async () => {
       harness = await startHarness({ tmpDir: tmp });
       harness.setSession('alice@example.com');
-      const draftId = 'd-status';
+      const { id: draftId } = await harness.store.create('alice@example.com', 'Sample');
 
       // Seed two secrets
       await fetch(
@@ -1030,8 +1123,9 @@ describe('builder preview routes', () => {
     it('returns an empty list when nothing is buffered', async () => {
       harness = await startHarness({ tmpDir: tmp });
       harness.setSession('alice@example.com');
+      const { id } = await harness.store.create('alice@example.com', 'Sample');
       const res = await fetch(
-        `${harness.baseUrl}/api/v1/builder/drafts/empty/preview/secrets`,
+        `${harness.baseUrl}/api/v1/builder/drafts/${id}/preview/secrets`,
       );
       assert.equal(res.status, 200);
       const body = (await res.json()) as { keys?: string[] };

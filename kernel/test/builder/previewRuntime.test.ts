@@ -20,7 +20,7 @@ import {
   type PreviewPluginContext,
 } from '../../src/plugins/builder/previewRuntime.js';
 import { PreviewStore } from '../../src/plugins/builder/previewStore.js';
-import { adminText } from '../../src/plugins/builder/previewDraftFailure.js';
+import { adminText, SERVICE_ERROR_TEXT, showStartFailure } from '../../src/plugins/builder/previewDraftFailure.js';
 
 describe('PreviewRuntime', () => {
   let tmp: string;
@@ -771,7 +771,30 @@ describe('PreviewRuntime', () => {
         runtime.activate({ zipBuffer: Buffer.alloc(0), draftId: 'd1', rev: 1, configValues: {}, secretValues: {} }),
       );
       assert.equal(adminText(thrown), 'no module x in <draft>/dist');
+      const own = new Error('Unexpected token in client.js:404:12, 500 rows expected');
+      assert.equal(adminText(showStartFailure(own, root)), own.message, 'a number alone is no HTTP error');
       assert.equal(adminText(new Error('any other')), undefined);
+    });
+
+    it('keeps the answer of a service the draft called in the log (#3456)', async () => {
+      const answer = '{"error":"invalid_token"}';
+      const failures = [
+        Object.assign(new Error(answer), { status: 401 }),
+        Object.assign(new Error(answer), { statusCode: 500 }),
+        Object.assign(new Error(answer), { response: { status: 403 } }),
+        new Error(answer, { cause: { status: 401 } }),
+        // The integration template's own client puts it into the text only.
+        new Error(`fleet: 401 Unauthorized — ${answer}`),
+        new Error(`request failed with status code 503 ${answer}`),
+      ];
+      for (const [index, thrown] of failures.entries()) {
+        const runtime = buildRuntime({ previewsRoot: freshRoot(`service-${String(index)}`), activateThrows: thrown });
+        await assert.rejects(
+          runtime.activate({ zipBuffer: Buffer.alloc(0), draftId: 'd1', rev: 1, configValues: {}, secretValues: {} }),
+          thrown,
+        );
+        assert.equal(adminText(thrown), SERVICE_ERROR_TEXT, String(index));
+      }
     });
 
     it('cleans up the preview directory when activate throws', async () => {

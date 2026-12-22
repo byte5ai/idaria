@@ -157,5 +157,6 @@ notice as text; an empty second answer returns the first.
 <a id="mod-54"></a>**MOD-54** — The Builder's model resolution (`resolveBuilderProvider`): an Anthropic model uses the API
 with a key (vault `provider:anthropic/api_key` or `ANTHROPIC_API_KEY`), else the CLI when it is logged in (`cliModel`
 alias `opus`/`haiku`/`sonnet`), else `BuilderLlmAccessError`; a `claude-cli` model needs the login or gets the same
-error. On the CLI path the Builder and preview chat run through `createCliHelper`.
+error. `GET /api/v1/builder/models` marks `claude-cli` `usable` by the same login check. On the CLI
+path the Builder and preview chat run through `createCliHelper`.
 *Source: ADR 0086.*

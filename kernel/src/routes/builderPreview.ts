@@ -21,7 +21,7 @@ import {
   warmPreview,
 } from '../plugins/builder/previewWarmBuild.js';
 import { BuilderModelRegistry } from '../plugins/builder/modelRegistry.js';
-import type { BuilderModelId } from '../plugins/builder/types.js';
+import type { BuilderModelId, Draft } from '../plugins/builder/types.js';
 import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
@@ -110,19 +110,9 @@ export function registerBuilderPreviewRoutes(
   router.post(
     '/drafts/:id/preview/chat/turn',
     async (req: Request, res: Response) => {
-      const email = readEmail(req);
-      if (!email) {
-        sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
-        return;
-      }
-      const draftId = readId(req);
-      if (!draftId) {
-        sendJson(res, 400, {
-          code: 'builder.invalid_id',
-          message: 'missing :id',
-        });
-        return;
-      }
+      const own = await loadOwnDraft(deps, req, res);
+      if (!own) return;
+      const { email, draftId } = own;
 
       const body = (req.body ?? {}) as {
         message?: unknown;
@@ -139,15 +129,7 @@ export function registerBuilderPreviewRoutes(
 
       let modelChoice: BuilderModelId;
       if (body.model === undefined) {
-        const draft = await deps.draftStore.load(email, draftId);
-        if (!draft) {
-          sendJson(res, 404, {
-            code: 'builder.draft_not_found',
-            message: `kein Draft mit id '${draftId}'`,
-          });
-          return;
-        }
-        modelChoice = draft.previewModel;
+        modelChoice = own.draft.previewModel;
       } else if (
         typeof body.model === 'string' &&
         BuilderModelRegistry.has(body.model)
@@ -286,19 +268,9 @@ export function registerBuilderPreviewRoutes(
   router.post(
     '/drafts/:id/preview/tool-call',
     async (req: Request, res: Response) => {
-      const email = readEmail(req);
-      if (!email) {
-        sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
-        return;
-      }
-      const draftId = readId(req);
-      if (!draftId) {
-        sendJson(res, 400, {
-          code: 'builder.invalid_id',
-          message: 'missing :id',
-        });
-        return;
-      }
+      const own = await loadOwnDraft(deps, req, res);
+      if (!own) return;
+      const { email, draftId } = own;
       const body = (req.body ?? {}) as {
         tool_id?: unknown;
         input?: unknown;
@@ -340,19 +312,9 @@ export function registerBuilderPreviewRoutes(
   router.post(
     '/drafts/:id/preview/refresh',
     async (req: Request, res: Response) => {
-      const email = readEmail(req);
-      if (!email) {
-        sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
-        return;
-      }
-      const draftId = readId(req);
-      if (!draftId) {
-        sendJson(res, 400, {
-          code: 'builder.invalid_id',
-          message: 'missing :id',
-        });
-        return;
-      }
+      const own = await loadOwnDraft(deps, req, res);
+      if (!own) return;
+      const { email, draftId } = own;
       try {
         deps.previewCache.invalidate(email, draftId);
         const handle = await ensureWarmHandle({ deps, email, draftId });
@@ -376,16 +338,9 @@ export function registerBuilderPreviewRoutes(
   router.get(
     '/drafts/:id/preview/status',
     async (req: Request, res: Response) => {
-      const email = readEmail(req);
-      if (!email) {
-        sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
-        return;
-      }
-      const draftId = readId(req);
-      if (!draftId) {
-        sendJson(res, 400, { code: 'builder.invalid_id', message: 'missing :id' });
-        return;
-      }
+      const own = await loadOwnDraft(deps, req, res);
+      if (!own) return;
+      const { email, draftId } = own;
       const handle = deps.previewCache.get(email, draftId);
       if (handle) {
         sendJson(res, 200, {
@@ -401,10 +356,8 @@ export function registerBuilderPreviewRoutes(
       // build actually failed. Fall back to BuildPipeline's in-memory
       // last-outcome record (Issue #227) so a page reload after a failed
       // build still shows `failed` instead of silently reverting to idle.
-      // The last-outcome record is keyed by draft id alone, so check the
-      // draft belongs to the caller before reporting from it.
       const last = deps.buildPipeline.getLastBuildStatus(draftId);
-      if (!last || (await deps.draftStore.load(email, draftId)) === null) {
+      if (!last) {
         sendJson(res, 200, { phase: 'idle' });
         return;
       }
@@ -440,19 +393,9 @@ export function registerBuilderPreviewRoutes(
   router.get(
     '/drafts/:id/preview/secrets',
     async (req: Request, res: Response) => {
-      const email = readEmail(req);
-      if (!email) {
-        sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
-        return;
-      }
-      const draftId = readId(req);
-      if (!draftId) {
-        sendJson(res, 400, {
-          code: 'builder.invalid_id',
-          message: 'missing :id',
-        });
-        return;
-      }
+      const own = await loadOwnDraft(deps, req, res);
+      if (!own) return;
+      const { email, draftId } = own;
       await deps.previewSecretBuffer.warm(email, draftId);
       const keys = deps.previewSecretBuffer.keys(email, draftId);
       res.json({ keys, persistent: deps.previewSecretBuffer.persistent });
@@ -463,19 +406,9 @@ export function registerBuilderPreviewRoutes(
   router.put(
     '/drafts/:id/preview/secrets',
     async (req: Request, res: Response) => {
-      const email = readEmail(req);
-      if (!email) {
-        sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
-        return;
-      }
-      const draftId = readId(req);
-      if (!draftId) {
-        sendJson(res, 400, {
-          code: 'builder.invalid_id',
-          message: 'missing :id',
-        });
-        return;
-      }
+      const own = await loadOwnDraft(deps, req, res);
+      if (!own) return;
+      const { email, draftId } = own;
       const body = (req.body ?? {}) as { values?: unknown };
       const values = body.values;
       if (!values || typeof values !== 'object' || Array.isArray(values)) {
@@ -515,19 +448,9 @@ export function registerBuilderPreviewRoutes(
   router.delete(
     '/drafts/:id/preview/secrets',
     async (req: Request, res: Response) => {
-      const email = readEmail(req);
-      if (!email) {
-        sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
-        return;
-      }
-      const draftId = readId(req);
-      if (!draftId) {
-        sendJson(res, 400, {
-          code: 'builder.invalid_id',
-          message: 'missing :id',
-        });
-        return;
-      }
+      const own = await loadOwnDraft(deps, req, res);
+      if (!own) return;
+      const { email, draftId } = own;
       await deps.previewSecretBuffer.drop(email, draftId);
       deps.rebuildScheduler.schedule(email, draftId);
       res.status(204).end();
@@ -552,19 +475,9 @@ export function registerBuilderPreviewRoutes(
   router.get(
     '/drafts/:id/preview/ui-route/:routeId',
     async (req: Request, res: Response) => {
-      const email = readEmail(req);
-      if (!email) {
-        sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
-        return;
-      }
-      const draftId = readId(req);
-      if (!draftId) {
-        sendJson(res, 400, {
-          code: 'builder.invalid_id',
-          message: 'missing :id',
-        });
-        return;
-      }
+      const own = await loadOwnDraft(deps, req, res);
+      if (!own) return;
+      const { email, draftId } = own;
       const routeId = String(req.params['routeId'] ?? '');
       if (!routeId) {
         sendJson(res, 400, {
@@ -574,13 +487,8 @@ export function registerBuilderPreviewRoutes(
         return;
       }
 
-      const draft = await deps.draftStore.load(email, draftId);
-      if (!draft) {
-        sendJson(res, 404, { code: 'builder.draft_not_found' });
-        return;
-      }
-      const route = (Array.isArray(draft.spec.ui_routes)
-        ? (draft.spec.ui_routes as Array<{ id?: unknown; path?: unknown }>)
+      const route = (Array.isArray(own.draft.spec.ui_routes)
+        ? (own.draft.spec.ui_routes as Array<{ id?: unknown; path?: unknown }>)
         : []
       ).find((r) => r && typeof r === 'object' && r.id === routeId);
       if (!route || typeof route.path !== 'string') {
@@ -861,6 +769,37 @@ function extractBuildFailureDetail(cause: unknown): {
   return {};
 }
 
+/**
+ * The caller's own draft, or `null` once the refusal is answered. Every preview
+ * route calls this first: a foreign draft gets no stored test credential, no
+ * build and no event for its owner (#3454).
+ */
+async function loadOwnDraft(
+  deps: BuilderPreviewDeps,
+  req: Request,
+  res: Response,
+): Promise<{ email: string; draftId: string; draft: Draft } | null> {
+  const email = readEmail(req);
+  if (!email) {
+    sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
+    return null;
+  }
+  const draftId = readId(req);
+  if (!draftId) {
+    sendJson(res, 400, { code: 'builder.invalid_id', message: 'missing :id' });
+    return null;
+  }
+  const draft = await deps.draftStore.load(email, draftId);
+  if (!draft) {
+    sendJson(res, 404, {
+      code: 'builder.draft_not_found',
+      message: `kein Draft mit id '${draftId}'`,
+    });
+    return null;
+  }
+  return { email, draftId, draft };
+}
+
 function readEmail(req: Request): string | null {
   const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
@@ -894,18 +833,12 @@ function sendError(res: Response, err: unknown, fallbackCode: string): void {
     });
     return;
   }
-  const status =
-    typeof err === 'object' && err !== null && 'status' in err
-      ? Number((err as { status: number }).status) || 500
-      : 500;
+  // The draft threw while it started. A `status` on its error is the answer of
+  // a service it called, never one about this request (#3456).
   const shown = adminText(err);
-  if (status >= 500 && shown === undefined) {
-    answerInternalError(res, { code: fallbackCode, text: REQUEST_FAILED_TEXT }, err, 'builder-preview');
+  if (shown !== undefined) {
+    sendJson(res, 502, { code: 'builder.preview_activation_failed', message: shown });
     return;
   }
-  const message = shown ?? (err instanceof Error ? err.message : String(err));
-  sendJson(res, status, {
-    code: status === 401 ? 'auth.missing' : fallbackCode,
-    message,
-  });
+  answerInternalError(res, { code: fallbackCode, text: REQUEST_FAILED_TEXT }, err, 'builder-preview');
 }
