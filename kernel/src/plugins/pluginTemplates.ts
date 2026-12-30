@@ -99,13 +99,18 @@ export async function loadPluginTemplates(
       errors.push(`template '${declared}': resolves outside the package root — rejected`);
       continue;
     }
-    let manifest: TemplateManifest;
+    let parsed: unknown;
     try {
-      manifest = JSON.parse(await fs.readFile(real, 'utf8')) as TemplateManifest;
+      parsed = JSON.parse(await fs.readFile(real, 'utf8'));
     } catch (err) {
       errors.push(`template '${declared}': invalid JSON (${msg(err)})`);
       continue;
     }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      errors.push(`template '${declared}': manifest must be a JSON object`);
+      continue;
+    }
+    const manifest = parsed as TemplateManifest;
     const idPrefix = `plugin:${pluginId}:`;
     if (typeof manifest.id !== 'string' || !manifest.id.startsWith(idPrefix) || manifest.id.length <= idPrefix.length) {
       errors.push(

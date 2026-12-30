@@ -397,3 +397,70 @@ describe('registerInstalledPluginTemplates — boot sweep', () => {
     assert.deepEqual(registrar.registered, []);
   });
 });
+
+describe('loadPluginTemplates — non-object JSON manifests', () => {
+  it('records an error instead of throwing when a template file contains JSON null or a non-object value', async () => {
+    const root = await makePackage({
+      'templates/null.json': 'null',
+      'templates/array.json': '[]',
+      'templates/primitive.json': '"hello"',
+      'templates/ok.json': JSON.stringify(strictManifest()),
+    });
+    const result = await loadPluginTemplates(PLUGIN_ID, root, [
+      'templates/null.json',
+      'templates/array.json',
+      'templates/primitive.json',
+      'templates/ok.json',
+    ]);
+    assert.equal(result.manifests.length, 1);
+    assert.equal(result.manifests[0]!.id, `plugin:${PLUGIN_ID}:approval`);
+    assert.equal(result.errors.length, 3);
+    assert.ok(result.errors.every((e) => e.includes('JSON object')), JSON.stringify(result.errors));
+  });
+
+  it('refuses install with install.template_invalid when a template file contains JSON null', async () => {
+    const root = await makePackage({ 'templates/null.json': 'null' });
+    const registry = makeRegistry();
+    const registrar = recordingRegistrar();
+    const service = new InstallService({
+      catalog: makeCatalog(PLUGIN_ID, root, ['templates/null.json']),
+      registry,
+      vault: noopVault,
+      conductorTemplates: () => registrar,
+    });
+
+    const job = service.create(PLUGIN_ID);
+    const configured = await service.configure(job.id, {});
+    assert.equal(configured.state, 'failed');
+    assert.equal(configured.error?.code, 'install.template_invalid');
+    assert.ok(!registry.has(PLUGIN_ID));
+    assert.deepEqual(registrar.registered, []);
+  });
+
+  it('boot sweep logs and skips a JSON null template without aborting valid templates', async () => {
+    const root = await makePackage({
+      'templates/null.json': 'null',
+      'templates/ok.json': JSON.stringify(strictManifest()),
+    });
+    const registry = makeRegistry();
+    await registry.register({
+      id: PLUGIN_ID,
+      installed_version: '0.1.0',
+      installed_at: '2026-07-10T00:00:00Z',
+      status: 'active',
+      config: {},
+    });
+    const registrar = recordingRegistrar();
+    const logs: string[] = [];
+
+    await registerInstalledPluginTemplates({
+      catalog: makeCatalog(PLUGIN_ID, root, ['templates/null.json', 'templates/ok.json']),
+      registry,
+      registrar,
+      log: (m) => logs.push(m),
+    });
+
+    assert.deepEqual(registrar.registered, [{ pluginId: PLUGIN_ID, ids: [`plugin:${PLUGIN_ID}:approval`] }]);
+    assert.ok(logs.some((l) => l.includes('template skipped')), JSON.stringify(logs));
+  });
+});
