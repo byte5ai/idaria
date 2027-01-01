@@ -362,7 +362,7 @@ messages are German.
 `boolean`, `integer`, `host_list`, `json_file`. `secret` and `oauth` use the plugin's vault namespace, other values its `config`.
 Vault handles cannot cross namespaces. Only keys can be listed. Uninstall purges the namespace.
 `ctx.secrets` exposes `get`, `require` (`MissingSecretError`) and `keys`. `ctx.config` exposes `get` and
-`require` (`MissingConfigError`). Setup URLs require HTTP(S) on install and edit.
+`require` (`MissingConfigError`). Edits check `url` and `host_list` values like install.
 Uninstall during save returns `409 runtime.not_installed`. Runtime writes
 (`ctx.secrets` writes, `ctx.config.set` for declared non-secret fields) need
 `permissions.secrets.runtime_write` and stay in the plugin's namespace. OAuth is kernel-owned: the broker

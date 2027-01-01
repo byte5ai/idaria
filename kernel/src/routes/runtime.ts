@@ -827,7 +827,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       }
       try {
         const keys = await deps.vault.listKeys(id);
-        const configValues = stringifyConfigValues(installed.config);
+        const configValues = stringifyConfigValues(installed.config, resolveTypedFields(deps.catalog, id));
         const configKeys = Object.keys(configValues);
         res.json({
           keys: keys.sort(),
@@ -1118,11 +1118,13 @@ function readId(req: Request): string | null {
  * Stringifies the non-secret values stored in `installed.config` so the
  * post-install editor can render the current selection. Drops keys with
  * `undefined` / `null` and skips values that don't have a sensible
- * scalar representation (objects, arrays). `boolean` and `integer`
- * SetupField types coerce to their string form (`"true"`, `"42"`).
+ * scalar representation (objects, arrays other than a `host_list`).
+ * `boolean` and `integer` SetupField types coerce to their string form
+ * (`"true"`, `"42"`).
  */
 function stringifyConfigValues(
   config: Record<string, unknown> | undefined,
+  typedFields: ReadonlyMap<string, InstallSetupField>,
 ): Record<string, string> {
   if (!config) return {};
   const out: Record<string, string> = {};
@@ -1130,8 +1132,12 @@ function stringifyConfigValues(
     if (v === undefined || v === null) continue;
     if (typeof v === 'string') out[k] = v;
     else if (typeof v === 'number' || typeof v === 'boolean') out[k] = String(v);
-    // Skip object/array values — no sensible single-line rendering and
-    // the post-install editor only handles scalar SetupField types.
+    // #3331 — a `host_list`, one host per line, as the editor sends it back.
+    else if (typedFields.get(k)?.type === 'host_list' && Array.isArray(v)) {
+      out[k] = v.filter((h) => typeof h === 'string').join('\n');
+    }
+    // Skip other object/array values — no sensible rendering and the
+    // post-install editor only handles scalar SetupField types.
   }
   return out;
 }
@@ -1312,7 +1318,12 @@ async function applySetupValues(
       clearedEnums.add(k);
       continue;
     }
-    const coerced = coerceSetupFieldValue(field, v);
+    // #3331 — a `host_list` arrives as the editor's text; split it as the
+    // install form does, so the install path's check sees the same list.
+    const coerced = coerceSetupFieldValue(
+      field,
+      field.type === 'host_list' ? v.split(/[\s,]+/).filter(Boolean) : v,
+    );
     if ('error' in coerced) {
       res.status(400).json({
         code: 'runtime.setup_field_invalid',
@@ -1453,7 +1464,7 @@ async function applySetupValues(
       });
       return;
     }
-    const configValues = stringifyConfigValues(updated.config);
+    const configValues = stringifyConfigValues(updated.config, typedFields);
     const configKeys = Object.keys(configValues);
     // Key NAMES only — never a value, not even masked. Identical on both paths.
     res.json({
@@ -1531,7 +1542,7 @@ function resolveTypedFields(
       .filter(
         (f) =>
           f.type === 'boolean' || f.type === 'integer' || f.type === 'enum' ||
-          f.type === 'url' || f.type === 'mcp_server',
+          f.type === 'url' || f.type === 'host_list' || f.type === 'mcp_server',
       )
       .map((f) => [f.key, f]),
   );
@@ -1540,6 +1551,7 @@ function resolveTypedFields(
 /** English (no request locale) tail of the 400 message for a typed field. */
 function typedValueExpectation(field: InstallSetupField): string {
   if (field.type === 'url') return 'must be an HTTP or HTTPS URL';
+  if (field.type === 'host_list') return 'must be bare hostnames, without protocol or path';
   if (field.type === 'boolean') return "must be 'true' or 'false'";
   if (field.type === 'mcp_server') return 'must be the id of a connected MCP server';
   if (field.type === 'enum') {
