@@ -200,7 +200,10 @@ as an admin job, never from a GET; the worse of both counts; bodies over 20,000 
 `too_large_to_scan`; order `no_signals` < `pending` < `scan_failed` < `too_large_to_scan` < `flagged` <
 `high_risk`; a failed scan stores `scan_failed:<code>` and logs provider text only on the server.
 Acknowledgement is per `(content_hash, verifier_version)` with who and when; a description that differs
-from the frontmatter is part of the hash. Accepted: nothing stops attaching a `high_risk` skill, and there is no policy for who may acknowledge a
+from the frontmatter is part of the hash. The `/api/v1/admin/skills` routes need only the graph store, not the agent
+runtime (which does not start without a usable LLM provider); without it only the model scan
+(`503 llm_verifier_unavailable`) and an edit of a skill that is an agent's working mode (`503
+management_layer_unavailable`) are refused. Accepted: nothing stops attaching a `high_risk` skill, and there is no policy for who may acknowledge a
 verdict (every account is an administrator); the regex
 layer is easy to evade; a rolling deploy can hold two verifier versions.
 *Source: ADR 0061.*

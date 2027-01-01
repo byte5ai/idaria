@@ -147,3 +147,83 @@ describe('PATCH /skills/:id — a description-only edit is rescanned (#1219)', (
     }
   });
 });
+
+describe('skill library without the agent runtime (#3366)', () => {
+  it('lists, reads, exports and edits skills; only a working-mode edit and the LLM scan answer 503', async () => {
+    const frontmatter = { name: 'CRM' };
+    const body = 'You summarize CRM notes.';
+    const row: SkillRow = {
+      id: '11111111-2222-4333-8444-555555555555',
+      slug: 'crm',
+      name: 'CRM',
+      description: 'Reads the CRM.',
+      body,
+      frontmatter,
+      source: 'db',
+      sourcePath: null,
+      contentHash: computeSkillHash(frontmatter, body, 'Reads the CRM.'),
+      forkedFrom: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    };
+    let workingModeOf: string[] = [];
+    let updates = 0;
+    const graph = {
+      listSkills: () => Promise.resolve([row]),
+      getSkill: () => Promise.resolve(row),
+      getSkillVerdictsByContentHashes: () => Promise.resolve(new Map()),
+      getSkillVerdict: () => Promise.resolve(undefined),
+      getSkillVerdictAcknowledgement: () => Promise.resolve(undefined),
+      upsertSkillVerdict: () => Promise.resolve(),
+      listHelpersBySkillId: () => Promise.resolve([]),
+      listAgentsByWorkingModeSkillId: () => Promise.resolve(workingModeOf),
+      listSkillResources: () => Promise.resolve([]),
+      updateSkill: (_id: string, patch: { description?: string | null }) => {
+        updates += 1;
+        return Promise.resolve({ ...row, ...patch });
+      },
+    };
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/api/v1/admin',
+      createAgentBuilderRouter({
+        getConfigStore: () => undefined,
+        getGraphStore: () => graph as never,
+        getRegistry: () => undefined,
+      }),
+    );
+    const server: Server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/skills`;
+      for (const path of ['', `/${row.id}`, `/${row.id}/export`]) {
+        const res = await fetch(`${base}${path}`);
+        assert.equal(res.status, 200, `GET ${path}: ${await res.text()}`);
+      }
+      const patch = (): Promise<globalThis.Response> =>
+        fetch(`${base}/${row.id}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ description: 'Reads the CRM daily.' }),
+        });
+      assert.equal((await patch()).status, 200);
+      assert.equal(updates, 1);
+
+      // A working mode is checked against its agent: without the agent
+      // configuration that check cannot run, so the edit is refused.
+      workingModeOf = ['agent-1'];
+      const refused = await patch();
+      assert.equal(refused.status, 503);
+      assert.deepEqual(await refused.json(), { error: 'management_layer_unavailable' });
+      assert.equal(updates, 1, 'nothing stored');
+
+      const scan = await fetch(`${base}/${row.id}/verdict/llm-scan`, { method: 'POST' });
+      assert.equal(scan.status, 503);
+      assert.deepEqual(await scan.json(), { error: 'llm_verifier_unavailable' });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
