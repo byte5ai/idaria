@@ -160,6 +160,36 @@ describe('warmPreview', () => {
     assert.match(h.recorded[0]!.reason, /^activate_failed: boom in activate/);
   });
 
+  it('a missing test credential reuses the build until the draft or credentials change (#3376)', async () => {
+    let missingCredential = true;
+    const activations: number[] = [];
+    const h = makeHarness({
+      outcomes: ['ok', 'ok'],
+      activate: async () => {
+        activations.push(1);
+        if (missingCredential) throw new PreviewSetupValueMissingError('secret', 'api_token', 'agent');
+        return { draftId: DRAFT, agentId: 'agent', rev: 2, close: async () => {} } as unknown as PreviewHandle;
+      },
+    });
+    const building = (): number => h.events.filter((e) => e.phase === 'building').length;
+    for (let i = 0; i < 3; i++) {
+      const err = await warmPreview(h.deps, { userEmail: USER, draftId: DRAFT }).catch((e: unknown) => e);
+      assert.ok(err instanceof PreviewSetupValueMissingError);
+    }
+    assert.equal(building(), 1, 'one build for three requests');
+    assert.equal(activations.length, 3, 'each request activates again');
+    assert.deepEqual(h.missing.map((m) => m.buildN), [1, 1, 1]);
+    assert.ok(h.events.filter((e) => e.phase === 'ok').every((e) => e.buildN === 1));
+
+    // Saving the credential (or an edit) invalidates: a fresh build activates.
+    missingCredential = false;
+    h.previewCache.invalidate(USER, DRAFT);
+    const { handle, builtZip } = await warmPreview(h.deps, { userEmail: USER, draftId: DRAFT });
+    assert.equal(building(), 2);
+    assert.equal(handle.rev, 2);
+    assert.ok(builtZip);
+  });
+
   it('drops the activation result of a build a newer one superseded', async () => {
     const h = makeHarness({
       outcomes: ['ok'],
