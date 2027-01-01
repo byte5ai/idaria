@@ -82,19 +82,23 @@ describe('office xlsx renderer — only plain cell values reach exceljs', () => 
   });
 
   it('refuses a computed column whose formula is not text', async () => {
-    const descriptor = {
-      sheets: [
-        {
-          name: 'S',
-          columns: [
-            { key: 'a', header: 'A' },
-            { key: 'calc', header: 'Calc', formula: ['WEBSERVICE("https://example.invalid/")'] },
-          ],
-          rows: [{ a: 1 }],
-        },
-      ],
-    } as unknown as XlsxDescriptor;
-    await assertRefused(descriptor, /^formula in sheet "S", computed column "calc" rejected: /);
+    // #3109 — only a missing or `null` formula makes an ordinary column; a
+    // falsy one (`false`, `0`) is refused like any other non-text formula.
+    for (const formula of [['WEBSERVICE("https://example.invalid/")'], false, 0]) {
+      const descriptor = {
+        sheets: [
+          {
+            name: 'S',
+            columns: [
+              { key: 'a', header: 'A' },
+              { key: 'calc', header: 'Calc', formula },
+            ],
+            rows: [{ a: 1 }],
+          },
+        ],
+      } as unknown as XlsxDescriptor;
+      await assertRefused(descriptor, /^formula in sheet "S", computed column "calc" rejected: /);
+    }
   });
 
   it("reads only a row's own keys", async () => {
