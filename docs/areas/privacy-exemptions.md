@@ -66,15 +66,15 @@ true for a whole-tool exemption or when `input[field]` is a listed operation; a 
 is not exempt. The only entry is `query_dataset` with `list_datasets` and `get_schema` (column names and types only; the
 stored `sample` is dropped); `query_rows` stays interned. A plugin-provided exempt tool (`render_diagram` from
 `@idaria/diagrams`, `create_xlsx`/`create_docx` from `@idaria/plugin-office`) is exempt only when its bundled provider
-served the call, else it is interned. Gap: in a helper the parent-grant guard wraps the tool in a new
-object, so `LocalHelper` finds no provider and interns the result (the helper gets a digest). Known deviation: see
-[#2858](https://github.com/byte5ai/idaria/issues/2858). Every seam with the call's input asks
+served the call, else it is interned; in a helper the parent-grant guard keeps the provider of the tool it wraps.
+Every seam with the call's input asks
 (agent runtime, `LocalHelper`, `ToolDispatchService`); the lists stay in `privacyInternPolicy.ts`, pinned by a test.
 The file producers run on the user's restored values, unlike the other exempt tools, and what they echo is masked
 again. Accepted by the owner: dataset and file names the user typed reach the model in clear; column names do too, and a
 CSV without a header turns its first row into column names.
 *Source: ADR 0197; ADR 0271.*
 Tested by: `test/privacyInternPolicy.test.ts` › exempts query_dataset metadata operations, never query_rows · fails closed on a missing or malformed operation · does not grant an operation of one tool to another · keeps whole-tool exemptions independent of the input · is exempt when its provider served the call, interned otherwise · allowlist contents are exactly the documented set (no drift) · lists exactly the documented operations (no drift) · exempts exactly the agent self/infra tools · runs file producers on restored values, scaffolding on the model input
+Tested by: `test/mcpGrantsHydration.test.ts` › keeps the provider of the native tool it guards for the parent (#2858)
 Tested by: `test/agentRuntime/internExemptionsDispatch1866.test.ts` › a render_diagram another plugin registered is interned like any tool · list_datasets: every dataset name and file name in clear · query_rows stays interned · hands the model the diagram metadata and the handler the restored title
 Tested by: none for the `LocalHelper` and `ToolDispatchService` seams and for dropping `sample`
 
