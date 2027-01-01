@@ -195,8 +195,8 @@ rebuilt connection, so a stdio server holding process state sees a fresh call.
 that is an MCP input reply envelope is replaced by the field-names-only label of the turn log
 (`scrubMcpInputEnvelopes`) when the web client saves the chat, and the chat store's one-time sweep on its first
 `list()` rewrites chats stored before; other messages stay as they are. Until the sweep has rewritten a chat (a
-failed rewrite is logged and retried on the next `list()`), `GET /sessions/:id` returns it unscrubbed to its owner.
-Tested by: `test/chatSessionsMcpInputScrub.test.ts` › replaces an envelope with the field-names label, dropping every value · leaves ordinary and assistant messages untouched (same object) · rewrites a stored envelope once and leaves other chats alone
+failed rewrite is logged and retried on the next `list()`), the store's `get()` scrubs it as it reads it.
+Tested by: `test/chatSessionsMcpInputScrub.test.ts` › replaces an envelope with the field-names label, dropping every value · leaves ordinary and assistant messages untouched (same object) · rewrites a stored envelope once and leaves other chats alone · a chat opened before any list reads without its input-card values (#3119)
 *Source: #1953, #2311 (no ADR).*
 
 ## Kernel state

@@ -73,4 +73,27 @@ describe('stored chats lose their input-card values on the first list (#2311)', 
     assert.match(rewritten?.messages[0]?.content ?? '', /apiKey/);
     assert.deepEqual(await store.get(plain.id), plain);
   });
+
+  it('a chat opened before any list reads without its input-card values (#3119)', async () => {
+    const { InMemoryMemoryStore } = await import('@idaria/memory');
+    const { ChatSessionStore } = await import('@idaria/orchestrator');
+    const memory = new InMemoryMemoryStore();
+    const envelope = formatMcpInputReply({
+      correlationId: 'corr-3',
+      inputResponses: { apiKey: 'sk-opened-secret' },
+    });
+    const stored = {
+      id: '00000000-0000-4000-8000-000000003119',
+      title: 'Old chat',
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [{ id: 'm1', role: 'user' as const, content: envelope, startedAt: 1 }],
+    };
+    await new ChatSessionStore(memory).save(stored);
+
+    // A fresh store (a restart): `GET /sessions/:id` before any list.
+    const read = await new ChatSessionStore(memory).get(stored.id);
+    assert.doesNotMatch(read?.messages[0]?.content ?? '', /sk-opened-secret|__mcp_input_reply__/);
+    assert.match(read?.messages[0]?.content ?? '', /apiKey/);
+  });
 });
