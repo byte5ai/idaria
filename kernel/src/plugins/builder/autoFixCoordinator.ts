@@ -31,7 +31,7 @@
  * have everything they need without re-fetching session state.
  */
 
-import { isToolSmokePass } from './runtimeSmoke.js';
+import { isAdminRouteOk, isToolSmokePass, isUiRouteOk } from './runtimeSmoke.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { composeFixPrompt } from './composeFixPrompt.js';
@@ -110,6 +110,18 @@ interface DraftAutoFixState {
    */
   inFlightTurnId: string | null;
   unsubscribe: () => void;
+}
+
+/** #3355 — every failure of the smoke is a tool `upstream` failure. */
+function failedOnlyUpstream(ev: Extract<SpecBusEvent, { type: 'runtime_smoke_status' }>): boolean {
+  const failed = (ev.results ?? []).filter((r) => !isToolSmokePass(r.status));
+  return (
+    ev.reason === 'tool_failures' &&
+    failed.length > 0 &&
+    failed.every((r) => r.upstream === true) &&
+    (ev.adminRouteResults ?? []).every(isAdminRouteOk) &&
+    (ev.uiRouteResults ?? []).every(isUiRouteOk)
+  );
 }
 
 /**
@@ -252,6 +264,15 @@ export class AutoFixCoordinator {
       return;
     }
     if (ev.type === 'runtime_smoke_status' && ev.phase === 'failed') {
+      if (failedOnlyUpstream(ev)) {
+        // #3355 — the external service is down; a paid turn cannot fix
+        // that and may change working code. The smoke stays failed.
+        this.log('autoFix: skip trigger — only the external service failed', {
+          draftId,
+          buildN: ev.buildN,
+        });
+        return;
+      }
       await this.tryTrigger(draftId, state, ev, 'smoke_failed');
       return;
     }

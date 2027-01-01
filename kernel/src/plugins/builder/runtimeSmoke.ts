@@ -34,7 +34,9 @@ import type { AgentSpecSkeleton } from './types.js';
  *     smoke never calls it (#1778). Neither pass nor fail.
  *   - 'validation_failed': the tool's own input schema rejected the
  *     synthetic input, so the handler never ran (#1727). A FAILURE.
- *   - 'threw': handler raised any other error.
+ *   - 'threw': handler raised any other error. `upstream` marks one that
+ *     came from the external service (HTTP 5xx, connection refused, fetch
+ *     failed): still a failure, but no Auto-Fix turn (#3355).
  *   - 'timeout': handler hung past `toolTimeoutMs`.
  *
  * Setup-fields / secrets: every key gets the stub value `'smoke-test'` on a
@@ -55,6 +57,8 @@ export interface ToolSmokeResult {
   status: ToolSmokeStatus;
   durationMs: number;
   errorMessage?: string;
+  /** #3355 — a `threw` caused by the external service, not the plugin. */
+  upstream?: true;
 }
 
 export type RuntimeSmokeReason =
@@ -383,15 +387,17 @@ async function invokeOne(
           clearTimeout(timer);
           const isZodError = err instanceof Error && err.name === 'ZodError';
           const message = err instanceof Error ? err.message : String(err);
+          const status = isZodError
+            ? 'validation_failed'
+            : isAuthRejection(err)
+              ? 'auth_rejected'
+              : 'threw';
           resolve({
             toolId: tool.id,
-            status: isZodError
-              ? 'validation_failed'
-              : isAuthRejection(err)
-                ? 'auth_rejected'
-                : 'threw',
+            status,
             durationMs: Date.now() - toolStart,
             errorMessage: truncateMessage(message),
+            ...(status === 'threw' && isUpstreamFailure(err) ? { upstream: true as const } : {}),
           });
         },
       );
@@ -421,6 +427,40 @@ function isAuthRejection(err: unknown): boolean {
   return AUTH_MESSAGE_RE.test(message);
 }
 
+// Connection-level failures of the external service. ENOTFOUND stays a
+// failure: a wrong host name is usually the plugin's own mistake.
+const UPSTREAM_ERROR_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+// Message fallback, HTTP-shaped only like AUTH_MESSAGE_RE.
+const UPSTREAM_MESSAGE_RE =
+  /\b(?:status(?:\s+code)?|HTTP(?:\/\d(?:\.\d)?)?)\s*:?\s*5\d\d\b|\b50[0-4]\s+(?:Internal Server Error|Not Implemented|Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i;
+
+/**
+ * #3355 — the external service failed, not the plugin: a typed HTTP 5xx on
+ * the error (or its `response` / `cause`), a connection error code, a bare
+ * `fetch failed`, else an HTTP-shaped 5xx message.
+ */
+function isUpstreamFailure(err: unknown): boolean {
+  const candidates = [err, readField(err, 'response'), readField(err, 'cause')];
+  let code: string | undefined;
+  for (const c of candidates) {
+    for (const key of ['status', 'statusCode']) {
+      const v = readField(c, key);
+      if (typeof v === 'number' && v >= 500 && v <= 599) return true;
+    }
+    const v = readField(c, 'code');
+    if (code === undefined && typeof v === 'string') code = v;
+  }
+  if (code !== undefined) return UPSTREAM_ERROR_CODES.has(code);
+  const message = err instanceof Error ? err.message : String(err);
+  return message === 'fetch failed' || UPSTREAM_MESSAGE_RE.test(message);
+}
+
 function readField(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)[key]
@@ -436,7 +476,7 @@ function truncateMessage(s: string, max = 800): string {
  * outcome — empty external_reads results and introspection failures do
  * not block the build.
  */
-function isAdminRouteOk(r: AdminRouteSmokeResult): boolean {
+export function isAdminRouteOk(r: Pick<AdminRouteSmokeResult, 'status'>): boolean {
   return (
     r.status === 'ok' ||
     r.status === 'empty_warning' ||
@@ -888,6 +928,6 @@ async function probeOneUiRoute(opts: {
  *  any other status — there are no soft warnings in the ui-route
  *  contract (empty body is a real failure, unlike admin-routes' empty
  *  array which can be legitimate). */
-function isUiRouteOk(r: UiRouteSmokeResult): boolean {
+export function isUiRouteOk(r: Pick<UiRouteSmokeResult, 'status'>): boolean {
   return r.status === 'ok' || r.status === 'introspection_failed';
 }

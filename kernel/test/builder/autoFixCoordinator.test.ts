@@ -36,7 +36,7 @@ const buildFailed = (
 });
 
 const smokeFailed = (
-  results: ReadonlyArray<{ toolId: string; status: 'ok' | 'threw' | 'timeout' | 'validation_failed'; durationMs?: number; errorMessage?: string }>,
+  results: ReadonlyArray<{ toolId: string; status: 'ok' | 'threw' | 'timeout' | 'validation_failed'; durationMs?: number; errorMessage?: string; upstream?: true }>,
   buildN = 1,
 ): Extract<SpecBusEvent, { type: 'runtime_smoke_status' }> => ({
   type: 'runtime_smoke_status',
@@ -48,6 +48,7 @@ const smokeFailed = (
     status: r.status,
     durationMs: r.durationMs ?? 100,
     ...(r.errorMessage ? { errorMessage: r.errorMessage } : {}),
+    ...(r.upstream ? { upstream: r.upstream } : {}),
   })),
 });
 
@@ -451,6 +452,48 @@ describe('AutoFixCoordinator integration', () => {
     await settle();
     assert.equal(h.fired.length, 1);
     assert.match(h.fired[0]!.userMessage, /smoke test/);
+  });
+
+  it('#3355: a smoke that failed only on the external service fires no turn; a mix does', async () => {
+    const h = makeHarness();
+    h.agentRuntime.ensureSubscribed('d1', 'op@example.com');
+    h.bus.emit(
+      'd1',
+      smokeFailed(
+        [
+          { toolId: 'a', status: 'threw', upstream: true, errorMessage: 'fleet: 500 Internal Server Error' },
+          { toolId: 'b', status: 'threw', upstream: true, errorMessage: 'fetch failed' },
+          { toolId: 'c', status: 'ok' },
+        ],
+        5,
+      ),
+    );
+    await settle();
+    assert.equal(h.fired.length, 0, 'no paid turn for an outage');
+
+    h.bus.emit(
+      'd1',
+      smokeFailed(
+        [
+          { toolId: 'a', status: 'threw', upstream: true },
+          { toolId: 'b', status: 'threw', errorMessage: 'x is undefined' },
+        ],
+        6,
+      ),
+    );
+    await settle();
+    assert.equal(h.fired.length, 1, 'a code failure next to it still fires');
+  });
+
+  it('#3355: an upstream-only tool failure next to a failing admin route still fires', async () => {
+    const h = makeHarness();
+    h.agentRuntime.ensureSubscribed('d1', 'op@example.com');
+    h.bus.emit('d1', {
+      ...smokeFailed([{ toolId: 'a', status: 'threw', upstream: true }], 5),
+      adminRouteResults: [{ endpoint: 'GET /status', status: 'schema_violation', durationMs: 1 }],
+    });
+    await settle();
+    assert.equal(h.fired.length, 1);
   });
 
   it('per-buildN dedup is kind-scoped (build + smoke same buildN both fire)', async () => {

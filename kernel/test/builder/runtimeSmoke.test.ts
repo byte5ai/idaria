@@ -248,6 +248,41 @@ describe('runRuntimeSmoke — failure modes', () => {
     assert.equal(result.results[0]?.status, 'threw');
   });
 
+  it('#3355: an upstream outage still fails, flagged upstream; a handler bug is not', async () => {
+    const withFields = (err: Error, fields: Record<string, unknown>): Error => Object.assign(err, fields);
+    const cases: Array<[string, () => unknown, boolean]> = [
+      ['typed 503', () => withFields(new Error('Request failed'), { status: 503 }), true],
+      ['5xx on response', () => withFields(new Error('x'), { response: { status: 502 } }), true],
+      ['5xx message', () => new Error('fuhrpark: 500 Internal Server Error - body'), true],
+      ['HTTP status message', () => new Error('request failed with status code 504'), true],
+      ['connection refused', () => withFields(new Error('connect ECONNREFUSED 127.0.0.1:9'), { code: 'ECONNREFUSED' }), true],
+      ['fetch failed, refused', () => new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }), true],
+      ['fetch failed', () => new TypeError('fetch failed'), true],
+      ['fetch failed, unknown host', () => new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }), false],
+      ['typed 404', () => withFields(new Error('x'), { status: 404 }), false],
+      ['bug mentioning 500', () => new Error('order 500 not found'), false],
+      ['plain bug', () => new TypeError("Cannot read properties of undefined (reading 'id')"), false],
+    ];
+    for (const [name, makeErr, upstream] of cases) {
+      const handle = makeHandle([
+        makeTool('calls_api', async () => {
+          throw makeErr();
+        }),
+      ]);
+      const result = await runRuntimeSmoke({
+        zipBuffer: Buffer.from('x'),
+        spec: validSpec as never,
+        draftId: 'd-1',
+        rev: 1,
+        previewRuntime: dummyRuntime,
+        activate: async () => handle,
+      });
+      assert.equal(result.ok, false, name);
+      assert.equal(result.results[0]?.status, 'threw', name);
+      assert.equal(result.results[0]?.upstream === true, upstream, name);
+    }
+  });
+
   it('marks a hanging tool as status=timeout', async () => {
     const handle = makeHandle([
       makeTool('hangs', () => new Promise(() => undefined)), // never resolves
