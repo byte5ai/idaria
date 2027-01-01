@@ -16,7 +16,7 @@ export interface StoredOAuthTokens {
   accessToken: string;
   /** May be '' when the provider issues none. */
   refreshToken: string;
-  /** ISO-8601 absolute expiry. */
+  /** ISO-8601 absolute expiry; '' when the provider named none (#3346). */
   expiresAt: string;
   /** Space-separated granted scopes. */
   scope: string;
@@ -38,14 +38,16 @@ export function oauthVaultKey(fieldKey: string): string {
 export const OAUTH_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
 /** True when `stored`'s access token has more than the refresh margin left
- *  before `expiresAt` (an unparseable/missing `expiresAt` counts as NOT
- *  fresh). Shared by pluginContext.ts's `ctx.oauthTokens.get()` (refreshes
+ *  before `expiresAt`, or its expiry is unknown ('' — the provider sent no
+ *  `expires_in`, #3346); an unparseable `expiresAt` counts as NOT fresh.
+ *  Shared by pluginContext.ts's `ctx.oauthTokens.get()` (refreshes
  *  when this is false) and `OAuthReadinessTracker` (treats "not fresh AND no
  *  refresh token" as not-ready) so the two can never disagree on what counts
  *  as expired. */
 export function isTokenStillFresh(
   stored: Pick<StoredOAuthTokens, 'expiresAt'>,
 ): boolean {
+  if (stored.expiresAt === '') return true;
   const expiresMs = Date.parse(stored.expiresAt);
   return (
     Number.isFinite(expiresMs) && expiresMs - Date.now() > OAUTH_REFRESH_MARGIN_MS

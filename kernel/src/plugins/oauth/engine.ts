@@ -233,6 +233,8 @@ async function postToken(
   }
   const refreshToken =
     typeof parsed['refresh_token'] === 'string' ? parsed['refresh_token'] : '';
+  // RFC 6749 §5.1 — `expires_in` is RECOMMENDED, not required: without it
+  // the expiry is unknown (''), a present value that is no number is refused.
   const expiresInRaw = parsed['expires_in'];
   const expiresIn =
     typeof expiresInRaw === 'number'
@@ -240,10 +242,11 @@ async function postToken(
       : typeof expiresInRaw === 'string'
         ? Number(expiresInRaw)
         : NaN;
-  if (!Number.isFinite(expiresIn)) {
-    throw new Error('oauth token response missing expires_in');
+  if (expiresInRaw !== undefined && !Number.isFinite(expiresIn)) {
+    throw new Error('oauth token response has a malformed expires_in');
   }
   const scope = typeof parsed['scope'] === 'string' ? parsed['scope'] : '';
-  const expiresAt = new Date(now() + expiresIn * 1000).toISOString();
+  const expiresAt =
+    expiresInRaw === undefined ? '' : new Date(now() + expiresIn * 1000).toISOString();
   return { accessToken, refreshToken, expiresAt, scope };
 }

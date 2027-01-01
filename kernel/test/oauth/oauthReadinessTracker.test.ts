@@ -102,6 +102,24 @@ describe('OAuthReadinessTracker', () => {
     assert.equal(tracker.isConnected(ID), true);
   });
 
+  it('#3346: keeps a token of unknown expiry ready, like the accessor', async () => {
+    const tracker = new OAuthReadinessTracker();
+    const entry = entryWithFields([
+      { key: 'connection', type: 'oauth', label: 'Connect', provider: 'github' },
+    ]);
+    const vault = new FakeVault();
+    await writeStoredTokens(vault, ID, 'connection', {
+      accessToken: 'tok',
+      refreshToken: '',
+      expiresAt: '',
+      scope: '',
+    });
+
+    await tracker.refresh(ID, entry, vault);
+
+    assert.equal(tracker.isConnected(ID), true);
+  });
+
   it('requires EVERY declared oauth field to be connected', async () => {
     const tracker = new OAuthReadinessTracker();
     const entry = entryWithFields([
