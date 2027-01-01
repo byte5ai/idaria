@@ -862,7 +862,10 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       return;
     }
     try {
-      await deps.workflowStore.setStatus(paramStr(req.params.slug), status);
+      if (!(await deps.workflowStore.setStatus(paramStr(req.params.slug), status))) {
+        res.status(404).json({ code: 'conductor.not_found', message: 'workflow not found' });
+        return;
+      }
       res.status(204).end();
     } catch (err) {
       res.status(500).json({ code: 'conductor.status_failed', message: errMsg(err) });
