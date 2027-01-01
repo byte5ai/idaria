@@ -95,8 +95,9 @@ export function reconstructSpecFromBundle(
  */
 export const BUNDLE_SPEC_FILE = 'spec.json';
 export const BUNDLE_SLOTS_FILE = 'slots.json';
-/** #3359 — the draft's Builder models, `{ codegenModel, previewModel }`. */
-export const BUNDLE_MODELS_FILE = 'models.json';
+/** #3359 — the draft's Builder models, `{ codegenModel, previewModel }`. Not
+ *  `models.json`: a user's own knowledge file may carry that name. */
+export const BUNDLE_MODELS_FILE = 'builder-models.json';
 
 /** `knowledge/slots.json` or `slots.json` → `slots.json`. */
 export function bundleKnowledgeBaseName(filename: string): string {
@@ -116,7 +117,7 @@ export interface BundleModels {
 }
 
 /**
- * #3359 — parses `models.json`. A bundle without it (exported before
+ * #3359 — parses `builder-models.json`. A bundle without it (exported before
  * #3359) or with an unreadable one restores nothing: the model is a
  * preference, never a reason to refuse the import.
  */

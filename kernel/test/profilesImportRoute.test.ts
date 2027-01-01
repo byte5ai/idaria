@@ -457,7 +457,7 @@ describe('POST /api/v1/profiles/import-bundle', () => {
         knowledge: [
           { filename: 'spec.json', content: Buffer.from(MIN_SPEC(), 'utf8') },
           {
-            filename: 'models.json',
+            filename: 'builder-models.json',
             content: Buffer.from(JSON.stringify({ codegenModel: 'sonnet', previewModel: 'haiku' }), 'utf8'),
           },
         ],
@@ -470,9 +470,9 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     assert.equal(draft!.name, 'Imported Agent (Kopie)');
     assert.equal(res.body['models_replaced'], undefined);
     assert.equal(
-      storageStub.capture.setKnowledgeFile.some((w) => w.filename === 'models.json'),
+      storageStub.capture.setKnowledgeFile.some((w) => w.filename === 'builder-models.json'),
       false,
-      'models.json is draft source, not knowledge',
+      'builder-models.json is draft source, not knowledge',
     );
   });
 
@@ -483,7 +483,7 @@ describe('POST /api/v1/profiles/import-bundle', () => {
         knowledge: [
           { filename: 'spec.json', content: Buffer.from(MIN_SPEC(), 'utf8') },
           {
-            filename: 'models.json',
+            filename: 'builder-models.json',
             content: Buffer.from(JSON.stringify({ codegenModel: 'no-such-model', previewModel: 'haiku' }), 'utf8'),
           },
         ],
