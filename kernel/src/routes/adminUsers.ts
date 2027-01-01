@@ -19,7 +19,9 @@ import type { SessionRevocation } from '../auth/sessionRevocation.js';
 import type { UserChatsPort } from '../auth/accountChats.js';
 import { isUserAlreadyExistsError } from '../auth/userStore.js';
 import type { UserRecord, UserRole, UserStatus, UserStore } from '../auth/userStore.js';
+import { clearConnection, clearLegacyConnection } from '../issues/adminGithubStore.js';
 import type { RunInTransaction } from '../platform/transaction.js';
+import type { SecretVault } from '../secrets/vault.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
@@ -46,6 +48,8 @@ interface AdminUsersDeps {
   passwordPolicy?: PasswordPolicy;
   /** #1765 — absent = no routines feature (no database): nothing to count or delete. */
   routines?: () => UserRoutinesPort | undefined;
+  /** Where the issue reporter keeps an account's GitHub connection; a delete removes it (#3358). */
+  vault?: Pick<SecretVault, 'deleteKey'>;
   /** The deleted accounts' web chats (AUT-43). Absent, or resolving to `undefined`: nothing to hide. */
   chats?: () => UserChatsPort | undefined;
   /**
@@ -434,6 +438,16 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       await routines?.deleteForUser(target.id);
     } catch (err) {
       console.error(`[admin-users] deleting the routines of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    // #3358 — the issue reporter's GitHub token goes with the account, also
+    // one stored under its `sub` before connections were keyed by account id.
+    if (deps.vault) {
+      try {
+        await clearConnection(deps.vault, removed.id);
+        await clearLegacyConnection(deps.vault, removed.providerUserId);
+      } catch (err) {
+        console.error(`[admin-users] removing the GitHub connection of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     // The account's chats stay on disk but are hidden for good, also from a
     // later account with the same `sub`. A failure is logged; creating an

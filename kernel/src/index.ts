@@ -8323,6 +8323,7 @@ async function main(): Promise<void> {
         },
         // A deleted account's web chats stay on disk, hidden from everyone.
         chats: () => accountChats,
+        vault: secretVault,
         sessions: sessionRevocation,
         loginLimiter: loginGuard.limiter,
         loginDevices: loginGuard.devices,

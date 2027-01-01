@@ -17,7 +17,9 @@ import type {
   UserRecord,
   UserStore,
 } from '../../src/auth/userStore.js';
+import { GITHUB_CONNECT_AGENT_ID } from '../../src/issues/adminGithubStore.js';
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
+import { InMemorySecretVault } from '../../src/secrets/vault.js';
 import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { signIn } from '../_helpers/requestIdentity.js';
@@ -177,6 +179,8 @@ describe('/api/v1/admin/users router', () => {
   /** #1765 — routines owned per user id; deleted with the account. */
   const routinesByUser = new Map<string, number>();
   const routinesFailFor = new Set<string>();
+  /** #3358 — where the issue reporter keeps each account's GitHub connection. */
+  const vault = new InMemorySecretVault();
 
   before(async () => {
     store = new InMemoryUserStore();
@@ -234,6 +238,7 @@ describe('/api/v1/admin/users router', () => {
         audit: audit as unknown as AdminAuditLog,
         transaction,
         passwordPolicy: relaxedPasswordPolicy(),
+        vault,
         sessions: {
           announce: (who) => {
             announced.push(who);
@@ -690,6 +695,30 @@ describe('/api/v1/admin/users router', () => {
       { provider: LOCAL_PROVIDER_ID, sub: 'new@example.com' },
     ]);
     assert.equal(forgottenAccounts.at(-1), 'local:new@example.com', 'its device cookies with it');
+  });
+  it('DELETE /:id removes the account\'s GitHub connection, also one stored under its sub, and no other (#3358)', async () => {
+    setSession(adminSession());
+    const doomed = await store.create({
+      email: 'github@example.com',
+      provider: LOCAL_PROVIDER_ID,
+      providerUserId: 'github@example.com',
+      passwordHash: await hashPassword('seed-pass-5'),
+      displayName: 'GitHub user',
+      role: 'admin',
+    });
+    const self = store.rows.find((r) => r.email === 'admin@example.com')!;
+    for (const owner of [`uid:${doomed.id}`, 'github@example.com', `uid:${self.id}`]) {
+      for (const field of ['access_token', 'login', 'scope']) {
+        await vault.set(GITHUB_CONNECT_AGENT_ID, `${owner}/${field}`, 'x');
+      }
+    }
+    const res = await fetch(`${baseUrl}/api/v1/admin/users/${doomed.id}`, { method: 'DELETE' });
+    assert.equal(res.status, 204);
+    assert.deepEqual((await vault.listKeys(GITHUB_CONNECT_AGENT_ID)).sort(), [
+      `uid:${self.id}/access_token`,
+      `uid:${self.id}/login`,
+      `uid:${self.id}/scope`,
+    ]);
   });
   it('DELETE /:id records an unknown routine count as unknown, not zero (#1765)', async () => {
     setSession(adminSession());

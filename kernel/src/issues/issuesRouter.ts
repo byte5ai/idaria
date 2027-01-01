@@ -124,12 +124,12 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- GET /github/status --------------------------------------------
   router.get('/github/status', async (req: Request, res: Response) => {
     try {
-      const sub = sessionOf(req)?.sub;
-      if (!sub) {
+      const accountId = sessionOf(req)?.uid;
+      if (!accountId) {
         res.status(401).json({ code: 'unauthorized' });
         return;
       }
-      const conn = await getConnection(deps.vault, sub);
+      const conn = await getConnection(deps.vault, accountId);
       res.json({
         connected: conn.connected,
         login: conn.login ?? null,
@@ -143,8 +143,8 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /github/connect/start (device flow) ----------------------
   router.post('/github/connect/start', async (req: Request, res: Response) => {
     try {
-      const sub = sessionOf(req)?.sub;
-      if (!sub) {
+      const accountId = sessionOf(req)?.uid;
+      if (!accountId) {
         res.status(401).json({ code: 'unauthorized' });
         return;
       }
@@ -152,12 +152,12 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
         res.status(503).json({ code: 'github_oauth_unconfigured' });
         return;
       }
-      if (!startLimiter.allow(sub)) {
+      if (!startLimiter.allow(accountId)) {
         res.status(429).json({ code: 'rate_limited' });
         return;
       }
       const dc = await deps.githubProvider.requestDeviceCode(scopes);
-      deviceStore.start(sub, dc.deviceCode, dc.interval, dc.expiresIn);
+      deviceStore.start(accountId, dc.deviceCode, dc.interval, dc.expiresIn);
       // device_code is the secret half — it stays server-side.
       res.json({
         userCode: dc.userCode,
@@ -173,8 +173,8 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /github/connect/poll -------------------------------------
   router.post('/github/connect/poll', async (req: Request, res: Response) => {
     try {
-      const sub = sessionOf(req)?.sub;
-      if (!sub) {
+      const accountId = sessionOf(req)?.uid;
+      if (!accountId) {
         res.status(401).json({ code: 'unauthorized' });
         return;
       }
@@ -182,18 +182,18 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
         res.status(503).json({ code: 'github_oauth_unconfigured' });
         return;
       }
-      const flow = deviceStore.get(sub);
+      const flow = deviceStore.get(accountId);
       if (!flow) {
         res.json({ status: 'expired' });
         return;
       }
       // Throttle server-side so clients can't poll GitHub faster than the
       // advertised interval (GitHub would otherwise answer slow_down).
-      if (deviceStore.isTooSoon(sub)) {
+      if (deviceStore.isTooSoon(accountId)) {
         res.json({ status: 'pending' });
         return;
       }
-      deviceStore.markPolled(sub);
+      deviceStore.markPolled(accountId);
       const result = await deps.githubProvider.pollAccessToken(flow.deviceCode);
       switch (result.status) {
         case 'authorized': {
@@ -203,28 +203,28 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
           } catch {
             // non-fatal: connection still works without a display handle
           }
-          await saveConnection(deps.vault, sub, {
+          await saveConnection(deps.vault, accountId, {
             accessToken: result.accessToken,
             login,
             scope: result.scope,
           });
-          deviceStore.delete(sub);
+          deviceStore.delete(accountId);
           res.json({ status: 'authorized', login: login || null });
           return;
         }
         case 'slow_down':
-          deviceStore.bumpInterval(sub, result.interval);
+          deviceStore.bumpInterval(accountId, result.interval);
           res.json({ status: 'pending', interval: result.interval });
           return;
         case 'pending':
           res.json({ status: 'pending' });
           return;
         case 'expired':
-          deviceStore.delete(sub);
+          deviceStore.delete(accountId);
           res.json({ status: 'expired' });
           return;
         case 'denied':
-          deviceStore.delete(sub);
+          deviceStore.delete(accountId);
           res.json({ status: 'denied' });
           return;
         default:
@@ -239,13 +239,13 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /github/disconnect ---------------------------------------
   router.post('/github/disconnect', async (req: Request, res: Response) => {
     try {
-      const sub = sessionOf(req)?.sub;
-      if (!sub) {
+      const accountId = sessionOf(req)?.uid;
+      if (!accountId) {
         res.status(401).json({ code: 'unauthorized' });
         return;
       }
-      deviceStore.delete(sub);
-      await clearConnection(deps.vault, sub);
+      deviceStore.delete(accountId);
+      await clearConnection(deps.vault, accountId);
       res.json({ ok: true });
     } catch {
       res.status(500).json({ code: 'disconnect_failed' });
@@ -331,12 +331,12 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /create ---------------------------------------------------
   router.post('/create', async (req: Request, res: Response) => {
     try {
-      const sub = sessionOf(req)?.sub;
-      if (!sub) {
+      const accountId = sessionOf(req)?.uid;
+      if (!accountId) {
         res.status(401).json({ code: 'unauthorized' });
         return;
       }
-      if (!createLimiter.allow(sub)) {
+      if (!createLimiter.allow(accountId)) {
         res.status(429).json({ code: 'rate_limited' });
         return;
       }
@@ -366,12 +366,12 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
         res.status(400).json({ code: 'invalid_diagnostics' });
         return;
       }
-      const token = await getToken(deps.vault, sub);
+      const token = await getToken(deps.vault, accountId);
       if (!token) {
         res.status(409).json({ code: 'github_not_connected' });
         return;
       }
-      const conn = await getConnection(deps.vault, sub);
+      const conn = await getConnection(deps.vault, accountId);
       const upstream = loadUpstreamIssueConfig();
       // Defang admin/LLM content before it lands publicly under the
       // administrator's real GitHub identity: no @mention pings, no #ref
