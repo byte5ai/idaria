@@ -108,7 +108,6 @@ function statusForCode(code: string): number {
     case 'actor_required':
     case 'source_escapes_agent':
     case 'target_escapes_agent':
-    case 'target_equals_source':
     case 'target_overlaps_source':
     case 'source_empty':
       return 400;
@@ -136,7 +135,6 @@ const PRE_WRITE_CODES: ReadonlySet<string> = new Set([
   'actor_required',
   'source_escapes_agent',
   'target_escapes_agent',
-  'target_equals_source',
   'target_overlaps_source',
   'source_empty',
 ]);

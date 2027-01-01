@@ -389,7 +389,7 @@ async function appendAuditLine(store: MemoryStore, line: string): Promise<void> 
  * Throws `Error & { code }`:
  *   `invalid_agent_slug` · `invalid_axis` · `invalid_tier` · `invalid_mode` ·
  *   `invalid_ctx_key` · `invalid_path` · `actor_required` ·
- *   `source_escapes_agent` · `target_escapes_agent` · `target_equals_source` ·
+ *   `source_escapes_agent` · `target_escapes_agent` · `target_overlaps_source` ·
  *   `source_not_found` · `source_empty` · `target_exists` ·
  *   `target_is_directory` · `audit_write_failed` (carries the `receipt`).
  */
