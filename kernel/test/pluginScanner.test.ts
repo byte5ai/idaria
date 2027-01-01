@@ -216,6 +216,10 @@ describe('collectScanPayload — entry-point coverage guard (#453 codex review f
         // Node 26 runs a `.d.ts` it is asked to import: code in one is scanned.
         'dist/hidden.d.ts': "export interface A {}\nconsole.log(process.env['HOME']);\n",
         'dist/enum.d.ts': 'export enum E { A }\n',
+        // Each of these ends a line comment in JavaScript, so the call runs.
+        'dist/cr.d.ts': "// x\rconsole.log('runs');\n",
+        'dist/ls.d.ts': "// x\u2028console.log('runs');\n",
+        'dist/ps.d.ts': "// x\u2029console.log('runs');\n",
         'dist/types.ts': decl,
         'dist/types.js': 'export {};\n',
       },
@@ -225,9 +229,12 @@ describe('collectScanPayload — entry-point coverage guard (#453 codex review f
         assert.deepEqual(
           payload.files.map((f) => f.path).sort(),
           [
+            'dist/cr.d.ts',
             'dist/enum.d.ts',
             'dist/hidden.d.ts',
+            'dist/ls.d.ts',
             'dist/plugin.js',
+            'dist/ps.d.ts',
             'dist/types.js',
             'dist/types.ts',
             'manifest.yaml',

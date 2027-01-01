@@ -58,7 +58,9 @@ function isDeclarationOnly(relPath: string, content: Buffer): boolean {
   } catch {
     return false;
   }
-  const code = js.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+  // A line comment ends at every JavaScript line terminator, not only at `\n`:
+  // what follows a `\r` or U+2028 would run.
+  const code = js.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*/g, '');
   return /^(?:\s|;|export\s*\{\s*\})*$/.test(code);
 }
 
