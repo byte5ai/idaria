@@ -27,8 +27,11 @@ async function startApp(): Promise<{ baseUrl: string; statusOf: () => 'enabled' 
   let status: 'enabled' | 'disabled' = 'disabled';
   const deps = {
     workflowStore: {
-      setStatus: async (_slug: string, next: 'enabled' | 'disabled') => {
+      // Like the store: false for a slug that names no (unremoved) workflow.
+      setStatus: async (slug: string, next: 'enabled' | 'disabled') => {
+        if (slug !== 'onb-probe') return false;
         status = next;
+        return true;
       },
     },
     runStore: {
@@ -115,5 +118,19 @@ describe('disabled workflow: refusal code + the administrator escape (#1711)', (
     const body = (await refused.json()) as { code?: string };
     assert.equal(refused.status, 409);
     assert.equal(body.code, 'conductor.disabled');
+  });
+});
+
+describe('POST /:slug/status for a workflow that does not exist (#3115)', () => {
+  it('answers 404 conductor.not_found and changes nothing', async () => {
+    const { baseUrl, statusOf } = await startApp();
+    const res = await fetch(`${baseUrl}/no-such-workflow/status`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ status: 'enabled' }),
+    });
+    assert.equal(res.status, 404);
+    assert.equal(((await res.json()) as { code?: string }).code, 'conductor.not_found');
+    assert.equal(statusOf(), 'disabled');
   });
 });

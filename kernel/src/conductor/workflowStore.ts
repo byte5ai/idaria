@@ -302,14 +302,16 @@ export class ConductorWorkflowStore {
     }
   }
 
-  async setStatus(slug: string, status: 'enabled' | 'disabled'): Promise<void> {
+  /** False when no workflow with this slug exists or it was removed (#3115). */
+  async setStatus(slug: string, status: 'enabled' | 'disabled'): Promise<boolean> {
     // reaped_at guard: a deleted (logically removed) workflow must never be
     // re-enabled — that would be a hidden, startable zombie (invisible to the
     // library and event router, but cron- and manually-runnable).
-    await this.pool.query(
+    const { rowCount } = await this.pool.query(
       'UPDATE conductor_workflows SET status = $2, updated_at = now() WHERE slug = $1 AND reaped_at IS NULL',
       [slug, status],
     );
+    return (rowCount ?? 0) > 0;
   }
 
   /** True while any run of any of the workflow's versions is active —

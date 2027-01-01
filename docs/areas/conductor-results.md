@@ -142,7 +142,7 @@ Tested by: `test/conductorReservedContextKeys.test.ts`
 ## Workflow and run routes
 
 <a id="con-69"></a>**CON-69** — Under `/api/v1/admin/conductors/:slug`: `POST /status` `{ status: 'enabled'|'disabled' }` →
-204 (another value `400 conductor.invalid_input`; an unknown or removed slug changes nothing and still answers 204);
+204 (another value `400 conductor.invalid_input`; an unknown or removed slug changes nothing and answers `404 conductor.not_found`);
 `POST /runs` → `202 { run, steps }`, driven in the background (`404 conductor.not_found`, `409 conductor.disabled`, `409
 conductor.not_published`); `POST /preview` (`404`, `409 conductor.not_published`); `POST /runs/:runId/cancel` → `{ run }`
 (`404`, `409 conductor.run_already_ended`; a waiting run closes its awaits `cancelled` with a synthetic `admin_cancel`
