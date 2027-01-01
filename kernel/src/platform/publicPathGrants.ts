@@ -263,6 +263,18 @@ export class PublicPathGrantRegistry {
     string,
     { pluginId: string; granted: boolean }
   >();
+  /** plugin → count of claims, consent updates and releases, so a re-read that
+   *  started earlier can tell that a newer answer has replaced its own. */
+  private readonly changes = new Map<string, number>();
+
+  /** Changes to `pluginId`'s claims so far; compare before and after an await. */
+  changeCount(pluginId: string): number {
+    return this.changes.get(pluginId) ?? 0;
+  }
+
+  private changed(pluginId: string): void {
+    this.changes.set(pluginId, this.changeCount(pluginId) + 1);
+  }
 
   /**
    * Claim every declared prefix for `pluginId`, exclusively.
@@ -346,6 +358,7 @@ export class PublicPathGrantRegistry {
    * plugin never declared are ignored — consent cannot invent ownership.
    */
   setGranted(pluginId: string, grantedPrefixes: ReadonlySet<string>): void {
+    this.changed(pluginId);
     for (const [prefix, owner] of this.byPrefix) {
       if (owner.pluginId !== pluginId) continue;
       owner.granted = grantedPrefixes.has(prefix);
@@ -392,6 +405,7 @@ export class PublicPathGrantRegistry {
 
   /** Drop every claim held by `pluginId`. Returns how many were released. */
   releaseBySource(pluginId: string): number {
+    this.changed(pluginId);
     let count = 0;
     for (const [prefix, owner] of [...this.byPrefix]) {
       if (owner.pluginId !== pluginId) continue;
