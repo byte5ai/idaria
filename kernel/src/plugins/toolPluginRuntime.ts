@@ -307,6 +307,7 @@ export class ToolPluginRuntime {
     // initializers run before the parameter property `deps` is assigned.
     this.probes = new PluginProbeTracker({
       isActive: (id) => this.active.has(id),
+      ...(this.deps.pluginStatusRegistry ? { statusRegistry: this.deps.pluginStatusRegistry } : {}),
       log: (msg) => {
         this.log(msg);
       },

@@ -65,6 +65,8 @@ import type {
   PluginConnectionVerdict,
 } from '@idaria/plugin-api';
 
+import type { PluginStatusRegistry } from '../platform/pluginStatusRegistry.js';
+
 /** Default budget for one plugin's probe. Deliberately well under the 10s
  *  `activate()` cap: the probe is a diagnostic running after a plugin is
  *  already serving, and a slow target must not keep a boot-time promise alive
@@ -146,10 +148,20 @@ export function __clearConnectionProbeCache(): void {
   cache.clear();
 }
 
+/** #3332 — drop the cached verdicts of an uninstalled plugin, so a
+ *  reinstall with the same credentials asks the target system again. */
+export function forgetConnectionProbes(pluginId: string): void {
+  for (const key of cache.keys()) {
+    if (key.startsWith(`${pluginId}\u0000`)) cache.delete(key);
+  }
+}
+
 /** The sliver of `PluginContext` the probe writes through. Structural so a
  *  test passes a two-line stub and the real context fits without a cast. */
 export interface ConnectionProbeStatusSink {
-  report(status: PluginActionStatus): void;
+  /** `checkedAt` is the time of the check behind a cached verdict (#3332);
+   *  without it the status is stamped now. */
+  report(status: PluginActionStatus, checkedAt?: string): void;
   clear(): void;
 }
 
@@ -191,7 +203,8 @@ export async function runConnectionProbe(
       : `${input.pluginId}\u0000${input.credentialFingerprint}`;
   const clock = input.now ?? Date.now;
 
-  const verdict = await resolveFromCacheOrProbe(input, cacheKey, clock);
+  const { verdict, at } = await resolveFromCacheOrProbe(input, cacheKey, clock);
+  const checkedAt = verdict.cached === true ? new Date(at).toISOString() : undefined;
   const log = input.log;
 
   try {
@@ -200,14 +213,14 @@ export async function runConnectionProbe(
         state: 'error',
         ...(verdict.title !== undefined ? { title: verdict.title } : {}),
         ...(verdict.detail !== undefined ? { detail: verdict.detail } : {}),
-      });
+      }, checkedAt);
     } else if (verdict.status === 'connected') {
       if (verdict.title !== undefined) {
         input.status.report({
           state: 'ok',
           title: verdict.title,
           ...(verdict.detail !== undefined ? { detail: verdict.detail } : {}),
-        });
+        }, checkedAt);
       } else {
         // A connected probe with no copy of its own still has to retract an
         // earlier `rejected`: the re-probe endpoint runs without a
@@ -244,11 +257,11 @@ async function resolveFromCacheOrProbe(
   input: ConnectionProbeInput,
   cacheKey: string | undefined,
   clock: () => number,
-): Promise<ConnectionProbeOutcome> {
+): Promise<{ verdict: ConnectionProbeOutcome; at: number }> {
   if (cacheKey !== undefined && input.force !== true) {
     const hit = cache.get(cacheKey);
     if (hit && clock() - hit.at < CONNECTION_PROBE_CACHE_TTL_MS) {
-      return { ...hit.outcome, cached: true } as ConnectionProbeOutcome;
+      return { verdict: { ...hit.outcome, cached: true } as ConnectionProbeOutcome, at: hit.at };
     }
     if (hit) cache.delete(cacheKey);
   }
@@ -258,10 +271,11 @@ async function resolveFromCacheOrProbe(
   // Only a decided verdict is worth remembering. An `inconclusive` one says
   // nothing about the credential, and pinning it would keep a recovered target
   // looking unknown for the rest of the window.
+  const at = clock();
   if (cacheKey !== undefined && verdict.status !== 'inconclusive') {
-    cache.set(cacheKey, { outcome: verdict, at: clock() });
+    cache.set(cacheKey, { outcome: verdict, at });
   }
-  return verdict;
+  return { verdict, at };
 }
 
 async function resolveVerdict(
@@ -438,6 +452,9 @@ export interface PluginProbeTrackerOptions {
   /** Whether the plugin is still active in the owning runtime. Asked at the
    *  moment a verdict is about to be written, never cached. */
   isActive(pluginId: string): boolean;
+  /** Where a cached verdict gets back the time of its check (#3332). The
+   *  plugin's own `ctx.status` stamps every report with the current time. */
+  statusRegistry?: Pick<PluginStatusRegistry, 'get' | 'set'>;
   log?: (msg: string) => void;
 }
 
@@ -525,8 +542,13 @@ export class PluginProbeTracker {
     sink: ConnectionProbeStatusSink,
   ): ConnectionProbeStatusSink {
     return {
-      report: (status): void => {
-        if (this.opts.isActive(pluginId)) sink.report(status);
+      report: (status, checkedAt): void => {
+        if (!this.opts.isActive(pluginId)) return;
+        sink.report(status);
+        const reported = checkedAt === undefined ? undefined : this.opts.statusRegistry?.get(pluginId);
+        if (reported && checkedAt !== undefined) {
+          this.opts.statusRegistry?.set(pluginId, { ...reported, checked_at: checkedAt });
+        }
       },
       clear: (): void => {
         if (this.opts.isActive(pluginId)) sink.clear();

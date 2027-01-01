@@ -41,7 +41,8 @@ Tested by: `test/pluginConnectionProbe.test.ts`, `test/toolPluginRuntimeConnecti
 
 <a id="plg-139"></a>**PLG-139** — A decided verdict is cached 5 minutes (`CONNECTION_PROBE_CACHE_TTL_MS`) under
 plugin id plus `credentialFingerprint` (SHA-256 over the plugin's vault keys and values and its non-secret
-config, never the secret); `inconclusive` is never cached; without a fingerprint nothing is. `POST
+config, never the secret); `inconclusive` is never cached; without a fingerprint nothing is. A cached verdict
+keeps the `checked_at` of the check that produced it; uninstall drops the plugin's cached verdicts. `POST
 /api/v1/admin/runtime/installed/:id/verify` probes again with `force`, without reactivation, and answers the
 verdict; `404 runtime.not_installed`, `409 runtime.not_active`, `502 runtime.verify_failed` (kernel wiring
 threw); a plugin without `verifyConnection` answers `{ status: 'inconclusive', reason: 'no_probe' }`, never a
