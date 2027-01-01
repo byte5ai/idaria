@@ -187,13 +187,14 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
       // #1463 — refuse a version this core cannot run before downloading it.
       // The ingest pipeline would refuse it too, with the same code; checking
       // the index entry first just saves the fetch and names the reason.
-      const coreRefusal = checkCoreCompat({
+      const compatSubject = {
         id,
         version: verEntry.version,
         compat_core: verEntry.compat_core,
-      });
+      };
+      const coreRefusal = checkCoreCompat(compatSubject);
       if (coreRefusal) {
-        const failure = packageCompatFailure(coreRefusal);
+        const failure = packageCompatFailure(compatSubject, coreRefusal);
         res.status(ingestFailureStatus(failure.code)).json(ingestFailureBody(failure));
         return;
       }

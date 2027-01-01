@@ -271,6 +271,26 @@ describe('ZIP upload route — non-zip, multipart and path-escape answers', () =
     assert.ok(logs.some((l) => l.includes('permissions.public_paths declares 17 entries')));
   });
 
+  for (const [from, to, field] of [
+    ['id: "@test/contract"', 'id: "@Test/Contract"', 'identity.id'],
+    ['version: "1.0.0"', 'version: "1.0"', 'identity.version'],
+  ] as const) {
+    it(`#3319 — an invalid ${field} answers 422 naming the field, not the schema version`, async () => {
+      const zip = await buildZip({
+        'manifest.yaml': MANIFEST_YAML.replace(from, to),
+        'dist/plugin.js': 'module.exports = { activate() {} };\n',
+      });
+      const res = await upload(zip, 'contract.zip', 'application/zip');
+      assert.equal(res.status, 422);
+      const body = (await res.json()) as { code: string; message: string; params?: Record<string, string> };
+      assert.equal(body.code, 'package.manifest_invalid');
+      assert.deepEqual(body.params, { field, reason: 'invalid' });
+      assert.ok(body.message.includes(field), body.message);
+      assert.doesNotMatch(body.message, /schema_version/);
+      assert.equal(store.list().length, 0);
+    });
+  }
+
   it('#1490 — replacing a version names the replaced one; DELETE logs and leaves no empty folder', async () => {
     const v1 = await buildZip({
       'manifest.yaml': MANIFEST_YAML,
