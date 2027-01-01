@@ -151,11 +151,13 @@ export class TranscribeRecordingTool {
 
     const key = parsed.data.storage_key;
     let transcript;
+    let fileName: string | undefined;
     try {
       const found = await this.deps.reader.readByStorageKey(key);
       if (!found) {
         return attachmentNotFound(key);
       }
+      fileName = found.fileName;
       // Both gates sit BEFORE the provider call: transcription is an egress
       // to an external service, so anything that is not a recording must be
       // refused here rather than rejected upstream after it was sent.
@@ -209,7 +211,8 @@ export class TranscribeRecordingTool {
     } catch (err) {
       ingestFailure = err instanceof Error ? err.message : String(err);
     }
-    return renderResult(key, transcript, logged, ingestFailure);
+    // #3183 — the header names the file; the storage key is internal.
+    return renderResult(fileName ?? key, transcript, logged, ingestFailure);
   }
 
   /** One session-log entry per attributed utterance (single-segment
@@ -271,7 +274,7 @@ export class TranscribeRecordingTool {
 }
 
 function renderResult(
-  key: string,
+  source: string,
   transcript: {
     text: string;
     segments: readonly unknown[];
@@ -306,7 +309,7 @@ function renderResult(
     transcript.text.length <= RESULT_TEXT_MAX
       ? transcript.text
       : `${transcript.text.slice(0, RESULT_TEXT_MAX)}\n\n…[gekürzt, Original ${String(transcript.text.length)} Zeichen${whereComplete}]`;
-  return `Transkript von \`${key}\`\n${meta}\n\n${text}`;
+  return `Transkript von \`${source}\`\n${meta}\n\n${text}`;
 }
 
 function formatMegabytes(bytes: number): string {

@@ -72,7 +72,9 @@ chat_upload.unsupported_type` (the extension decides the type); over 25 MiB `413
 account cap per [CHN-15](channels-turns.md#chn-15). `DELETE /api/chat/uploads?sessionId=&storageKey=` deletes the account's
 own upload of that chat at once (`204`; anything else `404 not_found`). A web chat message may be empty when it carries
 uploads (at most 10); a whitespace-only `message` without attachments is `400`; the stored message keeps name, type and
-size of each upload (at most 10), never the storage key. `read_attachment` and `transcribe_recording` are offered on a
+size of each upload (at most 10), never the storage key (the tool trace of `read_attachment` and `transcribe_recording`
+keeps it as the tool input; the transcript names the file, the key only without a file name). `read_attachment` and
+`transcribe_recording` are offered on a
 turn that states its own uploads (`storedAttachments`) or whose chat already holds a readable bound upload (asked once
 when the turn starts; released, expired and withheld uploads do not count), on every channel alike; a channel that never
 states a stored file is never offered them.
