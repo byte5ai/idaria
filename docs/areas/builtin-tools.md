@@ -272,7 +272,7 @@ context, the slot card and the consent flag per turn ([TRN-73](turn-pipeline-loo
 evaluates no formula (no formula engine; HyperFormula is excluded). `FormulaCellSchema` has no `result` (a sent one is
 stripped), and `renderXlsx` accepts only text, numbers, booleans, `null` and `{ formula }` rebuilt from a non-empty
 string (`cellValueOf`, own keys only); any other cell value, a non-text header or a non-text computed-column formula
-(an empty one included; a missing, `null`, `false` or `0` `formula` makes an ordinary column) fails with `OfficeRenderError` before exceljs sees it, so no cached `<v>`, link or unchecked formula is written. A
+(an empty one, `false` and `0` included; only a missing or `null` `formula` makes an ordinary column) fails with `OfficeRenderError` before exceljs sees it, so no cached `<v>`, link or unchecked formula is written. A
 workbook with a formula sets `fullCalcOnLoad="1"`; a non-calculating reader shows the cell empty. Rows behind a
 `datasetId` pass `normalizeCell`, which JSON-stringifies every object and array except a two-element array whose second element is text (Odoo's
 `[id, "Label"]`; the first element is not checked), which becomes that text, so a system of record cannot inject a

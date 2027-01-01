@@ -205,7 +205,9 @@ function checkColumn(
       `header in sheet "${sheetName}", column "${String(col.key)}" rejected: a column header is text`,
     );
   }
-  if (!col.formula) return;
+  // #3109 — only a missing or `null` formula makes an ordinary column; any
+  // other value, `false` and `0` included, is checked as a formula.
+  if (col.formula === undefined || col.formula === null) return;
   const location = `sheet "${sheetName}", computed column "${String(col.key)}"`;
   if (typeof col.formula !== 'string') {
     throw new OfficeRenderError(`formula in ${location} rejected: a computed column's formula is text`);
