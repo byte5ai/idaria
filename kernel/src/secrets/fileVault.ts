@@ -28,6 +28,18 @@ import {
  * target scale (O(100) agents × O(10) keys).
  */
 
+type Agents = Map<string, Map<string, string>>;
+
+/** The agent's namespace in `agents`, created when missing. */
+function namespaceOf(agents: Agents, agentId: string): Map<string, string> {
+  let ns = agents.get(agentId);
+  if (!ns) {
+    ns = new Map<string, string>();
+    agents.set(agentId, ns);
+  }
+  return ns;
+}
+
 interface EncryptedFile {
   version: 1;
   iv: string;
@@ -41,7 +53,8 @@ export interface MasterKeyResult {
 }
 
 export class FileSecretVault implements SecretVault {
-  private readonly byAgent = new Map<string, Map<string, string>>();
+  /** What is on disk. Replaced only by a write that landed (#3124). */
+  private byAgent = new Map<string, Map<string, string>>();
   private loaded = false;
   private readonly writes = new VaultWriteEmitter();
 
@@ -87,13 +100,10 @@ export class FileSecretVault implements SecretVault {
 
   async set(agentId: string, key: string, value: string): Promise<void> {
     this.ensureLoaded();
-    let ns = this.byAgent.get(agentId);
-    if (!ns) {
-      ns = new Map<string, string>();
-      this.byAgent.set(agentId, ns);
-    }
-    ns.set(key, value);
-    await this.persistThenEmit({ scope: agentId, keys: [key] });
+    await this.commit({ scope: agentId, keys: [key] }, (agents) => {
+      namespaceOf(agents, agentId).set(key, value);
+      return true;
+    });
   }
 
   async setMany(
@@ -101,18 +111,17 @@ export class FileSecretVault implements SecretVault {
     entries: Record<string, string>,
   ): Promise<void> {
     this.ensureLoaded();
-    let ns = this.byAgent.get(agentId);
-    if (!ns) {
-      ns = new Map<string, string>();
-      this.byAgent.set(agentId, ns);
-    }
     const keys = Object.keys(entries);
-    for (const [k, v] of Object.entries(entries)) ns.set(k, v);
+    const apply = (agents: Agents): boolean => {
+      const ns = namespaceOf(agents, agentId);
+      for (const [k, v] of Object.entries(entries)) ns.set(k, v);
+      return true;
+    };
     if (keys.length === 0) {
-      await this.persist();
+      await this.persist(apply);
       return;
     }
-    await this.persistThenEmit({ scope: agentId, keys });
+    await this.commit({ scope: agentId, keys }, apply);
   }
 
   async get(agentId: string, key: string): Promise<string | undefined> {
@@ -128,30 +137,36 @@ export class FileSecretVault implements SecretVault {
 
   async purge(agentId: string): Promise<void> {
     this.ensureLoaded();
-    this.byAgent.delete(agentId);
-    await this.persistThenEmit({ scope: agentId, purged: true });
+    await this.commit({ scope: agentId, purged: true }, (agents) => {
+      agents.delete(agentId);
+      return true;
+    });
   }
 
   async deleteKey(agentId: string, key: string): Promise<void> {
     this.ensureLoaded();
-    const ns = this.byAgent.get(agentId);
-    if (!ns || !ns.has(key)) return;
-    ns.delete(key);
-    await this.persistThenEmit({ scope: agentId, keys: [key] });
+    // Decided in the queue, against the state the writes before it left: a
+    // key an earlier failed write never stored is not there to delete, and
+    // a delete that failed left the key, so a retry deletes it (#3124).
+    await this.commit(
+      { scope: agentId, keys: [key] },
+      (agents) => agents.get(agentId)?.delete(key) ?? false,
+    );
   }
 
   /**
-   * Persist, then notify — in a `finally`, because the in-memory map that
-   * `get()` reads is already mutated even when the disk write fails, so every
-   * derived cache is stale either way. Emitting AFTER the persist (rather than
-   * right after the mutation) also covers a read that began before the write:
-   * whatever it cached is dropped once the write settles.
+   * Persist a change, then notify — in a `finally`, so a failed write is
+   * announced too (derived caches drop and re-read what is still there).
+   * Emitting AFTER the persist also covers a read that began before the
+   * write: whatever it cached is dropped once the write settles. A change
+   * that found nothing to do writes nothing and announces nothing.
    */
-  private async persistThenEmit(event: SecretVaultWriteEvent): Promise<void> {
+  private async commit(event: SecretVaultWriteEvent, change: (agents: Agents) => boolean): Promise<void> {
+    let changed = true;
     try {
-      await this.persist();
+      changed = await this.persist(change);
     } finally {
-      this.writes.emit(event);
+      if (changed) this.writes.emit(event);
     }
   }
 
@@ -164,19 +179,20 @@ export class FileSecretVault implements SecretVault {
   }
 
   /**
-   * Serialises {@link persistNow}. Every write snapshots the in-memory map,
-   * then crosses three `await` points (encrypt → write tmp → rename) before it
-   * lands. Without this chain two interleaved writers can rename a STALE
-   * snapshot last, silently losing the other write on disk while memory still
-   * looks correct — the loss only becomes visible after a restart.
+   * Serialises {@link persistNow}. Every write applies its change to a copy of
+   * the map, then crosses three `await` points (encrypt → write tmp → rename)
+   * before it lands. Without this chain two interleaved writers can rename a
+   * STALE snapshot last, silently losing the other write on disk.
    *
-   * Because each queued run re-snapshots the CURRENT map, a superseded write
-   * simply persists the newer state twice, which is harmless.
+   * The map changes only once the file did (#3124): a failed write leaves it
+   * as the disk has it, so a retry redoes the change and a later write never
+   * carries a failed one to disk — nothing is rolled back, so nothing can
+   * undo a write that landed after it.
    */
   private persistQueue: Promise<void> = Promise.resolve();
 
-  private persist(): Promise<void> {
-    const run = (): Promise<void> => this.persistNow();
+  private persist(change: (agents: Agents) => boolean): Promise<boolean> {
+    const run = (): Promise<boolean> => this.persistNow(change);
     const result = this.persistQueue.then(run, run);
     // The queue itself must never stay rejected, or one failed write would
     // reject every future one. The caller still sees the real rejection.
@@ -187,10 +203,13 @@ export class FileSecretVault implements SecretVault {
     return result;
   }
 
-  private async persistNow(): Promise<void> {
+  private async persistNow(change: (agents: Agents) => boolean): Promise<boolean> {
+    const next: Agents = new Map();
+    for (const [agentId, ns] of this.byAgent) next.set(agentId, new Map(ns));
+    if (!change(next)) return false;
     await fs.mkdir(path.dirname(this.filePath), { recursive: true });
     const agents: Record<string, Record<string, string>> = {};
-    for (const [agentId, ns] of this.byAgent) {
+    for (const [agentId, ns] of next) {
       agents[agentId] = Object.fromEntries(ns);
     }
     const plaintext = JSON.stringify({ agents });
@@ -202,6 +221,8 @@ export class FileSecretVault implements SecretVault {
     const tmp = `${this.filePath}.tmp-${process.pid}-${crypto.randomUUID()}`;
     await fs.writeFile(tmp, serialized, { mode: 0o600, encoding: 'utf8' });
     await fs.rename(tmp, this.filePath);
+    this.byAgent = next;
+    return true;
   }
 
   private encrypt(plaintext: string): EncryptedFile {

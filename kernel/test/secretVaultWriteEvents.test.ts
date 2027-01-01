@@ -125,7 +125,7 @@ describe('#1080 — FileSecretVault emits even when persisting fails', () => {
     await fsp.rm(dir, { recursive: true, force: true });
   });
 
-  it('the in-memory map already changed, so derived caches must still drop', async () => {
+  it('a failed write is announced too, and leaves the map as it is on disk', async () => {
     const vault = new FileSecretVault(path.join(dir, 'vault.enc.json'), KEY);
     await vault.load();
     const events = record(vault);
@@ -134,7 +134,7 @@ describe('#1080 — FileSecretVault emits even when persisting fails', () => {
       throw new Error('disk full');
     };
     await assert.rejects(vault.set('@idaria/orchestrator', 'k', 'v'), /disk full/);
-    assert.equal(await vault.get('@idaria/orchestrator', 'k'), 'v');
+    assert.equal(await vault.get('@idaria/orchestrator', 'k'), undefined);
     assert.deepEqual(events, [{ scope: '@idaria/orchestrator', keys: ['k'] }]);
   });
 });
