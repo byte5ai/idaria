@@ -906,7 +906,7 @@ export class RoutineRunner {
     // #2082 — resuming a routine past its deadline is its owner's choice to
     // go on: a new period starts when it is scheduled.
     if (updated.until && updated.until.getTime() <= Date.now()) {
-      updated = (await this.store.setUntil(id, null, tx)) ?? updated;
+      updated = (await this.store.setUntil(id, null, ownerFilter(scope), tx)) ?? updated;
     }
     const resumed = updated;
     afterCommit(tx, () => {
@@ -932,7 +932,10 @@ export class RoutineRunner {
     if (!owned || (scope.kind === 'channel-user' && (owned.tenant !== scope.tenant || owned.userId !== scope.userId))) {
       throw new RoutineNotFoundError(id);
     }
-    const renewed = (await this.store.setUntil(id, null)) ?? owned;
+    // #3103 — the write carries the owner too: the check above read the row
+    // before this statement.
+    const renewed = await this.store.setUntil(id, null, ownerFilter(scope));
+    if (!renewed) throw new RoutineNotFoundError(id);
     if (renewed.status === 'active') this.registerInScheduler(renewed);
     return renewed;
   }
