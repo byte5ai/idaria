@@ -266,6 +266,18 @@ describe('transcribe_recording', () => {
     }
   });
 
+  // #3183 — the storage key is internal (the tool description says so); the
+  // header names the file, and the key only when no file name is known.
+  it('names the file, not the storage key, in the transcript header', async () => {
+    const named = makeGateCase({ bytes: Buffer.from([1, 2, 3]), contentType: 'audio/wav', fileName: 'standup.wav' });
+    const result = await named.tool.handle({ storage_key: 'uploads/2026/x' });
+    assert.match(result, /^Transkript von `standup\.wav`\n/);
+    assert.doesNotMatch(result, /uploads\/2026\/x/);
+
+    const unnamed = makeGateCase({ bytes: Buffer.from([1, 2, 3]), contentType: 'audio/wav' });
+    assert.match(await unnamed.tool.handle({ storage_key: 'uploads/2026/x' }), /^Transkript von `uploads\/2026\/x`\n/);
+  });
+
   it('refuses a recording above the size limit without calling the provider', async () => {
     const atLimit = makeGateCase({
       bytes: Buffer.alloc(MAX_RECORDING_BYTES),

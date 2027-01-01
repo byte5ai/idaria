@@ -92,6 +92,7 @@ through. The turn names only storage keys (`attachments: [{ storageKey }]`, at m
 the composer, or one whose upload finishes after its removal, is deleted at once with
 `DELETE /bot-api/chat/uploads?sessionId=&storageKey=` (best effort; a failure leaves the file to the chat's deletion).
 A sent message keeps name, type and size of each upload (`uploads`, at most 10) so the list survives a reload; the
-storage key never enters the persisted chat. Every `chat_upload.*` refusal, `415 chat_upload.content_mismatch` and
+`uploads` field carries no storage key, while the tool trace of `read_attachment` and `transcribe_recording` keeps it as
+the tool input. Every `chat_upload.*` refusal, `415 chat_upload.content_mismatch` and
 `429 chat_upload.account_limit` included, maps to the UI's own message in en and de.
 *Source: ADR 0310; ADR 0333.*
