@@ -74,6 +74,18 @@ export function registerSelfExtensionRoutes(
   router: Router,
   deps: SelfExtensionRouteDeps,
 ): void {
+  // #3345 — a spec proposal carries the Builder draft of the administrator
+  // who submitted it, and drafts are owner-scoped (BLD-25): nobody else
+  // lists, reads or decides it, and its id answers them 404. Template
+  // proposals have no draft and stay shared.
+  const visibleTo = (record: ProposalRecord, email: string): boolean =>
+    record.kind !== 'spec' || record.submittedBy === email;
+  const notFound = (res: Response, id: string): Response =>
+    sendJson(res, 404, { code: 'self_ext.not_found', message: `proposal '${id}' not found` });
+  const hiddenFrom = (id: string, email: string): boolean => {
+    const record = deps.gate.get(id);
+    return record !== undefined && !visibleTo(record, email);
+  };
   router.post('/self-extension/:agentId/propose', async (req: Request, res: Response) => {
     const email = readEmail(req);
     if (!email) return sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
@@ -180,7 +192,7 @@ export function registerSelfExtensionRoutes(
     const records = deps.gate.list({
       ...(agentId ? { pluginId: agentId } : {}),
       ...(status ? { status: status as ProposalRecord['status'] } : {}),
-    });
+    }).filter((record) => visibleTo(record, email));
     return sendJson(res, 200, { ok: true, proposals: records.map(serializeRecord) });
   });
 
@@ -190,7 +202,7 @@ export function registerSelfExtensionRoutes(
     const id = readParam(req, 'proposalId');
     if (!id) return sendJson(res, 400, { code: 'self_ext.invalid_id', message: 'missing :proposalId' });
     const record = deps.gate.get(id);
-    if (!record) return sendJson(res, 404, { code: 'self_ext.not_found', message: `proposal '${id}' not found` });
+    if (!record || !visibleTo(record, email)) return notFound(res, id);
     return sendJson(res, 200, { ok: true, proposal: serializeRecord(record) });
   });
 
@@ -200,6 +212,7 @@ export function registerSelfExtensionRoutes(
     const id = readParam(req, 'proposalId');
     if (!id) return sendJson(res, 400, { code: 'self_ext.invalid_id', message: 'missing :proposalId' });
 
+    if (hiddenFrom(id, email)) return notFound(res, id);
     const parsed = ApproveBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return sendJson(res, 400, { code: 'self_ext.invalid_body', message: parsed.error.message });
@@ -221,6 +234,7 @@ export function registerSelfExtensionRoutes(
     if (!email) return sendJson(res, 401, { code: 'auth.missing', message: 'no session' });
     const id = readParam(req, 'proposalId');
     if (!id) return sendJson(res, 400, { code: 'self_ext.invalid_id', message: 'missing :proposalId' });
+    if (hiddenFrom(id, email)) return notFound(res, id);
     const parsed = DenyBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return sendJson(res, 400, { code: 'self_ext.invalid_body', message: parsed.error.message });
@@ -239,6 +253,7 @@ export function registerSelfExtensionRoutes(
     const id = readParam(req, 'proposalId');
     if (!id) return sendJson(res, 400, { code: 'self_ext.invalid_id', message: 'missing :proposalId' });
 
+    if (hiddenFrom(id, email)) return notFound(res, id);
     const result = await materializeApprovedProposal(
       { proposalId: id, userEmail: email },
       {

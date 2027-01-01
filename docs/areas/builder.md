@@ -134,7 +134,9 @@ and unprovable coverage is widening. A widening is `denied_escalation` and never
 `/id` is `invalid_spec`; a template's `requires` must be covered by the installed manifest.
 *Source: ADR 0065.*
 
-<a id="bld-9"></a>**BLD-9** — Administrator gate: `pending → approved → installed | install_failed`, or `denied`;
+<a id="bld-9"></a>**BLD-9** — Administrator gate: `pending → approved → installed | install_failed`, or `denied`. A
+spec proposal is listed, read, decided and installed only by its submitter (others: `404 self_ext.not_found`,
+as drafts are owner-scoped, [BLD-25](builder-plugin-builder.md#bld-25)); template proposals are shared;
 narrowing patches on approval must stay within the proposed surface (`NarrowingWidensError`). Agents may
 only ask: the kernel tool `request_self_extension` (registered for every agent) submits template proposals
 as `pending`, at most 5 pending per plugin, and notifies; spec proposals come only through administrator routes.
