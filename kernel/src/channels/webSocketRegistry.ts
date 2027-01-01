@@ -372,6 +372,9 @@ export class WebSocketRegistry {
       req,
       socket,
       route.path,
+      // #3133 — the same deadline as the re-check of an open socket: a hung
+      // `users` read answers 503 instead of holding the raw socket.
+      this.deps.channelSessionCheckTimeoutMs ?? WS_SESSION_CHECK_TIMEOUT_MS,
     );
     if (!auth) return;
     // The channel may have been deactivated (or the path re-registered) while

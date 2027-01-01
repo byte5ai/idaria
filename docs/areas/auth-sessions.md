@@ -86,7 +86,7 @@ Tested by: `test/auth/sessionRevocation.test.ts` › refuses a session whose sig
 
 <a id="aut-62"></a>**AUT-62** — Channel sockets ([CHN-7](channels.md#chn-7), [AUT-7](auth.md#aut-7)) in detail. The
 upgrade answers `401` for a missing, invalid or revoked cookie (a revoked one logged), `403` off the allow-list, `503`
-when the lookup fails; a rejection reason reaches only the server log, JSON-quoted. The channel's `active` flag is read
+when the lookup fails or misses its 10 s deadline; a rejection reason reaches only the server log, JSON-quoted. The channel's `active` flag is read
 again after the cookie check, so a deactivation during it is `503`. Payload caps, `authTimeoutMs` and the re-check
 intervals are validated as integers within `2^31 − 1` (`WS_SESSION_FRAME_RECHECK_MS` may be 0); every accepted socket
 has an `'error'` listener. A token without `exp`, or one that expired during the upgrade, closes with 4401 before the
