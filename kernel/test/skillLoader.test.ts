@@ -160,6 +160,55 @@ describe('parseSkillMarkdown unparsed-frontmatter reporting', () => {
   });
 });
 
+describe('parseSkillMarkdown requiredCapabilities lists (#3360)', () => {
+  const fm = (lines: string): ReturnType<typeof parseSkillMarkdown> =>
+    parseSkillMarkdown(`---\nname: n\n${lines}\n---\n\nBody.\n`);
+
+  it('reads an inline list, a JSON list and a block list as arrays of strings', () => {
+    for (const lines of [
+      'requiredCapabilities: [kernel:routines, memory:read]',
+      'requiredCapabilities: ["kernel:routines", "memory:read"]',
+      "requiredCapabilities: ['kernel:routines', memory:read]",
+      'requiredCapabilities:\n  - kernel:routines\n  # a comment\n  - "memory:read"',
+      'requiredCapabilities:\n- kernel:routines\n- memory:read',
+    ]) {
+      const parsed = fm(lines);
+      assert.deepEqual(parsed.frontmatter['requiredCapabilities'], ['kernel:routines', 'memory:read'], lines);
+      assert.deepEqual(parsed.unparsedLines, [], lines);
+    }
+    assert.deepEqual(fm('requiredCapabilities: []').frontmatter['requiredCapabilities'], []);
+  });
+
+  it('round-trips the exporter output', () => {
+    const md = serializeSkillMarkdown({ name: 'n', requiredCapabilities: ['kernel:routines'] }, 'Body.');
+    const parsed = parseSkillMarkdown(md);
+    assert.deepEqual(parsed.frontmatter['requiredCapabilities'], ['kernel:routines']);
+    assert.deepEqual(parsed.unparsedLines, []);
+  });
+
+  it('reports any other form as unparsed and stores nothing for it', () => {
+    for (const [lines, reported] of [
+      ['requiredCapabilities: kernel:routines', ['requiredCapabilities: kernel:routines']],
+      ['requiredCapabilities: [kernel:routines', ['requiredCapabilities: [kernel:routines']],
+      ['requiredCapabilities: [a, [b]]', ['requiredCapabilities: [a, [b]]']],
+      ['requiredCapabilities: [a, ""]', ['requiredCapabilities: [a, ""]']],
+      ['requiredCapabilities: {a: b}', ['requiredCapabilities: {a: b}']],
+      ['requiredCapabilities:\n  - a\n  - b: c', ['requiredCapabilities:', '  - a', '  - b: c']],
+      ['requiredCapabilities:\n  key: a', ['requiredCapabilities:', '  key: a']],
+      ['requiredCapabilities:\ndescription: d', ['requiredCapabilities:']],
+    ] as const) {
+      const parsed = fm(lines);
+      assert.ok(!('requiredCapabilities' in parsed.frontmatter), lines);
+      assert.deepEqual(parsed.unparsedLines, reported, lines);
+    }
+  });
+
+  it('leaves lists under other keys reported as before', () => {
+    assert.deepEqual(fm('tools: [a, b]').frontmatter['tools'], '[a, b]');
+    assert.deepEqual(fm('tools:\n  - a').unparsedLines, ['tools:', '  - a']);
+  });
+});
+
 describe('serializeSkillMarkdown', () => {
   it('round-trips simple scalars through parseSkillMarkdown', () => {
     const fm = { name: 'Research Helper', description: 'Helps research.' };
