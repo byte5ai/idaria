@@ -56,7 +56,7 @@ interface TestApp {
   store: DraftStore;
 }
 
-async function makeApp(email: string | null, store: DraftStore): Promise<TestApp> {
+async function makeApp(email: string | null, store: DraftStore, gate = new AdminGate()): Promise<TestApp> {
   const app: Express = express();
   app.use(express.json());
   app.use(withSessionEmail(email));
@@ -66,7 +66,7 @@ async function makeApp(email: string | null, store: DraftStore): Promise<TestApp
       store,
       quota: {} as unknown as DraftQuota,
       selfExtension: {
-        gate: new AdminGate(),
+        gate,
         draftStore: store,
         buildPipeline: fakePipeline(),
         packageUploadService: fakeUpload(),
@@ -182,6 +182,35 @@ describe('self-extension routes', () => {
     assert.equal(installed.body.publishedAgentId, AGENT_ID);
     assert.equal(installed.body.version, '0.2.0');
     await app.close();
+  });
+
+  it('#3345: another administrator cannot list, read, decide or install a spec proposal', async () => {
+    const gate = new AdminGate();
+    const owner = await makeApp(USER, store, gate);
+    const other = await makeApp('other@byte5.de', store, gate);
+    const proposed = await postJson(owner.baseUrl, `/b/self-extension/${AGENT_ID}/propose`, {
+      rationale: 'add aggregation tool',
+      patches: [TOOL_PATCH],
+    });
+    const id = (proposed.body.proposal as { id: string }).id;
+    const listed = async (app: TestApp, query = ''): Promise<number> =>
+      ((await (await fetch(`${app.baseUrl}/b/self-extension/proposals${query}`)).json()) as { proposals: unknown[] })
+        .proposals.length;
+    assert.equal(await listed(other), 0);
+    assert.equal(await listed(other, `?agentId=${encodeURIComponent(AGENT_ID)}`), 0);
+    assert.equal((await fetch(`${other.baseUrl}/b/self-extension/proposals/${id}`)).status, 404);
+    for (const [step, body] of [['deny', { reason: 'no' }], ['approve', {}]] as const) {
+      const r = await postJson(other.baseUrl, `/b/self-extension/proposals/${id}/${step}`, body);
+      assert.equal(r.status, 404, step);
+      assert.equal(r.body.code, 'self_ext.not_found');
+    }
+    assert.equal((await postJson(owner.baseUrl, `/b/self-extension/proposals/${id}/approve`, {})).status, 200);
+    assert.equal((await postJson(other.baseUrl, `/b/self-extension/proposals/${id}/install`, {})).status, 404);
+    assert.equal((await store.list('other@byte5.de')).length, 0, 'no draft for the other administrator');
+    assert.equal(await listed(owner), 1);
+    assert.equal((await postJson(owner.baseUrl, `/b/self-extension/proposals/${id}/install`, {})).status, 200);
+    await owner.close();
+    await other.close();
   });
 
   it('approving an escalation-denied proposal → 409 illegal transition', async () => {
