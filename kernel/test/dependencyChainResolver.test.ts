@@ -74,11 +74,13 @@ function harness(opts: {
 }): {
   deps: DependencyChainDeps;
   fetched: string[];
+  ingests: IngestInput[];
   isLocal: (id: string) => boolean;
 } {
   const present = new Map<string, string[]>(Object.entries(opts.local));
   const remoteMap = new Map<string, string[]>(Object.entries(opts.remote ?? {}));
   const fetched: string[] = [];
+  const ingests: IngestInput[] = [];
 
   const catalog = {
     get: (id: string) =>
@@ -140,6 +142,7 @@ function harness(opts: {
 
   const packageUpload = {
     ingest: async (input: IngestInput) => {
+      ingests.push(input);
       const id = input.fileBuffer.toString('utf8');
       if (opts.ingestRefusal) {
         if (opts.ingestRefusal.appearsInCatalog) present.set(id, remoteMap.get(id) ?? []);
@@ -157,6 +160,7 @@ function harness(opts: {
   return {
     deps: { catalog, registry, client, packageUpload, log: () => {} },
     fetched,
+    ingests,
     isLocal: (id) => present.has(id),
   };
 }
@@ -189,6 +193,8 @@ describe('resolveDependencyParents (C5)', () => {
     // the parent was actually pulled + ingested → now locally installable
     assert.deepEqual(h.fetched, [M365]);
     assert.ok(h.isLocal(M365), 'parent ingested into the catalog');
+    // #3334 — the parent's package must be the entry the chain selected.
+    assert.deepEqual(h.ingests.map((i) => i.expected), [{ pluginId: M365, version: '1.0.0' }]);
   });
 
   it('drops a parent that is already installed (gate satisfied)', async () => {

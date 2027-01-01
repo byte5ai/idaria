@@ -101,6 +101,7 @@ export async function resolveDependencyParents(
       originalFilename: `${sanitize(id)}-${ver.version}.zip`,
       uploadedBy: uploadedBySource(r.source),
       sha256,
+      expected: { pluginId: id, version: ver.version },
     });
     if (!res.ok) {
       // A duplicate-version failure means the package is already on disk —

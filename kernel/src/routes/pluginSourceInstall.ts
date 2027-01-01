@@ -237,6 +237,7 @@ export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): 
           originalFilename: `${sanitize(id)}-${verEntry.version}.zip`,
           uploadedBy: uploadedBySource(resolved.source),
           sha256,
+          expected: { pluginId: id, version: verEntry.version },
           ...(allowDowngrade ? { allowDowngrade: true } : {}),
           ...(confirmBlueprint ? { confirmBlueprint: true } : {}),
         });

@@ -312,6 +312,79 @@ describe('ZIP upload route — non-zip, multipart and path-escape answers', () =
 
 // ---------------------------------------------------------------------------
 
+describe('ingest — a package fetched for a catalog entry must be that entry (#3334)', () => {
+  let root: string;
+  let store: UploadedPackageStore;
+  let service: PackageUploadService;
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'n02-expected-'));
+    store = new UploadedPackageStore(
+      path.join(root, 'index.json'),
+      path.join(root, 'packages'),
+      () => {},
+    );
+    await store.load();
+    service = new PackageUploadService({
+      store,
+      catalog: fakeCatalog(),
+      packagesDir: path.join(root, 'packages'),
+      limits: { maxBytes: 1024 * 1024, maxExtractedBytes: 4 * 1024 * 1024, maxEntries: 50 },
+      hostDependencies: {},
+      hostPluginApiVersion: '2.5.0',
+      log: () => {},
+    });
+  });
+
+  afterEach(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  const zip = (): Promise<Buffer> =>
+    buildZip({
+      'manifest.yaml': MANIFEST_YAML,
+      'dist/plugin.js': 'module.exports = { activate() {} };\n',
+    });
+
+  for (const expected of [
+    { pluginId: '@test/other', version: '1.0.0' },
+    { pluginId: '@test/contract', version: '1.0.1' },
+  ]) {
+    it(`refuses a package that is not ${expected.pluginId}@${expected.version} and stores nothing`, async () => {
+      const result = await service.ingest({
+        fileBuffer: await zip(),
+        originalFilename: 'c.zip',
+        uploadedBy: 'source:second',
+        expected,
+      });
+      assert.equal(result.ok, false);
+      if (result.ok) return;
+      assert.equal(result.code, 'package.catalog_mismatch');
+      assert.equal(ingestFailureStatus(result.code), 422);
+      assert.deepEqual(result.params, {
+        pluginId: expected.pluginId,
+        version: expected.version,
+        packagePluginId: '@test/contract',
+        packageVersion: '1.0.0',
+      });
+      assert.equal(store.list().length, 0);
+    });
+  }
+
+  it('accepts the package it was fetched for', async () => {
+    const result = await service.ingest({
+      fileBuffer: await zip(),
+      originalFilename: 'c.zip',
+      uploadedBy: 'source:first',
+      expected: { pluginId: '@test/contract', version: '1.0.0' },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(store.list().length, 1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
 const HUB = 'https://hub.test';
 const ID = '@idaria/plugin-office';
 const ZIP = Buffer.from('PK\x03\x04 office plugin zip');
@@ -460,6 +533,18 @@ describe('Hub install route — same contract as the upload, idempotent re-click
       assert.equal(body['code'], 'package.duplicate_version');
       assert.deepEqual(body['params'], { pluginId: ID, version: '0.1.0' });
       assert.equal(ingests.length, 1);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('#3334 — asks the ingest for the selected id and version', async () => {
+    const ingests: IngestInput[] = [];
+    const s = await serve({ downloads: [], ingests });
+    try {
+      const res = await fetch(s.base, { method: 'POST' });
+      assert.equal(res.status, 201);
+      assert.deepEqual(ingests[0]?.expected, { pluginId: ID, version: '0.1.0' });
     } finally {
       await s.close();
     }

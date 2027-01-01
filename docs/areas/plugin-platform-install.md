@@ -95,10 +95,12 @@ passes `params`; `DependencyChainError` carries the refused parent's `params` an
 <a id="plg-144"></a>**PLG-144** — `install.validation_failed` returns the install job to `awaiting_config` with
 the field errors and the next `configure` on the same job runs; other refusals (`install.template_invalid`,
 activation) end the job. A source install whose version and SHA-256 already sit in the upload store answers
-`200 already_present: true` without download or ingest. A package in the upload store whose plugin is not
+`200 already_present: true` without download or ingest. A downloaded package, a `depends_on` parent too,
+whose manifest id or version differs from the selected index entry is refused before anything is stored
+(`422 package.catalog_mismatch`). A package in the upload store whose plugin is not
 installed is `removable_package: true` (`DELETE /api/v1/install/packages/:id`, removing empty id and scope
 folders); an upload replacing another version answers `replaced_version`.
-*Source: #1490, #1494, #1495 (no ADR).*
+*Source: #1490, #1494, #1495, #3334 (no ADR).*
 Tested by: `test/storeCatalogProjection.test.ts`
 
 ## Store and plugin sources
