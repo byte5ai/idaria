@@ -143,7 +143,7 @@ export const CLI_SPAWN_TIMEOUT_ENV_KEY = 'IDARIA_CLI_SPAWN_TIMEOUT_MS';
 /**
  * The turn timeout to use: an explicit dependency wins, then a positive
  * integer in {@link CLI_SPAWN_TIMEOUT_ENV_KEY}, then the default. Anything
- * else in the variable (empty, `0`, `abc`) is ignored rather than turned
+ * else in the variable (empty, `0`, `abc`, `30s`) is ignored rather than turned
  * into a zero-second budget.
  */
 export function resolveCliSpawnTimeoutMs(
@@ -155,8 +155,9 @@ export function resolveCliSpawnTimeoutMs(
   }
 
   const raw = env[CLI_SPAWN_TIMEOUT_ENV_KEY];
-  const parsed = raw === undefined ? Number.NaN : Number.parseInt(raw, 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_SPAWN_TIMEOUT_MS;
+  // #3102 — the whole value (`1e6` is 1 000 000), never its leading digits.
+  const parsed = raw === undefined ? Number.NaN : Number(raw.trim());
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : DEFAULT_SPAWN_TIMEOUT_MS;
 }
 
 /**

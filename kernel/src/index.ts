@@ -4748,10 +4748,8 @@ async function main(): Promise<void> {
     // Periodic MCP re-scan (epic #459 W6, #455 Phase 3): re-discovers and
     // re-scans every enabled server so post-import drift surfaces without
     // administrator action. Default every 6h; MCP_RESCAN_INTERVAL_MS=0 disables.
-    const rescanIntervalMs = Number(
-      process.env['MCP_RESCAN_INTERVAL_MS'] ?? String(6 * 60 * 60 * 1000),
-    );
-    if (graphPool && Number.isFinite(rescanIntervalMs) && rescanIntervalMs > 0) {
+    const rescanIntervalMs = config.MCP_RESCAN_INTERVAL_MS;
+    if (graphPool && rescanIntervalMs > 0) {
       const rescanStore = new AgentGraphStore(graphPool);
       const rescanTimer = setInterval(() => {
         void rescanAllMcpServers(

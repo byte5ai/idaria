@@ -94,7 +94,7 @@ list fresh, scan every tool and store its verdict, prune the verdicts of tools t
 kept, bound to the verdict's content hash), then store the list. An empty list after a non-empty one is not stored and
 nothing is pruned: Discover answers `409 mcp_tool_list_empty` (with `serverId`), a re-scan reports it as that server's
 failure. The periodic re-scan covers every enabled server every `MCP_RESCAN_INTERVAL_MS` (default 21 600 000, 6 h;
-read from the process environment, not the config schema, so `0` or a blank value switches it off; only with a
+a config-schema field, so a blank value means the default and `0` switches it off; only with a
 database pool) and then reloads the agent runtimes. Every re-scan stamps `lastScanAt` and `lastScanError` (secrets
 redacted) per server, best effort, except for an empty list after a non-empty one, which keeps the previous
 stamp.

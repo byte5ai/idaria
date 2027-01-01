@@ -70,6 +70,13 @@ describe('config: an empty numeric variable counts as unset (#2970)', () => {
     assert.equal(ConfigSchema.parse({ WS_SESSION_FRAME_RECHECK_MS: '0' }).WS_SESSION_FRAME_RECHECK_MS, 0);
   });
 
+  it('keeps the MCP re-scan for an empty value and turns it off only for an explicit 0 (#3116)', () => {
+    assert.equal(ConfigSchema.parse({ MCP_RESCAN_INTERVAL_MS: '' }).MCP_RESCAN_INTERVAL_MS, 21_600_000);
+    assert.equal(ConfigSchema.parse({}).MCP_RESCAN_INTERVAL_MS, 21_600_000);
+    assert.equal(ConfigSchema.parse({ MCP_RESCAN_INTERVAL_MS: '0' }).MCP_RESCAN_INTERVAL_MS, 0);
+    assert.equal(ConfigSchema.safeParse({ MCP_RESCAN_INTERVAL_MS: 'hourly' }).success, false);
+  });
+
   it('still refuses a non-numeric value and a value outside the bounds', () => {
     assert.equal(ConfigSchema.safeParse({ AUTH_LOGIN_MAX_INFLIGHT: 'four' }).success, false);
     assert.equal(ConfigSchema.safeParse({ AGENT_TURN_MAX_PER_MINUTE: 'abc' }).success, false);
