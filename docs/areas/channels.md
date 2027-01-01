@@ -94,8 +94,8 @@ agent's bot with status. `PUT …/bots/:channelType` `{ credentials }` answers `
 `409 preview_draft_agent` (the draft agent of a builder preview), `422 invalid_credentials`, `502 unreachable`, `502
 invalid_key` (unusable key from the plugin), `503 agent_bots_unavailable`. A plugin refusal keeps only the codes
 `invalid_credentials`, `invalid_input`, `already_in_use`, `unreachable` (anything else is `unreachable`); its text is scrubbed
-of each entered credential of 4+ characters (raw, and URL-encoded with all-upper or all-lower escapes; mixed-case escapes
-are missed) and bounded ([CHN-19](channels-providers.md#chn-19)). A `PUT` the service refuses other than `invalid_input` is
+of each entered credential of 4+ characters (raw, and URL-encoded with escapes in any case; a shorter value is left,
+since scrubbing it would shred unrelated text) and bounded ([CHN-19](channels-providers.md#chn-19)). A `PUT` the service refuses other than `invalid_input` is
 audited `agent.bot.set` with the code only (the route's own refusals, `preview_draft_agent`, an invalid channel type, an
 unknown agent, are not); an audit write that fails is logged and the response is sent anyway; `agent.bot.set` otherwise records the routing key,
 `agent.bot.delete` the channel type, key and `released`, never a credential; a release error is logged by its class only. The plugin starts the bot first; row and `agent.bot.set` audit row then commit in one transaction (ADR 0482). A bot
@@ -109,7 +109,7 @@ revokes it on the platform); no bot `404 bot_not_found`. The purge of a
 deleted agent (`POST …/deleted/:id/purge`) releases all its bots first; if an active plugin cannot stop one it answers
 `502 bot_release_failed` with `failed` and purges nothing; bots of inactive plugins are named in the `agent.purge` row
 (`bots_not_released`).
-Tested by: `test/agentBotService.test.ts` › maps a plugin refusal and scrubs a credential it echoed · a plugin that throws is a 502 and its message never leaks the credential · keeps the row when the plugin cannot stop the bot · releaseAll stops every bot of an agent before a purge and reports what it could not · a started bot that can be neither stored nor stopped is named in the answer; registering it again stores it, and it can be removed · a bot another agent took meanwhile is that agent's, also when it cannot be read or stopped
+Tested by: `test/agentBotService.test.ts` › maps a plugin refusal and scrubs a credential it echoed · scrubCredentials removes a credential echoed with mixed-case escapes (#3100) · a plugin that throws is a 502 and its message never leaks the credential · keeps the row when the plugin cannot stop the bot · releaseAll stops every bot of an agent before a purge and reports what it could not · a started bot that can be neither stored nor stopped is named in the answer; registering it again stores it, and it can be removed · a bot another agent took meanwhile is that agent's, also when it cannot be read or stopped
 Tested by: `test/adminAgentBotsRouter.test.ts` › refuses a bot for a preview draft agent before any plugin is asked
 *Source: ADR 0134.*
 

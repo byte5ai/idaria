@@ -129,17 +129,25 @@ function refusal(status: number, error: string, message: string): { ok: false; s
 /**
  * Replace every credential value in `text`: a plugin's error may echo one, as
  * is or URL-encoded (a Telegram token's `:` in a request URL is `%3A`).
+ * Values under 4 characters are left alone: they would shred unrelated text.
  */
 export function scrubCredentials(text: string, credentials: Readonly<Record<string, string>>): string {
   let out = text;
   for (const value of Object.values(credentials)) {
     if (value.length < 4) continue;
-    const encoded = encodeURIComponent(value);
-    // Percent-escapes are case-insensitive: `%3A` and `%3a` are both seen.
-    const lowerEscapes = encoded.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase());
-    for (const form of new Set([value, encoded, lowerEscapes])) out = out.split(form).join('[redacted]');
+    const forms = [...new Set([value, encodeURIComponent(value)])].map(literalPattern);
+    out = out.replace(new RegExp(forms.join('|'), 'g'), '[redacted]');
   }
   return out.slice(0, 500);
+}
+
+/** `form` as a RegExp source matching it literally, each percent-escape in any case (`%3A`, `%3a`; #3100). */
+function literalPattern(form: string): string {
+  return form
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/%([0-9A-F])([0-9A-F])/gi, (_escape, high: string, low: string) =>
+      `%[${high.toUpperCase()}${high.toLowerCase()}][${low.toUpperCase()}${low.toLowerCase()}]`,
+    );
 }
 
 /**
