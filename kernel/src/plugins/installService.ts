@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import {
+  parseCapabilityRef,
   PRIVACY_BYPASS_SCOPES_CONFIG_KEY,
   PRIVACY_MODE_CONFIG_KEY,
   PRIVACY_MODE_DEFAULT,
@@ -1109,7 +1110,9 @@ export class InstallService {
       );
     }
 
-    const dependents = this.findDependents(agentId);
+    const dependents = [
+      ...new Set([...this.findDependents(agentId), ...this.findCapabilityDependents(agentId)]),
+    ];
     if (dependents.length > 0) {
       throw new InstallError(
         'install.has_dependents',
@@ -1395,6 +1398,43 @@ export class InstallService {
       }
     }
     return dependents;
+  }
+
+  /**
+   * #3325 — active plugins that `requires` a capability `providerId` provides
+   * while no other active plugin provides it. A consumer resolves the service
+   * once in `activate()` and keeps calling it, so removing its only provider
+   * would leave it running against an uninstalled plugin.
+   */
+  private findCapabilityDependents(providerId: string): string[] {
+    const keyOf = (raw: string): string | undefined => {
+      try {
+        const ref = parseCapabilityRef(raw);
+        return `${ref.name}@${String(ref.major)}`;
+      } catch {
+        return undefined;
+      }
+    };
+    const provided = new Set(
+      (this.deps.catalog.get(providerId)?.plugin.provides ?? []).map(keyOf),
+    );
+    const active = this.deps.registry
+      .list()
+      .filter((installed) => installed.id !== providerId && installed.status === 'active');
+    for (const other of active) {
+      for (const raw of this.deps.catalog.get(other.id)?.plugin.provides ?? []) {
+        provided.delete(keyOf(raw));
+      }
+    }
+    provided.delete(undefined);
+    if (provided.size === 0) return [];
+    return active
+      .filter((installed) =>
+        (this.deps.catalog.get(installed.id)?.plugin.requires ?? []).some((raw) =>
+          provided.has(keyOf(raw)),
+        ),
+      )
+      .map((installed) => installed.id);
   }
 
   /**
