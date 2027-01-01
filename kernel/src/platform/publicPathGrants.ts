@@ -341,6 +341,30 @@ export class PublicPathGrantRegistry {
   }
 
   /**
+   * #3372 — the error `claim()` would throw because another plugin already
+   * holds an overlapping prefix, or `null`. Claims nothing: the runtimes ask
+   * before the migrations and `activate()` run, so a conflict that exists
+   * before the activation changes no schema; `claim()` after `activate()`
+   * stays the check that counts.
+   */
+  conflictFor(pluginId: string, declaredPaths: readonly unknown[]): PublicPathClaimError | null {
+    for (const raw of declaredPaths) {
+      const parsed = publicPathEntrySchema.safeParse(raw);
+      if (!parsed.success) continue;
+      for (const [existing, owner] of this.byPrefix) {
+        if (owner.pluginId === pluginId || !prefixesOverlap(parsed.data, existing)) continue;
+        return new PublicPathClaimError(
+          pluginId,
+          parsed.data,
+          `overlaps '${existing}', already owned by plugin '${owner.pluginId}'`,
+          owner.pluginId,
+        );
+      }
+    }
+    return null;
+  }
+
+  /**
    * Re-apply administrator consent for an already-activated plugin, so granting or
    * revoking in the admin UI takes effect without a restart. Prefixes the
    * plugin never declared are ignored — consent cannot invent ownership.

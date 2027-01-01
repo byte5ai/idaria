@@ -30,8 +30,10 @@ Tested by: `test/uiRouteCatalogNav.test.ts` › requires an en label as the guar
 Tested by: `test/uiNavigationRoute.test.ts` › resolves labels for the requested locale · does not echo an unvalidated value back into label resolution
 
 <a id="plg-190"></a>**PLG-190** — Declared public paths are claimed by every runtime that activates plugins, the tool
-runtime and the channel registry, through one claim (`publicPathClaim.ts`).
-*Source: ADR 0052.*
+runtime and the channel registry, through one claim (`publicPathClaim.ts`), after `activate()`. Before the declared
+migrations both check, without claiming, whether another plugin already holds an overlapping prefix, and refuse the
+activation then, so such a conflict changes no schema and runs no plugin code.
+*Source: ADR 0052; #3372.*
 
 <a id="plg-199"></a>**PLG-199** — The tool runtime imports a plugin's entry module from its file URL. When an uploaded
 package at that path has other content than the one this process imported first (a package removed and uploaded again
