@@ -127,3 +127,74 @@ describe('F11 — concurrent vault writes must not lose an update on disk', () =
     assert.ok((await reloaded.listKeys('agent')).includes('y'));
   });
 });
+
+describe('#3124 — a failed write changes nothing, so a retry completes', () => {
+  let dir = '';
+  /** Fails the next `writeFile` after a short delay, so other writes can queue behind it. */
+  let failNext = false;
+
+  beforeEach(async () => {
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'idaria-vault-3124-'));
+    failNext = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (fsp as any).writeFile = async (...args: unknown[]): Promise<unknown> => {
+      if (failNext) {
+        failNext = false;
+        await sleep(30);
+        throw new Error('disk full');
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return realWriteFile(...(args as [any, any, any]));
+    };
+  });
+
+  afterEach(async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (fsp as any).writeFile = realWriteFile;
+    await fsp.rm(dir, { recursive: true, force: true });
+  });
+
+  it('a failed delete keeps the key, and retrying it removes the key from disk', async () => {
+    const vault = await makeVault(dir);
+    await vault.set('agent', 'token', 'v');
+    failNext = true;
+    await assert.rejects(vault.deleteKey('agent', 'token'), /disk full/);
+    assert.equal(await vault.get('agent', 'token'), 'v', 'memory must match the disk');
+
+    await vault.deleteKey('agent', 'token');
+    const reloaded = await makeVault(dir);
+    assert.deepEqual(await reloaded.listKeys('agent'), []);
+  });
+
+  it('a failed set or purge leaves memory as it is on disk', async () => {
+    const vault = await makeVault(dir);
+    await vault.set('agent', 'token', 'old');
+    failNext = true;
+    await assert.rejects(vault.set('agent', 'token', 'new'), /disk full/);
+    assert.equal(await vault.get('agent', 'token'), 'old');
+    failNext = true;
+    await assert.rejects(vault.setMany('agent', { token: 'new', other: 'x' }), /disk full/);
+    assert.deepEqual(await vault.listKeys('agent'), ['token']);
+    failNext = true;
+    await assert.rejects(vault.purge('agent'), /disk full/);
+    assert.equal(await vault.get('agent', 'token'), 'old');
+  });
+
+  it('a failed write never undoes a later one that succeeded', async () => {
+    const vault = await makeVault(dir);
+    await vault.set('agent', 'drop', 'v');
+    failNext = true;
+    const failedSet = vault.set('agent', 'k', 'first');
+    const failedDelete = vault.deleteKey('agent', 'drop');
+    await sleep(5);
+    const later = vault.set('agent', 'k', 'second');
+    await assert.rejects(failedSet, /disk full/);
+    await Promise.all([failedDelete, later]);
+
+    const reloaded = await makeVault(dir);
+    for (const v of [vault, reloaded]) {
+      assert.equal(await v.get('agent', 'k'), 'second');
+      assert.equal(await v.get('agent', 'drop'), undefined);
+    }
+  });
+});

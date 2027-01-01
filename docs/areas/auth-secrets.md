@@ -35,7 +35,8 @@ missing variable. The public `/health` says nothing about key sources; the sessi
 /api/v1/admin/vault-status` reports `master_key_source` and `keychain_key_source` (`env`, `dev-file-existed`,
 `dev-file-created`), and `production_ready` is true only when both are `env`. The vault emits key names (or
 `purged`), never values, after a write, also when persisting failed, so derived caches drop; the observer is not part
-of the vault interface. The optional nightly backup (`VAULT_BACKUP_ENABLED`) uploads ciphertext, the installed
+of the vault interface. The file vault changes its in-memory map only after the file write landed, so a failed
+set, delete or purge changes nothing and its retry completes (#3124). The optional nightly backup (`VAULT_BACKUP_ENABLED`) uploads ciphertext, the installed
 registry and the built-in opt-outs, never a master key. Accepted: Compose sets `NODE_ENV=development`, so such an
 install runs on key files beside the vault until both keys are set; the vault is one file rewritten whole, with no
 coordination between two kernel processes; there is no re-keying tool, so losing a key loses the data; the kernel
@@ -44,7 +45,8 @@ process holds keys and decrypted values in memory.
 Tested by: `test/credentialCrypto.test.ts` › writes its dev key to a DIFFERENT file than the provider vault · produces a different ciphertext each call · refuses a tampered ciphertext · refuses to decrypt with the wrong key · prefers CREDENTIAL_KEYCHAIN_KEY when set · rejects an env key that does not decode to exactly 32 bytes · creates a dev key file on first use, then reuses it · refuses to fall back to a dev key file when productionMode is true · the production error names CREDENTIAL_KEYCHAIN_KEY, not VAULT_KEY
 Tested by: `test/platformHealth.test.ts` › does not publish master-key posture on the public endpoint
 Tested by: `test/vaultStatusRoute.test.ts` › VAULT_KEY set, CREDENTIAL_KEYCHAIN_KEY unset → not production ready · CREDENTIAL_KEYCHAIN_KEY set, VAULT_KEY unset → not production ready · both keys from env → production ready
-Tested by: `test/secretVaultWriteEvents.test.ts` › set, setMany and deleteKey emit the touched keys; purge emits purged · the in-memory map already changed, so derived caches must still drop
+Tested by: `test/secretVaultWriteEvents.test.ts` › set, setMany and deleteKey emit the touched keys; purge emits purged · a failed write is announced too, and leaves the map as it is on disk
+Tested by: `test/fileVaultPersistRace.test.ts` › a failed delete keeps the key, and retrying it removes the key from disk · a failed set or purge leaves memory as it is on disk · a failed write never undoes a later one that succeeded
 Tested by: none for the session gate on `vault-status` and the backup content
 
 <a id="aut-100"></a>**AUT-100** — No credential (bearer token, API key, password, OAuth secret, database URL) is written
