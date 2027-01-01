@@ -220,6 +220,7 @@ describe('collectScanPayload — entry-point coverage guard (#453 codex review f
         'dist/cr.d.ts': "// x\rconsole.log('runs');\n",
         'dist/ls.d.ts': "// x\u2028console.log('runs');\n",
         'dist/ps.d.ts': "// x\u2029console.log('runs');\n",
+        'dist/between.d.ts': "/* a */ console.log('runs'); /* b */\n",
         'dist/types.ts': decl,
         'dist/types.js': 'export {};\n',
       },
@@ -229,6 +230,7 @@ describe('collectScanPayload — entry-point coverage guard (#453 codex review f
         assert.deepEqual(
           payload.files.map((f) => f.path).sort(),
           [
+            'dist/between.d.ts',
             'dist/cr.d.ts',
             'dist/enum.d.ts',
             'dist/hidden.d.ts',
@@ -240,6 +242,22 @@ describe('collectScanPayload — entry-point coverage guard (#453 codex review f
             'manifest.yaml',
           ],
         );
+      },
+    );
+  });
+
+  it('#3367: a large declaration file full of comment openers does not stall the kernel', async () => {
+    await withTmpDir(
+      {
+        'manifest.yaml': manifestWithEntry('dist/plugin.js'),
+        'dist/plugin.js': 'module.exports = {};\n',
+        'dist/pad.d.ts': `export const value = "${'/*x'.repeat(200_000)}";\n`,
+      },
+      async (dir) => {
+        const started = performance.now();
+        const payload = await collectScanPayload(dir);
+        assert.ok(performance.now() - started < 5_000);
+        assert.ok(payload.files.some((f) => f.path === 'dist/pad.d.ts'));
       },
     );
   });

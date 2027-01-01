@@ -41,6 +41,9 @@ const MAX_TOTAL_BYTES = 30 * 1024 * 1024;
 const SKIPPED_DIRS = new Set(['node_modules', '.git']);
 
 const DECLARATION_FILE_RE = /\.d\.[mc]?ts$/;
+/** Blanks, `;`, `export {}` or a comment. A line comment ends at every
+ *  JavaScript line terminator: what follows a `\r` or U+2028 would run. */
+const INERT_TOKEN_RE = /[\s;]+|export\s*\{\s*\}|\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*/y;
 
 /**
  * #3367 — a generated declaration file (`types.d.ts`) describes the plugin
@@ -58,10 +61,13 @@ function isDeclarationOnly(relPath: string, content: Buffer): boolean {
   } catch {
     return false;
   }
-  // A line comment ends at every JavaScript line terminator, not only at `\n`:
-  // what follows a `\r` or U+2028 would run.
-  const code = js.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*/g, '');
-  return /^(?:\s|;|export\s*\{\s*\})*$/.test(code);
+  // Token by token, so a comment is never stretched over the code behind it and
+  // a large file takes linear time.
+  for (let at = 0; at < js.length; at = INERT_TOKEN_RE.lastIndex) {
+    INERT_TOKEN_RE.lastIndex = at;
+    if (!INERT_TOKEN_RE.test(js)) return false;
+  }
+  return true;
 }
 
 /**
