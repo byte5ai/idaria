@@ -12030,7 +12030,16 @@ export class AgentRuntime {
           )) === undefined;
         // #2582 / ADR-0428 — a tool result stored as knowledge is automatic
         // memory: only while the agent's switch reads on.
-        if (userId && owners.length > 0 && mayStore && (await this.memoryExtractionAllowed())) {
+        // #3117 — the checks are awaited: when the dispatch deadline answered
+        // the caller meanwhile, the result was never delivered, so not stored.
+        // (Read afresh: the check above narrowed `aborted` to false.)
+        if (
+          userId &&
+          owners.length > 0 &&
+          mayStore &&
+          (await this.memoryExtractionAllowed()) &&
+          (deadlineSignal as AbortSignal | undefined)?.aborted !== true
+        ) {
           const bypassed = isMcpServerBypassInForce(kgTool.mcpServerId, name);
           const detail = bypassed
             ? result.slice(0, 8000)

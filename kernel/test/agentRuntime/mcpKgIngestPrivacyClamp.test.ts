@@ -106,6 +106,8 @@ async function ingestOneResult(
   stamps: Array<boolean | undefined> = [],
   toolResult: string = RAW_RESULT,
   autoMemory = true,
+  /** Replaces the automatic-memory check (a slow one outlives the dispatch deadline). */
+  memoryCheck?: () => Promise<boolean>,
 ): Promise<string[]> {
   const rationales: string[] = [];
   const knowledgeGraph = new Proxy(
@@ -144,7 +146,7 @@ async function ingestOneResult(
     knowledgeGraph,
     privacyShield: () => privacy,
     // ADR-0428 — the agent's automatic memory switch.
-    memoryExtractionAllowed: () => Promise.resolve(autoMemory),
+    memoryExtractionAllowed: memoryCheck ?? (() => Promise.resolve(autoMemory)),
   } as AgentRuntimeOptions);
 
   await agentRuntime.runTurn({ userMessage: 'go', userId: 'user-1' });
@@ -209,6 +211,22 @@ describe('MCP → Knowledge-Graph ingestion honours the org privacy clamp', () =
     assert.deepEqual(await ingestOneResult([], RAW_RESULT, false), []);
     // Control: the same call with the switch on stores the raw result.
     assert.deepEqual(await ingestOneResult([], RAW_RESULT, true), [RAW_RESULT]);
+  });
+
+  it('#3117 — a result whose checks outlive the dispatch deadline is not stored', async () => {
+    setMcpKgIngestServers([SERVER_ID]);
+    const previousTimeout = process.env.IDARIA_TOOL_DISPATCH_TIMEOUT_MS;
+    process.env.IDARIA_TOOL_DISPATCH_TIMEOUT_MS = '50';
+    try {
+      const slowCheck = () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 200));
+      const rationales = await ingestOneResult([], RAW_RESULT, true, slowCheck);
+      // Let the late check settle: a write after it would land now.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.deepEqual(rationales, [], 'the caller got the deadline error; nothing is stored');
+    } finally {
+      if (previousTimeout === undefined) delete process.env.IDARIA_TOOL_DISPATCH_TIMEOUT_MS;
+      else process.env.IDARIA_TOOL_DISPATCH_TIMEOUT_MS = previousTimeout;
+    }
   });
 
   it('a server that is not bypassed stores the digest with or without the clamp', async () => {
