@@ -107,6 +107,20 @@ function goneError(sessionId: string): ProactiveTargetGoneError {
 }
 
 /**
+ * #3143 — why a chat the store does not hold fails the run. Only a deletion
+ * marker (ADR 0493) means the chat is gone for good and pauses the routine; a
+ * chat that was never stored (its first save failed) or was lost (an
+ * in-memory store after a restart) fails this run and the routine stays
+ * active.
+ */
+async function missingChatError(store: ChatSessionStore, sessionId: string): Promise<Error> {
+  if ((await store.deletionSeenBy(sessionId, undefined)) !== null) return goneError(sessionId);
+  return new Error(
+    `web chat '${sessionId}' is not stored on the server; nothing was delivered — send a message in the chat so it is stored`,
+  );
+}
+
+/**
  * Why an answer with no text cannot be delivered. Names the attachments and
  * the interactive element the web chat cannot carry, so `last_run_error`
  * does not call a question-only answer "empty".
@@ -137,7 +151,7 @@ export function createWebChatProactiveSender(
       // No store is a configuration gap (LLM key not set yet), not a gone
       // chat: fail the run, keep the routine active.
       if (!store) throw new Error(NO_STORE_ERROR);
-      if (!(await store.get(sessionId))) throw goneError(sessionId);
+      if (!(await store.get(sessionId))) throw await missingChatError(store, sessionId);
     },
     async send({ chatRef, message, routine, accessScoped }): Promise<void> {
       const sessionId = targetSessionId(chatRef);
@@ -183,8 +197,8 @@ export function createWebChatProactiveSender(
         // present when the shield acted).
         ...(message.privacyReceipt ? { privacyReceipt: message.privacyReceipt } : {}),
       });
-      // Deleted while the turn ran: gone for good, like the pre-flight case.
-      if (outcome === 'not_found') throw goneError(sessionId);
+      // Deleted or lost while the turn ran: the same verdict as before it.
+      if (outcome === 'not_found') throw await missingChatError(store, sessionId);
       try {
         opts.onDelivered?.(sessionId, deliveredAt);
       } catch (err) {

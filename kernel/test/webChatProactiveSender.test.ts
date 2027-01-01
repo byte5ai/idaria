@@ -214,7 +214,7 @@ describe('#1071 — web chat proactive sender', () => {
 
   it('throws ProactiveTargetGoneError — and does not recreate the chat — when the chat was deleted', async () => {
     const store = await seededStore();
-    await store.delete(SESSION_ID);
+    await store.delete(SESSION_ID, { deletedBy: undefined });
     const sender = createWebChatProactiveSender({ getStore: () => store });
 
     await assert.rejects(
@@ -233,12 +233,22 @@ describe('#1071 — web chat proactive sender', () => {
 
     it('throws ProactiveTargetGoneError for a deleted chat', async () => {
       const store = await seededStore();
-      await store.delete(SESSION_ID);
+      await store.delete(SESSION_ID, { deletedBy: undefined });
       const sender = createWebChatProactiveSender({ getStore: () => store });
       assert.ok(sender.checkDeliverable);
       await assert.rejects(
         sender.checkDeliverable(REF),
         (err: unknown) => err instanceof ProactiveTargetGoneError,
+      );
+    });
+
+    it('throws a plain error (routine stays active) for a chat that is missing but was not deleted (#3143)', async () => {
+      const store = await seededStore();
+      await store.delete(SESSION_ID);
+      const sender = createWebChatProactiveSender({ getStore: () => store });
+      await assert.rejects(
+        sender.checkDeliverable?.(REF) ?? Promise.resolve(),
+        (err: unknown) => !(err instanceof ProactiveTargetGoneError) && /is not stored on the server/.test(String(err)),
       );
     });
 
