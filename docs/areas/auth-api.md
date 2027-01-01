@@ -159,11 +159,11 @@ validation, `json_file` errors) carry a stable code plus the parameters the clie
 the text from its catalog; `message` stays as fallback (in German for `current_step`). `InstallJob.step_code` stands beside `current_step`;
 `install.validation_failed` `details[]` are `{ key, code, message, params? }` (`invalid_host` → `host`); upload
 refusals carry `IngestFailure.params`; `json_file` params name key, path, target, expected value and the actual scalar at a
-mismatched `expect` key; that scalar (also in `message`) is an extracted value when the manifest asserts on a key it
-also extracts, which the loader does not forbid (#3099). Exception: `POST /installed/:id/secrets/from-json` answers a `json_file` failure with `code`, `message` and
-`field` only, without params (#3096). A new text on these paths gets a code and params.
+mismatched `expect` key, unless the field extracts that key (a secret; nor in `message`, #3099);
+`POST /installed/:id/secrets/from-json` sends these params too (#3096). A new text on these paths gets a code and params.
 *Source: #1401 (no ADR).*
-Tested by: `test/setupJsonFile.test.ts` › #1401 — failures carry params for the UI, and never a secret
+Tested by: `test/setupJsonFile.test.ts` › #1401 — failures carry params for the UI, and never a secret · #3099 — never echoes an extracted expect key
+Tested by: `test/runtimeSecretsRoute.test.ts` › from-json sends params, never a secret
 Tested by: `test/installJobActivationState.test.ts` › names the step with a stable code the UI can localize (#1401)
 Tested by: `test/installServiceJsonFileConfigure.test.ts` (`install.validation_failed` with `step_code`)
 Tested by: `test/installUploadErrorContract.test.ts` › keeps params and details in the body, and only when present

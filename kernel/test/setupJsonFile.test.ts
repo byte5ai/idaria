@@ -130,6 +130,20 @@ describe('#603 — the wrong file is refused before anything is extracted', () =
     assert.ok(missing.failure.params?.['path']?.startsWith('$.'));
   });
 
+  it('#3099 — never echoes an extracted expect key', () => {
+    const spec: JsonFileFieldSpec = {
+      ...SPEC,
+      expect: { type: 'service_account', private_key: 'placeholder' },
+    };
+    const out = extractFromJsonFile(serviceAccount(), spec);
+    assert.equal(out.ok, false);
+    if (out.ok) return;
+    assert.equal(out.failure.code, 'unexpected_document');
+    assert.deepEqual(out.failure.params, { key: 'private_key', expected: '"placeholder"' });
+    assert.ok(!out.failure.message.includes('PRIVATE KEY'), 'a secret leaked into the message');
+    assert.ok(!JSON.stringify(out.failure.params).includes('PRIVATE KEY'), 'a secret leaked into params');
+  });
+
   it('refuses a non-string value rather than coercing it', () => {
     const out = extractFromJsonFile(serviceAccount({ private_key: 42 }), SPEC);
     assert.equal(out.ok, false);
