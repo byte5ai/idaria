@@ -694,6 +694,38 @@ describe('InstallService.create — capability gate', () => {
   });
 });
 
+describe('InstallService.uninstall — capability consumers (#3325)', () => {
+  const catalog = makeCatalog([
+    { id: 'vehicles', provides: ['vehicles@1'], requires: [], depends_on: [] },
+    { id: 'vehicles-too', provides: ['vehicles@1'], requires: [], depends_on: [] },
+    { id: 'planner', provides: [], requires: ['vehicles@^1'], depends_on: [] },
+  ]);
+  const service = (installed: InstalledAgent[]) =>
+    new InstallService({ catalog, registry: makeRegistry(installed), vault: noopVault, onUninstall: async () => {} });
+
+  it('refuses to remove the only provider of a capability an active plugin requires', async () => {
+    const s = service([makeActive('vehicles'), makeActive('planner')]);
+    await assert.rejects(
+      s.uninstall('vehicles'),
+      (err: unknown) =>
+        err instanceof InstallError &&
+        err.code === 'install.has_dependents' &&
+        err.status === 409 &&
+        err.message.includes('planner'),
+    );
+  });
+
+  it('allows it while another active plugin provides the capability', async () => {
+    const s = service([makeActive('vehicles'), makeActive('vehicles-too'), makeActive('planner')]);
+    await s.uninstall('vehicles');
+  });
+
+  it('allows it when the consumer is not active', async () => {
+    const s = service([makeActive('vehicles'), { ...makeActive('planner'), status: 'inactive' }]);
+    await s.uninstall('vehicles');
+  });
+});
+
 describe('InstallService.create — provides-collision gate', () => {
   it('blocks install with 409 install.capability_already_provided when an active plugin already publishes the same <name>@<major>', () => {
     // Two siblings declare the same capability — the kg-inmemory / kg-neon

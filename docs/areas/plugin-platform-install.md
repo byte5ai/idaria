@@ -97,7 +97,8 @@ the field errors and the next `configure` on the same job runs; other refusals (
 activation) end the job. A source install whose version and SHA-256 already sit in the upload store answers
 `200 already_present: true` without download or ingest. A package in the upload store whose plugin is not
 installed is `removable_package: true` (`DELETE /api/v1/install/packages/:id`, removing empty id and scope
-folders); an upload replacing another version answers `replaced_version`.
+folders); an upload replacing another version answers `replaced_version`. An uninstall is also refused `409
+install.has_dependents` while an active plugin `requires` a capability no other active plugin provides.
 *Source: #1490, #1494, #1495 (no ADR).*
 Tested by: `test/storeCatalogProjection.test.ts`
 

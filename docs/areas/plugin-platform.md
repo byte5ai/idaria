@@ -299,7 +299,7 @@ code, missing grants); no error is no claim that it runs.
 <a id="plg-16"></a>**PLG-16** — After a plugin is updated or reactivated, every installed plugin that
 `depends_on` it is reactivated, transitively and parents first, except `inactive` ones; a failure is
 recorded per dependent and does not stop the walk. Uninstall is refused `409 install.has_dependents`
-while another plugin depends on the target. Accepted: the transient check is a regular expression and
+while another plugin depends on the target ([PLG-144](plugin-platform-install.md#plg-144)). Accepted: the transient check is a regular expression and
 a permanent error matching it is retried once per boot; an unsatisfied capability shows as a degraded
 instance, so monitoring reads plugin state; reactivating dependents restarts unchanged plugins.
 *Source: ADR 0046.*
