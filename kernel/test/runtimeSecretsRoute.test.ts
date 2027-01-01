@@ -40,6 +40,7 @@ interface HarnessOpts {
     type: 'secret' | 'oauth' | 'string' | 'url' | 'enum' | 'boolean' | 'integer';
     min?: number;
     required?: boolean;
+    default?: unknown;
     enum?: Array<{ value: string; label: string }>;
   }>;
   /** Initial registry config — simulates non-secret values seeded at install time. */
@@ -674,6 +675,27 @@ describe('runtime secrets route — enum setup fields edited after install (#199
     const res = await patch({ dm_policy: '' });
     assert.equal(res.status, 200);
     assert.equal(Object.hasOwn(h.registry.get('de.byte5.agent.test')?.config ?? {}, 'dm_policy'), false);
+  });
+
+  it('#3370: both reset forms give a cleared optional field its manifest default, as an install does', async () => {
+    const fields = [
+      { ...policy, required: false, default: 'pairing' },
+      { key: 'retries', type: 'integer' as const, required: false, default: '3' },
+      { key: 'api_key', type: 'secret' as const, required: false, default: 'never' },
+    ];
+    h = await makeHarness({ setupFields: fields, initialConfig: { dm_policy: 'open', retries: 5 } });
+    assert.equal((await patch({ dm_policy: '' })).status, 200);
+    assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['dm_policy'], 'pairing');
+    await h.vault.set('de.byte5.agent.test', 'api_key', 'k');
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delete: ['retries', 'api_key'] }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['retries'], 3, 'normalised like the install');
+    assert.equal(await h.vault.get('de.byte5.agent.test', 'api_key'), undefined, 'a secret is removed');
+    assert.equal(Object.hasOwn(h.registry.get('de.byte5.agent.test')?.config ?? {}, 'api_key'), false);
   });
 
   it('a required enum (the manifest default) cannot be cleared', async () => {

@@ -370,8 +370,8 @@ runs the code flow and stores tokens in the plugin's namespace, and no plugin co
 *Source: ADR 0054.*
 
 <a id="plg-22"></a>**PLG-22** — Typed values have one parser (`setupFieldValue.ts`) for defaults, install
-submissions, the post-install patch and old stored values; `boolean` and `integer` reach the plugin as
-real types. Validation runs on the server in one module (`setupFieldPattern.ts`). A manifest `pattern`
+submissions, the post-install patch (a cleared optional field takes its default) and old stored values;
+`boolean` and `integer` arrive as real types. Validation runs server-side in `setupFieldPattern.ts`. A manifest `pattern`
 is screened at load: no backreferences, no quantified group containing alternation or another
 quantifier, group depth at most 2, counted repetition at most 100, source at most 512 characters; it is
 anchored like an HTML `pattern`; each match runs in a worker under 250 ms (an overrun is a violation);
