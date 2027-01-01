@@ -84,6 +84,16 @@ function onKernelPublicPath(req: Request): boolean {
   return isKernelPublicPath(req.originalUrl) && isKernelPublicPath(req.baseUrl + req.path);
 }
 
+/**
+ * #2762 — a path the channel's router serves: a layer of its stack matches it
+ * (a router-level middleware without a path matches every path). A router
+ * mounted at a broad prefix (Teams at `/api`) answers `channel.inactive` only
+ * there; any other request goes on to the kernel's handlers.
+ */
+function routerServesPath(router: Router, path: string): boolean {
+  return router.stack.some((layer) => (layer as unknown as { match(path: string): boolean }).match(path));
+}
+
 function servedWithoutSession(mount: ChannelMount, req: Request): boolean {
   if (mount.transition?.methods.includes(req.method) === true) return true;
   return onKernelPublicPath(req);
@@ -130,6 +140,10 @@ export class ExpressRouteRegistry {
     serve: () => void,
   ): void {
     if (!this.activeByChannel.get(mount.channelId)) {
+      if ('router' in mount && !routerServesPath(mount.router, req.path)) {
+        next();
+        return;
+      }
       this.sendChannelInactive(res);
       return;
     }
@@ -214,10 +228,11 @@ export class ExpressRouteRegistry {
             `[channel:${mount.channelId}] unhandled route error on ${method} ${path}:`,
             message,
           );
+          // CHN-19 — a fixed text; the detail is in the log line above (#2763).
           if (!res.headersSent) {
             res.status(500).json({
               code: 'channel.handler_failed',
-              message,
+              message: 'the channel could not handle this request',
             });
           }
         });
@@ -251,7 +266,7 @@ export class ExpressRouteRegistry {
 
   /**
    * Register a full Router under a prefix. Same active-flag gate — requests
-   * under the prefix return 503 while the channel is inactive — and the same
+   * the router serves return 503 while the channel is inactive — and the same
    * session rule (ADR 0452) for every request under it. Re-registration
    * by the same channel rebinds the router in place, mirroring {@link register}.
    */
