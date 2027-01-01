@@ -186,7 +186,7 @@ describe('#1071 — routines created from the web chat', () => {
     const routine = await runner.createRoutine(
       createInput(webChatRef(SESSION_ID, SESSION_ID)),
     );
-    await chats.delete(SESSION_ID);
+    await chats.delete(SESSION_ID, { deletedBy: USER });
 
     await runner.triggerRoutineNow(routine.id, OWNER);
 
@@ -209,7 +209,7 @@ describe('#1071 — routines created from the web chat', () => {
     const routine = await runner.createRoutine(
       createInput(webChatRef(SESSION_ID, SESSION_ID)),
     );
-    await chats.delete(SESSION_ID);
+    await chats.delete(SESSION_ID, { deletedBy: USER });
     await runner.triggerRoutineNow(routine.id, OWNER);
     const recorded = store.runs.length;
 
@@ -225,7 +225,7 @@ describe('#1071 — routines created from the web chat', () => {
     );
     const deleting: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
-        await chats.delete(SESSION_ID);
+        await chats.delete(SESSION_ID, { deletedBy: USER });
         return { answer: 'report', toolCalls: 0, iterations: 1 };
       },
     };
@@ -244,6 +244,52 @@ describe('#1071 — routines created from the web chat', () => {
 
     assert.match(store.runs.at(-1)?.error ?? '', /no longer exists; the routine was paused/);
     assert.equal(store.rows.get(routine.id)?.status, 'paused');
+  });
+
+  // #3143 — a chat that was never stored (its first PUT failed) or is lost
+  // (`MEMORY_BACKEND=inmemory` after a restart) is not a deleted one.
+  it('fails the run without pausing when the chat is missing but was not deleted', async () => {
+    const routine = await runner.createRoutine(
+      createInput(webChatRef(SESSION_ID, SESSION_ID)),
+    );
+    await chats.delete(SESSION_ID);
+
+    await runner.triggerRoutineNow(routine.id, OWNER);
+
+    assert.equal(turns, 0, 'no agent turn was spent on a chat that is not stored');
+    const run = store.runs.at(-1);
+    assert.equal(run?.status, 'error');
+    assert.match(run?.error ?? '', /is not stored on the server/);
+    assert.doesNotMatch(run?.error ?? '', /paused/);
+    assert.equal(store.rows.get(routine.id)?.status, 'active');
+    assert.deepEqual(scheduler.disposed, [], 'its cron keeps firing');
+  });
+
+  it('fails the run without pausing when the chat goes missing while the turn runs', async () => {
+    const routine = await runner.createRoutine(
+      createInput(webChatRef(SESSION_ID, SESSION_ID)),
+    );
+    const removing: AgentRuntimeLike = {
+      async runTurn(): Promise<ChatTurnResult> {
+        await chats.delete(SESSION_ID);
+        return { answer: 'report', toolCalls: 0, iterations: 1 };
+      },
+    };
+    const senderRegistry = new InMemoryProactiveSenderRegistry();
+    senderRegistry.register(createWebChatProactiveSender({ getStore: () => chats, warn: () => {} }));
+    const racing = new RoutineRunner({
+      store: store as unknown as RoutineStore,
+      runsStore: new FakeRunsStore() as unknown as RoutineRunsStore,
+      scheduler: new NoopScheduler(),
+      getAgentRuntime: () => removing,
+      senderRegistry,
+      log: () => {},
+    });
+
+    await racing.triggerRoutineNow(routine.id, OWNER);
+
+    assert.match(store.runs.at(-1)?.error ?? '', /is not stored on the server/);
+    assert.equal(store.rows.get(routine.id)?.status, 'active');
   });
 
   it('records an empty answer as an error run, not as ok with nothing delivered', async () => {

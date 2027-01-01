@@ -260,8 +260,10 @@ Tested by: `test/adminAgentsTransaction.test.ts` › PATCH disable: a failed aud
 Tested by: `test/routineRunner.test.ts` › an agent's end of service inside a step: the scheduler follows the commit, a rolled-back step leaves the routines armed
 
 <a id="agt-178"></a>**AGT-178** — The web sender exists only with Postgres. Its chat reference needs the turn's own
-`sessionId` (`validateChatRef`). Before the agent turn `checkDeliverable` throws `ProactiveTargetGoneError` for a
-deleted chat; the routine is paused with a message in `last_run_error`. A delivery is text only: dropped attachments and
+`sessionId` (`validateChatRef`). Before the agent turn and at delivery a chat the store does not hold throws
+`ProactiveTargetGoneError` only when its deletion marker exists (ADR 0493); the routine is paused with a message in
+`last_run_error`. A chat that is only missing (never stored, or lost with an in-memory store) fails the run and the
+routine stays active. A delivery is text only: dropped attachments and
 interactive elements are logged and noted on the `proactive` marker; an empty answer fails the run; `NO_REPLY` is
 dropped and the run counts `ok`. Deliveries never enter the model's chat tail. `DELETE /api/chat/sessions/:id` on a
 stored chat audits `chat.delete` (target `chat:<id>`, `after`: `kind`, `transcriptsPurged`, paused routines as
