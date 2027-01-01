@@ -1282,8 +1282,7 @@ async function applySetupValues(
   // before anything is written.
   const typedFields = resolveTypedFields(deps.catalog, id);
   const typedValues: Record<string, unknown> = {};
-  // #1998 — an empty `enum` value is a clear: the key is removed, so the
-  // plugin applies its own default (as an install without the value does).
+  // #1998 — an empty `enum` value is a clear (see `clearConfig` below).
   // A required enum cannot be cleared.
   const clearedEnums = new Set<string>();
   for (const [k, v] of Object.entries(setEntries)) {
@@ -1334,8 +1333,19 @@ async function applySetupValues(
   const vaultDelete: string[] = [];
   const configSet: Record<string, unknown> = {};
   const configDelete: string[] = [];
+  // #3370 — a cleared optional field takes its manifest default, normalised
+  // by the same schema the install uses (an install without the value stores
+  // it); without a default it is removed. Secrets and required fields keep
+  // no default here.
+  const entry = deps.catalog?.get(id);
+  const schemaFields = new Map((entry ? extractSetupSchema(entry) : null)?.fields.map((f) => [f.key, f]));
+  const clearConfig = (k: string): void => {
+    const field = schemaFields.get(k);
+    if (field && !field.required && !isSecret(k) && field.default !== undefined) configSet[k] = field.default;
+    else configDelete.push(k);
+  };
   for (const [k, v] of Object.entries(setEntries)) {
-    if (clearedEnums.has(k)) configDelete.push(k);
+    if (clearedEnums.has(k)) clearConfig(k);
     else if (isSecret(k)) vaultSet[k] = v;
     else configSet[k] = Object.hasOwn(typedValues, k) ? typedValues[k] : v;
   }
@@ -1356,7 +1366,7 @@ async function applySetupValues(
       const inVault = storedVaultKeys.has(k) && /^provider:[^/]+\/[^/]+$/.test(k);
       if (isSecret(k) || inVault) vaultDelete.push(k);
       if (!isSecret(k) && (!inVault || Object.hasOwn(installed.config ?? {}, k))) {
-        configDelete.push(k);
+        clearConfig(k);
       }
     }
 
