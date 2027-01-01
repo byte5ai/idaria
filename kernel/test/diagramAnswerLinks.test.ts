@@ -29,6 +29,7 @@ function diagramRegistry(): NativeToolRegistry {
   const registry = new NativeToolRegistry();
   let pending: NativeToolAttachment[] = [];
   registry.register('render_diagram', {
+    agentId: '@idaria/diagrams',
     handler: () => {
       pending.push({
         kind: 'diagram',

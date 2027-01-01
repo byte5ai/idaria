@@ -66,6 +66,7 @@ function build(link: 'linked' | 'unlinked' = 'linked') {
   let reads = 0;
   const registry = new NativeToolRegistry();
   registry.register(READ_TOOL, {
+    agentId: '@test/tools',
     handler: async () => {
       reads += 1;
       addTurnLabels(unionLabels([dmLabel, webLabel]));

@@ -260,7 +260,8 @@ export function buildForAgent(
   workingModes?: readonly AgentRuntimeWorkingMode[],
   /** The plugin ids this agent is granted (enabled `agent_plugins` rows).
    *  Passed separately for the same reason as `workingModes`: it is per-agent
-   *  and the caller is the one holding the snapshot. Omitted ⇒ ungated. */
+   *  and the caller is the one holding the snapshot. Omitted ⇒ plugins ungated,
+   *  kernel capabilities refused (AGT-22). */
   grantedPluginIds?: readonly string[],
   /** #2047/#2056 — the colleagues this agent may consult, by name, for its
    *  prompt (`consultableColleaguesOf`). Omitted ⇒ none. */

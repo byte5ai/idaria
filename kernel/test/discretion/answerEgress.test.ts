@@ -20,6 +20,7 @@ import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatA
 import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import { type AgentRuntimeOptions } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { kernelCapabilityGrantId } from '../../packages/harness-agent-runtime/src/kernelCapabilities.js';
 import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
 import { createDiscretionTurnState } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
 import type { DiscretionAuditEntry, DiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
@@ -89,18 +90,21 @@ function streamingInChunks(model: ReturnType<typeof scriptedModel>): ReturnType<
   return { ...model, provider };
 }
 
+// A kernel tool, held through its capability (AGT-22): a plugin's tool
+// would be an integration egress of its own.
+const REPORT_TOOL = 'publish';
 const SIGNED_LINK = 'https://files.example.test/report.xlsx?sig=w42-signed';
 
 function build(recalledLabels: LabelSet, opts: { streamChunks?: boolean; withTool?: boolean } = {}) {
   const scripted = scriptedModel([
-    ...(opts.withTool ? [toolCalls(['report_tool', {}])] : []),
+    ...(opts.withTool ? [toolCalls([REPORT_TOOL, {}])] : []),
     text(`Kurz gesagt: ${SECRET}.`),
   ]);
   const nativeToolRegistry = new NativeToolRegistry();
   if (opts.withTool) {
-    nativeToolRegistry.register('report_tool', {
+    nativeToolRegistry.register(REPORT_TOOL, {
       handler: async () => `Bericht erstellt: ${SIGNED_LINK}`,
-      spec: { name: 'report_tool', description: 'd', input_schema: { type: 'object', properties: {} } },
+      spec: { name: REPORT_TOOL, description: 'd', input_schema: { type: 'object', properties: {} } },
       domain: 'test.report',
     });
   }
@@ -123,6 +127,7 @@ function build(recalledLabels: LabelSet, opts: { streamChunks?: boolean; withToo
     maxToolIterations: 4,
     domainTools: [],
     nativeToolRegistry,
+    grantedPluginIds: [kernelCapabilityGrantId('publish')],
     agentId: 'mira',
     knowledgeGraph,
     discretion,

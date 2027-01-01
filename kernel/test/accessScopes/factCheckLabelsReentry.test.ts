@@ -13,6 +13,7 @@ import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nat
 
 import { currentTurnLabels } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
 import { ToolReplayLedger } from '../../packages/harness-agent-runtime/src/toolReplayLedger.js';
+import { kernelCapabilityGrantId } from '../../packages/harness-agent-runtime/src/kernelCapabilities.js';
 import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_LABEL = { kind: 'access_scope' as const, plugin: '@idaria/agent-odoo-hr', scope: 'hr.records' };
@@ -38,11 +39,15 @@ const response = (content: ContentPart[], toolCall: boolean): LlmResponse => ({
   usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
 });
 
+const PROBE = 'list_triggers';
+
 async function labelsSeenInPass(ledger: ToolReplayLedger | undefined): Promise<{ seen: unknown[]; agentRuntime: AgentRuntime; input: object }> {
   const seen: unknown[] = [];
   const registry = new NativeToolRegistry();
-  registry.register('probe_labels', {
-    spec: { name: 'probe_labels', description: 'probe', input_schema: { type: 'object', properties: {} } },
+  // A kernel tool (a plugin's tool counts as leaving for an access scope),
+  // granted: a kernel tool is held only through its capability (AGT-22).
+  registry.register(PROBE, {
+    spec: { name: PROBE, description: 'probe', input_schema: { type: 'object', properties: {} } },
     handler: async () => {
       seen.push(...currentTurnLabels().labels);
       return 'ok';
@@ -50,7 +55,7 @@ async function labelsSeenInPass(ledger: ToolReplayLedger | undefined): Promise<{
   });
   const agentRuntime = new AgentRuntime({
     provider: scripted([
-      response([{ type: 'tool_call', id: 'p1', name: 'probe_labels', input: {} }], true),
+      response([{ type: 'tool_call', id: 'p1', name: PROBE, input: {} }], true),
       response([{ type: 'text', text: 'Done.' }], false),
     ]),
     model: 'test',
@@ -58,6 +63,7 @@ async function labelsSeenInPass(ledger: ToolReplayLedger | undefined): Promise<{
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: registry,
+    grantedPluginIds: [kernelCapabilityGrantId('triggers')],
   });
   const input = { userMessage: 'q', sessionScope: 's' };
   const release = ledger ? agentRuntime.bindToolReplayLedger(input, ledger) : undefined;

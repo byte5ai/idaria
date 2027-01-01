@@ -16,6 +16,7 @@ import { describe, it } from 'node:test';
 
 import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import { FindFreeSlotsTool } from '../../packages/harness-agent-runtime/src/tools/findFreeSlotsTool.js';
+import { kernelCapabilityGrantId } from '../../packages/harness-agent-runtime/src/kernelCapabilities.js';
 import { drain, scriptedModel, text, toolCalls, toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
@@ -60,6 +61,8 @@ function calendarTurn(): {
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
     findFreeSlotsTool: tool,
+    // AGT-22 — a kernel capability is held only through its grant.
+    grantedPluginIds: [kernelCapabilityGrantId('calendar')],
   });
   return { agentRuntime, assertions, model };
 }

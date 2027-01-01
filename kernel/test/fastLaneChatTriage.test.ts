@@ -503,6 +503,8 @@ describe('fast-lane chat triage — wrapper', () => {
 
 const ODOO_QUERY_ENTRY = {
   name: 'odoo_query',
+  // A plugin's tool: a kernel tool outside the capability lists is refused (AGT-22).
+  agentId: '@idaria/integration-odoo',
   spec: { name: 'odoo_query', description: 'Odoo read', input_schema: { type: 'object' } },
   handler: () => Promise.resolve('{}'),
 };

@@ -105,6 +105,7 @@ function harness(calls: Call[]): {
     return out;
   };
   registry.register('create_xlsx', {
+    agentId: '@idaria/plugin-office',
     handler: async () => {
       pending.push({
         kind: 'file',
@@ -126,6 +127,7 @@ function harness(calls: Call[]): {
     attachmentSink: sink,
   });
   registry.register('render_diagram', {
+    agentId: '@idaria/diagrams',
     handler: async () => {
       pending.push({
         kind: 'diagram',
@@ -141,6 +143,7 @@ function harness(calls: Call[]): {
   });
   const store = new InMemoryPendingMcpInputStore();
   registry.register('mcp__crm__create_ticket', {
+    agentId: '@test/tools',
     handler: async () => {
       assert.equal(store.put(MCP_RECORD), 'stored');
       return mcpInputRequiredSentinel(MCP_RECORD);

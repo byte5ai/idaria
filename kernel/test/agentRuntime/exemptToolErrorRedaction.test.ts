@@ -6,6 +6,7 @@ import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import { LocalHelper } from '../../packages/harness-agent-runtime/src/localHelper.js';
 import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { kernelCapabilityGrantId } from '../../packages/harness-agent-runtime/src/kernelCapabilities.js';
 import type { PrivacyTurnHandle } from '../../packages/harness-agent-runtime/src/privacyHandle.js';
 import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import { createFailClosedPrivacyGate } from '../../src/mcp/publicMcpPrivacy.js';
@@ -194,6 +195,8 @@ describe('exempt tool errors — agent runtime dispatch', () => {
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: registryWith(tool, handler),
+      // `query_processes` is a kernel tool, held through its capability (AGT-22).
+      grantedPluginIds: [kernelCapabilityGrantId('processMemory')],
       privacyShield: () => privacyService(),
     });
     await agentRuntime.runTurn({ userMessage: 'go' });

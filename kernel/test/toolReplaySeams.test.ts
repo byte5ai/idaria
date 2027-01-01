@@ -182,6 +182,7 @@ describe('a seam sends each call once only while a request ledger is bound', () 
   function probeRegistry(seen: boolean[]): NativeToolRegistry {
     const registry = new NativeToolRegistry();
     registry.register('probe_send_once', {
+      agentId: '@test/tools',
       handler: () => {
         seen.push(sendsEachCallOnce());
         return Promise.resolve('ok');

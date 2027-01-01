@@ -16,6 +16,7 @@ import { createPrivacyShieldService } from '../../packages/harness-plugin-privac
 import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 import { runWithSeededDiscretion } from '../_helpers/kernelBootHandlesSrc.js';
 import { readersOf, unionLabels } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import { kernelCapabilityGrantId } from '../../packages/harness-agent-runtime/src/kernelCapabilities.js';
 
 const PROMPT = 'Schick Erika Mustermann jeden Morgen den Bericht';
 const ROUTINE = {
@@ -120,6 +121,8 @@ function setup(
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: registry,
+    // AGT-22 — a kernel capability is held only through its grant.
+    grantedPluginIds: [kernelCapabilityGrantId('routines')],
     ...(withShield ? { privacyShield: () => createPrivacyShieldService({ readConfig: () => undefined }) } : {}),
   } as unknown as ConstructorParameters<typeof AgentRuntime>[0]);
   return { agentRuntime, requests };

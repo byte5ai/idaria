@@ -507,7 +507,8 @@ describe('generic tool specs — agent runtime wiring', () => {
     const entries = [
       entry(PAPIERKRAM_QUERY),
       entry(DYNAMICS_QUERY),
-      entry({ name: 'list_secrets', description: 'kernel', input_schema: { type: 'object', properties: {} } }, { agentId: undefined }),
+      // A kernel tool the agent holds (a base module; AGT-22 refuses an unclassified one).
+      entry({ name: 'get_chat_participants', description: 'kernel', input_schema: { type: 'object', properties: {} } }, { agentId: undefined }),
       entry({ name: 'get_orders', description: 'w', input_schema: { type: 'object', properties: {} } }, {
         writeCapabilities: [{ kind: 'mutate' }],
       }),
@@ -525,7 +526,7 @@ describe('generic tool specs — agent runtime wiring', () => {
       seen[0]?.toolDefinitions?.map((d) => d.name),
       ['dynamics_query', 'papierkram_query'],
     );
-    assert.ok(seen[0]?.permittedTools.has('list_secrets'), 'names stay the full offered set');
+    assert.ok(seen[0]?.permittedTools.has('get_chat_participants'), 'names stay the full offered set');
   });
 });
 
