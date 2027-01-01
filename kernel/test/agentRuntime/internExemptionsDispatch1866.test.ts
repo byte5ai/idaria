@@ -16,7 +16,7 @@ import { describe, it } from 'node:test';
 
 import type { StoredTurnAttachment } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import { NativeToolRegistry } from '@idaria/orchestrator';
+import { kernelCapabilityGrantId, NativeToolRegistry } from '@idaria/orchestrator';
 import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
@@ -116,6 +116,12 @@ async function runOne(args: {
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: registry,
+    // AGT-22 — a kernel capability (`transcribe_recording`) is held only
+    // through its grant; a plugin's tool through its plugin's.
+    grantedPluginIds: [
+      kernelCapabilityGrantId('transcription'),
+      ...(args.provider !== undefined ? [args.provider] : []),
+    ],
     privacyShield: () => maskingService(),
   } as ConstructorParameters<typeof AgentRuntime>[0]);
 

@@ -153,11 +153,13 @@ describe('Agent runtime parallel tool dispatch', () => {
         return `${name}-output`;
       };
     registry.register('slow_tool', {
+      agentId: '@test/tools',
       handler: makeHandler('slow_tool', 200),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('slow_tool') as any,
     });
     registry.register('fast_tool', {
+      agentId: '@test/tools',
       handler: makeHandler('fast_tool', 50),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('fast_tool') as any,
@@ -223,6 +225,7 @@ describe('Agent runtime parallel tool dispatch', () => {
     const renders = new PerTurnBuffer<string>();
     const finished: string[] = [];
     registry.register('draw', {
+      agentId: '@test/tools',
       handler: async (input: unknown, call?: NativeToolCallContext): Promise<string> => {
         const { title, ms } = input as { title: string; ms: number };
         await new Promise((r) => setTimeout(r, ms));
@@ -272,6 +275,7 @@ describe('Agent runtime parallel tool dispatch', () => {
       return `${title} drawn`;
     };
     registry.register('draw', {
+      agentId: '@test/tools',
       handler: draw,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('draw') as any,
@@ -309,6 +313,7 @@ describe('Agent runtime parallel tool dispatch', () => {
       const finished: string[] = [];
       const { registry, draw } = registryWithDrawTool(finished);
       registry.register('delegate', {
+        agentId: '@test/tools',
         handler: async (input: unknown): Promise<string> => `helper: ${await draw(input)}`,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         spec: minimalSpec('delegate') as any,
@@ -340,6 +345,7 @@ describe('Agent runtime parallel tool dispatch', () => {
   it('regression: single-tool case still surfaces tool_use → tool_result → done', async () => {
     const registry = new NativeToolRegistry();
     registry.register('only_tool', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'only-output',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('only_tool') as any,
@@ -379,11 +385,13 @@ describe('Agent runtime parallel tool dispatch', () => {
       return 'ok';
     };
     registry.register('tool_a', {
+      agentId: '@test/tools',
       handler,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('tool_a') as any,
     });
     registry.register('tool_b', {
+      agentId: '@test/tools',
       handler,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('tool_b') as any,

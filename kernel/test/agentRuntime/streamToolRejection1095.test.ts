@@ -120,6 +120,7 @@ function registryWith(
   const registry = new NativeToolRegistry();
   for (const tool of tools) {
     registry.register(tool.name, {
+      agentId: '@test/tools',
       handler: tool.handler,
       spec: minimalSpec(tool.name) as never,
     });

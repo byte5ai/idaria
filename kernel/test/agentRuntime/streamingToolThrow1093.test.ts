@@ -154,6 +154,7 @@ describe('Agent runtime streaming dispatch — a throwing tool (#1093)', () => {
   it('turns a rejected slot into an is_error tool_result and finishes the turn', async () => {
     const registry = new NativeToolRegistry();
     registry.register('throwing_tool', {
+      agentId: '@test/tools',
       handler: (): Promise<string> => {
         throw new Error('invalid input syntax for type uuid: "ds_0000"');
       },
@@ -195,6 +196,7 @@ describe('Agent runtime streaming dispatch — a throwing tool (#1093)', () => {
   it('a throwing slot does not take its siblings down', async () => {
     const registry = new NativeToolRegistry();
     registry.register('throwing_tool', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => {
         await new Promise((r) => setTimeout(r, 10));
         throw new Error('boom');
@@ -203,6 +205,7 @@ describe('Agent runtime streaming dispatch — a throwing tool (#1093)', () => {
       spec: minimalSpec('throwing_tool') as any,
     });
     registry.register('ok_tool', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => {
         await new Promise((r) => setTimeout(r, 40));
         return 'ok-output';
@@ -240,6 +243,7 @@ describe('Agent runtime streaming dispatch — a throwing tool (#1093)', () => {
   it('under a privacy provider the settled slot carries the withheld notice, not the driver text', async () => {
     const registry = new NativeToolRegistry();
     registry.register('throwing_tool', {
+      agentId: '@test/tools',
       handler: (): Promise<string> => {
         throw Object.assign(new Error('invalid input syntax for type uuid: "ds_0000"'), {
           name: 'DatabaseError',

@@ -89,7 +89,7 @@ function helperRegistry(): { registry: NativeToolRegistry; drain: () => Promise<
   });
   const registry = new NativeToolRegistry();
   for (const r of handle.registrations) {
-    registry.register(r.name, { handler: r.handler, spec: r.spec, promptDoc: r.promptDoc });
+    registry.register(r.name, { agentId: '@test/tools', handler: r.handler, spec: r.spec, promptDoc: r.promptDoc });
   }
   return { registry, drain: () => handle.drainForTest() };
 }

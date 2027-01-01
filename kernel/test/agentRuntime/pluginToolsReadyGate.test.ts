@@ -24,6 +24,7 @@ import { writeStoredTokens } from '../../src/plugins/oauth/tokenStore.js';
 import type { SecretVault } from '../../src/secrets/vault.js';
 import {
   createDomainTool,
+  kernelCapabilityGrantId,
   NativeToolRegistry,
 } from '@idaria/orchestrator';
 import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
@@ -813,8 +814,9 @@ describe('Agent runtime — issue #474 round 8: registerHandler() readiness gate
     const registry = new NativeToolRegistry();
     let handlerCalled = false;
     // No `agentId` — the genuinely kernel-internal convention `register()`
-    // already follows for marker-only entries.
-    registry.registerHandler('kernel_internal_handler_tool', {
+    // already follows for marker-only entries. A kernel tool is one of the
+    // classified names, held through its capability (AGT-22).
+    registry.registerHandler('list_triggers', {
       handler: async () => {
         handlerCalled = true;
         return 'kernel-output';
@@ -823,7 +825,7 @@ describe('Agent runtime — issue #474 round 8: registerHandler() readiness gate
     });
 
     const stream0 = streamWithTools([
-      { id: 'use-1', name: 'kernel_internal_handler_tool', input: {} },
+      { id: 'use-1', name: 'list_triggers', input: {} },
     ]);
     const seenRequests: LlmRequest[] = [];
     const provider = fakeStreamProvider([stream0, finalTextStream], seenRequests);
@@ -834,6 +836,7 @@ describe('Agent runtime — issue #474 round 8: registerHandler() readiness gate
       maxToolIterations: 5,
       domainTools: [],
       nativeToolRegistry: registry,
+      grantedPluginIds: [kernelCapabilityGrantId('triggers')],
       // Would gate every plugin-owned tool — must NOT affect this
       // agentId-less, kernel-internal entry.
       isPluginToolsReady: () => false,

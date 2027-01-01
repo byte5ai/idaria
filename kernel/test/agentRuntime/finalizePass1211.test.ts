@@ -156,6 +156,7 @@ function unreachableProvider(
 function registryWithProbeTool(): NativeToolRegistry {
   const registry = new NativeToolRegistry();
   registry.register(TOOL_NAME, {
+    agentId: '@test/tools',
     handler: async () => 'probe output',
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     spec: {

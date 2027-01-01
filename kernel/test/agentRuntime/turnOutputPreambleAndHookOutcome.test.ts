@@ -107,6 +107,7 @@ const failingHelper: DomainTool = {
 function build(script: LlmResponse[], hookPayloads: TurnHookPayload[]): AgentRuntime {
   const registry = new NativeToolRegistry();
   registry.register('lookup', {
+    agentId: '@test/tools',
     handler: async (): Promise<string> => 'found it',
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     spec: lookupSpec as any,

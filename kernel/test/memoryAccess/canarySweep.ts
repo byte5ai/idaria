@@ -12,6 +12,7 @@
 import { InMemoryGrantStore } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmRequest } from '@idaria/llm-provider';
 import {
+  kernelCapabilityGrantId,
   MemberBaselineGrantStore,
   NativeToolRegistry,
   turnContext,
@@ -674,6 +675,9 @@ function buildAgent(
       maxTokens: 1024,
       maxToolIterations: 8,
       contextMemory: mode,
+      // As production builds it: with a grant set, here the probe plugin and
+      // the process-memory capability whose tools the sweep probes (AGT-22).
+      grantedPluginIds: [PROBE_PLUGIN, kernelCapabilityGrantId('processMemory')],
     },
     {
       provider,

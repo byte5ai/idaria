@@ -319,6 +319,7 @@ describe('live turns: the agent runtime\'s non-streamed loop', () => {
     const started = gate();
     const registry = new NativeToolRegistry();
     registry.register('seo_check', {
+      agentId: '@test/tools',
       handler: async () => {
         started.open();
         await wait.promise;
