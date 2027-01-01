@@ -202,6 +202,80 @@ describe('collectScanPayload — entry-point coverage guard (#453 codex review f
     );
   });
 
+  it('#3367: skips declaration files that run nothing, never a file that could run', async () => {
+    const decl =
+      '/** Secrets API. */\nexport interface Secrets {\n  require(key: string): Promise<string>;\n}\n' +
+      "export type Mode = 'a' | 'b';\nexport declare const version: string;\nexport {};\n";
+    await withTmpDir(
+      {
+        'manifest.yaml': manifestWithEntry('dist/plugin.js'),
+        'dist/plugin.js': "import('./hidden.d.ts');\n",
+        'dist/types.d.ts': decl,
+        'dist/types.d.mts': decl,
+        'dist/types.d.cts': decl,
+        // Node 26 runs a `.d.ts` it is asked to import: code in one is scanned.
+        'dist/hidden.d.ts': "export interface A {}\nconsole.log(process.env['HOME']);\n",
+        'dist/enum.d.ts': 'export enum E { A }\n',
+        // Each of these ends a line comment in JavaScript, so the call runs.
+        'dist/cr.d.ts': "// x\rconsole.log('runs');\n",
+        'dist/ls.d.ts': "// x\u2028console.log('runs');\n",
+        'dist/ps.d.ts': "// x\u2029console.log('runs');\n",
+        'dist/between.d.ts': "/* a */ console.log('runs'); /* b */\n",
+        'dist/types.ts': decl,
+        'dist/types.js': 'export {};\n',
+      },
+      async (dir) => {
+        const payload = await collectScanPayload(dir);
+        assert.equal(payload.coverageError, null);
+        assert.deepEqual(
+          payload.files.map((f) => f.path).sort(),
+          [
+            'dist/between.d.ts',
+            'dist/cr.d.ts',
+            'dist/enum.d.ts',
+            'dist/hidden.d.ts',
+            'dist/ls.d.ts',
+            'dist/plugin.js',
+            'dist/ps.d.ts',
+            'dist/types.js',
+            'dist/types.ts',
+            'manifest.yaml',
+          ],
+        );
+      },
+    );
+  });
+
+  it('#3367: a large declaration file full of comment openers does not stall the kernel', async () => {
+    await withTmpDir(
+      {
+        'manifest.yaml': manifestWithEntry('dist/plugin.js'),
+        'dist/plugin.js': 'module.exports = {};\n',
+        'dist/pad.d.ts': `export const value = "${'/*x'.repeat(200_000)}";\n`,
+      },
+      async (dir) => {
+        const started = performance.now();
+        const payload = await collectScanPayload(dir);
+        assert.ok(performance.now() - started < 5_000);
+        assert.ok(payload.files.some((f) => f.path === 'dist/pad.d.ts'));
+      },
+    );
+  });
+
+  it('#3367: a declaration-only entry point is still scanned', async () => {
+    await withTmpDir(
+      {
+        'manifest.yaml': manifestWithEntry('dist/plugin.d.ts'),
+        'dist/plugin.d.ts': 'export interface A {}\n',
+      },
+      async (dir) => {
+        const payload = await collectScanPayload(dir);
+        assert.equal(payload.coverageError, null);
+        assert.ok(payload.files.some((f) => f.path === 'dist/plugin.d.ts'));
+      },
+    );
+  });
+
   it('covers the normal boilerplate layout without a coverage error', async () => {
     await withTmpDir(
       {
