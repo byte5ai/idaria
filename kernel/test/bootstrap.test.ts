@@ -365,7 +365,28 @@ describe('retryErroredPlugins — transient-error path', () => {
     const got = reg.get('@idaria/knowledge-graph-neon');
     assert.equal(got?.status, 'active');
     assert.equal(got?.last_activation_error, undefined);
-    assert.equal(got?.activation_failure_count, undefined);
+    // #3326 — the retry keeps the failures it has not undone.
+    assert.equal(got?.activation_failure_count, 3);
+  });
+
+  // #3326 — the kernel's own activation timeout matches the pattern too. A
+  // retry that fails again must latch `errored` at once instead of starting
+  // a new count of three, and only a success clears the count.
+  it('keeps the failure count, so one more failed attempt latches errored again', async () => {
+    const reg = new InMemoryInstalledRegistry();
+    await reg.register(erroredWithMessage('hang', 'activate(hang) timed out after 10s'));
+    const cat = makeCatalog([{ id: 'hang', provides: [], requires: [], depends_on: [] }]);
+
+    await retryErroredPlugins({ catalog: cat, registry: reg, log: () => {} });
+    assert.equal(reg.get('hang')?.status, 'active');
+    await reg.markActivationFailed('hang', 'activate(hang) timed out after 10s');
+    assert.equal(reg.get('hang')?.status, 'errored');
+    assert.equal(reg.get('hang')?.activation_failure_count, 4);
+
+    await retryErroredPlugins({ catalog: cat, registry: reg, log: () => {} });
+    await reg.markActivationSucceeded('hang');
+    assert.equal(reg.get('hang')?.status, 'active');
+    assert.equal(reg.get('hang')?.activation_failure_count, undefined);
   });
 
   it('resets on ECONNREFUSED / "Connection terminated" as well', async () => {

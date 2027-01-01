@@ -219,7 +219,20 @@ export async function retryErroredPlugins(
     if (reasons.length === 0) continue;
 
     try {
-      await deps.registry.clearActivationError(entry.id);
+      if (mtimeReason || capReason) {
+        await deps.registry.clearActivationError(entry.id);
+      } else {
+        // #3326 — a retry on a suspected transient error (the kernel's own
+        // activation timeout matches too) keeps the failure count: another
+        // failure latches `errored` at once, and only a successful activation
+        // clears it.
+        const retried: InstalledAgent = { ...entry, status: 'active' };
+        delete retried.last_activation_error;
+        delete retried.last_activation_error_at;
+        delete retried.last_activation_error_code;
+        delete retried.unresolved_requires;
+        await deps.registry.register(retried);
+      }
       log(
         `[bootstrap] ⚐ reset ${entry.id} status:errored→active — ${reasons.join('; ')}`,
       );
