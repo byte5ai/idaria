@@ -37,8 +37,10 @@ interface HarnessOpts {
    *  schema-driven secret-vs-config split. Other plugin IDs return undefined. */
   setupFields?: Array<{
     key: string;
-    type: 'secret' | 'oauth' | 'string' | 'url' | 'enum' | 'boolean' | 'integer';
+    type: 'secret' | 'oauth' | 'string' | 'url' | 'enum' | 'boolean' | 'integer' | 'json_file';
     min?: number;
+    extracts?: Record<string, string>;
+    expect?: Record<string, unknown>;
     required?: boolean;
     enum?: Array<{ value: string; label: string }>;
   }>;
@@ -819,4 +821,53 @@ describe('#2727 · a refused config change leaves the vault as it was', () => {
     assert.deepEqual(await h.vault.listKeys('de.byte5.agent.test'), ['api_key']);
   });
 
+});
+
+describe('runtime secrets route — POST /installed/:id/secrets/from-json failures (#3096)', () => {
+  let h: Harness;
+  afterEach(async () => {
+    if (h) await h.close();
+  });
+
+  async function upload(content: string): Promise<{ status: number; body: Record<string, unknown> }> {
+    const res = await fetch(
+      `${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets/from-json`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ field: 'key_file', content }),
+      },
+    );
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  }
+
+  it('from-json sends params, never a secret', async () => {
+    h = await makeHarness({
+      setupFields: [
+        { key: 'api_key', type: 'secret' },
+        {
+          key: 'key_file',
+          type: 'json_file',
+          extracts: { api_key: '$.api_key' },
+          expect: { type: 'service_account', api_key: 'placeholder' },
+        },
+      ],
+    });
+    const wrongType = await upload(JSON.stringify({ type: 'authorized_user', api_key: 'placeholder' }));
+    assert.equal(wrongType.status, 400);
+    assert.equal(wrongType.body['code'], 'runtime.json_file_unexpected_document');
+    assert.equal(wrongType.body['field'], 'key_file');
+    assert.deepEqual(wrongType.body['params'], {
+      key: 'type',
+      actual: '"authorized_user"',
+      expected: '"service_account"',
+    });
+
+    const secret = 'sk-live-must-not-leak';
+    const wrongSecret = await upload(JSON.stringify({ type: 'service_account', api_key: secret }));
+    assert.equal(wrongSecret.status, 400);
+    assert.deepEqual(wrongSecret.body['params'], { key: 'api_key', expected: '"placeholder"' });
+    assert.ok(!JSON.stringify(wrongSecret.body).includes(secret), 'an extracted secret leaked');
+    assert.deepEqual(await h.vault.listKeys('de.byte5.agent.test'), []);
+  });
 });

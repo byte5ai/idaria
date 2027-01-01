@@ -1026,6 +1026,9 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           code: JSON_FILE_ERROR_CODES[outcome.failure.code],
           message: outcome.failure.message,
           field: fieldKey,
+          // #1401 — the values the message interpolates, as the install path
+          // sends them (#3096); never an extracted value.
+          ...(outcome.failure.params ? { params: outcome.failure.params } : {}),
         });
         return;
       }

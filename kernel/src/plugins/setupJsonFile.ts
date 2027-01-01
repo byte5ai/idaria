@@ -110,8 +110,8 @@ function resolvePath(doc: Record<string, unknown>, path: string): unknown {
 }
 
 /** Render a value for an `expect` mismatch message. Only ever called on the
- *  DECLARED expectation and on scalars from the document that the administrator
- *  chose to assert on — never on an extracted secret. */
+ *  DECLARED expectation and on scalars from the document that the manifest
+ *  asserts on — never on a key it also extracts (#3099). */
 function describe(value: unknown): string {
   if (typeof value === 'string') return JSON.stringify(value);
   if (value === null || ['number', 'boolean'].includes(typeof value)) {
@@ -197,19 +197,22 @@ export function extractFromJsonFile(
   for (const [key, want] of Object.entries(spec.expect ?? {})) {
     const got = Object.hasOwn(doc, key) ? doc[key] : undefined;
     if (got !== want) {
+      // The loader does not forbid asserting on a key the field also
+      // extracts; that value is a secret and is never echoed (#3099).
+      const actual =
+        got === undefined || entries.some(([, path]) => path === `$.${key}`)
+          ? undefined
+          : describe(got);
+      const found = got === undefined ? 'missing' : (actual ?? 'not the expected value');
       return {
         ok: false,
         failure: {
           code: 'unexpected_document',
-          message:
-            `This does not look like the expected file: '${key}' is ` +
-            `${got === undefined ? 'missing' : describe(got)}, expected ${describe(want)}.`,
-          // `got` is a scalar from the document the manifest chose to assert
-          // on (see `describe`), never an extracted secret.
+          message: `This does not look like the expected file: '${key}' is ${found}, expected ${describe(want)}.`,
           params:
-            got === undefined
+            actual === undefined
               ? { key, expected: describe(want) }
-              : { key, actual: describe(got), expected: describe(want) },
+              : { key, actual, expected: describe(want) },
         },
       };
     }
