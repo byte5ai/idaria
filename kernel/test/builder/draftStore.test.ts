@@ -158,7 +158,7 @@ describe('DraftStore', () => {
     await store.open();
   });
 
-  it('purgePublished hard-deletes soft-deleted published drafts past grace', async () => {
+  it('listPurgeable lists soft-deleted published drafts past grace', async () => {
     const storeShort = new DraftStore({
       dbPath: join(tmp, `purge-${String(Date.now())}.db`),
       publishedPurgeGraceMs: 50,
@@ -176,22 +176,22 @@ describe('DraftStore', () => {
     await storeShort.softDelete('a@x', draftRow.id);
 
     // Under grace — nothing should purge
-    const early = await storeShort.purgePublished();
+    const early = await storeShort.listPurgeable();
     assert.equal(early.length, 0);
 
     await new Promise((r) => setTimeout(r, 80));
 
-    const purged = await storeShort.purgePublished();
+    const purged = await storeShort.listPurgeable();
     assert.deepEqual(
       purged,
       [{ id: published.id, userEmail: 'a@x' }],
       'exactly the published+soft-deleted one purges',
     );
+    // #3107 — listing deletes nothing; the purge deletes after the vault drop.
+    assert.equal((await storeShort.list('a@x', { scope: 'deleted' })).length, 2);
 
-    // Plain draft still there (never published → never auto-purged)
-    const leftover = await storeShort.list('a@x', { scope: 'deleted' });
-    assert.equal(leftover.length, 1);
-    assert.equal(leftover[0]?.id, draftRow.id);
+    // Plain draft stays (never published → never auto-purged)
+    assert.equal((await storeShort.listPurgeable()).some((d) => d.id === draftRow.id), false);
 
     await storeShort.close();
   });

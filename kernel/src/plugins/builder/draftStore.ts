@@ -197,7 +197,7 @@ export interface DraftListOptions {
 export interface DraftStoreOptions {
   dbPath: string;
   /**
-   * Grace period (ms) after soft-deletion before `purgePublished` hard-
+   * Grace period (ms) after soft-deletion before the daily purge hard-
    * deletes published drafts. Default: 30 days. Non-published drafts are
    * never auto-purged.
    */
@@ -643,7 +643,7 @@ export class DraftStore {
 
   /**
    * Hard-delete the row. Reserved for CLI/admin use or the auto-cleanup path
-   * (`purgePublished`). Regular user-delete goes through `softDelete`.
+   * (`listPurgeable`). Regular user-delete goes through `softDelete`.
    */
   async hardDelete(userEmail: string, id: string): Promise<boolean> {
     const db = this.required();
@@ -668,25 +668,24 @@ export class DraftStore {
   }
 
   /**
-   * Best-effort daily cleanup: hard-delete soft-deleted drafts whose
-   * `status` is `'published'` AND whose grace period has elapsed. Drafts
-   * that never got published are never auto-purged — losing in-flight work
-   * to a cron job would be a UX regression.
+   * Best-effort daily cleanup: lists soft-deleted drafts whose `status` is
+   * `'published'` AND whose grace period has elapsed. Drafts that never got
+   * published are never auto-purged — losing in-flight work to a cron job
+   * would be a UX regression. #3107 — the purge drops each draft's test
+   * credentials first and then deletes the row (`hardDeleteDeleted`), so a
+   * failed drop leaves the row for the next pass.
    */
-  async purgePublished(
+  async listPurgeable(
     now = Date.now(),
   ): Promise<ReadonlyArray<{ id: string; userEmail: string }>> {
     const db = this.required();
     const cutoff = now - this.publishedPurgeGraceMs;
-    // #1790 — return what was purged, so the caller can drop each draft's
-    // test credentials from the vault as well.
     const rows = db
       .prepare(
-        `DELETE FROM drafts
+        `SELECT id, user_email FROM drafts
          WHERE status = 'published'
            AND deleted_at IS NOT NULL
-           AND deleted_at < ?
-         RETURNING id, user_email`,
+           AND deleted_at < ?`,
       )
       .all(cutoff) as Array<{ id: string; user_email: string }>;
     return rows.map((r) => ({ id: r.id, userEmail: r.user_email }));

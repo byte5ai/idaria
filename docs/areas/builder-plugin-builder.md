@@ -243,8 +243,8 @@ single-process; a turn does not survive a restart.
 permanent delete or purge. `DELETE /drafts/:id/permanent` removes an already
 deleted draft of the owner for good (else `404 builder.draft_not_found`) with its credentials. A daily purge
 (`draftPurge.ts`) removes deleted published drafts after the grace period (30 days) with their credentials; deleted
-unpublished drafts stay until deleted for good. Both drop the credentials after the row is gone: a failed drop
-answers `500 builder.delete_failed` (permanent) or is logged (purge), and the credentials stay with no retry. Profile snapshots and bundles carry the slot code as
+unpublished drafts stay until deleted for good. Both drop the credentials before the row: a failed drop
+answers `500 builder.delete_failed` (permanent) or is logged (purge) and keeps the row, so a repeat or the next pass retries it. Profile snapshots and bundles carry the slot code as
 `knowledge/slots.json`; import restores it (the draft quota is checked before any plugin install) and rollback
 writes spec and slots into the owner's own draft only.
 *Source: ADR 0058.*
