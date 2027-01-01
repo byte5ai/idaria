@@ -130,7 +130,8 @@ Tested by: `test/conductorDefaultBot.test.ts`
 <a id="con-63"></a>**CON-63** — `conductorEphemeralRuns` is deny-by-default and registered per caller: for a plugin,
 `listOwnRuns`, `saveRunState` and `cancelOwnRun` require `agentId` = the caller's plugin id, a mismatch answering like an
 unknown run (`[]`, `{ saved: false }`, `{ cancelled: false, reason: 'not_found' }`) and logged; the kernel gets the unbound
-service; `createEphemeralRun` and `poke` (a bare run id) pass through. Ownership is scoped in SQL (`created_by_agent`
+service; `createEphemeralRun` under another id throws `EphemeralInvalidInputError`, and `poke` of a run not among the
+caller's own answers `{ poked: false }`. Ownership is scoped in SQL (`created_by_agent`
 through runs → versions → workflows). `listOwnRuns` returns `{ runId, workflowId, workflowSlug, patternId, expiresAt,
 payload, state }` of running or waiting, unexpired, unreaped, uncancelled runs, `payload` without the executor-owned keys.
 `saveRunState` is one owner-guarded `INSERT … SELECT … ON CONFLICT` into `conductor_ephemeral_run_state` (`runId` a uuid;

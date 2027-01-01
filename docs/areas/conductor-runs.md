@@ -55,11 +55,10 @@ workflows never appear in the library. TTL defaults to 24 hours (`CONDUCTOR_EPHE
 cancellation of an expired workflow's runs, then reaps logically (disabled, `reaped_at`) and deletes physically only rows no
 run references. `listOwnRuns` and `saveRunState` let a creator read back its active runs with payload and a size-capped
 state blob, filtered by owner in SQL; a write to a foreign, terminal or reaped run updates nothing.
-`conductorEphemeralRuns` compares the supplied `agentId` with the caller's plugin id for owner-scoped methods (a mismatch
-answers like an unknown run); `createEphemeralRun` and `poke` pass through, a create mismatch is logged. An ephemeral
-attachment binds one chat to one such workflow and is released by the reap. Accepted: a run inside a step at
-expiry ends only at the next boundary; a plugin can spend another agent's creation quota (only logged); a new kind of
-generated process needs a kernel release.
+`conductorEphemeralRuns` compares the supplied `agentId` with the caller's plugin id (a mismatch answers like an unknown
+run, a create under another id is refused as invalid input, both logged); `poke` fires only a run the caller owns. An
+ephemeral attachment binds one chat to one such workflow and is released by the reap. Accepted: a run inside a step at
+expiry ends only at the next boundary; a new kind of generated process needs a kernel release.
 *Source: ADR 0129.*
 
 ## Human steps
