@@ -49,6 +49,7 @@ import {
   type InstalledAgent,
   type InstalledRegistry,
 } from './installedRegistry.js';
+import type { ExtensionStore } from './selfExtension/extensionStore.js';
 import type { BuiltInOptOutStore } from './builtInOptOuts.js';
 import { checkCoreCompat } from './coreCompat.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
@@ -214,6 +215,9 @@ export interface InstallServiceDeps {
    *  here so the boot seeders stop re-installing it; installing it again
    *  clears the mark. Optional: without it built-ins come back at boot. */
   builtInOptOuts?: BuiltInOptOutStore;
+  /** #3352 — the approved self-extensions, dropped once a real uninstall has
+   *  removed the registry entry; an update or reactivation keeps them. */
+  extensionStore?: Pick<ExtensionStore, 'removePlugin'>;
   /**
    * This host's `@idaria/plugin-api` version, which a plugin's `compat.core`
    * must admit. Default: read from the installed package (coreCompat.ts).
@@ -1169,6 +1173,17 @@ export class InstallService {
     this.uninstalling.set(agentId, removal);
     await removal;
     await this.recordBuiltInOptOut(agentId);
+    // #3352 (PLG-196) — an approval does not outlive the installation: a
+    // reinstall, or another package under the same id, starts without it.
+    // After the removal, so a failed uninstall loses nothing.
+    try {
+      await this.deps.extensionStore?.removePlugin(agentId);
+    } catch (err) {
+      console.error(
+        `[install] removing the approved self-extensions of ${agentId} FAILED — they apply again on a reinstall:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
     // #2088 — the plugin is no longer installed NOW; whoever derives state
     // from the set of installed plugins (the blueprint registry) reads it
     // here, not in `onUninstall`, which runs while the entry still exists.

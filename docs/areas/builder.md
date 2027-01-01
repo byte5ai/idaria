@@ -140,7 +140,8 @@ only ask: the kernel tool `request_self_extension` (registered for every agent) 
 as `pending`, at most 5 pending per plugin, and notifies; spec proposals come only through administrator routes.
 Spec path: a new draft with the approved spec, then the Builder install; template path: an
 `ApprovedExtension` in `data/self-extensions.json`, replayed into the plugin's `selfExtend.apply(ctx)` on
-every activation with the same scoped `ctx` as `activate()`; the package stays read-only. New tools run through
+every activation with the same scoped `ctx` as `activate()`; the package stays read-only. An uninstall drops them
+once the registry entry is gone (a failed one keeps them); an update or reactivation keeps them. New tools run through
 the same per-call privacy and tool dispatch as every other tool. Audit events
 `proposed`, `denied_escalation`, `invalid_spec`, `approved`, `narrowed`, `denied_by_admin`, `installed`,
 `install_failed`, append-only with a sequence. Accepted: proposals and the trail live in memory (only

@@ -48,6 +48,19 @@ describe('ExtensionStore', () => {
     assert.equal(store.list('p1')[0]?.templateId, 'count');
   });
 
+  it('#3352 — removePlugin drops every extension of one plugin, persisted', async () => {
+    await store.add('p1', { templateId: 'delta', params: { entitySet: 'a' } });
+    await store.add('p1', { templateId: 'count', params: {} });
+    await store.add('p2', { templateId: 'delta', params: { entitySet: 'b' } });
+    assert.equal(await store.removePlugin('p1'), 2);
+    assert.equal(await store.removePlugin('p1'), 0);
+    assert.deepEqual(store.list('p1'), []);
+    const reloaded = new ExtensionStore(path.join(dir, 'extensions.json'));
+    await reloaded.load();
+    assert.deepEqual(reloaded.list('p1'), []);
+    assert.equal(reloaded.list('p2').length, 1);
+  });
+
   it('persists across reload', async () => {
     await store.add('p1', { templateId: 'odata.delta', params: { entitySet: 'salesorders' } });
     const reloaded = new ExtensionStore(path.join(dir, 'extensions.json'));

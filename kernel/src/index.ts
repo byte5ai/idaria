@@ -2940,6 +2940,7 @@ async function main(): Promise<void> {
     tearDownPluginSandbox,
     agentPluginBindingStore,
     builtInOptOuts,
+    extensionStore,
     // #1860 — agent-runtime-extras wraps `knowledgeGraph` with `replace`; a hot
     // restart of the graph plugin then fails with "duplicate provider" and
     // leaves it `errored`, which crash-loops the next boot. Its new values

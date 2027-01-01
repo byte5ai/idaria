@@ -1170,6 +1170,37 @@ describe('InstallService — clean-up and purge are one step each (ADR 0482)', (
     assert.equal(registry.has('@test/plain'), false);
   });
 
+  it('#3352 — uninstall drops the approved self-extensions, only after the plugin is gone', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const registry = makeRegistry([makeActive('@test/extended')]);
+    const remove = registry.remove.bind(registry);
+    let fileWritable = false;
+    registry.remove = async (id) => {
+      if (!fileWritable) throw new Error('registry file not writable');
+      await remove(id);
+    };
+    const dropped: string[] = [];
+    const service = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: noopVault,
+      onUninstall: async () => {},
+      onInstalled: async () => {},
+      extensionStore: {
+        removePlugin: async (id: string) => {
+          dropped.push(id);
+          return 1;
+        },
+      },
+    });
+    await service.reactivate('@test/extended');
+    await assert.rejects(service.uninstall('@test/extended'), { code: 'install.registry_write_failed' });
+    assert.deepEqual(dropped, [], 'a reactivation and a failed uninstall keep them');
+    fileWritable = true;
+    await service.uninstall('@test/extended');
+    assert.deepEqual(dropped, ['@test/extended']);
+  });
+
   it('uninstall: a registry entry that cannot be removed leaves the plugin installed, says so in the trail, and a second uninstall finishes', async (t) => {
     t.mock.method(console, 'error', () => {});
     const registry = makeRegistry([makeActive('@test/stuck')]);
