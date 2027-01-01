@@ -10,6 +10,12 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.6.1 — 2027-01-01
+
+**Patch.** `routeScopeGuard` hands every unexpected failure of its scope check to `next()` as an `Error`
+(the original value as `cause`). Before, a thrown falsy value or the string `'route'` or `'router'` reached
+`next()` as it was, and Express read it as "go on" instead of as an error. No type changes.
+
 ## 2.6.0 — 2026-12-19
 
 **Minor.** `ToolRegistrationOptions` gains the optional `publicResults`: the tool returns public

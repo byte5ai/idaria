@@ -120,7 +120,7 @@ beneath an earlier differently scoped one; a scoped route registered before the 
 and `teams-sso` routes it then states the caller (`RouteCaller`: `kind`, `principal`, `administrator`,
 this plugin's held scopes with how) as a frozen, non-writable, non-configurable property backed by a
 private record. Finer checks use `requireRouteScope(req, id)`, `routeScopeGuard(id)` (both refuse
-without a stated caller, `no_caller`) or `ctx.accessScopes.routeCallerHolds`, which re-reads bindings and
+without a stated caller, `no_caller`; the guard passes any other failure to `next` as an `Error`) or `ctx.accessScopes.routeCallerHolds`, which re-reads bindings and
 recognises the request by the kernel's record, never by reading the property back.
 *Source: ADR 0424 points 6–7, 11.*
 

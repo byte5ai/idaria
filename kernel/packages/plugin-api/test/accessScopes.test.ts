@@ -291,6 +291,29 @@ describe('routeScopeGuard (ADR 0424)', () => {
     assert.deepEqual(seen.nextCalls, []);
   });
 
+  it('#2760: hands every unexpected failure on as a real Error, never as a value Express skips', () => {
+    for (const thrown of ['route', 'router', undefined, null, 0, '', { code: 'x' }]) {
+      const req = {
+        get idariaCaller(): never {
+          throw thrown;
+        },
+      };
+      const seen = run(req);
+      assert.equal(seen.status, undefined);
+      assert.equal(seen.nextCalls.length, 1);
+      const [err] = seen.nextCalls[0]!;
+      assert.ok(err instanceof Error, `thrown ${String(thrown)}`);
+      assert.equal((err as Error).cause, thrown);
+    }
+    const original = new TypeError('boom');
+    const seen = run({
+      get idariaCaller(): never {
+        throw original;
+      },
+    });
+    assert.deepEqual(seen.nextCalls, [[original]], 'an Error goes on unchanged');
+  });
+
   it('passes a caller who holds the scope on, once and without an error', () => {
     const seen = run({ idariaCaller: caller([{ id: 'hr.absences', via: 'binding' }]) });
     assert.equal(seen.status, undefined);

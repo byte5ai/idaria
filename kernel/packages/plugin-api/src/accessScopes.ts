@@ -391,7 +391,9 @@ export function routeScopeGuard(
         res.status(err.status).json(err.toResponseBody());
         return;
       }
-      next(err);
+      // #2760 — Express reads a falsy value, 'route' or 'router' as "go on",
+      // not as an error: anything thrown goes on as a real Error.
+      next(err instanceof Error ? err : new Error('route scope check failed', { cause: err }));
       return;
     }
     next();
