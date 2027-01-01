@@ -367,6 +367,15 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — the plugin code scan skips declaration-only `.d.ts` files
+
+With the SkillSpector overlay, a plugin built from the standard boilerplate was rated `high_risk` because
+its generated `dist/types.d.ts` describes the secrets API. Declaration files that contain nothing Node
+would run are no longer sent to the scanner. The scanner version moves to `skillspector-v2`, so a
+plugin's earlier verdict no longer shows: each package gets its new verdict the next time it is ingested
+(upload, Hub install or Builder publish). Nothing has to be done; without `SKILLSPECTOR_URL` nothing
+changes.
+
 ## Next release — a bypassed web search no longer labels its chat "personal" (plugin API 2.6.0)
 
 With a plugin's privacy mode on "Bypass", every result that reached the model raw labelled the turn

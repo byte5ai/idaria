@@ -274,7 +274,9 @@ out Turn nodes without the stored colleague contributions; no plugin reads that 
 <a id="plg-120"></a>**PLG-120** — Plugin packages get an advisory risk verdict from an optional
 SkillSpector sidecar (`--no-llm`, compose network only, pinned commit). With `SKILLSPECTOR_URL` unset there
 is no scanner, no scheduler and no verdict row. `scheduleScan` runs fire-and-forget after every successful
-ingest (upload, Hub, Builder); the verdict is cached by ZIP SHA-256 and `PLUGIN_SCANNER_VERSION`. `scan()`
+ingest (upload, Hub, Builder); the verdict is cached by ZIP SHA-256 and `PLUGIN_SCANNER_VERSION`. A `.d.ts`,
+`.d.mts` or `.d.cts` file is not sent when type stripping leaves nothing to run (Node runs one that is imported, so
+one with code is scanned); the entry point is always sent. `scan()`
 never throws: an outage, timeout, non-zero exit, non-JSON output or unknown report schema is `scan_failed`,
 never `no_signals`, and the install is unaffected. A `lifecycle.entry` the scanner would skip is refused at
 upload (`package.entry_unscannable`). The administrator acknowledges a verdict at `POST /:id/verdict/acknowledgement` (Store).

@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 
 import { parse as parseYaml } from 'yaml';
@@ -28,7 +29,7 @@ import type { Severity } from './skillVerdict.js';
  * image / detector set changes in a way that should invalidate cached
  * verdicts (mirrors `CURRENT_VERIFIER_VERSION` in skillVerdict.ts).
  */
-export const PLUGIN_SCANNER_VERSION = 'skillspector-v1';
+export const PLUGIN_SCANNER_VERSION = 'skillspector-v2';
 
 /** Caps for the file tree posted to the sidecar. Packages beyond these
  *  bounds report `too_large_to_scan` instead of a partial (misleading)
@@ -38,6 +39,28 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 30 * 1024 * 1024;
 /** Directories that carry no scannable plugin code. */
 const SKIPPED_DIRS = new Set(['node_modules', '.git']);
+
+const DECLARATION_FILE_RE = /\.d\.[mc]?ts$/;
+
+/**
+ * #3367 — a generated declaration file (`types.d.ts`) describes the plugin
+ * API, secrets included, and the scanner read that as credential access.
+ * Node 26 still runs a `.d.ts` that code imports, so a declaration file is
+ * skipped only when Node would run nothing of it: type stripping leaves no
+ * statement but `export {}`. Anything else, or a file Node cannot strip, is
+ * scanned.
+ */
+function isDeclarationOnly(relPath: string, content: Buffer): boolean {
+  if (!DECLARATION_FILE_RE.test(relPath)) return false;
+  let js: string;
+  try {
+    js = stripTypeScriptTypes(content.toString('utf8'));
+  } catch {
+    return false;
+  }
+  const code = js.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+  return /^(?:\s|;|export\s*\{\s*\})*$/.test(code);
+}
 
 /**
  * #453 (codex review fix) — shared skip predicate for `lifecycle.entry`
@@ -294,6 +317,7 @@ async function collectFiles(dir: string): Promise<CollectedFiles> {
       totalBytes += stat.size;
       if (totalBytes > MAX_TOTAL_BYTES) return false;
       const content = await fs.readFile(abs);
+      if (isDeclarationOnly(rel, content)) continue;
       out.push({ path: rel, content_b64: content.toString('base64') });
     }
     return true;
