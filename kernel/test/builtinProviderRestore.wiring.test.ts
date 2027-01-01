@@ -62,3 +62,19 @@ describe('#1451 boot wiring — uninstalling a shadowing provider plugin heals t
     );
   });
 });
+
+describe('#3112 boot wiring — a provider id another installed plugin still declares', () => {
+  it('stays in the catalog, re-registered from that plugin, so the last uninstall purges it', () => {
+    const uninstall = body('const declaredProviderId = ', 'const purgeBlocker');
+    assert.match(
+      uninstall,
+      /if \(successor !== undefined\) registerProviderFromPlugin\(successor\);/,
+      'the plugin that still declares the id must serve it after the other one leaves',
+    );
+    assert.match(
+      uninstall,
+      /successor === undefined \? unregisterProviderFromPlugin\(agentId\) : undefined/,
+      'only the last plugin declaring the id may drop it — else the last uninstall finds nothing to purge',
+    );
+  });
+});

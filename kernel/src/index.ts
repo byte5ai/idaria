@@ -3057,7 +3057,24 @@ async function main(): Promise<void> {
       // Symmetric to onInstalled: drop a contributed provider + its models so
       // an uninstalled provider plugin disappears from the admin Providers page
       // without a restart. Runs BEFORE runtime deactivation/registry removal.
-      const goneProviderId = unregisterProviderFromPlugin(agentId);
+      // #3112 — an id another installed plugin still declares stays, served by
+      // that plugin's descriptor, so the last uninstall that declares it finds
+      // it, unregisters it and purges its credentials.
+      const declaredProviderId = pluginLlmProviderId(pluginCatalog.get(agentId)?.manifest);
+      const otherPluginsDeclaring =
+        declaredProviderId === undefined
+          ? []
+          : installedRegistry
+              .list()
+              .map((e) => e.id)
+              .filter(
+                (id) =>
+                  id !== agentId &&
+                  pluginLlmProviderId(pluginCatalog.get(id)?.manifest) === declaredProviderId,
+              );
+      const successor = otherPluginsDeclaring[0];
+      if (successor !== undefined) registerProviderFromPlugin(successor);
+      const goneProviderId = successor === undefined ? unregisterProviderFromPlugin(agentId) : undefined;
       // #1468 — on a real uninstall the provider's key, verify stamp and OAuth
       // leaves leave the LLM scopes with it, as the uninstall dialog promises;
       // a reinstall then starts without a key. Not on reactivate (the plugin
@@ -3069,14 +3086,7 @@ async function main(): Promise<void> {
               builtinIds: new Set(
                 [...BUILTIN_LLM_PROVIDERS, ...EXPERIMENTAL_LLM_PROVIDERS].map((d) => d.id),
               ),
-              otherPluginsDeclaring: installedRegistry
-                .list()
-                .map((e) => e.id)
-                .filter(
-                  (id) =>
-                    id !== agentId &&
-                    pluginLlmProviderId(pluginCatalog.get(id)?.manifest) === goneProviderId,
-                ),
+              otherPluginsDeclaring,
             })
           : undefined;
       if (purgeBlocker !== undefined) {
