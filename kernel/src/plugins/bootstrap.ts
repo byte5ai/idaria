@@ -226,12 +226,12 @@ export async function retryErroredPlugins(
         // activation timeout matches too) keeps the failure count: another
         // failure latches `errored` at once, and only a successful activation
         // clears it.
-        const retried: InstalledAgent = { ...entry, status: 'active' };
+        const retried: InstalledAgent = { ...entry };
         delete retried.last_activation_error;
         delete retried.last_activation_error_at;
         delete retried.last_activation_error_code;
         delete retried.unresolved_requires;
-        await deps.registry.register(retried);
+        await deps.registry.register({ ...retried, status: 'active' });
       }
       log(
         `[bootstrap] ⚐ reset ${entry.id} status:errored→active — ${reasons.join('; ')}`,

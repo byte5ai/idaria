@@ -283,7 +283,7 @@ activation never aborts or blocks the boot of the other plugins: the instance bo
 whose `manifest.yaml` is newer than the last failure or whose `unresolved_requires` all have an active
 provider. It retries one whose error looks transient (network, database startup, timeout),
 process-local (duplicate service registration) or has code `database_not_available`, keeping its failure
-count: one more failure latches `errored`.
+count: another failure latches.
 *Source: ADR 0046.*
 
 <a id="plg-15"></a>**PLG-15** — Failure codes: `secret_missing`, `config_missing`,
