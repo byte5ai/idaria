@@ -748,8 +748,9 @@ Not affected: `WS_SESSION_FRAME_RECHECK_MS` already treated a blank as unset, an
 `TOPIC_UPPER_THRESHOLD`, `TOPIC_LOWER_THRESHOLD` and `GRAPH_EMBEDDING_MAX_CONCURRENT` reach
 their plugin through the environment seeds, which never took a blank as a value (PLG-34).
 A blank on any other numeric setting of the config schema stopped the boot before, so nothing
-ran with it. A setting the kernel reads outside the schema is unchanged: a blank
-`MCP_RESCAN_INTERVAL_MS` is still 0 and turns the periodic MCP re-scan off.
+ran with it. `MCP_RESCAN_INTERVAL_MS` is now read through the schema too (#3116): a blank, which turned the periodic
+MCP re-scan off, now means the 6 h default; `=0` still turns it off, and a value that is not a whole number of
+milliseconds (`6h`) stops the boot with `Invalid configuration` instead of turning the re-scan off.
 
 ## Next release — Stop in the web chat stops the turn on the server (#3172, #3173)
 

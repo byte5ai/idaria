@@ -692,6 +692,10 @@ describe('CliChatAgent CLI version gate, spawn log and turn budget (OM-85, OM-94
     assert.equal(resolveCliSpawnTimeoutMs(undefined, { IDARIA_CLI_SPAWN_TIMEOUT_MS: '-5' }), 600_000);
     assert.equal(resolveCliSpawnTimeoutMs(undefined, { IDARIA_CLI_SPAWN_TIMEOUT_MS: 'soon' }), 600_000);
     assert.equal(resolveCliSpawnTimeoutMs(undefined, { IDARIA_CLI_SPAWN_TIMEOUT_MS: '' }), 600_000);
+    // #3102 — the whole value counts, not its leading digits.
+    assert.equal(resolveCliSpawnTimeoutMs(undefined, { IDARIA_CLI_SPAWN_TIMEOUT_MS: '1e6' }), 1_000_000);
+    assert.equal(resolveCliSpawnTimeoutMs(undefined, { IDARIA_CLI_SPAWN_TIMEOUT_MS: '30s' }), 600_000);
+    assert.equal(resolveCliSpawnTimeoutMs(undefined, { IDARIA_CLI_SPAWN_TIMEOUT_MS: '1.5' }), 600_000);
   });
   });
 });

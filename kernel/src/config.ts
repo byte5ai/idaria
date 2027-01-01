@@ -261,6 +261,9 @@ const configShape = {
   // either way. An empty value means unset.
   // Same grammar as `MCP_STDIO_RUN_AS_PATTERN` (@idaria/orchestrator).
   MCP_STDIO_RUN_AS: optionalNonEmpty(z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/)),
+  // Epic #459 W6 — how often every enabled MCP server is re-scanned, in ms.
+  // Default 6 h; `0` turns the periodic re-scan off, a blank is unset (#3116).
+  MCP_RESCAN_INTERVAL_MS: z.coerce.number().int().nonnegative().default(6 * 60 * 60 * 1000),
   // ADR-0333 — most web chat uploads one account may hold across its chats
   // (`429 chat_upload.account_limit` beyond). Default 200 × 25 MiB per file.
   WEB_CHAT_UPLOADS_PER_ACCOUNT: z.coerce.number().int().positive().default(200),

@@ -111,9 +111,9 @@ classified by its `cause`; the message is the first line, capped at 300 characte
 *Source: ADR 0086.*
 
 <a id="mod-49"></a>**MOD-49** — The agent runtime's setup field `cli_turn_seconds` sets the CLI child's timeout, spawn to its streams' `close` (recall and record lie outside), for the
-default agent and every registry-built agent; empty or 0 means unset. `IDARIA_CLI_SPAWN_TIMEOUT_MS` is read with
-`parseInt` (leading digits: `1e6` is 1 ms) and counts only when positive; precedence explicit dependency, then env, then
-600 s.
+default agent and every registry-built agent; empty or 0 means unset. `IDARIA_CLI_SPAWN_TIMEOUT_MS` is read as a whole
+number (`1e6` is 1 000 000 ms) and counts only when it is a positive integer, else the default applies; precedence
+explicit dependency, then env, then 600 s.
 *Source: ADR 0086.*
 
 <a id="mod-50"></a>**MOD-50** — A CLI chat turn replays the newest completed turns of its session into stdin, as many as
