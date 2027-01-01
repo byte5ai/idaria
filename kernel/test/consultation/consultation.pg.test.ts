@@ -174,6 +174,29 @@ describe('consultation and discretion stores (pg, migrations 0097–0099, 0112)'
     assert.deepEqual(rows[0], { from_turn_id: 'turn-a', to_turn_id: 'turn-b', status: 'delivered', outcome: 'full' });
   });
 
+  it('a row left running past the limit ends as failed; a newer or finished one is kept (#3104)', async () => {
+    const call = { fromAgentId: ids['anna']!, toAgentId: ids['carl']!, fromTurnId: 'turn-s', maxCallsPerDay: 10 };
+    const stale = '6a1f1c8e-0000-4000-8000-000000000011';
+    const fresh = '6a1f1c8e-0000-4000-8000-000000000012';
+    const done = '6a1f1c8e-0000-4000-8000-000000000013';
+    for (const id of [stale, fresh, done]) assert.equal(await consultation.startCall({ id, ...call }), true);
+    await consultation.finishCall(done, { status: 'delivered', outcome: 'full' });
+    await pool.query(`UPDATE agent_consultation_calls SET started_at = now() - interval '2 hours' WHERE id IN ($1, $2)`, [stale, done]);
+
+    assert.equal(await consultation.failStaleCalls(60 * 60_000), 1);
+
+    const { rows } = await pool.query<{ id: string; status: string; outcome: string | null; closed: boolean }>(
+      'SELECT id, status, outcome, finished_at IS NOT NULL AS closed FROM agent_consultation_calls WHERE id IN ($1, $2, $3) ORDER BY id',
+      [stale, fresh, done],
+    );
+    assert.deepEqual(rows, [
+      { id: stale, status: 'failed', outcome: 'abandoned', closed: true },
+      { id: fresh, status: 'running', outcome: null, closed: false },
+      { id: done, status: 'delivered', outcome: 'full', closed: true },
+    ]);
+    await pool.query('DELETE FROM agent_consultation_calls WHERE id IN ($1, $2, $3)', [stale, fresh, done]);
+  });
+
   it('the day budget holds under concurrent calls', async () => {
     const call = { fromAgentId: ids['carl']!, toAgentId: ids['ben']!, fromTurnId: 'turn-c' };
     const started = await Promise.all(

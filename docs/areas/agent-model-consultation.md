@@ -113,7 +113,8 @@ consultation or team change; every call re-checks the grant fresh) and the agent
 itself. The per-turn slot is reserved before the tool's first `await` (parallel calls see each other; a refusal gives it
 back); the day count and the ledger row `agent_consultation_calls` (`from_turn_id`, status `running`) are written in one
 transaction under a `pg_advisory_xact_lock` per pair; a later update sets `to_turn_id` and status `delivered`,
-`withheld` or `failed`, and its failure is logged and leaves the row `running`. The prompt names the
+`withheld` or `failed`; its failure is logged, and a row still `running` an hour after B's deadline (a failed update
+or a crash) ends `failed` (`abandoned`) at the next snapshot refresh. The prompt names the
 colleagues of active pairs (moderators and disabled agents left out); a change of that list rebuilds the agent
 (`consultation_colleagues`); a grant change notifies `agents_changed`.
 *Source: ADR 0018.*
