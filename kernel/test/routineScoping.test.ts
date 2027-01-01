@@ -166,6 +166,15 @@ class ScopedStoreStub {
     return updated;
   }
 
+  async setUntil(id: string, until: Date | null, owner?: RoutineOwner): Promise<Routine | null> {
+    this.owners.push(owner);
+    const row = this.rows.get(id);
+    if (!row || !matchesOwner(row, owner)) return null;
+    const updated: Routine = { ...row, until, renewalAskedAt: null, updatedAt: new Date() };
+    this.rows.set(id, updated);
+    return updated;
+  }
+
   async delete(id: string, owner?: RoutineOwner): Promise<boolean> {
     this.owners.push(owner);
     const row = this.rows.get(id);
@@ -358,6 +367,21 @@ describe('#1025 runner — trigger and delete are scoped too', () => {
     assert.equal(h.scheduler.registered.has(foreign.id), true);
   });
 
+  // #3103 — renew read the row, compared the owner in code and then wrote
+  // by id alone: the write itself now carries the owner.
+  it('renewRoutine binds the owner in the write, not only in the read before it', async () => {
+    const h = makeHarness();
+    const until = new Date(Date.now() + 86_400_000);
+    const row = h.store.seed(OTHER, { until });
+    // The read still shows the caller's own row; the write sees it as it is now.
+    h.store.get = async () => ({ ...row, tenant: OWNER.tenant, userId: OWNER.userId });
+
+    await assert.rejects(() => h.runner.renewRoutine(row.id, OWNER_SCOPE), RoutineNotFoundError);
+
+    assert.deepEqual(h.store.owners, [OWNER]);
+    assert.equal(h.store.rows.get(row.id)?.until, until, 'the foreign deadline is unchanged');
+  });
+
   it('an administrator scope still reaches across tenants, by design', async () => {
     const h = makeHarness();
     const foreign = h.store.seed(OTHER);
@@ -440,6 +464,18 @@ describe('#1025 routineStore — the owner predicate is in the SQL, not just the
     const { store, stmts } = recordingStore();
 
     await store.delete('r1', OWNER);
+
+    const stmt = stmts[0];
+    assert.ok(stmt);
+    assert.equal(boundTo(stmt, ID_BOUND), 'r1');
+    assert.equal(boundTo(stmt, /tenant = \$(\d+)/), OWNER.tenant);
+    assert.equal(boundTo(stmt, /user_id = \$(\d+)/), OWNER.userId);
+  });
+
+  it('setUntil binds id, tenant and user_id into its WHERE clause (#3103)', async () => {
+    const { store, stmts } = recordingStore();
+
+    await store.setUntil('r1', null, OWNER);
 
     const stmt = stmts[0];
     assert.ok(stmt);

@@ -528,13 +528,26 @@ export class RoutineStore {
   /**
    * #2082 — set the deadline of a routine's trigger. A new deadline clears
    * the renewal question, so the owner is asked again before it ends.
+   * #3103 — an `owner` scopes the update like `setStatus`.
    */
-  async setUntil(id: string, until: Date | null, tx?: Transaction): Promise<Routine | null> {
-    const result = await (tx?.db ?? this.pool).query<RoutineRow>(
-      `UPDATE routines SET until = $2, renewal_asked_at = NULL, updated_at = now()
-        WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
-      [id, until],
-    );
+  async setUntil(
+    id: string,
+    until: Date | null,
+    owner?: RoutineOwner,
+    tx?: Transaction,
+  ): Promise<Routine | null> {
+    const db = tx?.db ?? this.pool;
+    const result = owner
+      ? await db.query<RoutineRow>(
+          `UPDATE routines SET until = $2, renewal_asked_at = NULL, updated_at = now()
+            WHERE id = $1 AND tenant = $3 AND user_id = $4 RETURNING ${SELECT_COLUMNS}`,
+          [id, until, owner.tenant, owner.userId],
+        )
+      : await db.query<RoutineRow>(
+          `UPDATE routines SET until = $2, renewal_asked_at = NULL, updated_at = now()
+            WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+          [id, until],
+        );
     const row = result.rows[0];
     return row ? rowToRoutine(row) : null;
   }

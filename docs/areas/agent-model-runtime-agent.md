@@ -269,8 +269,8 @@ stored chat audits `chat.delete` (target `chat:<id>`, `after`: `kind`, `transcri
 *Source: ADR 0182; ADR 0244.*
 
 <a id="agt-179"></a>**AGT-179** — `RoutineRunner` mutations take a required `RoutineActorScope` (`{ kind: 'channel-user',
-tenant, userId }` | `{ kind: 'admin' }`); for a channel-user scope the SQL of pause, resume and delete binds `tenant`
-and `user_id`, while trigger, manual run and renew compare the loaded row's `tenant` and `userId` in code (renew then updates by id);
+tenant, userId }` | `{ kind: 'admin' }`); for a channel-user scope the SQL of pause, resume, renew and delete binds `tenant`
+and `user_id` (renew also checks the loaded row first), while trigger and manual run compare the loaded row's `tenant` and `userId` in code;
 a scoped miss raises the same `RoutineNotFoundError` as an absent id. `delete` unregisters the cron only after the scoped delete
 removed a row. The smart-card handler scopes only by `actor`: an absent, blank or malformed actor is refused with
 `RoutineActorRequiredError` before any read and counted by `refusedRoutineActionMetrics`. `{ kind: 'admin' }` has one
