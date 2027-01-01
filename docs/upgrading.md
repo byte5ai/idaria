@@ -367,6 +367,16 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — administrators reconnect GitHub once in "Report a problem"
+
+The issue reporter kept each administrator's GitHub connection under the sign-in subject, which for a local account
+is its e-mail address. An account deleted and re-created under the same address inherited the old connection. It is
+now kept under the account id, and deleting an account removes it.
+
+To know before you update: every administrator who connected GitHub in "Report a problem" shows as not connected
+after the update and connects once more. The old tokens stay in the vault unread until their account is deleted;
+revoke them on GitHub (Settings → Applications) if you want them gone sooner.
+
 ## Next release — a bypassed web search no longer labels its chat "personal" (plugin API 2.6.0)
 
 With a plugin's privacy mode on "Bypass", every result that reached the model raw labelled the turn

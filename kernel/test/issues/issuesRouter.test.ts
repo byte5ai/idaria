@@ -74,7 +74,10 @@ interface Harness {
   close: () => Promise<void>;
 }
 
-async function boot(overrides: Partial<IssuesRouterDeps> = {}): Promise<Harness> {
+async function boot(
+  overrides: Partial<IssuesRouterDeps> = {},
+  claims: Record<string, unknown> = {},
+): Promise<Harness> {
   const vault = overrides.vault ?? new InMemorySecretVault();
   const deps: IssuesRouterDeps = {
     vault,
@@ -104,6 +107,8 @@ async function boot(overrides: Partial<IssuesRouterDeps> = {}): Promise<Harness>
     signIn(req, {
       sub: 'op-1',
       email: 'op@example.com',
+      uid: 'user-1',
+      ...claims,
     });
     next();
   });
@@ -210,6 +215,39 @@ describe('issuesRouter (device flow)', () => {
     }
   });
 
+  it('#3358 — an account re-created under a deleted one\'s sub does not get its connection', async () => {
+    // What a connection of the deleted account left, stored under the `sub`
+    // (the e-mail address of a local account) before connections were keyed by account id.
+    const vault = new InMemorySecretVault();
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_of_the_deleted_account');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/login', 'octocat');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_of_the_deleted_account');
+    const h = await boot({ vault }, { uid: 'user-2' });
+    try {
+      const status = (await (await fetch(`${h.base}/api/v1/issues/github/status`)).json()) as Record<string, unknown>;
+      assert.equal(status['connected'], false);
+      assert.equal(status['login'], null);
+      const res = await fetch(`${h.base}/api/v1/issues/create`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'T', body: 'B', category: 'bug' }),
+      });
+      assert.equal(res.status, 409);
+      assert.equal(((await res.json()) as { code?: string }).code, 'github_not_connected');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('answers 401 to a session without an account id', async () => {
+    const h = await boot({}, { uid: undefined });
+    try {
+      assert.equal((await fetch(`${h.base}/api/v1/issues/github/status`)).status, 401);
+    } finally {
+      await h.close();
+    }
+  });
+
   it('preview returns a reformulated issue', async () => {
     const h = await boot();
     try {
@@ -257,8 +295,8 @@ describe('issuesRouter (device flow)', () => {
 
   it('create files the issue when connected', async () => {
     const vault = new InMemorySecretVault();
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/login', 'octocat');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_seed');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/login', 'octocat');
     const h = await boot({ vault });
     try {
       const res = await fetch(`${h.base}/api/v1/issues/create`, {
@@ -281,7 +319,7 @@ describe('issuesRouter (device flow)', () => {
 
   it('defangs mentions, refs and raw HTML in the filed issue', async () => {
     const vault = new InMemorySecretVault();
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_seed');
     let captured: { title: string; body: string } | null = null;
     const h = await boot({
       vault,
@@ -321,7 +359,7 @@ describe('issuesRouter (device flow)', () => {
 
   it('#2816 — redacts credentials and PII in the title and body before filing', async () => {
     const vault = new InMemorySecretVault();
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_seed');
     let captured: { title: string; body: string } | null = null;
     const h = await boot({
       vault,
@@ -379,7 +417,7 @@ describe('issuesRouter (device flow)', () => {
 
   it('rate-limits issue creation per admin', async () => {
     const vault = new InMemorySecretVault();
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_seed');
     const h = await boot({ vault });
     try {
       const statuses: number[] = [];
@@ -504,7 +542,7 @@ describe('issuesRouter (device flow)', () => {
 
   it('create appends the diagnostics block after the body, redacted, and unchanged by sanitizeIssueText', async () => {
     const vault = new InMemorySecretVault();
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_seed');
     let captured: { title: string; body: string } | null = null;
     const h = await boot({
       vault,
@@ -551,7 +589,7 @@ describe('issuesRouter (device flow)', () => {
 
   it('redacts a bearer token whose prefix falls outside the tail-truncation window', async () => {
     const vault = new InMemorySecretVault();
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_seed');
     let captured: { title: string; body: string } | null = null;
     const h = await boot({
       vault,
@@ -600,7 +638,7 @@ describe('issuesRouter (device flow)', () => {
 
   it('create is byte-identical to the no-diagnostics case when diagnostics is omitted', async () => {
     const vault = new InMemorySecretVault();
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_seed');
     const bodies: string[] = [];
     const h = await boot({
       vault,
@@ -639,7 +677,7 @@ describe('issuesRouter (device flow)', () => {
 
   it('create rejects a non-string diagnostics field', async () => {
     const vault = new InMemorySecretVault();
-    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'uid:user-1/access_token', 'gho_seed');
     const h = await boot({ vault });
     try {
       const res = await fetch(`${h.base}/api/v1/issues/create`, {
