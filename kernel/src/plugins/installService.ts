@@ -49,6 +49,7 @@ import {
   type InstalledAgent,
   type InstalledRegistry,
 } from './installedRegistry.js';
+import { forgetConnectionProbes } from './connectionProbe.js';
 import type { BuiltInOptOutStore } from './builtInOptOuts.js';
 import { checkCoreCompat } from './coreCompat.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
@@ -1244,6 +1245,8 @@ export class InstallService {
         err instanceof Error ? err.message : err,
       );
     }
+    // #3332 — a reinstall with the same credentials checks the connection anew.
+    forgetConnectionProbes(agentId);
     // #2522 — the plugin's own sandbox leaves with its kernel-capability grant.
     await this.deps.tearDownPluginSandbox?.(agentId, 'uninstall');
     // #478 — contributed workflow templates leave the catalog with the plugin.

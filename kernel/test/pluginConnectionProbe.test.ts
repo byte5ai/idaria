@@ -17,6 +17,7 @@ import type { PluginActionStatus } from '@idaria/plugin-api';
 import {
   CONNECTION_PROBE_CACHE_TTL_MS,
   __clearConnectionProbeCache,
+  forgetConnectionProbes,
   runConnectionProbe,
   type ConnectionProbeOutcome,
 } from '../src/plugins/connectionProbe.js';
@@ -364,6 +365,28 @@ describe('runConnectionProbe — verdict cache (#1453)', () => {
       });
     }
     assert.equal(calls, 2, 'two plugins holding the same key are two questions');
+  });
+
+  it('#3332: probes again after the plugin was uninstalled, for that plugin only', async () => {
+    __clearConnectionProbeCache();
+    const rec = recordingStatus();
+    const calls: string[] = [];
+    const run = (pluginId: string): Promise<ConnectionProbeOutcome> =>
+      runConnectionProbe({
+        pluginId,
+        status: rec.status,
+        credentialFingerprint: 'fp-1',
+        verify: () => {
+          calls.push(pluginId);
+          return { status: 'connected' as const };
+        },
+      });
+    await run('p');
+    await run('q');
+    forgetConnectionProbes('p');
+    await run('p');
+    await run('q');
+    assert.deepEqual(calls, ['p', 'q', 'p']);
   });
 
   it('re-probes once the TTL has passed', async () => {

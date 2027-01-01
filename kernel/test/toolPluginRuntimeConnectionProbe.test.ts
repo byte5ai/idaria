@@ -321,6 +321,20 @@ describe('ToolPluginRuntime — connection probe (#1453)', () => {
     assert.equal(h.statusRegistry.isReady(PLUGIN_ID), true);
   });
 
+  it('#3332: a cached verdict keeps the time of the check that produced it', async (t) => {
+    __clearConnectionProbeCache();
+    const h = await makeRuntime(t, `return { status: 'connected', title: 'Verbunden' };`, { api_key: 'k' });
+    await h.runtime.activate(PLUGIN_ID);
+    await h.runtime.whenConnectionProbesSettled();
+    const checkedAt = h.statusRegistry.get(PLUGIN_ID)?.checked_at;
+    assert.ok(checkedAt);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await h.runtime.deactivate(PLUGIN_ID);
+    await h.runtime.activate(PLUGIN_ID);
+    await h.runtime.whenConnectionProbesSettled();
+    assert.equal(h.statusRegistry.get(PLUGIN_ID)?.checked_at, checkedAt, 'no new check ran');
+  });
+
   it('re-probes after a non-secret config edit instead of serving the cached rejection', async (t) => {
     // The fingerprint that keys the verdict cache has to span the NON-SECRET
     // config, not just the vault. `url`/`db`/`login` are as much a part of the
