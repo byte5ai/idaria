@@ -249,9 +249,9 @@ function parseDetectResponse(body: unknown): SidecarSpan[] {
   }
   const record = body as Record<string, unknown>;
   if (record['ok'] !== true) {
-    const error =
-      typeof record['error'] === 'string' ? record['error'] : 'unknown error';
-    throw new Error(`C1 sidecar reported failure: ${error}`);
+    // #3111 — never the sidecar's `error` text: it is logged, and a sidecar
+    // may echo the prompt in it.
+    throw new Error('C1 sidecar reported failure');
   }
   const rawSpans = record['spans'];
   if (!Array.isArray(rawSpans)) {
