@@ -52,7 +52,8 @@ model iterations, 8 consecutive slot type-check failures, 15 minutes per turn. A
 only by a real `buildN`; the key is released on every non-firing return; after 3 attempts at the same fingerprint
 (`MAX_IDENTICAL_ATTEMPTS`) the next such failure emits `stopped_loop` and switches AutoFix off. Build and smoke
 failures count separately: a green build ends only the build count, a passed smoke the smoke count. A smoke result
-older than the newest started smoke is ignored.
+older than the newest started smoke is ignored. A smoke whose only failures are `upstream` tool failures
+(BLD-24) fires no turn.
 *Source: ADR 0056; ADR 0230.*
 
 <a id="bld-21"></a>**BLD-21** — `POST /drafts/:id/turn` streams NDJSON with monotonic frame ids; a client
@@ -109,7 +110,8 @@ closed after; the warm preview and its secrets are never used): per tool 10 s, i
 schema the plugin registered. An enum gives its first value; any other string the first non-empty value
 that meets its patterns and length: a declared example, the default, a sample of its `format`, `test`, another common sample; if none does, `test`. `ok`,
 `auth_rejected` (the handler ran and upstream refused: 401/403 on the error, its `response` or `cause`, else an
-HTTP-shaped message) and `skipped` pass; `validation_failed`, `threw` and `timeout` fail; admin routes are
+HTTP-shaped message) and `skipped` pass; `validation_failed`, `threw` and `timeout` fail (a `threw` from HTTP 5xx, a
+refused or reset connection or `fetch failed`, typed or HTTP-shaped, carries `upstream`); admin routes are
 probed. A tool with `side_effects: 'write'` is skipped; all skipped is `ok` with `writes_skipped`. A cache hit
 builds and smokes nothing; dedup per `(draft, rev)`.
 Accepted: smoke proves "does not crash"; an undeclared writing tool can write through live kernel services;

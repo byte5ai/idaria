@@ -200,6 +200,7 @@ export class RuntimeSmokeRunner {
         status: r.status,
         durationMs: r.durationMs,
         ...(r.errorMessage !== undefined ? { errorMessage: r.errorMessage } : {}),
+        ...(r.upstream ? { upstream: r.upstream } : {}),
       })),
       ...(result.adminRouteResults && result.adminRouteResults.length > 0
         ? {

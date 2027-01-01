@@ -103,6 +103,8 @@ export type SpecBusEvent =
         status: 'ok' | 'auth_rejected' | 'skipped' | 'timeout' | 'threw' | 'validation_failed';
         durationMs: number;
         errorMessage?: string;
+        /** #3355 — the external service failed, not the plugin. */
+        upstream?: true;
       }>;
       /**
        * Theme D — admin-route smoke results, surfaced after tool smoke
