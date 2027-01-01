@@ -9,9 +9,11 @@
  *      Slack tokens, JWTs, generic `Authorization: Bearer …`,
  *      `key=` / `token=` / `password=` values (the key stays, #1783), email
  *      addresses, IBANs, and absolute home-directory paths.
- *   2. URL redactor — replace non-public hosts (`*.internal`, RFC1918
- *      IPs, link-local / cloud-metadata `169.254.*`, `localhost`) with
- *      `[REDACTED:internal-url]`.
+ *   2. URL redactor — replace URLs of any scheme on non-public hosts
+ *      (single-label names like `localhost` or a compose service, internal
+ *      suffixes like `*.internal` / `*.intern`, private, loopback and
+ *      link-local IPs, every IPv6 literal) with `[REDACTED:internal-url]`;
+ *      a public URL keeps its host but loses its userinfo (#3364).
  *   3. Hard size limit — truncate at 64 KB and append a marker so the
  *      administrator never silently ships a 200 KB body they did not preview.
  *
@@ -121,11 +123,30 @@ const SECRET_VALUE_REGEX =
 const HOME_PATH_REGEX =
   /(?:\/(?:Users|home)\/[^\s/"'`]+|\/root(?=\/)|\b[A-Za-z]:\\Users\\[^\s\\"'`]+)/g;
 
-// Internal-URL redaction is a second pass because we want to keep the
-// scheme intact in the redaction marker so the reader knows what was
-// stripped (URL vs. credential).
-const INTERNAL_URL_REGEX =
-  /\bhttps?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|169\.254(?:\.\d{1,3}){2}|10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2}|(?:[A-Za-z0-9-]+\.)+(?:internal|local|lan|intranet|corp))(?::\d+)?(?:\/[^\s"'<>)]*)?/g;
+// Internal-URL redaction runs first, before the e-mail pattern can eat a
+// `user@host` userinfo. An internal URL goes whole: scheme, port, path and
+// query. Groups: userinfo, host, rest.
+const URL_REGEX =
+  /\b[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:([^\s/?#"'<>()[\]@]*)@)?(\[[0-9A-Za-z:.%]+\]|[^\s/?#"'<>()[\]@:]+)((?::\d*)?(?:[/?#][^\s"'<>)]*)?)/g;
+
+// #3364 — suffixes that never resolve publicly (RFC 6761/6762/8375, common
+// corporate, Docker and Kubernetes names). When in doubt, redact.
+const INTERNAL_SUFFIX_REGEX =
+  /\.(?:internal|intern|local|localdomain|localhost|lan|home|intranet|corp|private|svc|cluster|docker|test|invalid|example|arpa)$/;
+
+const PRIVATE_IPV4_REGEX =
+  /^(?:0|10|127)\.|^169\.254\.|^172\.(?:1[6-9]|2\d|3[01])\.|^192\.168\.|^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+
+/** A host that names the administrator's own network, not the internet. */
+function isInternalHost(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/\.$/, '');
+  // IPv6 literals: rare in public reports, so every one goes.
+  if (host.startsWith('[')) return true;
+  // Single label: `localhost`, a compose or Kubernetes service, a LAN machine.
+  if (!host.includes('.')) return true;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return PRIVATE_IPV4_REGEX.test(host);
+  return INTERNAL_SUFFIX_REGEX.test(host);
+}
 
 const LINK_LOCAL_IP_REGEX = /\b169\.254\.\d{1,3}\.\d{1,3}\b/g;
 
@@ -146,6 +167,20 @@ export function sanitizeIssueBody(
   const redactions: Redaction[] = [];
   let body = raw ?? '';
 
+  body = body.replace(
+    URL_REGEX,
+    (match: string, userinfo: string | undefined, host: string, rest: string, offset: number) => {
+      if (isInternalHost(host)) {
+        redactions.push({ kind: 'internal-url', index: offset, length: match.length });
+        return `[REDACTED:internal-url]`;
+      }
+      if (userinfo === undefined) return match;
+      const schemeEnd = match.indexOf('://') + 3;
+      redactions.push({ kind: 'secret-value', index: offset + schemeEnd, length: userinfo.length });
+      return `${match.slice(0, schemeEnd)}[REDACTED:secret-value]@${host}${rest}`;
+    },
+  );
+
   for (const { kind, regex } of PATTERNS) {
     body = body.replace(regex, (match, offset: number) => {
       redactions.push({ kind, index: offset, length: match.length });
@@ -160,11 +195,6 @@ export function sanitizeIssueBody(
       return `${key}${quote}[REDACTED:secret-value]${quote}`;
     },
   );
-
-  body = body.replace(INTERNAL_URL_REGEX, (match, offset: number) => {
-    redactions.push({ kind: 'internal-url', index: offset, length: match.length });
-    return `[REDACTED:internal-url]`;
-  });
 
   // A bare link-local / cloud-metadata address outside a URL.
   body = body.replace(LINK_LOCAL_IP_REGEX, (match, offset: number) => {

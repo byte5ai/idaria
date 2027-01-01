@@ -100,6 +100,62 @@ describe('issueBodySanitizer — URL redaction', () => {
   });
 });
 
+describe('issueBodySanitizer — internal hosts (#3364)', () => {
+  it('redacts the internal URLs of the issue and keeps the public one', () => {
+    const raw = [
+      'Failed to fetch http://fleet.example.intern:8443/api/vehicles',
+      '401 from http://fleet-api:8080/health',
+      'Failed to fetch http://10.20.0.17/api',
+      'See https://api.example.com/health',
+    ].join('\n');
+    assert.equal(
+      sanitizeIssueBody(raw).body,
+      [
+        'Failed to fetch [REDACTED:internal-url]',
+        '401 from [REDACTED:internal-url]',
+        'Failed to fetch [REDACTED:internal-url]',
+        'See https://api.example.com/health',
+      ].join('\n'),
+    );
+  });
+
+  it('redacts single-label, internal-suffix, IPv6 and userinfo hosts with ports, any scheme', () => {
+    for (const url of [
+      'http://fleet-api/health',
+      'https://db:5432',
+      'postgres://app:pw@fleet-db:5432/fleet',
+      'http://admin@fleet.example.intern:8443/x?y=1',
+      'http://user:pass@10.1.2.3:8080/',
+      'http://svc.default.svc.cluster.local:80/metrics',
+      'http://nas.home/share',
+      'http://printer.lan.',
+      'http://100.64.1.2/',
+      'http://[::1]:3000/api',
+      'http://[fe80::1%25eth0]/',
+      'http://[2001:db8::1]:8443/api',
+      'ws://LOCALHOST:9000/socket',
+    ]) {
+      const r = sanitizeIssueBody(`call ${url} now`);
+      assert.equal(r.body, 'call [REDACTED:internal-url] now', url);
+    }
+  });
+
+  it('keeps public hosts and file paths readable; a public URL loses only its userinfo', () => {
+    for (const text of [
+      'see https://api.example.com:8443/v1/orders?id=2 now',
+      'see http://8.8.8.8/dns now',
+      'see https://github.com/byte5ai/idaria/issues/3364. now',
+      'at kernel/src/plugins/builder/issueBodySanitizer.ts:127:5 and ./.env.local',
+      'file:///etc/idaria/config.yaml',
+    ]) {
+      assert.equal(sanitizeIssueBody(text).body, text);
+    }
+    const r = sanitizeIssueBody('GET https://bot:s3cr3t@api.example.com:8443/v1 failed');
+    assert.equal(r.body, 'GET https://[REDACTED:secret-value]@api.example.com:8443/v1 failed');
+    assert.equal(sanitizeIssueBody(r.body).body, r.body, 'a second pass changes nothing');
+  });
+});
+
 describe('issueBodySanitizer — truncation', () => {
   it('truncates bodies larger than the maxBytes budget and appends a marker', () => {
     const big = 'a'.repeat(64 * 1024 + 500);
