@@ -496,15 +496,18 @@ export function createBuilderRouter(deps: BuilderRouterDeps): Router {
     try {
       const email = requireEmail(req);
       const id = requireId(req);
-      const ok = await deps.store.hardDeleteDeleted(email, id);
-      if (!ok) {
+      // #3107 — the credentials leave before the row, so a failed drop
+      // answers 500 with the draft still listed and a repeat retries it.
+      const deleted =
+        (await deps.store.ownerOf(id)) === email && (await deps.store.load(email, id)) === null;
+      if (deleted) await deps.preview?.previewSecretBuffer.drop(email, id);
+      if (!deleted || !(await deps.store.hardDeleteDeleted(email, id))) {
         res.status(404).json({
           code: 'builder.draft_not_found',
           message: `kein gelöschter Draft mit id '${id}'`,
         });
         return;
       }
-      await deps.preview?.previewSecretBuffer.drop(email, id);
       res.status(204).end();
     } catch (err) {
       sendError(res, err, 'builder.delete_failed');

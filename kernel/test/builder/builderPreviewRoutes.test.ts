@@ -950,6 +950,39 @@ describe('builder preview routes', () => {
       const deleted = await harness.store.list('alice@example.com', { scope: 'deleted' });
       assert.equal(deleted.length, 0);
     });
+
+    it('a failed vault drop keeps the deleted draft, so a repeat retries it (#3107)', async () => {
+      harness = await startHarness({ tmpDir: tmp });
+      harness.setSession('alice@example.com');
+      const draft = await harness.store.create('alice@example.com', 'Creds');
+      await harness.store.softDelete('alice@example.com', draft.id);
+      await harness.buffer.merge('alice@example.com', draft.id, { API_KEY: 'k1' });
+      const realDrop = harness.buffer.drop.bind(harness.buffer);
+      harness.buffer.drop = () => Promise.reject(new Error('vault down'));
+      const url = `${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/permanent`;
+
+      const failed = await fetch(url, { method: 'DELETE' });
+      assert.equal(failed.status, 500);
+      const still = await harness.store.list('alice@example.com', { scope: 'deleted' });
+      assert.deepEqual(still.map((d) => d.id), [draft.id], 'the row stays for the retry');
+
+      harness.buffer.drop = realDrop;
+      const retry = await fetch(url, { method: 'DELETE' });
+      assert.equal(retry.status, 204);
+      assert.equal(harness.buffer.has('alice@example.com', draft.id), false);
+    });
+
+    it('permanent delete of an active draft keeps its test credentials', async () => {
+      harness = await startHarness({ tmpDir: tmp });
+      harness.setSession('alice@example.com');
+      const draft = await harness.store.create('alice@example.com', 'Creds');
+      await harness.buffer.merge('alice@example.com', draft.id, { API_KEY: 'k1' });
+      const res = await fetch(`${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/permanent`, {
+        method: 'DELETE',
+      });
+      assert.equal(res.status, 404);
+      assert.equal(harness.buffer.has('alice@example.com', draft.id), true);
+    });
   });
 
   describe('PUT/DELETE /preview/secrets', () => {
