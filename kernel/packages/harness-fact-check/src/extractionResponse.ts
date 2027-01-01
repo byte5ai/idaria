@@ -65,8 +65,12 @@ export function readToolClaims(response: LlmResponse, toolName: string): ReadToo
     (call) => call.name === toolName,
   );
   const rawLists = calls.map((call) => (call.input as { claims?: unknown } | null | undefined)?.claims);
-  // What the response still listed, for a repair that must not return less.
-  const listed = rawLists.reduce<number>((n, raw) => n + (Array.isArray(raw) ? raw.length : 0), 0);
+  // What the response still listed, for a repair that must not return less;
+  // a list sent as a JSON string counts too (#3121).
+  const listed = rawLists.reduce<number>(
+    (n, raw) => n + (Array.isArray(raw) ? raw.length : (decodeJsonArray(raw)?.length ?? 0)),
+    0,
+  );
   // A call cut off at the token limit can still parse into a claims array —
   // just not the whole one: the rest of the answer was never extracted.
   if (response.finishReason === 'max_tokens') {
