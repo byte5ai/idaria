@@ -9,10 +9,9 @@
 // answer an unknown run gets — empty list / saved:false / not_found — so a
 // probing plugin learns nothing, while the mismatch is logged for administrators.
 //
-// createEphemeralRun and poke stay pass-through for backwards compatibility:
-// the Moderator already passes its own plugin id, and a create cannot touch
-// another agent's existing runs (it only spends quota under the named id).
-// A mismatching create is logged so a misbehaving plugin is visible.
+// #3131 — createEphemeralRun and poke are bound to the caller too: a create
+// under another id is refused before it spends that agent's quota, and a poke
+// of a run the caller does not own answers like a run without an open timer.
 
 import type { ServiceCaller } from '@idaria/plugin-api';
 
@@ -25,7 +24,7 @@ import type {
   OwnEphemeralRun,
   SaveRunStateInput,
 } from './ephemeralRunService.js';
-import { sanitizeForLog } from './ephemeralRunService.js';
+import { EphemeralInvalidInputError, sanitizeForLog } from './ephemeralRunService.js';
 
 /** What a plugin resolving `conductorEphemeralRuns` receives. */
 export type EphemeralRunsCapability = Pick<
@@ -58,16 +57,16 @@ export function bindEphemeralRunsToCaller(
   };
 
   return {
-    createEphemeralRun: (input: CreateEphemeralRunInput): Promise<EphemeralRunHandle> => {
-      const claimed = claimedAgentId(input);
-      if (claimed !== callerId) {
-        log(
-          `[conductor] conductorEphemeralRuns.createEphemeralRun: plugin '${sanitizeForLog(callerId)}' creates as '${sanitizeForLog(claimed)}'`,
-        );
-      }
-      return service.createEphemeralRun(input);
+    createEphemeralRun: async (input: CreateEphemeralRunInput): Promise<EphemeralRunHandle> => {
+      if (!isCaller(input)) throw new EphemeralInvalidInputError('agentId must be the calling plugin');
+      return service.createEphemeralRun({ ...input, agentId: callerId });
     },
-    poke: (runId: string) => service.poke(runId),
+    poke: async (runId: string): Promise<{ poked: boolean }> => {
+      const id = typeof runId === 'string' ? runId.trim() : '';
+      if (id === '') return service.poke(runId); // refuses it as invalid input
+      const own = await service.listOwnRuns({ agentId: callerId });
+      return own.some((run) => run.runId === id) ? service.poke(runId) : { poked: false };
+    },
     listOwnRuns: async (input: { agentId: string }): Promise<OwnEphemeralRun[]> =>
       isCaller(input) ? service.listOwnRuns({ agentId: callerId }) : [],
     saveRunState: async (input: SaveRunStateInput): Promise<{ saved: boolean }> =>

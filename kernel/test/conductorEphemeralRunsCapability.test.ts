@@ -5,6 +5,7 @@ import { perCallerService } from '@idaria/plugin-api';
 import type { ServiceCaller } from '@idaria/plugin-api';
 
 import type { ConductorEphemeralRunService } from '../src/conductor/ephemeralRunService.js';
+import { EphemeralInvalidInputError } from '../src/conductor/ephemeralRunService.js';
 import { bindEphemeralRunsToCaller } from '../src/conductor/ephemeralRunsCapability.js';
 import type { EphemeralRunsCapability } from '../src/conductor/ephemeralRunsCapability.js';
 import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceRegistry.js';
@@ -78,16 +79,24 @@ describe('bindEphemeralRunsToCaller', () => {
     assert.ok(logs.every((l) => !l.includes('\n')));
   });
 
-  it('keeps createEphemeralRun and poke pass-through, logging a create under a foreign id', async () => {
+  it('#3131: refuses a create under a foreign id before the service spends its quota', async () => {
     const { cap, calls, logs } = bound();
     const input = { agentId: '@idaria/agent-facilitator', patternId: 'moderation', slots: {} };
-    await cap.createEphemeralRun(input);
-    await cap.createEphemeralRun({ ...input, agentId: '@other/agent' });
-    await cap.poke(RUN_ID);
-    assert.deepEqual(calls.map((c) => c.method), ['createEphemeralRun', 'createEphemeralRun', 'poke']);
-    assert.equal(logs.length, 1);
-    assert.ok(logs[0]!.includes("creates as '@other/agent'"));
+    await cap.createEphemeralRun({ ...input, agentId: ' @idaria/agent-facilitator ' });
+    await assert.rejects(() => cap.createEphemeralRun({ ...input, agentId: '@other/agent' }), EphemeralInvalidInputError);
+    assert.deepEqual(calls.map((c) => c.method), ['createEphemeralRun']);
+    assert.equal((calls[0]!.input as { agentId: string }).agentId, '@idaria/agent-facilitator');
+    assert.ok(logs.some((l) => l.includes("claimed agentId '@other/agent' — refused")));
   });
+
+  it('#3131: pokes only a run the caller owns', async () => {
+    const { cap, calls } = bound();
+    assert.deepEqual(await cap.poke(RUN_ID), { poked: true });
+    assert.deepEqual(await cap.poke('run-of-another-agent'), { poked: false });
+    assert.deepEqual(calls.map((c) => c.method), ['listOwnRuns', 'poke', 'listOwnRuns']);
+    assert.deepEqual(calls[0]!.input, { agentId: '@idaria/agent-facilitator' });
+  });
+
 });
 
 describe('conductorEphemeralRuns registration (perCallerService)', () => {
