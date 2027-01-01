@@ -279,11 +279,11 @@ nav entries, services) is rolled back, finally ([PLG-62](plugin-platform-tools.m
 activation never aborts or blocks the boot of the other plugins: the instance boots with what can start.
 *Source: ADR 0046; ADR 0448.*
 
-<a id="plg-14"></a>**PLG-14** — Before plugins activate, `retryErroredPlugins` retries an `errored` entry
-when its `manifest.yaml` is newer than the last failure, when every recorded `unresolved_requires` now
-has an active provider, when the last error matches the fixed transient pattern (network, database
-startup), when it was process-local (duplicate service registration), or when its code is
-`database_not_available`.
+<a id="plg-14"></a>**PLG-14** — Before plugins activate, `retryErroredPlugins` resets an `errored` entry
+whose `manifest.yaml` is newer than the last failure or whose `unresolved_requires` all have an active
+provider. It retries one whose error looks transient (network, database startup, timeout),
+process-local (duplicate service registration) or has code `database_not_available`, keeping its failure
+count: another failure latches.
 *Source: ADR 0046.*
 
 <a id="plg-15"></a>**PLG-15** — Failure codes: `secret_missing`, `config_missing`,
