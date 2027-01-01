@@ -122,7 +122,8 @@ Tested by: `test/builder/builderEventsRoutes.test.ts` › rejects with 401 when 
 ## Return paths
 
 <a id="aut-64"></a>**AUT-64** — The kernel accepts a `return` value only as a root-relative path: it starts with `/`,
-its second character is neither `/` nor `\`, and it holds no C0 control character or DEL; anything else is dropped
+its second character is neither `/` nor `\`, it holds no C0 control character or DEL, and it is at most 2,048
+characters long, the web UI's cap; anything else is dropped
 (`null`), never normalised. `GET /api/v1/auth/login` (old bookmarks) redirects to the web UI's `/login`, with
 `?return=` only for a value that passes; `GET /login/:providerId/start` hands the provider only a passing value; the
 OIDC callback redirects to `publicBaseUrl` plus the passing value from its pending state, else the default path. The
