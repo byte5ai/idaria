@@ -84,6 +84,17 @@ export class ExtensionStore {
     return removed;
   }
 
+  /** #3352 — drop every approved extension of a plugin (its uninstall): an
+   *  approval belongs to the installation it was given for. Returns the
+   *  number removed. */
+  async removePlugin(pluginId: string): Promise<number> {
+    const removed = this.index.byPlugin[pluginId]?.length;
+    if (removed === undefined) return 0;
+    delete this.index.byPlugin[pluginId];
+    await this.save();
+    return removed;
+  }
+
   private async save(): Promise<void> {
     await fs.mkdir(path.dirname(this.indexPath), { recursive: true });
     const tmp = `${this.indexPath}.${process.pid}.tmp`;
