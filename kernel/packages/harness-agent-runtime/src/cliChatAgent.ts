@@ -110,6 +110,7 @@ import {
   withCallerPrivacyDispatch,
 } from './cliCallerPrivacy.js';
 import { REPLAYED_ANSWER_MASKED_NOTE } from './replayedAnswerNote.js';
+import { uploadsWithheldFromModel, withoutEveryAttachmentsBlock } from './uploadIngest.js';
 import {
   IDARIA_MCP_SERVER_NAME,
   IDARIA_MCP_TOOL_PREFIX,
@@ -2565,7 +2566,17 @@ export class CliChatAgent implements ChatAgent {
 
     // The window is this agent's contract, not the supplier's: a supplier that
     // over-delivers must not silently widen the replay.
-    return this.maskHistory(tail.slice(-limit), turnContext);
+    const window = tail.slice(-limit);
+    // #2865 / ADR-0433 — the stored tail keeps the `[attachments-info]` block
+    // of an earlier `on` turn; a turn that keeps uploads from its model cuts
+    // it like the caller's `priorTurns` (read in the captured context, #1016).
+    const withheld = turnContext.runInTurnContext(() => uploadsWithheldFromModel());
+    return this.maskHistory(
+      withheld
+        ? window.map((turn) => ({ ...turn, userMessage: withoutEveryAttachmentsBlock(turn.userMessage) }))
+        : window,
+      turnContext,
+    );
   }
 
   /**

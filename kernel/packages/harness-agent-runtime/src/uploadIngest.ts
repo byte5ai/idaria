@@ -225,9 +225,10 @@ function escapeRegExp(value: string): string {
  * only the last: a message can carry two (a replayed original plus a new
  * message, a quoted earlier message). Each cut runs to the end of the text,
  * so an earlier block takes what follows it along: fail closed on a turn that
- * keeps uploads from its model.
+ * keeps uploads from its model. Also cuts a replayed chat-session tail (the
+ * subscription-CLI runtime, #2865).
  */
-function withoutEveryAttachmentsBlock(text: string): string {
+export function withoutEveryAttachmentsBlock(text: string): string {
   let current = text;
   for (;;) {
     const next = stripAttachmentsInfoBlock(current, 'builder-shape');
