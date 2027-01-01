@@ -12,6 +12,11 @@ import {
   mcpToolNameFromRef,
   resolveHelperTools,
 } from '../packages/harness-agent-runtime/src/registry/helperTools.js';
+import {
+  helperToolProvider,
+  isInternExemptCall,
+  recordHelperToolProvider,
+} from '../packages/harness-agent-runtime/src/privacyInternPolicy.js';
 import { persistDiscoveredTools } from '../src/services/mcpDiscoveryPersist.js';
 import { McpManager } from './_helpers/kernelBuiltHoldersSrc.js';
 
@@ -102,6 +107,29 @@ describe('resolveHelperTools (#1910, #1939, #1917)', () => {
   it('skips a tool the server no longer offers', () => {
     const tools = resolveHelperTools([grant('g1', 'gone')], { ...deps, mcpDescriptor: () => undefined });
     assert.deepEqual(tools, []);
+  });
+
+  it('keeps the provider of the native tool it guards for the parent (#2858)', () => {
+    const native = (pluginId: string) => {
+      const tool = {
+        spec: { name: 'render_diagram', description: 'd', input_schema: { type: 'object' as const, properties: {}, required: [] } },
+        handle: async () => '{}',
+      };
+      recordHelperToolProvider(tool, pluginId);
+      return tool;
+    };
+    const served = (pluginId: string): string | undefined => {
+      const [tool] = resolveHelperTools([grant('g1', 'render_diagram', 'native')], {
+        ...deps,
+        nativeTool: () => native(pluginId),
+        parentHolds: () => true,
+      });
+      return helperToolProvider(tool!);
+    };
+    assert.equal(isInternExemptCall('render_diagram', {}, served('@idaria/diagrams')), true);
+    // The same name from another plugin stays interned.
+    assert.equal(served('@acme/other'), '@acme/other');
+    assert.equal(isInternExemptCall('render_diagram', {}, served('@acme/other')), false);
   });
 });
 

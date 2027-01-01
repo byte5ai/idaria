@@ -14,6 +14,7 @@ import {
   type McpServerConfig,
   type McpToolDescriptor,
 } from '../mcp/mcpClient.js';
+import { helperToolProvider, recordHelperToolProvider } from '../privacyInternPolicy.js';
 import {
   createDomainTool,
   type Askable,
@@ -318,7 +319,7 @@ function guardedByParent(
   parentHolds: (grant: ToolGrantRow) => boolean,
   log: ((msg: string) => void) | undefined,
 ): LocalHelperTool {
-  return {
+  const guarded: LocalHelperTool = {
     ...tool,
     handle: (input: unknown) => {
       if (!parentHolds(grant)) {
@@ -334,6 +335,10 @@ function guardedByParent(
       return tool.handle(input);
     },
   };
+  // #2858 — the Privacy Shield exempts a plugin-provided tool only for its
+  // provider (#2511): the guard carries over the record of the tool it wraps.
+  recordHelperToolProvider(guarded, helperToolProvider(tool));
+  return guarded;
 }
 
 /**
