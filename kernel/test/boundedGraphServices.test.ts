@@ -27,6 +27,7 @@ import {
   boundProcessMemory,
   boundTopicClustering,
 } from '../src/platform/boundedGraphServices.js';
+import { deletePluginMemoryTrees, readPluginMemoryTrees } from '../src/platform/pluginDataMemory.js';
 import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 const PLUGIN = '@test/plugin';
@@ -507,6 +508,27 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
       await assert.rejects(() => bounded.writeFile('/memories/_plugin-trees/notes.json', '{}'), MemoryPathError);
       await assert.rejects(() => bounded.list('/memories/_plugin-trees'), MemoryPathError);
     }
+  });
+
+  it('#3342: deleting a plugin\'s memory data drops its cached ownership', async () => {
+    const store = await seededStore();
+    const fleet = boundMemoryStore(store, '@test/fleet', ['fleet']);
+    await fleet.writeFile('/memories/fleet/stand.json', '1');
+    // The administrator deletes the data of the uninstalled plugin.
+    const scan = await readPluginMemoryTrees(store, '@test/fleet');
+    await deletePluginMemoryTrees(store, scan.trees, () => undefined);
+    assert.equal(await store.fileExists('/memories/_plugin-trees/fleet.json'), false);
+    // Reinstalled without a restart, it gets the same cached wrapper back.
+    await fleet.writeFile('/memories/fleet/stand.json', '2');
+    const record = JSON.parse(await store.readFile('/memories/_plugin-trees/fleet.json')) as { pluginId: string };
+    assert.equal(record.pluginId, '@test/fleet');
+    const other = boundMemoryStore(store, '@test/other', ['fleet']);
+    await assert.rejects(() => other.readFile('/memories/fleet/stand.json'), MemoryPathError);
+    await assert.rejects(() => other.writeFile('/memories/fleet/other.json', 'x'), MemoryPathError);
+    assert.deepEqual(
+      (await readPluginMemoryTrees(store, '@test/fleet')).trees.map((t) => t.path),
+      ['/memories/fleet'],
+    );
   });
 
   it('ADR-0256: core is read-only for plugins', async () => {

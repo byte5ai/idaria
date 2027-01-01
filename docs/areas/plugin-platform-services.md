@@ -93,7 +93,7 @@ trees in `permissions.memory.trees` (lower-case slugs `^[a-z0-9][a-z0-9_-]{0,62}
 the tree at most). The first plugin to use a declared tree claims it (`/memories/_plugin-trees/<tree>.json`,
 `{ pluginId, claimedAt }`); claims are serialised in process and by the store's unique path across
 processes; an unreadable record owns the tree for nobody; a confirmed ownership is cached until
-restart; uninstall keeps the record. Legacy row: `pairings` → `@idaria/channel-telegram`. Accepted:
+restart or a data purge deletes a record; uninstall keeps the record. Legacy row: `pairings` → `@idaria/channel-telegram`. Accepted:
 first come, first served, with no release UI (an administrator deletes the record); a tree that already held data
 with no record is adopted with its data by the first declarer.
 *Source: ADR 0256; ADR 0044.*
