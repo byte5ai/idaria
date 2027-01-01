@@ -166,7 +166,8 @@ export function createAnthropicLlmProvider(
 ): LlmProvider {
   const log = opts.log ?? ((...args) => console.log('[llm]', ...args));
   return createLlmProviderFromNeutral(
-    createAnthropicProvider({ client: opts.client }),
+    // #3101 — the adapter logs a dropped reasoning block only with a `log`.
+    createAnthropicProvider({ client: opts.client, log }),
     log,
   );
 }

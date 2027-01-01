@@ -1452,6 +1452,21 @@ const DROPPED = {
   ],
 };
 
+/** #3101 — the host `llm` wrapper hands its `log` to the adapter, so a drop
+ *  on a plugin's call is logged too. */
+test('the legacy plugin wrapper logs a dropped replayed block', async () => {
+  const logged: string[] = [];
+  const provider = createAnthropicLlmProvider({
+    client: mockClient({}, textResponse(DROPPED)),
+    log: (...args) => logged.push(args.map(String).join(' ')),
+  });
+  await provider.complete({ model: 'claude-haiku-4-5-20251001', messages: [{ role: 'user', content: 'Hi' }] });
+  assert.ok(
+    logged.some((line) => line.includes('prefix_binding_mismatch')),
+    `no drop logged: ${JSON.stringify(logged)}`,
+  );
+});
+
 /** Both request paths must report a drop — a replay runs through whichever of
  *  the two the caller picked, and a silent drop is reasoning lost for good. */
 for (const path of ['complete', 'stream'] as const) {
