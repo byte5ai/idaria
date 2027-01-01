@@ -23,6 +23,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, describe, it } from 'node:test';
 
 import { SESSION_COOKIE } from '../src/auth/requireAuth.js';
+import type { SessionRevocation } from '../src/auth/sessionRevocation.js';
 import {
   KERNEL_WS_AUTH_TIMEOUT_MS,
   WS_MAX_PAYLOAD_LIMIT_BYTES,
@@ -150,6 +151,32 @@ describe('WebSocketRegistry — authenticator failures fail closed', () => {
     } finally {
       rs.server.removeListener('upgrade', deactivateMidAuth);
     }
+  });
+});
+
+describe('WebSocketRegistry — the channel upgrade check has a deadline (#3133)', () => {
+  let rs: RegistryServer;
+
+  before(async () => {
+    rs = await startRegistryServer({
+      // The `users` read hangs: the revocation lookup never settles.
+      sessions: {
+        check: () => new Promise(() => undefined),
+        onRevoked: () => undefined,
+      } as unknown as SessionRevocation,
+      channelSessionCheckTimeoutMs: 50,
+    });
+  });
+
+  after(async () => {
+    await rs.close();
+  });
+
+  it('a hanging session lookup answers 503 once the deadline passes', FAST, async () => {
+    rs.registry.register('ch.hang', '/canvas-hang', neverRuns);
+    const started = Date.now();
+    await expectRejected(`${rs.base}/canvas-hang`, 503, { cookie: await authCookie() });
+    assert.ok(Date.now() - started < 2_000, 'the deadline, not the lookup, ended the wait');
   });
 });
 
