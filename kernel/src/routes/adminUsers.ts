@@ -439,10 +439,6 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     } catch (err) {
       console.error(`[admin-users] deleting the routines of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-    // The account's chats stay on disk but are hidden for good, also from a
-    // later account with the same `sub`. A failure is logged; creating an
-    // account with this `sub` again (local or identity provider) hides them
-    // before it exists.
     // #3358 — the issue reporter's GitHub token goes with the account, also
     // one stored under its `sub` before connections were keyed by account id.
     if (deps.vault) {
@@ -453,6 +449,10 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
         console.error(`[admin-users] removing the GitHub connection of user ${target.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
+    // The account's chats stay on disk but are hidden for good, also from a
+    // later account with the same `sub`. A failure is logged; creating an
+    // account with this `sub` again (local or identity provider) hides them
+    // before it exists.
     try {
       await deps.chats?.()?.retireChatsOf(removed.providerUserId);
     } catch (err) {
