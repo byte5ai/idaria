@@ -136,7 +136,8 @@ and unprovable coverage is widening. A widening is `denied_escalation` and never
 
 <a id="bld-9"></a>**BLD-9** — Administrator gate: `pending → approved → installed | install_failed`, or `denied`;
 narrowing patches on approval must stay within the proposed surface (`NarrowingWidensError`). Agents may
-only ask: the kernel tool `request_self_extension` (registered for every agent) submits template proposals
+only ask: the kernel tool `request_self_extension` (registered for every agent) submits template proposals, by
+`agent:<slug>` with the turn id, chat and channel from the kernel's turn record (never the tool input),
 as `pending`, at most 5 pending per plugin, and notifies; spec proposals come only through administrator routes.
 Spec path: a new draft with the approved spec, then the Builder install; template path: an
 `ApprovedExtension` in `data/self-extensions.json`, replayed into the plugin's `selfExtend.apply(ctx)` on

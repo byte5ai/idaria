@@ -3,11 +3,14 @@ import { describe, it } from 'node:test';
 
 import { createRequestSelfExtensionTool } from '../../src/plugins/selfExtension/requestSelfExtensionTool.js';
 import { AdminGate } from '../../src/plugins/selfExtension/adminGate.js';
+import { SelfExtensionAudit } from '../../src/plugins/selfExtension/audit.js';
 import { SelfExtendRegistry } from '../../src/plugins/selfExtension/selfExtendRegistry.js';
 import type { PluginCatalog } from '../../src/plugins/manifestLoader.js';
 import type { NotificationRouter } from '../../src/platform/notificationRouter.js';
 import type { ExtensionTemplate } from '@idaria/plugin-api';
 import type { Plugin } from '../../src/api/admin-v1.js';
+import { openAgentTurn } from '../_helpers/kernelBootHandles.js';
+import { GRANTS_EVERYTHING } from '../_helpers/kernelAgentTurn.js';
 
 const AGENT = 'de.byte5.integration.dynamics-crm';
 
@@ -33,7 +36,8 @@ const DELTA: ExtensionTemplate = {
 
 function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean } = {}) {
   let n = 0;
-  const gate = new AdminGate({ now: () => 1, genId: () => `q${++n}` });
+  const audit = new SelfExtensionAudit({ now: () => 1 });
+  const gate = new AdminGate({ now: () => 1, genId: () => `q${++n}`, audit });
   const registry = new SelfExtendRegistry();
   if (opts.withTemplates !== false) registry.register(AGENT, [opts.template ?? DELTA]);
   const catalog = {
@@ -44,7 +48,7 @@ function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean } =
     dispatch: async (pluginId: string) => { notes.push(pluginId); return { delivered: [], failed: [] }; },
   } as unknown as NotificationRouter;
   const tool = createRequestSelfExtensionTool({ gate, pluginCatalog: catalog, selfExtendRegistry: registry, notificationRouter });
-  return { gate, tool, notes };
+  return { gate, tool, notes, audit };
 }
 
 describe('request_self_extension (auto-author tool)', () => {
@@ -87,5 +91,41 @@ describe('request_self_extension (auto-author tool)', () => {
     const { tool } = setup();
     const out = await tool.handler({ targetPluginId: AGENT });
     assert.match(out, /needs targetPluginId, rationale and templateId/);
+  });
+});
+
+describe('#3349 request_self_extension records who asked, from the kernel turn', () => {
+  it('names the agent, turn and chat the kernel opened, never what the input claims', async () => {
+    const { gate, tool, audit } = setup();
+    const turn = openAgentTurn(GRANTS_EVERYTHING, { agentSlug: 'sales-bot' }, {
+      turnId: 'turn-7',
+      toolCall: { agentSlug: 'sales-bot', chatId: 'chat-42', channelType: 'teams' },
+    });
+    await turn.run(() =>
+      tool.handler({
+        targetPluginId: AGENT,
+        rationale: 'delta needed',
+        templateId: 'odata.delta',
+        params: {},
+        agentSlug: 'admin-bot',
+        submittedBy: 'operator@example.com',
+        turnId: 'forged',
+        chatId: 'forged',
+      }),
+    );
+    const [record] = gate.list({ pluginId: AGENT });
+    assert.equal(record?.submittedBy, 'agent:sales-bot');
+    assert.deepEqual(record?.origin, { agentSlug: 'sales-bot', turnId: 'turn-7', chatId: 'chat-42', channelType: 'teams' });
+    const proposed = audit.list().find((e) => e.type === 'proposed');
+    assert.equal(proposed?.actor, 'agent:sales-bot');
+    assert.deepEqual(proposed?.origin, record?.origin);
+  });
+
+  it('names no agent outside an agent turn', async () => {
+    const { gate, tool } = setup();
+    await tool.handler({ targetPluginId: AGENT, rationale: 'r', templateId: 'odata.delta', params: {}, agentSlug: 'forged' });
+    const [record] = gate.list({ pluginId: AGENT });
+    assert.equal(record?.submittedBy, 'agent:unknown');
+    assert.equal(record?.origin, undefined);
   });
 });
