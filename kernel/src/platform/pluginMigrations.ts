@@ -264,6 +264,27 @@ export async function runPluginMigrations(
       }
       const alreadyApplied = await readLedger(client, ledger);
 
+      // #3337 — a file that begins or ends a transaction itself would end
+      // this one: what ran before it, ledger rows included, would survive a
+      // later failure. Every pending `.sql` file is checked before the first
+      // one runs; an applied one is history and not read again.
+      for (const file of files) {
+        if (!file.endsWith('.sql') || alreadyApplied.has(file)) continue;
+        const control = findTransactionControl(sources.get(file)?.text ?? '');
+        if (control) {
+          throw new SqlMigrationError(
+            pluginId,
+            ledger,
+            `migration '${file}' line ${String(control.line)} starts a ${control.statement} statement — ` +
+              'the runner applies all pending migrations in one transaction and a file must not begin, end or split it. ' +
+              'Remove the statement; nothing of this batch was applied',
+          );
+        }
+      }
+      // A JS migration cannot be read ahead: the transaction id tells whether
+      // it (or anything the scan missed) ended the transaction.
+      const txid = (await client.query<{ txid: string }>('SELECT txid_current()::text AS txid')).rows[0]?.txid;
+
       for (const file of files) {
         const source = sources.get(file);
         /* c8 ignore next -- populated in the loop directly above */
@@ -285,6 +306,15 @@ export async function runPluginMigrations(
 
         log(`[sql] ${pluginId}: applying migration ${file}`);
         await applyOne(client, dir, file, source.text);
+        const after = (await client.query<{ txid: string }>('SELECT txid_current()::text AS txid')).rows[0]?.txid;
+        if (after !== txid) {
+          throw new SqlMigrationError(
+            pluginId,
+            ledger,
+            `migration '${file}' ended the migration transaction — what ran before it in this batch may be committed; ` +
+              'a migration must not begin, end or split the transaction',
+          );
+        }
         await client.query(
           `INSERT INTO ${quoteIdentifier(ledger)} (filename, checksum) VALUES ($1, $2)`,
           [file, source.checksum],
@@ -364,6 +394,115 @@ async function applyOne(
     );
   }
   await (run as (c: PoolClient) => Promise<void>)(client);
+}
+
+const TRANSACTION_CONTROL = new Set(['BEGIN', 'START', 'COMMIT', 'END', 'ROLLBACK', 'ABORT', 'SAVEPOINT', 'RELEASE']);
+const WORD = /[A-Za-z_\u0080-￿][A-Za-z0-9_$\u0080-￿]*/y;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/y;
+
+/**
+ * #3337 — the first transaction-control statement of a migration file, or
+ * `null`. Comments, string literals, quoted identifiers, dollar-quoted bodies
+ * (`DO $$ BEGIN … END $$`) and `BEGIN ATOMIC … END` function bodies are
+ * skipped: only a statement of the file itself that starts with one of the
+ * words counts.
+ */
+function findTransactionControl(sql: string): { statement: string; line: number } | null {
+  let i = 0;
+  let first: string | undefined; // the statement's first word, once read
+  let inStatement = false;
+  let previous = '';
+  let previousEnd = -1;
+  let atomic = 0;
+  let cases = 0;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (sql.startsWith('--', i)) {
+      const end = sql.indexOf('\n', i);
+      i = end === -1 ? sql.length : end + 1;
+      continue;
+    }
+    if (sql.startsWith('/*', i)) {
+      // Block comments nest in Postgres.
+      let depth = 0;
+      do {
+        if (sql.startsWith('/*', i)) {
+          depth += 1;
+          i += 2;
+        } else if (sql.startsWith('*/', i)) {
+          depth -= 1;
+          i += 2;
+        } else i += 1;
+      } while (depth > 0 && i < sql.length);
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      // Only an `E'…'` string knows backslash escapes; a doubled quote is an
+      // escaped quote in every kind.
+      const backslash = ch === "'" && previousEnd === i && previous === 'E';
+      i += 1;
+      while (i < sql.length) {
+        if (backslash && sql[i] === '\\') i += 2;
+        else if (sql[i] === ch && sql[i + 1] === ch) i += 2;
+        else if (sql[i] === ch) break;
+        else i += 1;
+      }
+      i += 1;
+      inStatement = true;
+      continue;
+    }
+    DOLLAR_TAG.lastIndex = i;
+    const tag = ch === '$' ? DOLLAR_TAG.exec(sql) : null;
+    if (tag) {
+      const end = sql.indexOf(tag[0], i + tag[0].length);
+      i = end === -1 ? sql.length : end + tag[0].length;
+      inStatement = true;
+      continue;
+    }
+    WORD.lastIndex = i;
+    const word = WORD.exec(sql)?.[0].toUpperCase();
+    if (word !== undefined) {
+      if (atomic === 0 && !inStatement && TRANSACTION_CONTROL.has(word)) {
+        return { statement: word, line: lineAt(sql, i) };
+      }
+      // `PREPARE name AS …` is a prepared statement; `PREPARE TRANSACTION`
+      // ends the transaction.
+      if (atomic === 0 && first === 'PREPARE' && previous === 'PREPARE' && word === 'TRANSACTION') {
+        return { statement: 'PREPARE TRANSACTION', line: lineAt(sql, i) };
+      }
+      if (!inStatement) first = word;
+      if (word === 'ATOMIC' && previous === 'BEGIN') atomic += 1;
+      else if (atomic > 0 && word === 'CASE') cases += 1;
+      else if (atomic > 0 && word === 'END') {
+        if (cases > 0) cases -= 1;
+        else atomic -= 1;
+      }
+      previous = word;
+      i = WORD.lastIndex;
+      previousEnd = i;
+      inStatement = true;
+      continue;
+    }
+    if (ch === ';' && atomic === 0) {
+      inStatement = false;
+      first = undefined;
+      previous = '';
+    } else if (ch !== ';') {
+      inStatement = true;
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function lineAt(text: string, offset: number): number {
+  let line = 1;
+  for (let k = 0; k < offset; k += 1) if (text[k] === '\n') line += 1;
+  return line;
 }
 
 /** filename → checksum for everything the ledger already records. */

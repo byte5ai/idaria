@@ -336,6 +336,78 @@ describe('#470 C7 runPluginMigrations', { skip: !pgAvailable }, () => {
     await cleanup(`${ledger}_data`);
   });
 
+  // #3337 — a file's own COMMIT ended the runner's transaction: what ran
+  // before it stayed, ledger rows included, when a later file failed.
+  it('refuses a pending file that controls the transaction, before applying any of the batch', async () => {
+    await writeFile(join(dir, '0001_create.sql'), `CREATE TABLE "${ledger}_data" (id INT PRIMARY KEY);`);
+    await runPluginMigrations({ pool, pluginId, ledger, dir });
+    await writeFile(
+      join(dir, '0002_driver.sql'),
+      `-- adds the driver\nBEGIN;\n\nALTER TABLE "${ledger}_data" ADD COLUMN driver TEXT;\n\nCOMMIT;\n`,
+    );
+    await writeFile(join(dir, '0003_boom.sql'), `ALTER TABLE "${ledger}_missing" ADD COLUMN x TEXT;`);
+
+    await assert.rejects(runPluginMigrations({ pool, pluginId, ledger, dir }), (err: unknown) => {
+      assert.ok(err instanceof SqlMigrationError);
+      assert.match(err.message, /0002_driver\.sql.*line 2.*BEGIN/);
+      return true;
+    });
+
+    const rows = await pool.query<{ filename: string }>(`SELECT filename FROM "${ledger}" ORDER BY filename`);
+    assert.deepEqual(rows.rows.map((r) => r.filename), ['0001_create.sql']);
+    const cols = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = $1`,
+      [`${ledger}_data`],
+    );
+    assert.deepEqual(cols.rows.map((r) => r.column_name), ['id']);
+
+    await cleanup(`${ledger}_data`);
+  });
+
+  it('applies files that only mention transaction words: comments, literals, identifiers, DO and BEGIN ATOMIC bodies', async () => {
+    await writeFile(
+      join(dir, '0001_words.sql'),
+      [
+        `/* BEGIN; /* nested */ COMMIT; */ -- ROLLBACK;`,
+        `CREATE TABLE "${ledger}_data" (id INT PRIMARY KEY, "commit;" TEXT DEFAULT 'BEGIN; COMMIT;', e TEXT DEFAULT E'it\\'s; END;');`,
+        `DO $$ BEGIN PERFORM 1; END $$;`,
+        `DO $body$ BEGIN RAISE NOTICE 'COMMIT;'; END $body$;`,
+        `CREATE FUNCTION "${ledger}_f"(x int) RETURNS int LANGUAGE sql`,
+        `BEGIN ATOMIC SELECT CASE WHEN x > 0 THEN 1 ELSE 0 END; END;`,
+        `PREPARE "${ledger}_p" AS SELECT 1;`,
+        `DEALLOCATE "${ledger}_p";`,
+      ].join('\n'),
+    );
+
+    const report = await runPluginMigrations({ pool, pluginId, ledger, dir });
+
+    assert.deepEqual(report.applied, ['0001_words.sql']);
+    await pool.query(`DROP FUNCTION IF EXISTS "${ledger}_f"(int)`);
+    await cleanup(`${ledger}_data`);
+  });
+
+  it('stops when a JS migration ended the transaction, and records nothing for it', async () => {
+    await writeFile(join(dir, '0001_create.sql'), `CREATE TABLE "${ledger}_data" (id INT PRIMARY KEY);`);
+    await writeFile(join(dir, '0002_commit.mjs'), `export default async (client) => { await client.query('COMMIT'); };`);
+    await writeFile(join(dir, '0003_more.sql'), `ALTER TABLE "${ledger}_data" ADD COLUMN later TEXT;`);
+
+    await assert.rejects(runPluginMigrations({ pool, pluginId, ledger, dir }), (err: unknown) => {
+      assert.ok(err instanceof SqlMigrationError);
+      assert.match(err.message, /0002_commit\.mjs.*ended the migration transaction/);
+      return true;
+    });
+
+    const rows = await pool.query<{ filename: string }>(`SELECT filename FROM "${ledger}" ORDER BY filename`);
+    assert.ok(!rows.rows.some((r) => r.filename !== '0001_create.sql'), JSON.stringify(rows.rows));
+    const cols = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = $1`,
+      [`${ledger}_data`],
+    );
+    assert.deepEqual(cols.rows.map((r) => r.column_name), ['id']);
+
+    await cleanup(`${ledger}_data`);
+  });
+
   it('the two server-side budgets are ordered: lock wait << statement budget', () => {
     // Asserted rather than trusted in a comment.
     //

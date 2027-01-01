@@ -96,7 +96,10 @@ namespace (namespace 4421, keyed by `hashtext` of the blueprint schema name, the
 before the ledger lock (4420); only the user purge's plugin layer holds several plugins' locks. The
 "not installed" recheck inside the transaction is best effort (`installed.json` is not transactional).
 All SQL runs in one transaction (lock wait 2,000 ms, statement 30,000 ms); migration files and memory are
-read before the locks. Audit `plugin.data_purge` (`before` = the selection, actor from the session) is
+read before the locks. The migration runner refuses a pending `.sql` file with a statement of its own that starts
+with `BEGIN`, `START`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`, `RELEASE` or `PREPARE TRANSACTION` before
+any file runs (comments, literals, quoted identifiers, dollar-quoted and `BEGIN ATOMIC` bodies do not count), and
+fails a batch in which a file (a JS one too) ended the transaction. Audit `plugin.data_purge` (`before` = the selection, actor from the session) is
 written in the same transaction, so a failed audit deletes nothing; then the plugin's declaration rows
 are deleted. No audit store (no Postgres) means no purge, memory included. Any error rolls back with a
 stable code; a connection whose `ROLLBACK` or `COMMIT` failed is destroyed; a failed `COMMIT` answers
