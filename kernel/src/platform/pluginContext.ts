@@ -498,11 +498,13 @@ export function createPluginContext(
       }
       // Spec 2042 §5.10 — raw model clients and provider pools are never a
       // plugin's: it reaches models through ctx.llm, in its caller's context.
+      // Bundled by the recorded origin only (#3127): an upload that takes a
+      // bundled id is judged as an upload.
       const modelAccess = isRawModelServiceName(name)
         ? rawModelServiceAccess({
             name,
             kind: catalogEntry?.plugin.kind,
-            bundled: catalogEntry?.origin === 'bundled' || catalog.isBundledId(agentId),
+            bundled: catalogEntry?.origin === 'bundled',
           })
         : 'allow';
       if (modelAccess === 'refuse') throw new RawModelServiceRefusedError(agentId, name);

@@ -93,7 +93,7 @@ names. `has(name)` is ungated. The registry itself enforces nothing; the kernel 
 
 <a id="plg-7"></a>**PLG-7** — Names no declaration buys: `KERNEL_ONLY_SERVICE_NAMES` (the Privacy
 Shield's field samples, `mcp`) and `RAW_MODEL_SERVICE_NAMES` (`anthropicClient`, `llm`,
-`llmProviderPool`), which only kind `model` and bundled system functions (kind `system-function`) may resolve
+`llmProviderPool`), which only kind `model` and system functions of catalog origin `bundled` may resolve
 (`RawModelServiceRefusedError` otherwise). Further sets are in
 [PLG-59](plugin-platform-tools.md#plg-59) and [PLG-30](plugin-platform-services.md#plg-30). A dated,
 closed allowlist (audit 2026-08-20) grandfathers undeclared (plugin, capability) pairs with one
