@@ -251,6 +251,13 @@ describe('claim extractor — one targeted repair for an unusable response', () 
     const cutOfTwo = call({ claims: [AMOUNT, INVOICE] }, { finishReason: 'max_tokens' });
     const cut = extractorOver([cutOfTwo, call({ claims: [AMOUNT] })]);
     await assert.rejects(cut.extractor.extract(INPUT), /repair rejected/);
+    // #3121 — and for one that sent its list as a JSON string.
+    const cutString = call({ claims: JSON.stringify([AMOUNT, INVOICE]) }, { finishReason: 'max_tokens' });
+    const cutOfString = extractorOver([cutString, call({ claims: [AMOUNT] })]);
+    await assert.rejects(
+      cutOfString.extractor.extract(INPUT),
+      /repair rejected: the repair listed 1 entries, the first response 2/,
+    );
   });
 
   it('keeps a failed repair call’s context: both problems, the cause attached', async () => {

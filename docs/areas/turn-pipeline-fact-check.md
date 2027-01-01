@@ -56,7 +56,7 @@ empty or partial list, when the call fails, the response stopped at `max_tokens`
 exactly one repair call, except after an API error or an adapter-reported refusal: same model, token budget, tool and
 wire view plus a fixed note naming the problem, admitted and counted like the first (`verifierEgress.requests`,
 `token_usage`); no third call, no other tool. A repair that lists nothing, or fewer entries than the first response
-showed, fails; only array-valued lists count as shown (a failed response's list sent as a string counts 0). A
+showed, fails; a list sent as a JSON string counts as shown like an array. A
 non-empty `claims` array sent as a JSON string is decoded without a second call; `"[]"` is no list.
 Diagnostics (`[claim-extractor] diag …`) log the response's shape only (provider, model, finish reason, counts, schema
 field names), never prompt, answer or values.
