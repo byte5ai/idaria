@@ -191,7 +191,8 @@ refuses a request without `req.teamsSsoUser`; its manifest requires `compat.core
 
 <a id="bld-13"></a>**BLD-13** — Skill import brings text only (SKILL.md body, frontmatter, resource files as
 data), as preview (`dryRun`) then confirm, converging on a content hash (`unchanged` for identical content);
-unrepresentable frontmatter lines are reported. The deterministic `skillGuard` (bilingual codes
+frontmatter is flat `key: scalar`, except `requiredCapabilities`, read as an inline, JSON or block list of non-empty
+strings; every other line the parser cannot represent, a malformed `requiredCapabilities` included, is reported. The deterministic `skillGuard` (bilingual codes
 `instruction_override`, `system_prompt_reference`, `tool_coercion`, `data_exfiltration`, `hidden_content`,
 `credential_harvest`, `silent_permission_escalation`) only warns. Verdict: none → `no_signals`; one or two →
 `flagged`; three or more, or `data_exfiltration`, `credential_harvest`, `silent_permission_escalation` →
