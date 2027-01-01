@@ -1,5 +1,6 @@
 import { parseAgentSpec, type AgentSpec } from './agentSpec.js';
-import { emptyAgentSpec, type AgentSpecSkeleton } from './types.js';
+import { BuilderModelRegistry } from './modelRegistry.js';
+import { emptyAgentSpec, type AgentSpecSkeleton, type BuilderModelId } from './types.js';
 
 /**
  * Phase 2.4 — reconstruct a Builder `AgentSpec` from the assets carried by
@@ -94,6 +95,9 @@ export function reconstructSpecFromBundle(
  */
 export const BUNDLE_SPEC_FILE = 'spec.json';
 export const BUNDLE_SLOTS_FILE = 'slots.json';
+/** #3359 — the draft's Builder models, `{ codegenModel, previewModel }`. Not
+ *  `models.json`: a user's own knowledge file may carry that name. */
+export const BUNDLE_MODELS_FILE = 'builder-models.json';
 
 /** `knowledge/slots.json` or `slots.json` → `slots.json`. */
 export function bundleKnowledgeBaseName(filename: string): string {
@@ -102,7 +106,38 @@ export function bundleKnowledgeBaseName(filename: string): string {
 
 export function isDraftSourceFile(filename: string): boolean {
   const base = bundleKnowledgeBaseName(filename);
-  return base === BUNDLE_SPEC_FILE || base === BUNDLE_SLOTS_FILE;
+  return base === BUNDLE_SPEC_FILE || base === BUNDLE_SLOTS_FILE || base === BUNDLE_MODELS_FILE;
+}
+
+export interface BundleModels {
+  /** The models this instance knows; the draft's defaults stay for the rest. */
+  models: { codegenModel?: BuilderModelId; previewModel?: BuilderModelId };
+  /** Models the bundle named that this instance does not know. */
+  unknown: Array<{ field: 'codegenModel' | 'previewModel'; requested: string }>;
+}
+
+/**
+ * #3359 — parses `builder-models.json`. A bundle without it (exported before
+ * #3359) or with an unreadable one restores nothing: the model is a
+ * preference, never a reason to refuse the import.
+ */
+export function parseBundleModels(content: Buffer | null | undefined): BundleModels {
+  const out: BundleModels = { models: {}, unknown: [] };
+  if (!content || content.byteLength === 0) return out;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(content.toString('utf8'));
+  } catch {
+    return out;
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
+  for (const field of ['codegenModel', 'previewModel'] as const) {
+    const value = (raw as Record<string, unknown>)[field];
+    if (typeof value !== 'string' || value.length === 0) continue;
+    if (BuilderModelRegistry.has(value)) out.models[field] = value;
+    else out.unknown.push({ field, requested: value });
+  }
+  return out;
 }
 
 /**
