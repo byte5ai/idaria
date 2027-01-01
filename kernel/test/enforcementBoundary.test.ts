@@ -38,7 +38,9 @@ afterEach(() => resetModelGatewayForTests());
 
 const RAW_SERVICES = ['llm', 'anthropicClient', 'llmProviderPool'] as const;
 
-function pluginOf(id: string, kind: 'blueprint' | 'tool'): { plugin: Plugin; manifest: Record<string, unknown> } {
+type FixtureKind = 'blueprint' | 'tool' | 'system-function';
+
+function pluginOf(id: string, kind: FixtureKind): { plugin: Plugin; manifest: Record<string, unknown> } {
   const manifest: Record<string, unknown> = {
     schema_version: '1',
     identity: { id, name: id, version: '1.0.0', kind, domain: 'test.boundary' },
@@ -70,12 +72,16 @@ function fakeProvider(): { complete(req: LlmCompleteRequest): Promise<LlmComplet
   };
 }
 
-function contextFor(id: string, kind: 'blueprint' | 'tool') {
+function contextFor(
+  id: string,
+  kind: FixtureKind,
+  at: { origin: 'bundled' | 'installed'; bundledId: boolean } = { origin: 'installed', bundledId: false },
+) {
   const { plugin, manifest } = pluginOf(id, kind);
   const catalog = {
-    get: (key: string) => (key === id ? { plugin, manifest, source_path: 'test', source_kind: 'manifest-v1', origin: 'installed' } : undefined),
+    get: (key: string) => (key === id ? { plugin, manifest, source_path: 'test', source_kind: 'manifest-v1', origin: at.origin } : undefined),
     list: () => [],
-    isBundledId: () => false,
+    isBundledId: (key: string) => key === id && at.bundledId,
   } as unknown as PluginCatalog;
   const registry = new ServiceRegistry();
   const provider = fakeProvider();
@@ -183,5 +189,17 @@ describe('criterion 37 — a test capability plugin', () => {
       (err: unknown) => isModelCallNotCovered(err),
     );
     assert.equal(provider.calls.length, 1);
+  });
+});
+
+describe('#3127 — raw model services follow the recorded origin, not the id', () => {
+  it('refuses them to an uploaded system function on a bundled id, and resolves them for the bundled one', () => {
+    const id = '@idaria/shipped-function';
+    const uploaded = contextFor(id, 'system-function', { origin: 'installed', bundledId: true });
+    for (const name of RAW_SERVICES) {
+      assert.throws(() => uploaded.ctx.services.get(name), RawModelServiceRefusedError, name);
+    }
+    const shipped = contextFor(id, 'system-function', { origin: 'bundled', bundledId: true });
+    for (const name of RAW_SERVICES) assert.ok(shipped.ctx.services.get(name), name);
   });
 });
