@@ -99,7 +99,7 @@ client is reloaded after the commit. Without a database the list write and the a
 Tested by: `test/pluginSourceConfig.test.ts` › ADR 0482: a failing audit write answers 500 and leaves the list, the token and the client as they were · a failed token change does not put the old token back over a later, successful one · the clean-up of a removal does not delete the token of a source added again under its name · the list for the live client waits for an open token change and never carries a refused token · a vault write that holds the new token and then fails leaves the old token for the live client · a failed token change whose vault clean-up also fails leaves the old token stored for the next start · a token change whose step fails after its commit went through keeps the token the list names · a creation that committed unanswered keeps its token · a creation with an unknown commit outcome keeps its token · a rolled-back creation drops its token, unless the list is unreadable
 
 <a id="plg-43"></a>**PLG-43** — The kernel runs a plugin's migrations before `activate()`: the whole batch
-in one transaction under a namespace lock and then `pg_advisory_xact_lock` in namespace 4420 (kernel
+in one transaction ([PLG-104](plugin-platform-data.md#plg-104)) under a namespace lock and then `pg_advisory_xact_lock` in namespace 4420 (kernel
 migrators 4410), `lock_timeout` 2 s, `statement_timeout` 30 s per statement, 60 s per call, checksums in
 the ledger (drift on an applied file refuses unless `allowChecksumDrift`); only transaction-scoped
 advisory locks. "The tables exist" is an invariant `activate()` may rely on. A plugin taking over files a
