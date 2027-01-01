@@ -25,6 +25,8 @@ import { causeOf, rejectsWithCause } from '../_helpers/turnFailureCause.js';
 import { resetModelGatewayForTests, setModelCallHalts } from '../_helpers/modelGatewayHandles.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 import { renderedAnswerReplay } from '@idaria/orchestrator-extras';
+import { attachmentsInfoBlock } from '@idaria/channel-sdk';
+import { runWithUploadIngest } from '../_helpers/kernelBootHandlesSrc.js';
 
 // Unit tests for the M2 stream-json → idaria mapping. The `claude -p
 // --output-format stream-json` terminal `result` line is the authoritative
@@ -1357,6 +1359,29 @@ describe('CliChatAgent chat memory (#1087)', () => {
     await agent.chat({ userMessage: 'now', sessionScope: 'sess-1' });
 
     assert.match(systemPromptOf(argv()), /no transcript of earlier turns/i);
+  });
+
+  it('cuts the [attachments-info] block from the stored tail on a turn that keeps uploads from its model (#2865)', async () => {
+    const block = attachmentsInfoBlock([
+      { fileName: 'Beleg Hotel Berlin.pdf', contentType: 'application/pdf', storageKey: 'web/k1', signedUrl: 'https://store.example/k1?sig=1' },
+    ]);
+    const tail: CliChatAgentDeps['sessionTail'] = async () => [
+      { userMessage: `hier der Beleg${block}`, assistantAnswer: 'Danke, erhalten.' },
+    ];
+    const off = makeAgent({ sessionTail: tail });
+    await runWithUploadIngest({ ingest: 'off', withheld: 0 }, () =>
+      off.agent.chat({ userMessage: 'und weiter?', sessionScope: 'sess-1' }),
+    );
+    assert.ok(off.prompt().includes('User: hier der Beleg'), off.prompt());
+    for (const leak of ['Beleg Hotel Berlin.pdf', 'web/k1', 'sig=1', '[attachments-info]']) {
+      assert.ok(!off.prompt().includes(leak), `${leak} reached the model: ${off.prompt()}`);
+    }
+
+    const on = makeAgent({ sessionTail: tail });
+    await runWithUploadIngest({ ingest: 'on', withheld: 0 }, () =>
+      on.agent.chat({ userMessage: 'und weiter?', sessionScope: 'sess-1' }),
+    );
+    assert.ok(on.prompt().includes('Beleg Hotel Berlin.pdf'), on.prompt());
   });
 
   it('adds no missing-history note for a genuinely first turn of a readable session', async () => {
