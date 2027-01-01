@@ -51,6 +51,7 @@ import {
   decideDisclosure,
   existenceText,
   labelSummary,
+  LIVE_TURN_MAX_AGE_MS,
   MAX_READABLE_CONTRIBUTION_CHARS,
   outsideAgentTurn,
   turnContext,
@@ -124,7 +125,8 @@ const NO_AUDIENCE: CallAudience = { kind: 'readers', readers: () => Promise.reso
 export type ConsultationBrokerStore = Pick<
   ConsultationStore,
   'getSwitches' | 'getGrant' | 'startCall' | 'finishCall' | 'listActivePairs'
->;
+> &
+  Partial<Pick<ConsultationStore, 'failStaleCalls'>>;
 
 export interface ConsultationBrokerDeps {
   readonly store: ConsultationBrokerStore;
@@ -183,6 +185,16 @@ export interface ConsultationBroker extends ConsultationPort {
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+/**
+ * #3104 — how long past B's deadline a ledger row may stay `running` before
+ * {@link ConsultationBroker.refresh} closes it as failed. B's run ends at the
+ * deadline (`timeoutMs`); after it come only the post through B's own bot,
+ * which has no deadline of its own, and the ledger update. A's turn waits for
+ * all of it, and the kernel takes a turn that runs longer than
+ * `LIVE_TURN_MAX_AGE_MS` (an hour) for abandoned, so a row older than the
+ * deadline plus that hour belongs to no consultation still running.
+ */
+const STALE_CALL_GRACE_MS = LIVE_TURN_MAX_AGE_MS;
 /** How long the offering snapshot is trusted before a background refresh. */
 const SNAPSHOT_TTL_MS = 30_000;
 class ConsultTimeoutError extends Error {}
@@ -539,6 +551,13 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         refreshedAt = Date.now();
         // Keep the last snapshot: offering is a hint, every call re-checks.
         log(`[consultation] refresh failed, keeping ${String(pairs.length)} pair(s): ${String(err)}`);
+      }
+      // #3104 — rows a failed finish or a crash left `running`.
+      try {
+        const closed = (await deps.store.failStaleCalls?.(timeoutMs + STALE_CALL_GRACE_MS)) ?? 0;
+        if (closed > 0) log(`[consultation] closed ${String(closed)} stale call(s) as failed`);
+      } catch (err) {
+        log(`[consultation] closing stale calls failed: ${String(err)}`);
       }
     },
 

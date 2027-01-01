@@ -348,6 +348,22 @@ export class ConsultationStore {
     }
   }
 
+  /**
+   * #3104 — closes ledger rows still `running` that started more than
+   * `olderThanMs` ago as `failed` (`abandoned`): their finish failed or the
+   * process died before it. Returns how many it closed.
+   */
+  async failStaleCalls(olderThanMs: number): Promise<number> {
+    const { rowCount } = await this.pool.query(
+      `UPDATE agent_consultation_calls
+          SET status = 'failed', outcome = 'abandoned', finished_at = now()
+        WHERE status = 'running'
+          AND started_at < now() - make_interval(secs => $1::double precision / 1000)`,
+      [olderThanMs],
+    );
+    return rowCount ?? 0;
+  }
+
   async finishCall(
     id: string,
     result: { readonly status: ConsultationCallStatus; readonly outcome: string; readonly toTurnId?: string },

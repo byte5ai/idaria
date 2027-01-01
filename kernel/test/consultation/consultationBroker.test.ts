@@ -824,6 +824,26 @@ describe('consultation broker', () => {
     assert.equal(out.kind === 'refused' && out.reason, 'day_budget');
   });
 
+  it('a refresh closes ledger rows left running past the deadline plus an hour (#3104)', async () => {
+    const swept: number[] = [];
+    const store: ConsultationBrokerStore = {
+      ...fakeStore({ grant: grant() }).store,
+      failStaleCalls: async (olderThanMs) => {
+        swept.push(olderThanMs);
+        return 1;
+      },
+    };
+    const broker = createConsultationBroker({
+      consultationRuns: runAsConsultation,
+      getDelivery: webIdentityDelivery,
+      store,
+      getRegistry: () => new Map(),
+      timeoutMs: 5_000,
+    });
+    await broker.refresh();
+    assert.deepEqual(swept, [5_000 + 60 * 60_000]);
+  });
+
   it('offers only colleagues of active pairs, from a background-refreshed snapshot', async () => {
     const registry = new Map([
       ['anna', A()],
