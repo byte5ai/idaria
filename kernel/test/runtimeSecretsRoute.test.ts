@@ -11,6 +11,7 @@ import type {
   PluginCatalog,
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
+import { extractAuditConfig } from '../src/platform/pluginContext.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
 import { CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
@@ -38,7 +39,7 @@ interface HarnessOpts {
    *  schema-driven secret-vs-config split. Other plugin IDs return undefined. */
   setupFields?: Array<{
     key: string;
-    type: 'secret' | 'oauth' | 'string' | 'url' | 'enum' | 'boolean' | 'integer';
+    type: 'secret' | 'oauth' | 'string' | 'url' | 'enum' | 'boolean' | 'integer' | 'host_list';
     min?: number;
     required?: boolean;
     enum?: Array<{ value: string; label: string }>;
@@ -716,6 +717,72 @@ describe('runtime secrets route — setup fields edited after install (#1998)', 
     assert.equal(res.status, 400);
     assert.equal(((await res.json()) as { reason: string }).reason, 'required');
     assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['dm_policy'], 'open');
+  });
+});
+
+describe('runtime secrets route — host_list setup fields edited after install (#3331)', () => {
+  let h: Harness;
+  afterEach(async () => {
+    if (h) await h.close();
+  });
+  const id = 'de.byte5.agent.test';
+  const url = (): string => `${h.baseUrl}/api/v1/admin/runtime/installed/${id}/secrets`;
+  const patch = (set: Record<string, string>): Promise<Response> =>
+    fetch(url(), {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set }),
+    });
+
+  it('GET shows the stored hosts, and PATCH stores the edit as a checked list the allowlist reads', async () => {
+    h = await makeHarness({
+      setupFields: [{ key: 'extra_hosts', type: 'host_list' }],
+      initialConfig: { extra_hosts: ['a.example.com'] },
+    });
+    const before = (await (await fetch(url())).json()) as { config_values: Record<string, string> };
+    assert.equal(before.config_values['extra_hosts'], 'a.example.com');
+
+    const res = await patch({ extra_hosts: 'a.example.com, B.example.com\n*.c.example.com' });
+    assert.equal(res.status, 200);
+    const after = (await res.json()) as { config_values: Record<string, string> };
+    assert.equal(after.config_values['extra_hosts'], 'a.example.com\nb.example.com\n*.c.example.com');
+    assert.deepEqual(h.registry.get(id)?.config?.['extra_hosts'], [
+      'a.example.com',
+      'b.example.com',
+      '*.c.example.com',
+    ]);
+    const catalog = {
+      get: () => ({ plugin: { setup_fields: [{ key: 'extra_hosts', type: 'host_list' }], permissions_summary: {} } }),
+    } as unknown as PluginCatalog;
+    assert.deepEqual(extractAuditConfig(id, catalog, h.registry).extraHosts, [
+      'a.example.com',
+      'b.example.com',
+      '*.c.example.com',
+    ]);
+  });
+
+  it('refuses a URL in place of a hostname with invalid_host and keeps the stored list', async () => {
+    h = await makeHarness({
+      setupFields: [{ key: 'extra_hosts', type: 'host_list' }],
+      initialConfig: { extra_hosts: ['a.example.com'] },
+    });
+    const res = await patch({ extra_hosts: 'a.example.com, https://b.example.com/path' });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { code: string; field: string; reason: string; params?: Record<string, string> };
+    assert.equal(body.code, 'runtime.setup_field_invalid');
+    assert.equal(body.field, 'extra_hosts');
+    assert.equal(body.reason, 'invalid_host');
+    assert.deepEqual(body.params, { host: 'https://b.example.com/path' });
+    assert.deepEqual(h.registry.get(id)?.config?.['extra_hosts'], ['a.example.com']);
+  });
+
+  it('an empty value clears the list', async () => {
+    h = await makeHarness({
+      setupFields: [{ key: 'extra_hosts', type: 'host_list' }],
+      initialConfig: { extra_hosts: ['a.example.com'] },
+    });
+    assert.equal((await patch({ extra_hosts: '' })).status, 200);
+    assert.deepEqual(h.registry.get(id)?.config?.['extra_hosts'], []);
   });
 });
 
