@@ -449,6 +449,60 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     );
   });
 
+  it('#3359: restores the bundle\'s Builder models and names a same-name draft a copy', async () => {
+    await draftStore.create('op@example.com', 'Imported Agent');
+    const res = await uploadBundle(
+      baseUrl,
+      await bundleWith({
+        knowledge: [
+          { filename: 'spec.json', content: Buffer.from(MIN_SPEC(), 'utf8') },
+          {
+            filename: 'models.json',
+            content: Buffer.from(JSON.stringify({ codegenModel: 'sonnet', previewModel: 'haiku' }), 'utf8'),
+          },
+        ],
+      }),
+    );
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const draft = await draftStore.findById(res.body['draft_id'] as string);
+    assert.equal(draft!.codegenModel, 'sonnet');
+    assert.equal(draft!.previewModel, 'haiku');
+    assert.equal(draft!.name, 'Imported Agent (Kopie)');
+    assert.equal(res.body['models_replaced'], undefined);
+    assert.equal(
+      storageStub.capture.setKnowledgeFile.some((w) => w.filename === 'models.json'),
+      false,
+      'models.json is draft source, not knowledge',
+    );
+  });
+
+  it('#3359: an unknown model falls back to the default and is reported; an old bundle keeps importing', async () => {
+    const res = await uploadBundle(
+      baseUrl,
+      await bundleWith({
+        knowledge: [
+          { filename: 'spec.json', content: Buffer.from(MIN_SPEC(), 'utf8') },
+          {
+            filename: 'models.json',
+            content: Buffer.from(JSON.stringify({ codegenModel: 'no-such-model', previewModel: 'haiku' }), 'utf8'),
+          },
+        ],
+      }),
+    );
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const draft = await draftStore.findById(res.body['draft_id'] as string);
+    assert.equal(draft!.codegenModel, 'opus');
+    assert.equal(draft!.previewModel, 'haiku');
+    assert.equal(draft!.name, 'Imported Agent', 'no same-name draft, no suffix');
+    assert.deepEqual(res.body['models_replaced'], [{ field: 'codegenModel', requested: 'no-such-model', used: 'opus' }]);
+
+    const old = await uploadBundle(baseUrl, await bundleWith({}));
+    assert.equal(old.status, 200, JSON.stringify(old.body));
+    const oldDraft = await draftStore.findById(old.body['draft_id'] as string);
+    assert.equal(oldDraft!.codegenModel, 'opus');
+    assert.equal(old.body['models_replaced'], undefined);
+  });
+
   it('#1787: a draft import respects the draft quota (409 quota.exceeded)', async () => {
     await draftStore.create('op@example.com', 'Existing');
     const app = express();

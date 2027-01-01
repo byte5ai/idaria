@@ -18,12 +18,15 @@ import { findActiveProviderCollision } from '../plugins/capabilityResolver.js';
 import {
   bundleKnowledgeBaseName,
   isDraftSourceFile,
+  parseBundleModels,
   parseBundleSlots,
   reconstructSpecFromBundle,
   SpecReconstructError,
+  BUNDLE_MODELS_FILE,
   BUNDLE_SLOTS_FILE,
   BUNDLE_SPEC_FILE,
 } from '../plugins/builder/specFromBundle.js';
+import { buildCloneName } from '../plugins/builder/cloneFromInstalled.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import {
@@ -568,6 +571,8 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         specSource: 'spec_json' | 'agent_md_fallback' | 'profile_no_spec';
         /** #1787 — whether the bundle carried the draft's slot code. */
         slotsRestored?: boolean;
+        /** #3359 — bundle models this instance does not know, and the default used. */
+        modelsReplaced?: Array<{ field: 'codegenModel' | 'previewModel'; requested: string; used: string }>;
       };
       // These slots are written from inside the importer's onPersist
       // closure. TypeScript's control-flow analysis cannot follow closure
@@ -646,10 +651,17 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                   throw err;
                 }
               }
-              const draft = await deps.draftStore.create(
-                userEmail,
-                reconstructed.name,
+              // #3359 — the bundle's models where this instance knows them, and
+              // a copy name when the administrator already has a draft of that name.
+              const bundleModels = parseBundleModels(
+                payload.knowledge.find((k) => bundleKnowledgeBaseName(k.filename) === BUNDLE_MODELS_FILE)
+                  ?.content,
               );
+              const sameName = (await deps.draftStore.list(userEmail)).some(
+                (d) => d.name === reconstructed.name,
+              );
+              const draftName = sameName ? buildCloneName(reconstructed.name) : reconstructed.name;
+              const draft = await deps.draftStore.create(userEmail, draftName);
               // #1787 — the slot code travels as knowledge/slots.json; a
               // bundle from before that keeps the empty slots of a new draft.
               // No mirror of a rendered agent.md here: the step below writes
@@ -660,8 +672,9 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                 draft.id,
                 {
                   spec: reconstructed.spec,
-                  name: reconstructed.name,
+                  name: draftName,
                   ...(bundleSlots !== null ? { slots: bundleSlots } : {}),
+                  ...bundleModels.models,
                 },
                 undefined,
                 { skipOnUpdated: true },
@@ -710,6 +723,14 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                 plugins: payload.plugins.map(toImportedPluginInfo),
                 specSource: reconstructed.source,
                 slotsRestored: bundleSlots !== null,
+                ...(bundleModels.unknown.length > 0
+                  ? {
+                      modelsReplaced: bundleModels.unknown.map((u) => ({
+                        ...u,
+                        used: (filled ?? draft)[u.field],
+                      })),
+                    }
+                  : {}),
               };
               return;
             }
@@ -833,6 +854,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
           diverged_assets: out.divergedAssets,
           spec_source: out.specSource,
           ...(out.slotsRestored !== undefined ? { slots_restored: out.slotsRestored } : {}),
+          ...(out.modelsReplaced ? { models_replaced: out.modelsReplaced } : {}),
         };
         if (out.draftId) responseBody['draft_id'] = out.draftId;
         res.json(responseBody);

@@ -1,7 +1,6 @@
 import type { DraftStore } from './draftStore.js';
 import type { DraftQuota } from './draftQuota.js';
 import { QuotaExceededError } from './draftQuota.js';
-import type { Draft } from './types.js';
 
 /**
  * Edit-from-Store agent runtime (B.6-3).
@@ -102,7 +101,7 @@ export async function cloneFromInstalled(
   // Step 3 — create the cloned draft: `createWith` allocates the row and
   // writes the cloned payload through the canonical mutation paths, in one
   // transaction. Quota was just verified, so the create succeeds.
-  const cloneName = buildCloneName(source);
+  const cloneName = buildCloneName(source.name);
 
   // Theme C: auto-bump the patch version so the administrator does NOT
   // hit `package.duplicate_version` on re-install. Without this, every
@@ -191,8 +190,8 @@ export function bumpSpecPatchVersion<T extends { version?: unknown }>(spec: T): 
   return { ...spec, version: bumpPatchVersion(current) };
 }
 
-function buildCloneName(source: Draft): string {
-  const base = source.name.trim();
+export function buildCloneName(name: string): string {
+  const base = name.trim();
   // If the name already ends with " (Kopie)" or " (Kopie N)", bump the N
   // so successive clones don't pile up identical "Foo (Kopie) (Kopie)".
   const m = base.match(/^(.*) \(Kopie(?: (\d+))?\)$/);

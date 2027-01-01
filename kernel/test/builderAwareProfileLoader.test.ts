@@ -145,15 +145,16 @@ describe('makeBuilderAwareProfileLoader', () => {
     });
 
     const live = await loader(draft.id);
-    // spec.json and slots.json (#1787) first; user knowledge follows
-    assert.equal(live.knowledge.length, 3);
+    // spec.json, slots.json (#1787) and models.json (#3359) first; user knowledge follows
+    assert.equal(live.knowledge.length, 4);
     assert.equal(live.knowledge[0]!.filename, 'spec.json');
     const parsedSpec = JSON.parse(live.knowledge[0]!.content.toString('utf8'));
     assert.equal(parsedSpec.id, draft.spec.id);
     assert.equal(live.knowledge[1]!.filename, 'slots.json');
-    assert.equal(live.knowledge[2]!.filename, 'style.md');
+    assert.equal(live.knowledge[2]!.filename, 'models.json');
+    assert.equal(live.knowledge[3]!.filename, 'style.md');
     assert.equal(
-      live.knowledge[2]!.content.toString('utf8'),
+      live.knowledge[3]!.content.toString('utf8'),
       'Be concise.',
     );
   });
@@ -173,6 +174,22 @@ describe('makeBuilderAwareProfileLoader', () => {
     assert.ok(slots, 'slots.json rides along');
     assert.deepEqual(JSON.parse(slots!.content.toString('utf8')), {
       'toolkit-impl': 'export const t = 1;',
+    });
+  });
+
+  it('#3359: Builder-Draft path carries the draft models as models.json', async () => {
+    const draft = await draftStore.create('op@example.com', 'Model Bot');
+    await draftStore.update('op@example.com', draft.id, { codegenModel: 'sonnet', previewModel: 'haiku' });
+    const loader = makeBuilderAwareProfileLoader({
+      liveProfileStorage: makeStorageStub({ agentMd: new Map(), knowledge: new Map() }),
+      draftStore,
+      installedRegistry: new InMemoryInstalledRegistry(),
+    });
+    const live = await loader(draft.id);
+    const models = live.knowledge.find((k) => k.filename === 'models.json');
+    assert.deepEqual(JSON.parse(models!.content.toString('utf8')), {
+      codegenModel: 'sonnet',
+      previewModel: 'haiku',
     });
   });
 

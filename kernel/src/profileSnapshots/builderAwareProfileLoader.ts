@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  BUNDLE_MODELS_FILE,
   BUNDLE_SLOTS_FILE,
   BUNDLE_SPEC_FILE,
   isDraftSourceFile,
@@ -152,6 +153,14 @@ export function makeBuilderAwareProfileLoader(deps: {
         knowledge: [
           { filename: BUNDLE_SPEC_FILE, content: specJsonContent },
           { filename: BUNDLE_SLOTS_FILE, content: slotsJsonContent },
+          // #3359 — the draft's Builder models, restored on import.
+          {
+            filename: BUNDLE_MODELS_FILE,
+            content: Buffer.from(
+              JSON.stringify({ codegenModel: draft.codegenModel, previewModel: draft.previewModel }, null, 2),
+              'utf8',
+            ),
+          },
           ...userKnowledge,
         ],
       };
