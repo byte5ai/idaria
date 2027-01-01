@@ -239,7 +239,9 @@ problem; only platform-pointing failures with a model classification `Platform` 
 person. A fingerprint (normalised frame path plus error code) is looked up first (unauthenticated reads,
 ETag, 1-hour cache, back-off on 403). At most 3 submissions per administrator per 24 hours. The sanitizer
 replaces secrets, e-mail addresses, IBANs, internal hosts and private addresses with
-`[REDACTED:<kind>]` and cuts at 64 KB; the administrator approves exactly that text. Default path: a pre-filled
+`[REDACTED:<kind>]` (a URL of any scheme goes whole, with port and path, when its host is a single label, has an
+internal suffix such as `.internal` or `.intern`, is a private, loopback or link-local IPv4 or any IPv6 literal; a
+public URL keeps its host and loses its userinfo) and cuts at 64 KB; the administrator approves exactly that text. Default path: a pre-filled
 `issues/new` URL the administrator submits, confirmed afterwards by label and fingerprint marker; direct path
 only with `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID` and an upstream on the
 allow-list (`byte5ai/idaria`), after confirmation. `githubIssueCreator.ts` is the only write path (no token
