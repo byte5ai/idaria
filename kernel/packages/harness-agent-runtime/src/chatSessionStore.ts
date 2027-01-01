@@ -656,8 +656,10 @@ export class ChatSessionStore {
     const doc = JSON.parse(raw) as ChatSession;
     const journal = this.journalFor(id);
     // A chat opened before the sweep reached it still reads with the current
-    // avatar path (`chatSessionAvatarPath.ts`).
-    return moveRetiredAvatarPaths((await this.store.fileExists(journal)) ? await this.withJournal(doc, journal) : doc);
+    // avatar path (`chatSessionAvatarPath.ts`) and without the input-card
+    // values its user typed (#3119; the sweep runs on the first `list()`).
+    const merged = (await this.store.fileExists(journal)) ? await this.withJournal(doc, journal) : doc;
+    return moveRetiredAvatarPaths(scrubMcpInputEnvelopes(merged));
   }
 
   /**
