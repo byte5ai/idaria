@@ -689,6 +689,7 @@ import { PromptContributionRegistry } from './platform/promptContributionRegistr
 import { installProcessGuards } from './platform/processGuards.js';
 import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
+import { reloadPublicPathGrants } from './platform/publicPathClaim.js';
 import { createAccessScopeResolver, listHeldScopes, type GroupMembershipReader } from './accessScopes/accessScopeResolver.js';
 import { createAdminUseRecorder } from './accessScopes/adminUseRecorder.js';
 import { sessionCallerPerson, type AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
@@ -3563,6 +3564,11 @@ async function main(): Promise<void> {
   console.log(
     `[kernel] tool plugin runtime: ${toolPluginRuntime.activeIds().length} package(s) active`,
   );
+  // #3338 — a plugin that activated before the database provider read its
+  // public-path consent without a pool, as "none".
+  if (serviceRegistry.get<Pool>('graphPool')) {
+    await reloadPublicPathGrants(publicPathGrants, publicPathGrantStore);
+  }
   // Entries of the registry whose package is gone are visited by no runtime
   // (each walks the packages), so nothing ever reports them. Once per boot.
   warnPackagelessEntries(installedRegistry, packageSources, (message) => {

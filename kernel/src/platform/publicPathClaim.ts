@@ -74,3 +74,35 @@ export async function claimDeclaredPublicPaths(
     );
   }
 }
+
+/**
+ * #3338 — re-read the stored consent of every plugin that holds a claim.
+ *
+ * A plugin that activates before the database provider claims while the
+ * store has no pool and answers "no grants", so its granted prefixes would
+ * stay closed until the next consent change. The kernel calls this once the
+ * boot activation has published `graphPool`.
+ *
+ * A read that fails leaves the prefixes closed (the store answers no grants).
+ * An answer is dropped when the plugin's claims changed while it was read: a
+ * consent change, a deactivation or a re-activation has applied a newer one.
+ */
+export async function reloadPublicPathGrants(
+  grants: PublicPathGrantRegistry,
+  store: PublicPathGrantStore,
+): Promise<void> {
+  const pluginIds = [...new Set(grants.list().map((claim) => claim.pluginId))];
+  await Promise.all(
+    pluginIds.map(async (pluginId) => {
+      const before = grants.changeCount(pluginId);
+      let granted: ReadonlySet<string>;
+      try {
+        granted = await store.listForPlugin(pluginId);
+      } catch {
+        granted = new Set<string>();
+      }
+      if (grants.changeCount(pluginId) !== before) return;
+      grants.setGranted(pluginId, granted);
+    }),
+  );
+}

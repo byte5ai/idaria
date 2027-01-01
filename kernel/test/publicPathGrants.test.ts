@@ -25,6 +25,9 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import type { PublicPathGrantStore } from '../src/platform/publicPathGrantStore.js';
+import { createLazyPublicPathGrantStore } from '../src/platform/publicPathGrantStore.js';
+import { reloadPublicPathGrants } from '../src/platform/publicPathClaim.js';
+import type { Pool } from 'pg';
 import { requestIdentity, signedInAs } from './_helpers/requestIdentity.js';
 
 /**
@@ -801,5 +804,92 @@ describe('#470 C4/H1 — consent writes close the live surface', () => {
     } finally {
       h.close();
     }
+  });
+});
+
+describe('#3338 — consent read before the database provider activated', () => {
+  const claimP1P2 = (grants: PublicPathGrantRegistry, store: PublicPathGrantStore) =>
+    store.listForPlugin('acme').then((granted) => {
+      grants.claim('acme', [P_ONE, P_TWO], {
+        ...CTX,
+        ownRoutePrefixes: [P_ONE, P_TWO],
+        grantedPrefixes: granted,
+      });
+    });
+
+  /** A pool whose SELECT answers the stored rows once `release()` is called. */
+  function gatedPool(rows: readonly string[], fail = false) {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pool = {
+      query: async () => {
+        await gate;
+        if (fail) throw new Error('relation does not exist');
+        return { rows: rows.map((path_prefix) => ({ path_prefix })) };
+      },
+    } as unknown as Pool;
+    return { pool, release };
+  }
+
+  it('opens a stored grant once the pool exists, and only that one', async () => {
+    let pool: Pool | undefined;
+    const store = createLazyPublicPathGrantStore(() => pool);
+    const grants = new PublicPathGrantRegistry();
+    await claimP1P2(grants, store);
+    assert.equal(grants.resolve(`${P_ONE}/x`), null, 'no pool yet: closed');
+
+    const gated = gatedPool([P_ONE]);
+    pool = gated.pool;
+    gated.release();
+    await reloadPublicPathGrants(grants, store);
+
+    assert.equal(grants.resolve(`${P_ONE}/x`)?.pluginId, 'acme');
+    assert.equal(grants.resolve(`${P_TWO}/x`), null, 'ungranted stays closed');
+  });
+
+  it('keeps every prefix closed when the stored consent cannot be read', async () => {
+    const gated = gatedPool([P_ONE], true);
+    gated.release();
+    const grants = new PublicPathGrantRegistry();
+    await claimP1P2(grants, createLazyPublicPathGrantStore(() => undefined));
+    await reloadPublicPathGrants(grants, createLazyPublicPathGrantStore(() => gated.pool));
+    assert.equal(grants.resolve(`${P_ONE}/x`), null);
+    const throwing: PublicPathGrantStore = {
+      ...createLazyPublicPathGrantStore(() => undefined),
+      listForPlugin: () => Promise.reject(new Error('down')),
+    };
+    await reloadPublicPathGrants(grants, throwing);
+    assert.equal(grants.resolve(`${P_ONE}/x`), null);
+  });
+
+  it('does not reopen a prefix the administrator revoked during the read', async () => {
+    const grants = new PublicPathGrantRegistry();
+    await claimP1P2(grants, createLazyPublicPathGrantStore(() => undefined));
+    const gated = gatedPool([P_ONE]);
+    const reload = reloadPublicPathGrants(grants, createLazyPublicPathGrantStore(() => gated.pool));
+    // The consent route commits the revoke and applies it to the registry.
+    grants.setGranted('acme', new Set());
+    gated.release();
+    await reload;
+    assert.equal(grants.resolve(`${P_ONE}/x`), null);
+  });
+
+  it('does not apply an old answer to a plugin deactivated or re-activated during the read', async () => {
+    const grants = new PublicPathGrantRegistry();
+    await claimP1P2(grants, createLazyPublicPathGrantStore(() => undefined));
+    const gated = gatedPool([P_ONE]);
+    const reload = reloadPublicPathGrants(grants, createLazyPublicPathGrantStore(() => gated.pool));
+    grants.releaseBySource('acme');
+    // Re-activated after the revoke: it claims with the consent it read then.
+    grants.claim('acme', [P_ONE, P_TWO], {
+      ...CTX,
+      ownRoutePrefixes: [P_ONE, P_TWO],
+      grantedPrefixes: new Set(),
+    });
+    gated.release();
+    await reload;
+    assert.equal(grants.resolve(`${P_ONE}/x`), null);
   });
 });

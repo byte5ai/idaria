@@ -141,8 +141,8 @@ dropped ones are logged); under
 (`/api/auth`, `/api/chat`, `/api/hooks`, `/api/messages`, `/api/public`, `/api/v1/admin`,
 `/api/v1/auth`, `/api/v1/install`, `/api/v1/memory`, `/api/v1/operator`, `/api/v1/setup`) or a static
 public path. Ownership: claimed exclusively at activation, first wins, an overlapping second plugin fails
-to activate, a failed claim rolls back. Consent: a row in `plugin_public_path_grants`; a declared,
-ungranted prefix is reserved but not served.
+to activate, a failed claim rolls back. Consent: a row in `plugin_public_path_grants`, re-read once
+`graphPool` exists; a declared, ungranted prefix is reserved but not served.
 *Source: ADR 0052; ADR 0063.*
 
 <a id="plg-47"></a>**PLG-47** — `createPublicPathMount` sits before the blanket `/api` gate and
