@@ -592,7 +592,8 @@ export function createAuthRouter(deps: AuthDeps): Router {
 
   // ── POST /setup (one-shot first-user wizard) ─────────────────────────────
   // Order: administrator setup token → the /providers predicate → the atomic
-  // first-admin transaction. 403 `auth.setup_token_invalid`, 410
+  // first-admin transaction. 429 `auth.rate_limited` + Retry-After for a
+  // client with too many wrong tokens, 403 `auth.setup_token_invalid`, 410
   // `auth.setup_disabled` / `auth.setup_no_local_provider` /
   // `auth.setup_locked`, 409 `auth.setup_in_progress`, 503 `auth.busy` when
   // the login limiter has no argon2 slot free — see ./authSetup.ts.
@@ -603,6 +604,8 @@ export function createAuthRouter(deps: AuthDeps): Router {
       registry: deps.registry,
       userStore: deps.userStore,
       loginCapacity: loginGuard.limiter,
+      clientAddress: loginGuard.clientAddress,
+      ...(loginGuard.ipv6PrefixBits !== undefined ? { ipv6PrefixBits: loginGuard.ipv6PrefixBits } : {}),
       passwordPolicy,
       ...(deps.setupToken !== undefined ? { setupToken: deps.setupToken } : {}),
       ...(deps.vault ? { vault: deps.vault } : {}),
