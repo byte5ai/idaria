@@ -105,3 +105,64 @@ describe('ExpressRouteRegistry · hot-reinstall handler rebind (#395)', () => {
     assert.equal(up.status, 200);
   });
 });
+
+describe('ExpressRouteRegistry · answers of a channel mount (#2762, #2763)', () => {
+  let app: Express;
+  let registry: ExpressRouteRegistry;
+  let baseUrl: string;
+  let server: ReturnType<Express['listen']>;
+
+  const CHANNEL = '@test/channel-answers';
+
+  before(async () => {
+    app = express();
+    app.use(express.json());
+    registry = newTestChannelRouteRegistry(app);
+    const router = express.Router();
+    router.post('/answers/messages', (_req, res) => {
+      res.json({ served: true });
+    });
+    registry.registerRouter(CHANNEL, '/api', router);
+    registry.register(CHANNEL, 'GET', '/api/answers/fails', async () => {
+      await Promise.resolve();
+      throw new Error('secret detail from the handler');
+    });
+    // The kernel's normal answer for a path nobody serves.
+    app.use((_req, res) => {
+      res.status(404).json({ code: 'not_found' });
+    });
+    server = await listenLoopback(app);
+    const { port } = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  after(() => {
+    server.close();
+  });
+
+  it('answers a failed handler with a fixed text, the detail only in the log', async () => {
+    const res = await fetch(`${baseUrl}/api/answers/fails`);
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), {
+      code: 'channel.handler_failed',
+      message: 'the channel could not handle this request',
+    });
+  });
+
+  it('a deactivated router answers 503 on its own paths and lets other paths through', async () => {
+    registry.deactivateChannel(CHANNEL);
+    try {
+      const own = await fetch(`${baseUrl}/api/answers/messages`, { method: 'POST' });
+      assert.equal(own.status, 503);
+      assert.equal(((await own.json()) as { code?: string }).code, 'channel.inactive');
+
+      const unrelated = await fetch(`${baseUrl}/api/unrelated`);
+      assert.equal(unrelated.status, 404);
+      assert.deepEqual(await unrelated.json(), { code: 'not_found' });
+    } finally {
+      registry.setActive(CHANNEL, true);
+    }
+    const served = await fetch(`${baseUrl}/api/answers/messages`, { method: 'POST' });
+    assert.deepEqual(await served.json(), { served: true });
+  });
+});

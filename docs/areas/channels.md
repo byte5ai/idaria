@@ -140,7 +140,9 @@ Tested by: `test/triggerOwnBot.test.ts` › refuses before any model turn: the s
 or a folded `SemanticAnswer`; the plugin renders platform formats; outgoing types change additively within a major. Every
 capability added after the first contract is an optional method the channel feature-detects; the kernel never assumes a
 plugin implements a newer provider. `ExpressRouteRegistry` mounts each channel route once and reads its handler from a
-mutable record and a per-channel `active` flag: deactivation answers `503 channel.inactive`, re-registration by the same
+mutable record and a per-channel `active` flag: deactivation answers `503 channel.inactive` on the paths the route or
+router serves (other requests under a router's prefix go on to the kernel), a failed handler answers `500
+channel.handler_failed` with a fixed text and logs the detail ([CHN-19](channels-providers.md#chn-19)), re-registration by the same
 channel rebinds in place, a prefix another channel owns throws; deactivated routes stay mounted for the process's life.
 `DynamicChannelPluginResolver` resolves the package (uploaded, then built-in), keeps `lifecycle.entry` (default
 `dist/plugin.js`) inside the package root, and imports with a cache-bust token.
