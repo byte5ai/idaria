@@ -313,6 +313,16 @@ describe('credential helpers', () => {
     assert.equal(scrubCredentials(text, { token }), 'GET /bot[redacted]/getMe and /bot[redacted]');
   });
 
+  it('scrubCredentials removes a credential echoed with mixed-case escapes (#3100)', () => {
+    const token = 'a:b/c?d';
+    const text = 'GET /x/a%3Ab%2fc%3fd and /y/a%3ab%2Fc%3Fd';
+    assert.equal(scrubCredentials(text, { token }), 'GET /x/[redacted] and /y/[redacted]');
+  });
+
+  it('scrubCredentials matches a credential literally, not as a pattern', () => {
+    assert.equal(scrubCredentials('a.b+c and axbbc', { t: 'a.b+c' }), '[redacted] and axbbc');
+  });
+
   it('scrubCredentials removes every credential value', () => {
     assert.equal(scrubCredentials(`a ${TOKEN} b ${TOKEN}`, { t: TOKEN }), 'a [redacted] b [redacted]');
   });
