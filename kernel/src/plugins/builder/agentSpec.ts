@@ -539,9 +539,28 @@ export function stripRetiredSpecKeys(input: unknown): unknown {
 // runtime_smoke_status:failed to attempt a self-fix without administrator click.
 // Default off — the administrator opts in per draft.
 
+// `paused_on_issue` (#3365): set through `patch_spec` when the administrator
+// chose `report_pause`; the shape of `PausedOnIssue` in types.ts. The
+// manifest linter checks it on every patch, also on incomplete drafts.
+export const PausedOnIssueSchema = z
+  .object({
+    issueRef: z
+      .object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        number: z.number().int().positive(),
+        url: z.string().url(),
+      })
+      .strict(),
+    fingerprint: z.string().min(1),
+    pausedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const BuilderSettingsSchema = z
   .object({
     auto_fix_enabled: z.boolean().default(false),
+    paused_on_issue: PausedOnIssueSchema.optional(),
   })
   .strict()
   .default({ auto_fix_enabled: false });

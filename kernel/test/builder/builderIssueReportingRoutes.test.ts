@@ -429,6 +429,41 @@ describe('builderIssueReporting — resume-from-issue route', () => {
     assert.equal(payload.forced, true);
   });
 
+  it('#3365: clears a malformed pause without a GitHub lookup, with or without force', async () => {
+    for (const body of [{}, { force: true }]) {
+      let lookups = 0;
+      const fetch: CacheFetch = () => {
+        lookups += 1;
+        return Promise.resolve(mockResponse({ status: 200, body: { state: 'open', closed_at: null } }));
+      };
+      app = await createTestApp(fetch);
+      const draft = await app.store.load(app.userEmail, app.draftId);
+      if (!draft) throw new Error('seed draft missing');
+      await app.store.update(app.userEmail, app.draftId, {
+        spec: {
+          ...draft.spec,
+          builder_settings: {
+            auto_fix_enabled: false,
+            paused_on_issue: { repo: 'example/demo', number: 42 } as never,
+          },
+        },
+      });
+      const response = await globalThis.fetch(
+        `${app.baseUrl}/api/v1/builder/drafts/${app.draftId}/resume-from-issue`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+      );
+      assert.equal(response.status, 200);
+      assert.equal(lookups, 0);
+      const reloaded = await app.store.load(app.userEmail, app.draftId);
+      assert.equal(reloaded?.spec.builder_settings?.paused_on_issue, undefined);
+      await app.close();
+    }
+  });
+
   it('returns 409 when the draft is not paused', async () => {
     const fetch: CacheFetch = () =>
       Promise.resolve(mockResponse({ status: 200, body: {} }));

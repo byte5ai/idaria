@@ -28,6 +28,7 @@
  *     to validate at the spec level.
  */
 
+import { PausedOnIssueSchema } from './agentSpec.js';
 import { lookupServiceType } from './serviceTypeRegistry.js';
 import type { AgentSpecSkeleton } from './types.js';
 import { KERNEL_CALLER_PLUGIN_ID } from '../manifestLoader.js';
@@ -53,7 +54,8 @@ export type ViolationKind =
   | 'oauth_provider_client_field_missing'
   | 'oauth_provider_unreferenced'
   | 'oauth_provider_client_secret_not_secret'
-  | 'setup_field_provider_on_non_oauth';
+  | 'setup_field_provider_on_non_oauth'
+  | 'paused_on_issue_invalid';
 
 export interface ManifestViolation {
   kind: ViolationKind;
@@ -487,6 +489,19 @@ export function validateSpec(
       kind: 'privacy_class_invalid',
       path: '/privacy_class',
       message: `privacy_class '${String(s.privacy_class)}' is not 'strict' or 'default'.`,
+    });
+  }
+
+  // #3365 — a malformed pause would block every turn; checked here because
+  // the Zod strict check of patch_spec skips drafts that are still incomplete.
+  const pause = s.builder_settings?.paused_on_issue;
+  if (pause !== undefined && !PausedOnIssueSchema.safeParse(pause).success) {
+    violations.push({
+      kind: 'paused_on_issue_invalid',
+      path: '/builder_settings/paused_on_issue',
+      message:
+        'paused_on_issue must be { issueRef: { owner, repo, number, url }, fingerprint, pausedAt } ' +
+        '(pausedAt in ms since epoch). Fix it or remove it.',
     });
   }
 

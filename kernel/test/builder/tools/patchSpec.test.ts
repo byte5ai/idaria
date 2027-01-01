@@ -211,6 +211,42 @@ describe('patchSpecTool', () => {
       assert.deepEqual(reloaded?.spec.network.outbound, ['api.openweather.org']);
     });
 
+    it('#3365: pauses a valid draft on an issue; a malformed pause is refused on any draft', async () => {
+      const pause = {
+        issueRef: {
+          owner: 'example',
+          repo: 'demo',
+          number: 42,
+          url: 'https://github.com/example/demo/issues/42',
+        },
+        fingerprint: 'aabbccdd',
+        pausedAt: 1797795900000,
+      };
+      const malformed = { repo: 'example/demo', number: 42, url: 'https://github.com/example/demo/issues/42' };
+      const patch = (value: unknown) =>
+        patchSpecTool.run(
+          {
+            patches: [
+              { op: 'add', path: '/builder_settings', value: { auto_fix_enabled: false, paused_on_issue: value } },
+            ],
+          },
+          harness.context(),
+        );
+
+      // Incomplete draft (the empty skeleton): the malformed pause is refused too.
+      const early = await patch(malformed);
+      assert.equal(early.ok, false);
+      if (!early.ok) assert.match(early.error, /paused_on_issue/);
+
+      await seedValidSpec();
+      const bad = await patch(malformed);
+      assert.equal(bad.ok, false);
+      const good = await patch(pause);
+      assert.equal(good.ok, true, good.ok ? '' : good.error);
+      const reloaded = await harness.draftStore.load(harness.userEmail, harness.draftId);
+      assert.deepEqual(reloaded?.spec.builder_settings?.paused_on_issue, pause);
+    });
+
     it('enriches unrecognized_keys errors with the allowed-keys list', async () => {
       // Recurring Builder failure mode: the LLM writes `setup_fields` with
       // `label`/`placeholder`/`help` keys that pre-existed only as UI-form

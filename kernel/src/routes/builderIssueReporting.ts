@@ -6,6 +6,7 @@ import {
   sanitizeIssueBody,
   sanitizeIssueTitle,
 } from '../plugins/builder/issueBodySanitizer.js';
+import { PausedOnIssueSchema } from '../plugins/builder/agentSpec.js';
 import type { DraftStore } from '../plugins/builder/draftStore.js';
 import type { GithubIssueCache } from '../plugins/builder/githubIssueCache.js';
 import type { GithubIssueCreator } from '../plugins/builder/githubIssueCreator.js';
@@ -346,6 +347,22 @@ export function registerBuilderIssueReportingRoutes(
         });
       }
 
+      const force = (req.body ?? {}) as { force?: unknown };
+      const isForce = force.force === true;
+      if (!PausedOnIssueSchema.safeParse(pause).success) {
+        // #3365 — a malformed pause names no issue to check: clear it.
+        const cleared = await deps.store.update(email, draftId, {
+          spec: clearPauseOnIssue(draft.spec),
+        });
+        if (!cleared) return sendJson(res, 500, { code: 'builder.resume_persist_failed' });
+        return sendJson(res, 200, {
+          ok: true,
+          resumedAt: Date.now(),
+          issueState: 'unknown',
+          forced: isForce,
+        });
+      }
+
       const owner = pause.issueRef.owner;
       const repo = pause.issueRef.repo;
       const status = await deps.githubIssueCache.getIssueStatus(
@@ -353,8 +370,6 @@ export function registerBuilderIssueReportingRoutes(
         repo,
         pause.issueRef.number,
       );
-      const force = (req.body ?? {}) as { force?: unknown };
-      const isForce = force.force === true;
 
       if (!isForce && (!status || status.state !== 'closed')) {
         return sendJson(res, 409, {

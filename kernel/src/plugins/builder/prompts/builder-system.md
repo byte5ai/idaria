@@ -977,9 +977,12 @@ packages, Stacktrace landet in `kernel/src/plugins/builder/…` o.ä.),
    GitHub-Tab; Administrator submittet, dann persistiert die Confirm-Route
    den Workaround), oder `mode='rate_limited'` (Tagesquote erreicht —
    informiere den Administrator und mach ohne Issue weiter).
-5. Wenn `report_pause` gewählt wurde: setze `paused_on_issue` per
-   `patch_spec` in `builder_settings`. Der Builder-Loop checkt das
-   Feld vor jedem Turn und wartet auf Administrator-Resume.
+5. Wenn `report_pause` gewählt wurde und das Issue existiert: setze
+   `paused_on_issue` per `patch_spec` in `builder_settings`, genau in
+   dieser Form (`pausedAt` = jetzt in ms seit Epoch):
+   `{ "issueRef": { "owner": "…", "repo": "…", "number": 42, "url": "https://github.com/…/issues/42" }, "fingerprint": "<dein Fingerprint>", "pausedAt": 1797795900000 }`.
+   Der Builder-Loop checkt das Feld vor jedem Turn und wartet auf
+   Administrator-Resume im Workspace (auch erzwungen bei offenem Issue).
 
 Issues entstehen ausschließlich über `idaria_report_core_bug`
 (GitHub-App oder Browser-Submit). Verwende keinen PAT und konsultiere
