@@ -48,6 +48,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { CORE_MIGRATION_DONOR_LEDGER } from '../src/platform/pluginMigrationHandoff.js';
 import { PluginHandoffPlanError } from '../src/platform/pluginHandoffPlan.js';
+import { PublicPathGrantRegistry } from '../src/platform/publicPathGrants.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import {
   adaptManifestV1,
@@ -187,7 +188,7 @@ describe('#470 C15 pre-activate ledger handoff', { skip: !pgAvailable }, () => {
     }
   }
 
-  function catalogFor(sqlPermission: Record<string, unknown>): PluginCatalog {
+  function catalogFor(sqlPermission: Record<string, unknown>, publicPaths?: string[]): PluginCatalog {
     const manifest = {
       schema_version: '1',
       identity: {
@@ -200,7 +201,7 @@ describe('#470 C15 pre-activate ledger handoff', { skip: !pgAvailable }, () => {
       lifecycle: { entry: 'dist/plugin.js' },
       requires: ['graphPool@^1'],
       provides: [],
-      permissions: { sql: sqlPermission },
+      permissions: { sql: sqlPermission, ...(publicPaths ? { public_paths: publicPaths } : {}) },
     };
     const plugin = adaptManifestV1(manifest);
     assert.ok(plugin, 'fixture manifest must adapt');
@@ -218,14 +219,15 @@ describe('#470 C15 pre-activate ledger handoff', { skip: !pgAvailable }, () => {
 
   function runtimeFor(
     sqlPermission: Record<string, unknown>,
-    opts: { grantLedger?: string } = {},
+    opts: { grantLedger?: string; publicPathGrants?: PublicPathGrantRegistry; publicPaths?: string[] } = {},
   ): ToolPluginRuntime {
     const stub = (): (() => void) => (): void => {};
     const serviceRegistry = new ServiceRegistry();
     serviceRegistry.provide('graphPool', pool);
     const grantedLedger = opts.grantLedger ?? ledger;
     const deps = {
-      catalog: catalogFor(sqlPermission),
+      catalog: catalogFor(sqlPermission, opts.publicPaths),
+      ...(opts.publicPathGrants ? { publicPathGrants: opts.publicPathGrants, corePublicPaths: [] } : {}),
       registry: { get: () => ({ status: 'active' }) },
       vault: {
         get: async (): Promise<undefined> => undefined,
@@ -237,7 +239,7 @@ describe('#470 C15 pre-activate ledger handoff', { skip: !pgAvailable }, () => {
       },
       serviceRegistry,
       nativeToolRegistry: { register: stub, registerHandler: stub, unregisterBySource: (): string[] => [] },
-      pluginRouteRegistry: { register: stub, disposeBySource: () => 0 },
+      pluginRouteRegistry: { register: stub, disposeBySource: () => 0, list: () => [] },
       notificationRouter: { dispatch: (): void => {}, registerChannel: stub },
       uiRouteCatalog: { register: stub, registerNav: stub },
       jobScheduler: { register: stub, stopForPlugin: (): void => {} },
@@ -412,6 +414,28 @@ describe('#470 C15 pre-activate ledger handoff', { skip: !pgAvailable }, () => {
       'no handoff step, and the runner behaves exactly as it did before C15',
     );
     assert.deepEqual(await ledgerRows(), [...files].sort());
+  });
+
+  // #3372 — the conflict was found only after the migrations had committed.
+  it('refuses a public path another plugin holds before the migration runner', async () => {
+    const prefix = `/api/plugins/adopt-${suffix}`;
+    const grants = new PublicPathGrantRegistry();
+    grants.claim('@test/holder', [prefix], {
+      corePublicPaths: [],
+      ownRoutePrefixes: [prefix],
+      grantedPrefixes: new Set(),
+    });
+
+    await assert.rejects(
+      runtimeFor({ ledger, migrations: 'migrations' }, { publicPathGrants: grants, publicPaths: [prefix] }).activate(
+        pluginId,
+      ),
+      /already owned by plugin '@test\/holder'/,
+    );
+
+    assert.deepEqual(stepOrder(), [], 'no migration ran');
+    assert.equal(await ledgerExists(), false);
+    assert.deepEqual(grants.list().map((c) => c.pluginId), ['@test/holder'], 'the check claims nothing');
   });
 
   it('refuses activation when the declared plan is malformed', async () => {

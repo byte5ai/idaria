@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { DefaultChannelRegistry } from '../src/channels/channelRegistry.js';
+import { PublicPathGrantRegistry } from '../src/platform/publicPathGrants.js';
 
 // idaria#838 / ADR-0050 — a CHANNEL plugin that declares `permissions.sql`
 // gets the same grant check and kernel-run migrations as a tool plugin. Before,
@@ -14,6 +15,7 @@ import { DefaultChannelRegistry } from '../src/channels/channelRegistry.js';
 
 const TEAMS_ID = '@idaria/channel-teams';
 const LEDGER = 'plg_idaria_channel_teams_migrations';
+const PUBLIC_PREFIX = '/api/plugins/channel-teams';
 
 function packageWithMigrations(): string {
   const root = mkdtempSync(join(tmpdir(), 'channel-sql-'));
@@ -32,6 +34,7 @@ function makeRegistry(opts: {
   grantLedger?: string;
   withGrantStore?: boolean;
   declared?: boolean;
+  publicPathGrants?: PublicPathGrantRegistry;
 }): Rig {
   const noop = (): void => undefined;
   const unsub = (): (() => void) => () => undefined;
@@ -50,7 +53,10 @@ function makeRegistry(opts: {
       kind: 'channel',
       domain: 'channel.teams',
       depends_on: [],
-      permissions_summary: opts.declared === false ? {} : { sql: { ledger: LEDGER, migrations: 'migrations' } },
+      permissions_summary: {
+        ...(opts.declared === false ? {} : { sql: { ledger: LEDGER, migrations: 'migrations' } }),
+        ...(opts.publicPathGrants ? { public_paths: [PUBLIC_PREFIX] } : {}),
+      },
       setup_fields: [],
       integrations_summary: [],
       provides: [],
@@ -85,6 +91,7 @@ function makeRegistry(opts: {
           },
         }),
     packagePathOf: () => root,
+    ...(opts.publicPathGrants ? { publicPathGrants: opts.publicPathGrants, corePublicPaths: [] } : {}),
     resolver: {
       resolve: async () => ({
         activate: async (ctx: { sql?: unknown }) => {
@@ -108,6 +115,26 @@ describe('channel plugins and permissions.sql (idaria#838, ADR-0050)', () => {
     await assert.rejects(registry.activate(TEAMS_ID), /sentinel: migration runner reached the pool/);
     assert.equal(connects.count, 1);
     assert.equal(seen.activated, false, 'activate() must not run when the migrations failed');
+  });
+
+  // #3372 — a path another plugin already holds used to be found only after
+  // the migrations had committed and activate() had run.
+  it('refuses a public path another plugin holds before the migrations and activate()', async () => {
+    const grants = new PublicPathGrantRegistry();
+    grants.claim('@test/holder', [PUBLIC_PREFIX], {
+      corePublicPaths: [],
+      ownRoutePrefixes: [PUBLIC_PREFIX],
+      grantedPrefixes: new Set(),
+    });
+    const { registry, seen, connects } = makeRegistry({ grantLedger: LEDGER, publicPathGrants: grants });
+    await assert.rejects(registry.activate(TEAMS_ID), /already owned by plugin '@test\/holder'/);
+    assert.equal(connects.count, 0, 'no migration ran');
+    assert.equal(seen.activated, false);
+    assert.deepEqual(
+      grants.list().map((c) => c.pluginId),
+      ['@test/holder'],
+      'the check claims nothing',
+    );
   });
 
   it('an ungranted channel gets no ctx.sql and no migration runs', async () => {

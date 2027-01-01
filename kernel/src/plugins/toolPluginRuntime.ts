@@ -648,6 +648,17 @@ export class ToolPluginRuntime {
       activationLease: lease,
     });
 
+    // #3372 — a declared public path another plugin already holds fails the
+    // claim after `activate()` anyway; found here, before the migrations, it
+    // changes no schema. Claims nothing.
+    const pathConflict = this.deps.publicPathGrants?.conflictFor(
+      agentId,
+      catalogEntry.plugin.permissions_summary?.public_paths ?? [],
+    );
+    if (pathConflict) {
+      throw new Error(`tool-runtime: ${agentId} cannot activate — ${pathConflict.message}`, { cause: pathConflict });
+    }
+
     // Epic #470 C15 + C7 / G4 — the declared ledger handoff, then the
     // plugin's migrations, both BEFORE `activate()` (pluginSqlBoot.ts; the
     // channel runtime runs the same steps, idaria#838).

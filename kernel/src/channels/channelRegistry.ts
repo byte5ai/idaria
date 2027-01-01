@@ -356,6 +356,13 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     // carries its own id and only its own channel type (`scopedCoreApi.ts`).
     // ADR 0448 — bound to this activation too: revoked with its lease.
     const coreApi = scopeCoreApiToChannel(this.deps.coreApi, agentId, this.channelTypeClaims, log, lease);
+    // #3372 — as in the tool runtime: a public path another plugin holds is
+    // refused before the migrations, without claiming anything.
+    const pathConflict = this.deps.publicPathGrants?.conflictFor(
+      agentId,
+      catalogEntry.plugin.permissions_summary?.public_paths ?? [],
+    );
+    if (pathConflict) throw pathConflict;
     if (declaredSql && packageRoot !== undefined) {
       await runDeclaredSqlBoot({
         agentId,
