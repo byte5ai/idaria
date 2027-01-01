@@ -8,7 +8,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry } from '@idaria/orchestrator';
+import { FactCheckService, NativeToolRegistry } from '@idaria/orchestrator';
 import type { AiDisclosureSetup } from '@idaria/orchestrator';
 import {
   resolveAiDisclosure,
@@ -21,6 +21,8 @@ import {
 } from '@idaria/channel-sdk';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
 import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
+import { scriptedPipeline } from './_helpers/replayTurnFixture.js';
+import { approved } from './_helpers/factCheckVerdictFixtures.js';
 
 const DE_STANDARD = 'Diese Antwort wurde von einem KI-System erzeugt.';
 
@@ -524,6 +526,24 @@ describe('#2087 agent runtime — disclosure frequency', () => {
     assert.equal(folded(first.text), true);
     assert.equal(folded(second.text), false);
     assert.equal(second.aiDisclosure?.markers?.chip, true);
+  });
+
+  it('the fact check delivers the same way: line once, in shadow and enforce (#3197)', async () => {
+    for (const mode of ['shadow', 'enforce'] as const) {
+      const agentRuntime = makeAgentRuntime({ answer: 'Hallo.' });
+      const service = new FactCheckService({
+        agentRuntime,
+        pipeline: scriptedPipeline([approved()]).pipeline,
+        enabled: true,
+        mode,
+        log: () => {},
+      });
+      const first = await service.chat({ userMessage: 'a', sessionScope: `c-fc-${mode}` });
+      const second = await service.chat({ userMessage: 'b', sessionScope: `c-fc-${mode}` });
+      assert.equal(folded(first.text), true, `${mode}: the first answer is marked`);
+      assert.equal(folded(second.text), false, `${mode}: the second is not`);
+      assert.equal(second.aiDisclosure?.markers?.chip, true, `${mode}: the chip still rides`);
+    }
   });
 
   it("off removes everything: no line, no structured field", async () => {

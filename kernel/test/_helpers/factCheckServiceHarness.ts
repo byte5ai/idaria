@@ -22,7 +22,8 @@ import type {
   ChatTurnInput,
   ChatTurnResult,
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import type { AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import type { SemanticAnswer } from '../../packages/harness-channel-sdk/src/outgoing.js';
+import { toSemanticAnswer, type AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import type { TurnHookRunner } from '../../packages/harness-agent-runtime/src/turnHooks.js';
 import { FactCheckService } from './kernelBuiltHoldersSrc.js';
 
@@ -113,6 +114,12 @@ export function createFactCheckHarness(opts: FactCheckHarnessOptions): FactCheck
   const streams = opts.streams ?? [];
   const results = opts.results ?? [];
 
+  // ADR-0404 — a recognisable stand-in for the localized notice.
+  const expandDegradedResult = (result: ChatTurnResult): ChatTurnResult =>
+    result.degraded === true
+      ? { ...result, answer: `expanded(${(result.committedTools ?? []).join(',')})` }
+      : result;
+
   const agentRuntime = {
     agentId: 'default',
     ...(opts.verificationContexts
@@ -149,11 +156,10 @@ export function createFactCheckHarness(opts: FactCheckHarnessOptions): FactCheck
         yield event;
       }
     },
-    // ADR-0404 — a recognisable stand-in for the localized notice.
-    expandDegradedResult(result: ChatTurnResult): ChatTurnResult {
-      return result.degraded === true
-        ? { ...result, answer: `expanded(${(result.committedTools ?? []).join(',')})` }
-        : result;
+    expandDegradedResult,
+    // #3197 — the runtime's delivery step: the stand-in expansion, then the converter.
+    deliverChatAnswer(result: ChatTurnResult): SemanticAnswer {
+      return toSemanticAnswer(expandDegradedResult(result));
     },
     runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
       const result = pick(results, runTurnInputs.length, 'runTurn result');

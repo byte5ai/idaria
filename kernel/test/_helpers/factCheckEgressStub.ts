@@ -23,7 +23,7 @@ import type {
   ChatTurnInput,
   ChatTurnResult,
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import type { AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import { toSemanticAnswer, type AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import type { PrivacyEgressContinuation } from '../../packages/harness-agent-runtime/src/privacyEgress.js';
 import type { ToolReplayLedger } from '../../packages/harness-agent-runtime/src/toolReplayLedger.js';
 
@@ -203,6 +203,8 @@ export function stubAgentRuntime(opts: {
       return c;
     },
     isPrivacyShieldActive: (): boolean => opts.privacyActive === true,
+    // #3197 — the runtime's delivery step, here the plain converter.
+    deliverChatAnswer: (result: ChatTurnResult) => toSemanticAnswer(result),
     async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
       const index = state.runs.length;
       state.runs.push(input);

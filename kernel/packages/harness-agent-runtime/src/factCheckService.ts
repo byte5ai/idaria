@@ -6,7 +6,6 @@ import type {
   AgentRuntime,
   FactCheckResultSummary,
 } from './agentRuntime.js';
-import { toSemanticAnswer } from './agentRuntime.js';
 import { detectAnswerLocale } from './answerLanguage.js';
 import { randomUUID } from 'node:crypto';
 import type { ChatStreamObserver, SemanticAnswer } from '@idaria/channel-sdk';
@@ -377,33 +376,32 @@ export class FactCheckService implements ChatAgent {
     // no answer to judge and never retried: a retry would run the committed
     // call again. Its marker becomes the localized notice, as in `chat()`.
     if (isUnverifiedDegraded(first.result)) {
-      return toSemanticAnswer(
-        this.agentRuntime.expandDegradedResult(await this.delivered(first, ledger, egress), input),
-      );
+      return this.agentRuntime.deliverChatAnswer(await this.delivered(first, ledger, egress), input);
     }
     if (
       (first.result.pendingClarifyingQuestion && !carriesBuiltOutput(first.result)) ||
       first.result.systemNotice !== undefined ||
       (this.mode === 'enforce' && releasesWithoutVerification(first.result))
     ) {
-      return toSemanticAnswer(await this.delivered(first, ledger, egress));
+      return this.agentRuntime.deliverChatAnswer(await this.delivered(first, ledger, egress), input);
     }
     const firstVerdict = await this.judge.verdictFor(runId, input, first.result, first.egress);
     // `shadow` behind a shield without a usable privacy view: not verified at
     // all. (`enforce` gets `privacyShieldVerdict` instead and withholds.)
     if (firstVerdict === undefined) {
-      return toSemanticAnswer(await this.delivered(first, ledger, egress));
+      return this.agentRuntime.deliverChatAnswer(await this.delivered(first, ledger, egress), input);
     }
 
     // Shadow mode: persist + summarise, never retry / block.
     if (this.mode === 'shadow') {
       this.logShadow(runId, firstVerdict);
       void this.judge.persist(runId, input, firstVerdict, 0);
-      return toSemanticAnswer(
+      return this.agentRuntime.deliverChatAnswer(
         withFactCheck(
           await this.delivered(first, ledger, egress),
           summarise(firstVerdict, 0, this.mode),
         ),
+        input,
       );
     }
 
@@ -583,11 +581,14 @@ export class FactCheckService implements ChatAgent {
       if (verdictLeavesUnconfirmed(verdict)) {
         this.log(releasedUnconfirmedLogLine(this.judge.runLabel(runId), verdict));
       }
-      return toSemanticAnswer(withFactCheck(delivered, summary));
+      return this.agentRuntime.deliverChatAnswer(withFactCheck(delivered, summary), input);
     }
     this.log(withheldLogLine(this.judge.runLabel(runId), verdict));
     discardWithheldMcpInput(this.agentRuntime, delivered);
-    return toSemanticAnswer(withheldTurnResult(delivered, summary, this.noticeLocale(input)));
+    return this.agentRuntime.deliverChatAnswer(
+      withheldTurnResult(delivered, summary, this.noticeLocale(input)),
+      input,
+    );
   }
 
   /** Match the runtime's notice language rule (ADR 0332), not the answer's disclosure. */
