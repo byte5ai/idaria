@@ -21,6 +21,10 @@ import type {
  * next `get()` or `ensureWarm()` rebuilds. Closing the stale handle is the
  * cache's responsibility (in `ensureWarm`'s rebuild path) so external
  * callers don't have to track cleanup manually.
+ *
+ * #3376 — a build whose activation failed with an error `keepBuildOn`
+ * accepts (a missing test credential) is kept and activated again by the
+ * next `ensureWarm` instead of rebuilding; `invalidate()` drops it.
  */
 
 export interface PreviewBuildResult {
@@ -39,6 +43,10 @@ export interface EnsureWarmOptions {
   /** Cache-miss callback. Resolved zip + setup values feed straight into
    *  PreviewRuntime.activate. */
   build: () => Promise<PreviewBuildResult>;
+  /** Activation errors after which the build is kept for the next call. */
+  keepBuildOn?: (err: unknown) => boolean;
+  /** Called instead of `build` when a kept build is activated again. */
+  onReuse?: (built: PreviewBuildResult) => void;
 }
 
 export interface PreviewCacheDeps {
@@ -75,6 +83,11 @@ export class PreviewCache {
   private readonly onClosed: PreviewCacheDeps['onClosed'];
   private readonly entries = new Map<string, CacheEntry>();
   private readonly perUser = new Map<string, Set<string>>();
+  /** Builds kept after an activation failure (#3376), by key. */
+  private readonly keptBuilds = new Map<string, PreviewBuildResult>();
+  /** Running `ensureWarm` calls; `invalidate` removes them, so a build that
+   *  started before an edit is never kept. */
+  private readonly running = new Map<string, object>();
 
   constructor(deps: PreviewCacheDeps) {
     this.warmSlots = deps.warmSlots ?? DEFAULT_WARM_SLOTS;
@@ -115,20 +128,47 @@ export class PreviewCache {
       this.perUser.get(opts.userEmail)?.delete(opts.draftId);
     }
 
-    const built = await opts.build();
+    const run = {};
+    this.running.set(key, run);
+    let handle: PreviewHandle;
+    try {
+      const kept = this.keptBuilds.get(key);
+      this.keptBuilds.delete(key);
+      let built: PreviewBuildResult;
+      if (kept) {
+        built = kept;
+        opts.onReuse?.(kept);
+      } else {
+        built = await opts.build();
+      }
 
-    // Evict before activate to keep the per-user cap stable even while we
-    // wait on the new activation.
-    await this.evictIfOverCap(opts.userEmail);
+      // Evict before activate to keep the per-user cap stable even while we
+      // wait on the new activation.
+      await this.evictIfOverCap(opts.userEmail);
 
-    const handle = await this.activateFn({
-      zipBuffer: built.zipBuffer,
-      draftId: opts.draftId,
-      rev: built.rev,
-      ...(built.templateId ? { templateId: built.templateId } : {}),
-      configValues: built.configValues,
-      secretValues: built.secretValues,
-    });
+      try {
+        handle = await this.activateFn({
+          zipBuffer: built.zipBuffer,
+          draftId: opts.draftId,
+          rev: built.rev,
+          ...(built.templateId ? { templateId: built.templateId } : {}),
+          configValues: built.configValues,
+          secretValues: built.secretValues,
+        });
+      } catch (err) {
+        if (opts.keepBuildOn?.(err) && this.running.get(key) === run) {
+          this.keptBuilds.set(key, built);
+        }
+        throw err;
+      }
+    } catch (err) {
+      // #3106 — the stale entry is gone and nothing replaces it: the preview
+      // closed for good, so a later discard would miss its draft agent.
+      if (stale) await this.notifyClosed(stale);
+      throw err;
+    } finally {
+      if (this.running.get(key) === run) this.running.delete(key);
+    }
 
     const entry: CacheEntry = {
       userEmail: opts.userEmail,
@@ -153,13 +193,17 @@ export class PreviewCache {
    * Called by the auto-rebuild bridge when spec/slot patches arrive.
    */
   invalidate(userEmail: string, draftId: string): void {
-    const entry = this.entries.get(makeKey(userEmail, draftId));
+    const key = makeKey(userEmail, draftId);
+    const entry = this.entries.get(key);
     if (entry) entry.invalidated = true;
+    this.keptBuilds.delete(key);
+    this.running.delete(key);
   }
 
   /** Force-evict + close one entry. Returns true if something was removed. */
   async evict(userEmail: string, draftId: string): Promise<boolean> {
     const key = makeKey(userEmail, draftId);
+    this.keptBuilds.delete(key);
     const entry = this.entries.get(key);
     if (!entry) return false;
     this.entries.delete(key);
@@ -171,6 +215,9 @@ export class PreviewCache {
 
   /** Close + drop every preview for a user. Used at logout/session-end. */
   async dropAll(userEmail: string): Promise<void> {
+    for (const key of this.keptBuilds.keys()) {
+      if (key.startsWith(makeKey(userEmail, ''))) this.keptBuilds.delete(key);
+    }
     const drafts = Array.from(this.perUser.get(userEmail) ?? []);
     await Promise.allSettled(
       drafts.map((draftId) => this.evict(userEmail, draftId)),
@@ -182,6 +229,7 @@ export class PreviewCache {
   async closeAll(): Promise<void> {
     const all = Array.from(this.entries.values());
     this.entries.clear();
+    this.keptBuilds.clear();
     this.perUser.clear();
     await Promise.allSettled(all.map((e) => this.closeQuietly(e)));
     await Promise.allSettled(all.map((e) => this.notifyClosed(e)));

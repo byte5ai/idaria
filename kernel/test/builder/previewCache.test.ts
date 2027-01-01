@@ -329,6 +329,34 @@ describe('PreviewCache — spec 2042 §5.10 draft agent cleanup', () => {
     assert.deepEqual(closed, ['d1', 'd2', 'd3']);
   });
 
+  it('a failed rebuild of a stale entry reports the preview closed (#3106)', async () => {
+    const closed: string[] = [];
+    let failActivate = false;
+    const cache = new PreviewCache({
+      activate: async (opts) => {
+        if (failActivate) throw new Error('activate failed');
+        return makeFakeHandle(opts.draftId, opts.rev).handle;
+      },
+      logger: () => {},
+      onClosed: (_user, draftId) => {
+        closed.push(draftId);
+        return Promise.resolve();
+      },
+    });
+    await cache.ensureWarm({ userEmail: 'a@x', draftId: 'd1', build: buildCallback(1) });
+    cache.invalidate('a@x', 'd1');
+    const failingBuild = (): Promise<never> => Promise.reject(new Error('tsc'));
+    await assert.rejects(cache.ensureWarm({ userEmail: 'a@x', draftId: 'd1', build: failingBuild }));
+    assert.deepEqual(closed, ['d1'], 'a failed build');
+
+    await cache.ensureWarm({ userEmail: 'a@x', draftId: 'd2', build: buildCallback(1) });
+    cache.invalidate('a@x', 'd2');
+    failActivate = true;
+    await assert.rejects(cache.ensureWarm({ userEmail: 'a@x', draftId: 'd2', build: buildCallback(2) }));
+    assert.deepEqual(closed, ['d1', 'd2'], 'a failed activation');
+    assert.equal(cache.size, 0);
+  });
+
   it('a failing cleanup does not fail the eviction', async () => {
     const activate = fakeActivate();
     const cache = new PreviewCache({
@@ -338,5 +366,51 @@ describe('PreviewCache — spec 2042 §5.10 draft agent cleanup', () => {
     });
     await cache.ensureWarm({ userEmail: 'a@x', draftId: 'd1', build: buildCallback(1) });
     assert.equal(await cache.evict('a@x', 'd1'), true);
+  });
+});
+
+describe('PreviewCache — kept build after a missing credential (#3376)', () => {
+  const missing = new Error('missing');
+  const keepBuildOn = (err: unknown): boolean => err === missing;
+
+  it('keeps no build when the draft changed while it was building', async () => {
+    let builds = 0;
+    const cache = new PreviewCache({
+      activate: () => Promise.reject(missing),
+      logger: () => {},
+    });
+    const build: EnsureWarmOptions['build'] = async () => {
+      builds += 1;
+      // An edit lands while this build runs.
+      cache.invalidate('a@x', 'd1');
+      return { zipBuffer: Buffer.alloc(0), rev: builds, configValues: {}, secretValues: {} };
+    };
+    await assert.rejects(cache.ensureWarm({ userEmail: 'a@x', draftId: 'd1', build, keepBuildOn }));
+    await assert.rejects(cache.ensureWarm({ userEmail: 'a@x', draftId: 'd1', build, keepBuildOn }));
+    assert.equal(builds, 2, 'the older revision is not reused');
+  });
+
+  it('keeps no build after another activation error, and drops it on evict', async () => {
+    let builds = 0;
+    let err: Error = new Error('boom');
+    const cache = new PreviewCache({
+      activate: () => Promise.reject(err),
+      logger: () => {},
+    });
+    const build: EnsureWarmOptions['build'] = async () => {
+      builds += 1;
+      return { zipBuffer: Buffer.alloc(0), rev: builds, configValues: {}, secretValues: {} };
+    };
+    const warm = (): Promise<unknown> =>
+      cache.ensureWarm({ userEmail: 'a@x', draftId: 'd1', build, keepBuildOn });
+    await assert.rejects(warm());
+    err = missing;
+    await assert.rejects(warm());
+    assert.equal(builds, 2);
+    await assert.rejects(warm());
+    assert.equal(builds, 2, 'kept after the missing credential');
+    await cache.evict('a@x', 'd1');
+    await assert.rejects(warm());
+    assert.equal(builds, 3, 'a discarded draft keeps nothing');
   });
 });

@@ -147,6 +147,13 @@ export async function warmPreview(
           secretValues,
         };
       },
+      // #3376 — a missing test credential keeps the build; until an edit or
+      // a saved credential invalidates it, the next call only activates again.
+      keepBuildOn: (err) => missingSetupValueKey(err) !== null,
+      onReuse: (built) => {
+        builtN = built.rev;
+        builtTemplate = built.templateId;
+      },
     });
     return { handle, builtZip };
   } catch (err) {

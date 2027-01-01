@@ -94,7 +94,8 @@ script and `tsc`, never slot code); one shared dependency set; queue state in me
 with `buildN` when one exists and a stable `reason` (a build failure, a pipeline code, `preview_failed`,
 `activate_failed:<code>`); the activation message stays server-side. A missing test secret
 (`PreviewSetupValueMissingError`) keeps the build `ok` with `missingSetupKey`; chat and refresh then answer
-`409 builder.preview_secret_missing`. A stale result is neither recorded nor emitted; a green last build on a
+`409 builder.preview_secret_missing`; the cache keeps that build and the next request only activates it again,
+until an edit, a refresh or saved test secrets invalidate it (a build that started before an edit is not kept). A stale result is neither recorded nor emitted; a green last build on a
 cold cache reads `{ phase: 'ok', warm: false }`; saving or clearing test secrets schedules a rebuild. The preview
 chat stream follows the same rules: it says `building` only when `warmPreview()` starts a build (a cache hit goes
 straight to `ok`), and its `failed` frame carries `buildN` when one exists. Accepted: the administrator sees `activate_failed:unknown` without the
@@ -217,8 +218,7 @@ and rejects the manifest.
 (`builder.preview_draft_agent_unavailable`, any other failure `builder.preview_draft_agent_failed`). The slug prefix `builder-preview-` is reserved: agent creation refuses
 it, a route on such a slug allows only `GET`, `HEAD` and `DELETE`, and such agents appear in no directory, first-run
 flow, team list or grant offer; the registry never builds a draft. The row is removed when the preview closes for good
-(`PreviewCache.onClosed`: eviction, discarded draft, logout, shutdown), not on rebuild; a failed rebuild leaves no
-cache entry, so a later discard misses the row ([#3106](https://github.com/byte5ai/idaria/issues/3106)); the boot sweep (lazy when the agent store arrives later) removes
+(`PreviewCache.onClosed`: eviction, discarded draft, logout, shutdown, a failed rebuild), not on a successful rebuild; the boot sweep (lazy when the agent store arrives later) removes
 leftovers; only rows with status `draft` are removed. The turn runs the model loop
 in memory with only the tools the draft plugin registered and a neutral prompt marked as preview; output goes only to
 the Builder stream behind the session.
