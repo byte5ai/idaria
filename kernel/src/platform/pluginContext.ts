@@ -378,6 +378,17 @@ function frozenDeclaration(fields: unknown): readonly string[] {
   return Object.freeze(Array.isArray(fields) ? fields.filter((f): f is string => typeof f === 'string') : []);
 }
 
+/** #3344 — the refreshes in flight per vault, keyed by plugin and field. */
+const oauthRefreshes = new WeakMap<SecretVault, Map<string, Promise<string>>>();
+function oauthRefreshesOf(vault: SecretVault): Map<string, Promise<string>> {
+  let refreshes = oauthRefreshes.get(vault);
+  if (!refreshes) {
+    refreshes = new Map();
+    oauthRefreshes.set(vault, refreshes);
+  }
+  return refreshes;
+}
+
 export function createPluginContext(
   opts: CreatePluginContextOptions,
 ): PluginContext {
@@ -1248,72 +1259,98 @@ export function createPluginContext(
     catalog
       .get(agentId)
       ?.plugin.setup_fields.some((f) => f.type === 'oauth') === true;
+  const notConnected = (fieldKey: string): OAuthTokenError =>
+    new OAuthTokenError(
+      'not_connected',
+      `oauth field '${fieldKey}' is not connected — complete the Connect flow first`,
+    );
+  const refreshes = oauthRefreshesOf(vault);
+  /** One refresh of `fieldKey`, from the tokens stored when it starts. */
+  async function refresh(fieldKey: string): Promise<string> {
+    // Re-read: a refresh that settled just before this one started
+    // already rotated the token the caller read.
+    const stored = await readStoredTokens(vault, agentId, fieldKey);
+    if (!stored) throw notConnected(fieldKey);
+    if (isTokenStillFresh(stored)) return stored.accessToken;
+    if (!stored.refreshToken) {
+      throw new OAuthTokenError(
+        'refresh_failed',
+        `oauth field '${fieldKey}' token expired and no refresh token is stored — re-connect`,
+      );
+    }
+
+    let resolved;
+    try {
+      const pluginConfig = registry.get(agentId)?.config ?? {};
+      const plugin = catalog.get(agentId)?.plugin;
+      if (!plugin) throw new Error('plugin not in catalog');
+      resolved = await resolveOAuthProvider({
+        plugin,
+        pluginId: agentId,
+        fieldKey,
+        config: pluginConfig,
+        vault,
+      });
+    } catch (err) {
+      const reason =
+        err instanceof OAuthBrokerError ? err.code : 'resolve';
+      throw new OAuthTokenError(
+        'refresh_failed',
+        `oauth field '${fieldKey}' refresh could not resolve provider (${reason}) — re-connect`,
+      );
+    }
+
+    let refreshed;
+    try {
+      refreshed = await refreshAccessToken({
+        descriptor: resolved.descriptor,
+        clientId: resolved.clientId,
+        clientSecret: resolved.clientSecret,
+        refreshToken: stored.refreshToken,
+        scopes: resolved.scopes,
+        configValues: resolved.configValues,
+      });
+    } catch {
+      throw new OAuthTokenError(
+        'refresh_failed',
+        `oauth field '${fieldKey}' token refresh was rejected — the credential may be revoked; re-connect`,
+      );
+    }
+
+    // A reconnect or disconnect while the provider answered is newer than
+    // this refresh and stays.
+    const current = await readStoredTokens(vault, agentId, fieldKey);
+    if (!current) throw notConnected(fieldKey);
+    if (current.accessToken !== stored.accessToken || current.refreshToken !== stored.refreshToken) {
+      return current.accessToken;
+    }
+    // Providers MAY rotate the refresh token; keep the previous one when
+    // the response omits it.
+    await writeStoredTokens(vault, agentId, fieldKey, {
+      accessToken: refreshed.accessToken,
+      refreshToken: refreshed.refreshToken || stored.refreshToken,
+      expiresAt: refreshed.expiresAt,
+      scope: refreshed.scope || stored.scope,
+    });
+    return refreshed.accessToken;
+  }
+
   const oauthTokens: OAuthTokensAccessor | undefined = hasOAuthField
     ? {
         async get(fieldKey: string): Promise<string> {
           const stored = await readStoredTokens(vault, agentId, fieldKey);
-          if (!stored) {
-            throw new OAuthTokenError(
-              'not_connected',
-              `oauth field '${fieldKey}' is not connected — complete the Connect flow first`,
-            );
-          }
+          if (!stored) throw notConnected(fieldKey);
           if (isTokenStillFresh(stored)) return stored.accessToken;
-
-          if (!stored.refreshToken) {
-            throw new OAuthTokenError(
-              'refresh_failed',
-              `oauth field '${fieldKey}' token expired and no refresh token is stored — re-connect`,
-            );
+          // #3344 — concurrent calls share one refresh: a provider that
+          // rotates refresh tokens accepts each one only once. The entry
+          // goes when the refresh settles, so a failure is not kept.
+          const key = `${agentId}\u0000${fieldKey}`;
+          let pending = refreshes.get(key);
+          if (!pending) {
+            pending = refresh(fieldKey).finally(() => refreshes.delete(key));
+            refreshes.set(key, pending);
           }
-
-          let resolved;
-          try {
-            const pluginConfig = registry.get(agentId)?.config ?? {};
-            const plugin = catalog.get(agentId)?.plugin;
-            if (!plugin) throw new Error('plugin not in catalog');
-            resolved = await resolveOAuthProvider({
-              plugin,
-              pluginId: agentId,
-              fieldKey,
-              config: pluginConfig,
-              vault,
-            });
-          } catch (err) {
-            const reason =
-              err instanceof OAuthBrokerError ? err.code : 'resolve';
-            throw new OAuthTokenError(
-              'refresh_failed',
-              `oauth field '${fieldKey}' refresh could not resolve provider (${reason}) — re-connect`,
-            );
-          }
-
-          let refreshed;
-          try {
-            refreshed = await refreshAccessToken({
-              descriptor: resolved.descriptor,
-              clientId: resolved.clientId,
-              clientSecret: resolved.clientSecret,
-              refreshToken: stored.refreshToken,
-              scopes: resolved.scopes,
-              configValues: resolved.configValues,
-            });
-          } catch {
-            throw new OAuthTokenError(
-              'refresh_failed',
-              `oauth field '${fieldKey}' token refresh was rejected — the credential may be revoked; re-connect`,
-            );
-          }
-
-          // Providers MAY rotate the refresh token; keep the previous one when
-          // the response omits it.
-          await writeStoredTokens(vault, agentId, fieldKey, {
-            accessToken: refreshed.accessToken,
-            refreshToken: refreshed.refreshToken || stored.refreshToken,
-            expiresAt: refreshed.expiresAt,
-            scope: refreshed.scope || stored.scope,
-          });
-          return refreshed.accessToken;
+          return await pending;
         },
       }
     : undefined;

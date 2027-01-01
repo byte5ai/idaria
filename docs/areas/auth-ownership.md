@@ -24,8 +24,10 @@ the flow once and refuses (`expired`) a missing flow or one of another plugin. T
 every outcome redirects with `connected=ok|error` and a short reason (`missing_state`, `bad_state`, `expired`,
 `no_code`, `not_configured`, `exchange_failed`, a sanitized provider error); after success the plugin is re-activated
 best effort. `ctx.oauthTokens` exists only with an `oauth` setup field; `get(fieldKey)` returns only an access token,
-refreshing inside the kernel when less than 5 minutes are left; a rotated refresh token replaces the stored one, an
-omitted one keeps it; failures are `not_connected` or `refresh_failed`; refresh token and client secret never reach the
+refreshing inside the kernel when less than 5 minutes are left (a token response without `expires_in` has an unknown
+expiry and is never refreshed for age; a malformed one is refused); concurrent calls of one plugin and field share one
+refresh, a failed one is not kept, and a reconnect or disconnect during it stays; a rotated refresh token replaces the
+stored one, an omitted one keeps it; failures are `not_connected` or `refresh_failed`; refresh token and client secret never reach the
 plugin. The readiness tracker judges freshness with the same rule, and a plugin's tools are listed and dispatched only
 when both its own status and the tracker say ready. Accepted: pending flows are per process; only authorization code
 with optional PKCE and refresh is supported; state and session tokens differ only by audience.

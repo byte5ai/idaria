@@ -220,3 +220,104 @@ describe('Spec 005 — ctx.oauthTokens.get', () => {
     assert.equal(stored?.accessToken, 'AT-OLD', 'unchanged on failed refresh');
   });
 });
+
+describe('#3344 / #3346 — ctx.oauthTokens.get refreshes once and keeps newer tokens', () => {
+  /** A token endpoint that rotates and accepts each refresh token once, and
+   *  answers only when `release()` is called. */
+  function rotatingEndpoint() {
+    const used = new Set<string>();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let beforeAnswer: () => Promise<void> = async () => {};
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      fetchCalls += 1;
+      const rt = (JSON.parse(String(init?.body)) as { refresh_token: string }).refresh_token;
+      await gate;
+      await beforeAnswer();
+      if (used.has(rt)) {
+        return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+      }
+      used.add(rt);
+      return new Response(
+        JSON.stringify({ access_token: `AT-${String(fetchCalls)}`, refresh_token: `RT-${String(fetchCalls)}`, expires_in: 3600 }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    return {
+      release,
+      setBeforeAnswer: (fn: () => Promise<void>) => {
+        beforeAnswer = fn;
+      },
+    };
+  }
+
+  it('shares one refresh between concurrent calls', async () => {
+    const vault = new FakeVault();
+    await seed(vault, { accessToken: 'AT-OLD', refreshToken: 'RT-OLD', expiresAt: PAST });
+    const endpoint = rotatingEndpoint();
+    const ctx = makeCtx(true, vault, { client_id: 'atl-client' });
+    const calls = Promise.allSettled([ctx.oauthTokens!.get('connection'), ctx.oauthTokens!.get('connection')]);
+    await new Promise((resolve) => setImmediate(resolve));
+    endpoint.release();
+    const results = await calls;
+    assert.deepEqual(results.map((r) => (r.status === 'fulfilled' ? r.value : r.status)), ['AT-1', 'AT-1']);
+    assert.equal(fetchCalls, 1);
+    const stored = await readStoredTokens(vault as unknown as SecretVault, ID, 'connection');
+    assert.equal(stored?.refreshToken, 'RT-1');
+  });
+
+  it('lets the next call try again after a failed refresh', async () => {
+    const vault = new FakeVault();
+    await seed(vault, { accessToken: 'AT-OLD', refreshToken: 'RT-OLD', expiresAt: PAST });
+    tokenStatus = 400;
+    const ctx = makeCtx(true, vault, { client_id: 'atl-client' });
+    const failed = await Promise.allSettled([ctx.oauthTokens!.get('connection'), ctx.oauthTokens!.get('connection')]);
+    assert.deepEqual(failed.map((r) => r.status), ['rejected', 'rejected'], 'every waiting caller gets the error');
+    assert.equal(fetchCalls, 1);
+    tokenStatus = 200;
+    assert.equal(await ctx.oauthTokens!.get('connection'), 'AT-NEW');
+    assert.equal(fetchCalls, 2);
+  });
+
+  it('does not overwrite a reconnect that lands during the refresh', async () => {
+    const vault = new FakeVault();
+    await seed(vault, { accessToken: 'AT-OLD', refreshToken: 'RT-OLD', expiresAt: PAST });
+    const endpoint = rotatingEndpoint();
+    endpoint.setBeforeAnswer(() =>
+      seed(vault, { accessToken: 'AT-RECONNECTED', refreshToken: 'RT-RECONNECTED', expiresAt: FAR_FUTURE }),
+    );
+    endpoint.release();
+    const ctx = makeCtx(true, vault, { client_id: 'atl-client' });
+    assert.equal(await ctx.oauthTokens!.get('connection'), 'AT-RECONNECTED');
+    const stored = await readStoredTokens(vault as unknown as SecretVault, ID, 'connection');
+    assert.equal(stored?.refreshToken, 'RT-RECONNECTED');
+  });
+
+  it('does not restore a connection removed during the refresh', async () => {
+    const vault = new FakeVault();
+    await seed(vault, { accessToken: 'AT-OLD', refreshToken: 'RT-OLD', expiresAt: PAST });
+    const endpoint = rotatingEndpoint();
+    endpoint.setBeforeAnswer(async () => {
+      vault.store.delete(`${ID}::oauth.connection`);
+    });
+    endpoint.release();
+    const ctx = makeCtx(true, vault, { client_id: 'atl-client' });
+    await assert.rejects(
+      () => ctx.oauthTokens!.get('connection'),
+      (e: unknown) => e instanceof OAuthTokenError && e.code === 'not_connected',
+    );
+    assert.equal(await readStoredTokens(vault as unknown as SecretVault, ID, 'connection'), undefined);
+  });
+
+  it('accepts a refresh without expires_in and does not refresh again', async () => {
+    const vault = new FakeVault();
+    await seed(vault, { accessToken: 'AT-OLD', refreshToken: 'RT-OLD', expiresAt: PAST });
+    tokenResponse = { access_token: 'AT-NEW', refresh_token: 'RT-ROTATED' };
+    const ctx = makeCtx(true, vault, { client_id: 'atl-client' });
+    assert.equal(await ctx.oauthTokens!.get('connection'), 'AT-NEW');
+    assert.equal(await ctx.oauthTokens!.get('connection'), 'AT-NEW');
+    assert.equal(fetchCalls, 1);
+  });
+});

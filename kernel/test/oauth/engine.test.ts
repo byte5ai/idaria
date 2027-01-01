@@ -294,39 +294,45 @@ test('throws on non-JSON token response', async () => {
   );
 });
 
-test('throws when access_token / expires_in are missing', async () => {
-  const noAccess = jsonFetch({ refresh_token: 'rt', expires_in: 3600 });
+test('throws when access_token is missing or expires_in is malformed', async () => {
+  const refresh = (fetchImpl: typeof fetch) =>
+    refreshAccessToken(
+      {
+        descriptor: msDescriptor,
+        clientId: 'c',
+        clientSecret: 's',
+        refreshToken: 'rt',
+        scopes: [],
+        configValues: msConfig,
+      },
+      fetchImpl,
+    );
   await assert.rejects(
-    () =>
-      refreshAccessToken(
-        {
-          descriptor: msDescriptor,
-          clientId: 'c',
-          clientSecret: 's',
-          refreshToken: 'rt',
-          scopes: [],
-          configValues: msConfig,
-        },
-        noAccess.fetchImpl,
-      ),
+    () => refresh(jsonFetch({ refresh_token: 'rt', expires_in: 3600 }).fetchImpl),
     /missing access_token/,
   );
-  const noExpiry = jsonFetch({ access_token: 'at' });
-  await assert.rejects(
-    () =>
-      refreshAccessToken(
-        {
-          descriptor: msDescriptor,
-          clientId: 'c',
-          clientSecret: 's',
-          refreshToken: 'rt',
-          scopes: [],
-          configValues: msConfig,
-        },
-        noExpiry.fetchImpl,
-      ),
-    /missing expires_in/,
+  for (const expires_in of ['soon', null, {}]) {
+    await assert.rejects(
+      () => refresh(jsonFetch({ access_token: 'at', expires_in }).fetchImpl),
+      /malformed expires_in/,
+    );
+  }
+});
+
+test('#3346: accepts a token response without expires_in as of unknown expiry', async () => {
+  const tokens = await refreshAccessToken(
+    {
+      descriptor: msDescriptor,
+      clientId: 'c',
+      clientSecret: 's',
+      refreshToken: 'rt',
+      scopes: [],
+      configValues: msConfig,
+    },
+    jsonFetch({ access_token: 'at', refresh_token: 'rt2' }).fetchImpl,
   );
+  assert.equal(tokens.accessToken, 'at');
+  assert.equal(tokens.expiresAt, '');
 });
 
 test('interpolation throws when a referenced config field is absent', () => {
