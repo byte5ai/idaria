@@ -21,7 +21,7 @@ import type {
   ChatTurnResult,
   FactCheckResultSummary,
 } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import type { AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
+import { toSemanticAnswer, type AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   badgeFor,
   mergeBadges,
@@ -268,6 +268,8 @@ describe('FactCheckService.chat — no resample or retry without evidence', () =
         runTurns += 1;
         return Promise.resolve({ answer: ANSWER, toolCalls: 1, iterations: 1 });
       },
+      // #3197 — the runtime's delivery step, here the plain converter.
+      deliverChatAnswer: (result: ChatTurnResult) => toSemanticAnswer(result),
     } as unknown as AgentRuntime;
     const pipeline = {
       verify: (): Promise<FactCheckVerdict> => {

@@ -33,7 +33,8 @@ requires, in the most discreet form the channel offers. The structured field is 
 markers appear is an administrator setting: `channel_default` (default; the line on the first answer of a chat
 scope and channel chips on every answer), `per_answer`, `per_chat` (the first answer of an agent, a speaker
 change, and after a pause, default 60 minutes); a publisher without the field counts as `channel_default`; any doubt (no
-scope, no store, a throwing store) shows the marker. A capability result's label carries the privacy field
+scope, no store, a throwing store) shows the marker. With the fact check on, a non-streamed answer goes out once
+through the same delivery step as without it, notices included. A capability result's label carries the privacy field
 classification; a label is lowered only by a named deterministic transformation, Privacy Shield masking being one:
 masked fields add no classification label. A turn gets `classification:personal` when a result passed the shield raw
 (administrator bypass), unless the tool is cleared: its registration declares `publicResults` (Web Search), or the
@@ -48,6 +49,7 @@ reason codes and the classification that was not accepted, never a context or sc
 unchecked word, and a field taken back keeps its tool cleared for up to a minute.
 *Source: ADR 0013; ADR 0019; ADR 0021; ADR 0494.*
 Tested by: `test/channelSdkPlainText.test.ts` › channel_default is today: line on the first answer, chip on every answer · per_answer marks every answer · per_chat marks the first answer, a speaker change and a pause
+Tested by: `test/aiDisclosure644.test.ts` › the fact check delivers the same way: line once, in shadow and enforce (#3197)
 Tested by: `test/aiDisclosure.test.ts` › the structured field rides EVERY turn, even when the line is not folded · AC2: off is honoured only through explicit administrator configuration
 Tested by: `test/aiDisclosureFrequencySetup.test.ts` › treats a publisher without the field as channel_default
 Tested by: `test/discretion/fieldRights.test.ts` › criterion 18: a classification label passes the people egress only with every reader's field right · criterion 18: under an administrator bypass the model gets the field only when every member may know it

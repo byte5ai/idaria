@@ -5842,7 +5842,13 @@ export class AgentRuntime {
     }
   }
 
-  private deliverChatAnswer(turn: ChatTurnResult, input: ChatTurnInput): SemanticAnswer {
+  /**
+   * The non-streaming delivery step: the answer as a channel gets it (degraded
+   * notice, verbosity, localized refusal notices, the disclosure folded per
+   * its frequency). #3197 — `FactCheckService.chat` delivers through it too,
+   * once per answer, so the fact check does not change how an answer goes out.
+   */
+  deliverChatAnswer(turn: ChatTurnResult, input: ChatTurnInput): SemanticAnswer {
     // #1877 — the turn did not run; the notice is the whole answer.
     if (turn.systemNotice) return toSemanticAnswer(turn);
     // Phase 3 — the level this answer was generated under, on EVERY answer

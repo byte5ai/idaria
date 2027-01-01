@@ -31,7 +31,7 @@ import type {
   ChatTurnResult,
   FactCheckResultSummary,
 } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import type { AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
+import { toSemanticAnswer, type AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   badgeFor,
 } from '../packages/harness-agent-runtime/src/factCheckService.js';
@@ -243,6 +243,8 @@ describe('fact check coverage — what the turn reports', () => {
       },
       runTurn: (): Promise<ChatTurnResult> =>
         Promise.resolve({ answer, toolCalls: 1, iterations: 1 }),
+      // #3197 — the runtime's delivery step, here the plain converter.
+      deliverChatAnswer: (result: ChatTurnResult) => toSemanticAnswer(result),
     } as unknown as AgentRuntime;
     return new FactCheckService({
       agentRuntime,
