@@ -108,11 +108,7 @@ describe('BuilderAgent — pause-on-issue guard', () => {
       }),
     );
 
-    assert.equal(
-      helperBuilt,
-      0,
-      'buildHelper must not be invoked for a paused draft',
-    );
+    assert.equal(helperBuilt, 0, 'buildHelper must not be invoked for a paused draft');
     const errorEvent = events.find((e) => e.type === 'error');
     assert.ok(errorEvent);
     if (errorEvent.type === 'error') {
@@ -126,50 +122,68 @@ describe('BuilderAgent — pause-on-issue guard', () => {
     }
   });
 
-  it('runs normally when paused_on_issue is unset', async () => {
-    let helperBuilt = 0;
-    const agent = new BuilderAgent({
-      resolveProvider: async () => ({ provider: {}, modelId: 'claude-haiku-4-5-20251001' }),
-      draftStore: store,
-      bus,
-      rebuildScheduler: { schedule: () => undefined },
-      catalogToolNames: () => [],
-      knownPluginIds: () => [],
-      slotTypechecker: {
-        async run() {
+  for (const [name, malformed] of [
+    ['unset', undefined],
+    [
+      'malformed (#3365)',
+      { repo: 'example/demo', number: 42, url: 'https://github.com/example/demo/issues/42' },
+    ],
+  ] as const) {
+    it(`runs normally when paused_on_issue is ${name}`, async () => {
+      if (malformed) {
+        const draft = await store.load(userEmail, draftId);
+        if (!draft) throw new Error('seed missing');
+        await store.update(userEmail, draftId, {
+          spec: {
+            ...draft.spec,
+            builder_settings: { auto_fix_enabled: false, paused_on_issue: malformed as never },
+          },
+        });
+      }
+      let helperBuilt = 0;
+      const agent = new BuilderAgent({
+        resolveProvider: async () => ({ provider: {}, modelId: 'claude-haiku-4-5-20251001' }),
+        draftStore: store,
+        bus,
+        rebuildScheduler: { schedule: () => undefined },
+        catalogToolNames: () => [],
+        knownPluginIds: () => [],
+        slotTypechecker: {
+          async run() {
+            return {
+              ok: true,
+              errors: [],
+              reason: 'ok',
+              summary: '',
+              durationMs: 0,
+            };
+          },
+        },
+        referenceCatalog: {},
+        systemPromptSeed: async () => 'TEST-SEED',
+        buildHelper: () => {
+          helperBuilt += 1;
           return {
-            ok: true,
-            errors: [],
-            reason: 'ok',
-            summary: '',
-            durationMs: 0,
+            async ask() {
+              return 'assistant says ok';
+            },
           };
         },
-      },
-      referenceCatalog: {},
-      systemPromptSeed: async () => 'TEST-SEED',
-      buildHelper: () => {
-        helperBuilt += 1;
-        return {
-          async ask() {
-            return 'assistant says ok';
-          },
-        };
-      },
-      tools: [],
-      templateRoot: tmp,
-    });
+        tools: [],
+        templateRoot: tmp,
+      });
 
-    await collect(
-      agent.runTurn({
-        draftId,
-        userEmail,
-        userMessage: 'hello',
-        modelChoice: 'claude-sonnet-4-6',
-      }),
-    );
-    assert.equal(helperBuilt, 1);
-    const pauseEvent = busEvents.find((e) => e.type === 'paused_on_issue');
-    assert.equal(pauseEvent, undefined);
-  });
+      await collect(
+        agent.runTurn({
+          draftId,
+          userEmail,
+          userMessage: 'hello',
+          modelChoice: 'claude-sonnet-4-6',
+        }),
+      );
+      assert.equal(helperBuilt, 1);
+      const pauseEvent = busEvents.find((e) => e.type === 'paused_on_issue');
+      assert.equal(pauseEvent, undefined);
+    });
+  }
 });

@@ -20,7 +20,12 @@ import { recordForeignToolCall } from '../../platform/foreignToolMetrics.js';
 import { bridgedToolError, type BridgeStage } from '../bridgedToolError.js';
 import { warnIfEmptyInputSchema } from '../emptyInputSchemaWarning.js';
 import { zodToJsonSchema } from '../zodToJsonSchema.js';
-import { canonicalTemplateId, effectivePluginKind, stripRetiredSpecKeys } from './agentSpec.js';
+import {
+  canonicalTemplateId,
+  effectivePluginKind,
+  PausedOnIssueSchema,
+  stripRetiredSpecKeys,
+} from './agentSpec.js';
 import { type AuditLogger, createAuditLogger } from './audit.js';
 import { BuilderLlmAccessError, builderResolverErrorCode } from './builderLlmAccess.js';
 import { isForceShielded } from '../privacyPosture.js';
@@ -511,8 +516,10 @@ export class BuilderAgent {
     // on an open issue. The Resume route clears `paused_on_issue` before
     // the next turn can run. Emit the event so the UI surfaces the
     // pause + the "Issue closed?" check-now button.
+    // #3365 — a malformed pause names no issue to wait for and must not
+    // block the draft; the manifest linter asks the Builder to remove it.
     const pause = draft.spec.builder_settings?.paused_on_issue;
-    if (pause) {
+    if (pause && PausedOnIssueSchema.safeParse(pause).success) {
       this.bus.emit(opts.draftId, {
         type: 'paused_on_issue',
         issueRef: pause.issueRef,

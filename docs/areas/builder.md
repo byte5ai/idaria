@@ -244,7 +244,8 @@ replaces secrets, e-mail addresses, IBANs, internal hosts and private addresses 
 only with `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID` and an upstream on the
 allow-list (`byte5ai/idaria`), after confirmation. `githubIssueCreator.ts` is the only write path (no token
 logged, no response echoed, no PAT). A filed issue becomes a tracked workaround so a paused draft resumes
-when it closes. Accepted: `public_repo` is wide and the token does not expire; the sanitizer reduces, not
+when it closes. A pause (`builder_settings.paused_on_issue`, shape checked by the manifest linter on every spec
+patch) blocks Builder turns; a malformed one blocks nothing, and resume clears it without a GitHub lookup. Accepted: `public_repo` is wide and the token does not expire; the sanitizer reduces, not
 replaces, review; a fork falls back to browser submit; flows are in memory.
 *Source: ADR 0069.*
 
