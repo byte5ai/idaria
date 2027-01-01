@@ -902,6 +902,16 @@ async function claimTree(store: MemoryStore, tree: string, pluginId: string): Pr
   }
 }
 
+/** Counts deletions of tree-owner records. A bounded store re-reads the
+ *  records it confirmed once the count moves (#3342). */
+let ownerRecordDeletions = 0;
+
+/** A plugin-data purge deleted tree-owner records: every bounded store
+ *  checks ownership again, so a reinstalled plugin claims its tree anew. */
+export function forgetConfirmedTreeOwners(): void {
+  ownerRecordDeletions += 1;
+}
+
 /**
  * #2637 / ADR-0436 — a plugin that is not bundled read a memory file that
  * keeps discretion labels while no turn carries discretion state (a job, a
@@ -1068,6 +1078,7 @@ export function boundMemoryStore(
   /** The layer a checked path goes through (#2637). */
   const files = (path: string): MemoryStore => (unlabelledTree(path) ? store : labelledFiles);
   const confirmed = new Set<string>();
+  let confirmedAt = ownerRecordDeletions;
   type Access = 'read' | 'read-tree' | 'write';
   const refuse = (path: string, access: Access): never => {
     // Names the tree at most, never the path: a file name can carry what
@@ -1094,9 +1105,15 @@ export function boundMemoryStore(
     const granted = treeAccess(tree, ownTrees);
     if (granted === 'none') return refuse(path, access);
     if (granted === 'read') return access === 'write' ? refuse(path, access) : path;
+    if (confirmedAt !== ownerRecordDeletions) {
+      confirmed.clear();
+      confirmedAt = ownerRecordDeletions;
+    }
     if (!confirmed.has(tree)) {
+      const before = ownerRecordDeletions;
       if (!(await ownsTree(store, tree, pluginId))) return refuse(path, access);
-      confirmed.add(tree);
+      // A record deleted during the check proves nothing for the next one.
+      if (before === ownerRecordDeletions) confirmed.add(tree);
     }
     return path;
   };

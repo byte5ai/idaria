@@ -16,6 +16,7 @@
 
 import type { MemoryStore } from '@idaria/plugin-api';
 
+import { forgetConfirmedTreeOwners } from './boundedGraphServices.js';
 import { messageOf } from './pluginDataErrors.js';
 import {
   isDeclarableMemoryTree,
@@ -120,7 +121,10 @@ export async function deletePluginMemoryTrees(
   for (const tree of trees) {
     try {
       if (await store.directoryExists(tree.path)) await store.delete(tree.path);
-      if (tree.claim_record && (await store.fileExists(tree.claim_record))) await store.delete(tree.claim_record);
+      if (tree.claim_record) {
+        if (await store.fileExists(tree.claim_record)) await store.delete(tree.claim_record);
+        forgetConfirmedTreeOwners();
+      }
       deleted.push(tree.path);
     } catch (err) {
       failed.push(tree.path);
