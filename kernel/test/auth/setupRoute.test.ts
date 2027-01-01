@@ -5,7 +5,9 @@ import { after, before, describe, it } from 'node:test';
 import { providerApiKeyVaultKey } from '@idaria/llm-provider';
 import express from 'express';
 
+import { parseClientAddressPolicy } from '../../src/auth/clientAddress.js';
 import { commonPasswordsOf } from '../../src/auth/commonPasswords.js';
+import { createLoginRateLimiter } from '../../src/auth/loginRateLimiter.js';
 import {
   createPasswordPolicy,
   relaxedPasswordPolicy,
@@ -217,6 +219,8 @@ async function startHarness(opts: {
   withLocalProvider?: boolean;
   /** The password policy; relaxed unless a test is about the strict one. */
   passwordPolicy?: PasswordPolicy;
+  /** `AUTH_LOGIN_CLIENT_ADDRESS`; the router's default (socket) when absent. */
+  clientAddress?: string;
 }): Promise<Harness> {
   const store = new InMemoryUserStore();
   const vault = new InMemoryVault();
@@ -248,6 +252,14 @@ async function startHarness(opts: {
       setupAllowed: opts.setupAllowed ?? true,
       ...(opts.setupToken !== undefined ? { setupToken: opts.setupToken } : {}),
       passwordPolicy: opts.passwordPolicy ?? relaxedPasswordPolicy(),
+      ...(opts.clientAddress !== undefined
+        ? {
+            loginLimiter: {
+              limiter: createLoginRateLimiter(),
+              clientAddress: parseClientAddressPolicy(opts.clientAddress),
+            },
+          }
+        : {}),
       vault,
       reactivate: async (agentId: string) => {
         reactivateCalls.push(agentId);
@@ -1026,6 +1038,102 @@ describe('POST /api/v1/auth/setup — the shared email rule (#1321)', () => {
       }
       assert.equal(h.store.firstAdminCalls, 0);
       assert.equal(h.store.rows.length, 0);
+    } finally {
+      await stopHarness(h);
+    }
+  });
+});
+
+describe('POST /api/v1/auth/setup — wrong setup tokens per client (#3140)', () => {
+  const TOKEN = 'test-token-0123456789abcdef';
+  const from = (ip: string): Record<string, string> => ({ 'x-client-ip': ip });
+
+  it('a client past its free wrong tokens gets 429 with Retry-After, even with the right token', async () => {
+    const h = await startHarness({ setupToken: TOKEN, clientAddress: 'header:x-client-ip' });
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        const res = await postSetup(h, { ...VALID_SETUP, setup_token: 'wrong-token-0123456789' }, from('203.0.113.7'));
+        assert.equal(res.status, 403, `wrong token ${String(i + 1)} is a plain refusal`);
+      }
+      const raw = await fetch(`${h.baseUrl}/api/v1/auth/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...from('203.0.113.7') },
+        body: JSON.stringify({ ...VALID_SETUP, setup_token: 'wrong-token-0123456789' }),
+      });
+      assert.equal(raw.status, 429);
+      assert.ok(Number(raw.headers.get('retry-after')) >= 1);
+      assert.equal(((await raw.json()) as { code?: string }).code, 'auth.rate_limited');
+      const right = await postSetup(h, { ...VALID_SETUP, setup_token: TOKEN }, from('203.0.113.7'));
+      assert.equal(right.status, 429, 'a braked client learns nothing about its guesses');
+      assert.equal(h.store.rows.length, 0);
+    } finally {
+      await stopHarness(h);
+    }
+  });
+
+  it('other clients\' wrong tokens never block the right token from a clean client', async () => {
+    const h = await startHarness({ setupToken: TOKEN, clientAddress: 'header:x-client-ip' });
+    try {
+      for (let i = 0; i < 300; i += 1) {
+        await postSetup(h, { setup_token: 'wrong-token-0123456789' }, from(`198.51.100.${String(i % 250)}`));
+      }
+      const res = await postSetup(h, { ...VALID_SETUP, setup_token: TOKEN }, from('203.0.113.9'));
+      assert.equal(res.status, 200);
+      assert.equal(h.store.rows.length, 1);
+    } finally {
+      await stopHarness(h);
+    }
+  });
+
+  it('never brakes the shared TCP peer', async () => {
+    const h = await startHarness({ setupToken: TOKEN });
+    try {
+      for (let i = 0; i < 10; i += 1) {
+        const res = await postSetup(h, { setup_token: 'wrong-token-0123456789' });
+        assert.equal(res.status, 403);
+      }
+      const res = await postSetup(h, { ...VALID_SETUP, setup_token: TOKEN });
+      assert.equal(res.status, 200);
+    } finally {
+      await stopHarness(h);
+    }
+  });
+});
+
+describe('POST /api/v1/auth/setup — whether the Anthropic key was stored (#3098)', () => {
+  it('says anthropic_key_stored: true after the seed, and false when the vault write failed', async () => {
+    for (const fails of [false, true]) {
+      const h = await startHarness({ anthropicPingStatus: 200 });
+      try {
+        if (fails) {
+          h.vault.setMany = () => Promise.reject(new Error('vault unavailable'));
+        }
+        const res = await fetch(`${h.baseUrl}/api/v1/auth/setup`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...VALID_SETUP, anthropic_api_key: 'sk-ant-api03-validlooking-key' }),
+        });
+        assert.equal(res.status, 200, 'a failed seed never rolls back the admin');
+        const body = (await res.json()) as { ok?: boolean; anthropic_key_stored?: boolean };
+        assert.equal(body.ok, true);
+        assert.equal(body.anthropic_key_stored, !fails);
+        assert.equal(h.store.rows.length, 1);
+      } finally {
+        await stopHarness(h);
+      }
+    }
+  });
+
+  it('leaves the field out when no key was sent', async () => {
+    const h = await startHarness({});
+    try {
+      const res = await fetch(`${h.baseUrl}/api/v1/auth/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(VALID_SETUP),
+      });
+      assert.equal(res.status, 200);
+      assert.equal('anthropic_key_stored' in ((await res.json()) as object), false);
     } finally {
       await stopHarness(h);
     }

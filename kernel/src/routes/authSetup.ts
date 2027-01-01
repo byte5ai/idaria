@@ -2,8 +2,13 @@ import { providerApiKeyVaultKey } from '@idaria/llm-provider';
 import type { Request, RequestHandler, Response } from 'express';
 
 import type { UserChatsPort } from '../auth/accountChats.js';
+import { clientAddressFor, type ClientAddressPolicy } from '../auth/clientAddress.js';
 import { credentialEpoch } from '../auth/loginDevices.js';
-import type { LoginRateLimiter } from '../auth/loginRateLimiter.js';
+import {
+  createLoginRateLimiter,
+  DEFAULT_LOGIN_LIMITER_CONFIG,
+  type LoginRateLimiter,
+} from '../auth/loginRateLimiter.js';
 import { hashPassword } from '../auth/passwordHasher.js';
 import {
   describePasswordViolation,
@@ -89,6 +94,10 @@ export interface SetupRouteDeps extends SetupStateDeps {
    *  takes a slot like a login does, so parallel setup requests cannot run
    *  more argon2 at once than `AUTH_LOGIN_MAX_INFLIGHT` allows. */
   loginCapacity: Pick<LoginRateLimiter, 'acquireSlot'>;
+  /** Who is asking, keyed like a sign-in (`AUTH_LOGIN_CLIENT_ADDRESS`,
+   *  `AUTH_LOGIN_IPV6_PREFIX`): wrong setup tokens are braked per client. */
+  clientAddress: ClientAddressPolicy;
+  ipv6PrefixBits?: number;
   /** Administrator setup token; undefined = this boot has no token gate (no
    *  wizard at all). */
   setupToken?: string;
@@ -205,13 +214,14 @@ async function checkAnthropicKey(
  * pool reads; the consumers are rebuilt in capture order (the agent runtime
  * last, #1394). A failure is logged but never rolls back the admin — the
  * administrator must be able to sign in and re-seed on the LLM access page.
+ * Returns whether the key was stored, so the response can say so (#3098).
  */
 async function seedAnthropicKey(
   deps: SetupRouteDeps,
   apiKey: string,
   verifiedAt: string | undefined,
-): Promise<void> {
-  if (!deps.vault) return;
+): Promise<boolean> {
+  if (!deps.vault) return false;
   try {
     await deps.vault.setMany(KERNEL_PROVIDER_CREDENTIAL_SCOPE, {
       [providerApiKeyVaultKey('anthropic')]: apiKey,
@@ -229,9 +239,9 @@ async function seedAnthropicKey(
       '[auth] /setup: failed to seed anthropic_api_key into the kernel scope:',
       err instanceof Error ? err.message : err,
     );
-    return;
+    return false;
   }
-  if (!deps.reactivate) return;
+  if (!deps.reactivate) return true;
   const consumers = deps.anthropicKeyConsumers ?? [];
   for (const agentId of rebuildOrder(consumers, (id) => consumers.includes(id))) {
     try {
@@ -243,18 +253,59 @@ async function seedAnthropicKey(
       );
     }
   }
+  return true;
+}
+
+/**
+ * The sign-in limiter's client and account layers for wrong setup tokens, one
+ * pair per client (#3140). Its own instance without the global layer: the
+ * compare is cheap and settles at once, and a shared per-minute budget would
+ * let other clients' wrong tokens turn away a right one.
+ */
+function createSetupTokenLimiter(): LoginRateLimiter {
+  return createLoginRateLimiter({
+    ...DEFAULT_LOGIN_LIMITER_CONFIG,
+    globalMaxInFlight: Number.MAX_SAFE_INTEGER,
+    globalMaxPerMinute: Number.MAX_SAFE_INTEGER,
+  });
 }
 
 export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
   const log = deps.log ?? ((m: string) => console.warn(m));
+  const tokenLimiter = createSetupTokenLimiter();
 
   return async (req: Request, res: Response) => {
     const body = readSetupBody(req);
 
     // 1. Administrator authorisation. The body field is the only transport; a
     //    header copy would be a second spelling of the same credential with
-    //    no caller that needs it.
-    if (deps.setupToken !== undefined && !setupTokenMatches(deps.setupToken, body.setupToken)) {
+    //    no caller that needs it. A client with too many wrong tokens waits
+    //    before the compare, the right token included. The shared TCP peer is
+    //    not braked: one sender would lock out every client behind the proxy.
+    const client = clientAddressFor(req, deps.clientAddress, deps.ipv6PrefixBits);
+    const admission =
+      deps.setupToken === undefined || client.shared
+        ? undefined
+        : tokenLimiter.admit({ clientKey: client.key, clientKind: 'address', accountKey: 'setup' });
+    if (admission && !admission.allowed) {
+      if (admission.report) {
+        log(`[auth] /setup refused: too many wrong setup tokens (client ${client.key})`);
+      }
+      res.set('Retry-After', String(admission.retryAfterS));
+      res.status(429).json({
+        code: 'auth.rate_limited',
+        retry_after_s: admission.retryAfterS,
+        message: 'too many wrong setup tokens — try again later',
+      });
+      return;
+    }
+    const tokenOk =
+      deps.setupToken === undefined || setupTokenMatches(deps.setupToken, body.setupToken);
+    if (admission) {
+      if (tokenOk) admission.attempt.succeed();
+      else admission.attempt.fail();
+    }
+    if (!tokenOk) {
       log(
         `[auth] /setup refused: missing or wrong setup token (peer ${req.socket.remoteAddress ?? 'unknown'})`,
       );
@@ -374,9 +425,12 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
       `[auth] setup: first admin created via the setup wizard (${user.email}, id=${user.id}, peer ${req.socket.remoteAddress ?? 'unknown'})`,
     );
 
-    if (body.anthropicApiKey.length > 0) {
-      await seedAnthropicKey(deps, body.anthropicApiKey, anthropicVerifiedAt);
-    }
+    // Said in the response when a key was sent: a key that was not stored has
+    // to be entered on the LLM access page (#3098).
+    const anthropicKeyStored =
+      body.anthropicApiKey.length > 0
+        ? await seedAnthropicKey(deps, body.anthropicApiKey, anthropicVerifiedAt)
+        : undefined;
 
     // Auto-login the freshly-created admin so the administrator lands inside the
     // UI without a second round-trip. Its device cookie is bound to the
@@ -393,6 +447,7 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
         role: user.role,
         provider: user.provider,
       },
+      ...(anthropicKeyStored !== undefined ? { anthropic_key_stored: anthropicKeyStored } : {}),
     });
   };
 }

@@ -306,6 +306,7 @@ describe('AUT-43 — every way to a local account hides the address’s chats fi
         userStore: users as unknown as UserStore,
         passwordPolicy: relaxedPasswordPolicy(),
         loginCapacity: { acquireSlot: () => () => undefined },
+        clientAddress: { kind: 'socket' },
         signIn: () => Promise.resolve(),
         chats: { retireChatsOf: (sub) => current.chats.retireChatsOf(sub) },
         log: () => undefined,
