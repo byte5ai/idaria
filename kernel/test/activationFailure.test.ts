@@ -20,6 +20,7 @@ import {
   type InstalledAgent,
 } from '../src/plugins/installedRegistry.js';
 import { computeReadiness } from '../src/plugins/readiness.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 
 /**
  * #1456 — an activation failure is recorded with an administrator-facing CODE next
@@ -89,6 +90,27 @@ describe('classifyActivationError (#1456)', () => {
     });
     assert.equal(classifyActivationError(err), 'database_not_available');
     assert.equal(describeActivationFailure(err).code, 'database_not_available');
+  });
+
+  it('#3350 — a taken tool name names the plugin that holds it, on both register paths', () => {
+    const registry = new NativeToolRegistry();
+    registry.registerHandler('fleet_list', { handler: async () => '', agentId: '@example/fleet-a' });
+    registry.register('fleet_kernel');
+    const conflicts: unknown[] = [];
+    for (const attempt of [
+      () => registry.registerHandler('fleet_list', { handler: async () => '', agentId: '@example/fleet-b' }),
+      () => registry.register('fleet_list'),
+      () => registry.register('fleet_kernel'),
+    ]) {
+      assert.throws(attempt, (err: unknown) => {
+        conflicts.push(err);
+        return true;
+      });
+    }
+    assert.match((conflicts[0] as Error).message, /'fleet_list'.*'@example\/fleet-a'/);
+    assert.match((conflicts[1] as Error).message, /'@example\/fleet-a'/);
+    assert.match((conflicts[2] as Error).message, /'fleet_kernel'.*the kernel/);
+    for (const err of conflicts) assert.equal(classifyActivationError(err), 'tool_name_conflict');
   });
 
   it('falls back to unknown for anything else, including non-errors', () => {

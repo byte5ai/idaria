@@ -1210,6 +1210,8 @@ export type MissingGrant =
  *  - `provider_conflict` — another installed plugin already provides the same
  *    capability.
  *  - `activation_timed_out` — activation exceeded its time budget.
+ *  - `tool_name_conflict` — another plugin (or the kernel) already registered
+ *    a tool under the same name; the message names it.
  *  - `target_unreachable` — a host the plugin talks to during activation did
  *    not answer (DNS, refused, timeout).
  *  - `kind_retired` — the plugin is of the retired kind `agent` (spec 2042
@@ -1230,6 +1232,7 @@ export type ActivationErrorCode =
   | 'dependency_unresolved'
   | 'provider_conflict'
   | 'activation_timed_out'
+  | 'tool_name_conflict'
   | 'target_unreachable'
   // #2088 — the plugin's own database (schema and roles) could not be set up,
   // or its roles are not limited to its schema.

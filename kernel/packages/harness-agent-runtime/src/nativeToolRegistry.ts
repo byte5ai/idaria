@@ -301,6 +301,24 @@ function storedHandler(
   return gatedHandler(name, { ...options, handler: guardedHandler(name, options) });
 }
 
+/**
+ * #3350 — a tool name is already registered. Names the holder (`agentId`, or
+ * the kernel) so the administrator sees which plugin to remove; the activation
+ * classifier reads it by `name` as `tool_name_conflict`.
+ */
+export class ToolNameConflictError extends Error {
+  constructor(
+    readonly toolName: string,
+    readonly ownerId: string | undefined,
+  ) {
+    super(
+      `NativeToolRegistry: duplicate native-tool name '${toolName}' — already registered by ` +
+        (ownerId !== undefined ? `plugin '${ownerId}'; two plugins cannot use the same tool name` : 'the kernel'),
+    );
+    this.name = 'ToolNameConflictError';
+  }
+}
+
 export class NativeToolRegistry {
   private readonly entries = new Map<string, NativeToolRegistration>();
 
@@ -317,11 +335,8 @@ export class NativeToolRegistry {
     name: string,
     options?: NativeToolRegistrationOptions,
   ): () => void {
-    if (this.entries.has(name)) {
-      throw new Error(
-        `NativeToolRegistry: duplicate native-tool name '${name}'`,
-      );
-    }
+    const taken = this.entries.get(name);
+    if (taken) throw new ToolNameConflictError(name, taken.agentId);
     const entry: NativeToolRegistration = options
       ? {
           name,
@@ -380,11 +395,8 @@ export class NativeToolRegistry {
     name: string,
     options: NativeToolHandlerRegistrationOptions,
   ): () => void {
-    if (this.entries.has(name)) {
-      throw new Error(
-        `NativeToolRegistry: duplicate native-tool name '${name}'`,
-      );
-    }
+    const taken = this.entries.get(name);
+    if (taken) throw new ToolNameConflictError(name, taken.agentId);
     const entry: NativeToolRegistration = {
       name,
       handler: storedHandler(name, options),
