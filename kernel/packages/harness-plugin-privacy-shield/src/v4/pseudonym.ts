@@ -207,6 +207,17 @@ function* addressCandidates(): Generator<string> {
   }
 }
 
+const ADDRESS_SURROGATE = /^(Musterstraße \d{1,3}), \d{5} Musterstadt$/u;
+
+/**
+ * #3327 — the street and number of an address surrogate in the shape
+ * {@link addressCandidates} mints ("Musterstraße 1" of "Musterstraße 1, 10000
+ * Musterstadt"); `undefined` for anything else.
+ */
+export function addressSurrogateStreet(surrogate: string): string | undefined {
+  return ADDRESS_SURROGATE.exec(surrogate)?.[1];
+}
+
 /** Five-digit amounts 10000–99998. #1577 — no longer a round `€10000` a
  *  real invoice could well carry: a prime stride walks the range, round
  *  hundreds are skipped. 7919 is coprime to 89999, so the first 89999

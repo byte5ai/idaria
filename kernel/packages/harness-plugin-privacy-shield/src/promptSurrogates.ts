@@ -25,6 +25,7 @@
  */
 
 import {
+  addressSurrogateStreet,
   caseLike,
   FIRST_NAMES,
   LAST_NAMES,
@@ -267,6 +268,12 @@ function surrogateForms(map: PseudonymMap): Forms {
     if (name !== undefined) {
       addDerived(name, realLocal === undefined ? undefined : nameFromLocalPart(realLocal));
     }
+  }
+  // #3327 — a model that shortens an address surrogate to its street and
+  // number: restored when that part names one address, else unresolved.
+  for (const [surrogate, real] of map.reverse) {
+    const street = addressSurrogateStreet(surrogate);
+    if (street !== undefined) addDerived(street, real);
   }
   const loose = [...forms.values(), ...derived.values()];
   const looseKeys = new Set(loose.map((f) => f.form.toLowerCase()));

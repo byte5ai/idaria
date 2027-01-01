@@ -145,6 +145,32 @@ describe('#1577 amount and date surrogates', () => {
   });
 });
 
+describe('#3327 an address surrogate shortened to street and number', () => {
+  it('is restored when it names one address, and counted unresolved when it names two', () => {
+    const map = createPromptPseudonymMap([{ value: 'Hansestraße 12', type: 'address' }], 'Lager Hansestraße 12');
+    const surrogate = map.forward.get('Hansestraße 12')!;
+    const street = surrogate.split(',')[0]!;
+    assert.match(street, /^Musterstraße \d+$/);
+    assert.equal(resolvePromptPseudonyms(`Lager ${surrogate}`, map), 'Lager Hansestraße 12');
+    assert.equal(resolvePromptPseudonyms(`Lager ${street}.`, map), 'Lager Hansestraße 12.');
+    assert.equal(countUnresolvedSurrogates(`Lager ${street}.`, map), 0);
+    // Another house number is another address, never this one.
+    assert.equal(resolvePromptPseudonyms(`Lager ${street}9.`, map), `Lager ${street}9.`);
+
+    // Two addresses behind one street part: no guess, the warning counts it.
+    const two = mapOf([
+      ['Hansestraße 12', 'Musterstraße 1, 10000 Musterstadt'],
+      ['Domstraße 3', 'Musterstraße 1, 10199 Musterstadt'],
+    ]);
+    assert.equal(resolvePromptPseudonyms('Lager Musterstraße 1.', two), 'Lager Musterstraße 1.');
+    assert.equal(countUnresolvedForms('Lager Musterstraße 1.', two), 1);
+    assert.equal(
+      resolvePromptPseudonyms('Lager Musterstraße 1, 10199 Musterstadt.', two),
+      'Lager Domstraße 3.',
+    );
+  });
+});
+
 describe('#1545 person surrogate parts', () => {
   it('pools hold 24 names each and none of the dangerous ordinary words', () => {
     assert.equal(FIRST_NAMES.length, 24);

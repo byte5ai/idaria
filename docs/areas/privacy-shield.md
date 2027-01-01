@@ -81,8 +81,8 @@ unsent. Spans are booked by type and detector only (`maskedPromptSpans`, `masked
 (pool addresses at `example.net`, `PLATZHALTER-(CUSTOM|NAME|IDNUM)-<n>`) are not masked again; surrogates are unique
 case-insensitively. A plugin's `ctx.llm` request inside a shielded turn is masked (turn values always, detectors only with
 `mask_user_prompt`; `blocked` fails it) and its answer restored. Accepted: by default typed text reaches the model as
-typed; names need the detector, whose outage narrows masking silently; restore is best-effort (an unmappable rewrite
-gets `PSEUDONYM_UNRESOLVED_NOTICE`); a value a tool echoes in another form than given is not masked again (case and
+typed; names need the detector, whose outage narrows masking silently; restore is best-effort (an address cut to its
+street and number is restored when unique; an unmappable rewrite gets `PSEUDONYM_UNRESOLVED_NOTICE`); a value a tool echoes in another form than given is not masked again (case and
 space, `-` or `_` variants are; a shorter spelling such as a first name alone is not); embeddings, images and `ctx.llm`
 outside a turn are not covered.
 *Source: ADR 0095.*
@@ -96,7 +96,7 @@ Tested by: `test/privacyStoredTextJobs.test.ts` › masks identity values with m
 Tested by: `test/privacyPromptMask.test.ts` › reports disabled when the flag is off/unset · reports disabled without a readConfig · masks when the flag is on; wire text carries zero detected real values · restores surrogates in the answer and surfaces spans in the receipt · degrades to C0 (audited, masked) when the C1 detector throws · propagates the failure-closed blocked outcome
 Tested by: `test/agentRuntimePrivacyEgress.test.ts` › a correction hint reaches the model only as surrogates
 Tested by: `test/agentRuntime/promptMaskToolInputRestore1544.test.ts` › restores the placeholder in a native tool input, never on the LLM wire · remaskPromptValues turns an echoed user value back into its placeholder
-Tested by: `test/privacySurrogateShapes.test.ts` › restores whole surrogates only, never dates, amounts or name parts
+Tested by: `test/privacySurrogateShapes.test.ts` › restores whole surrogates only, never dates, amounts or name parts · is restored when it names one address, and counted unresolved when it names two
 Tested by: `test/privacyMaskingEdges.test.ts` › still blocks a real value that survives outside a placeholder · recognizes the reserved surrogate shapes, never a realistic name · a deny-list match inside an old placeholder is not masked again
 Tested by: `test/agentRuntime/promptMaskBlockedBeforeHooks.test.ts` › runTurn: no onBeforeTurn, no model request, the refusal is delivered · chatStream: no onBeforeTurn, no model request, the refusal is delivered · a mask that blocks after the hook fired does not claim the message stayed unsent
 Tested by: `test/privacyReceiptTruthfulness.test.ts` › books a recalled / replayed answer as context with mask_user_prompt off · a replayed user message (origin context) books as context
