@@ -11,6 +11,15 @@
 
 import type { SurfaceWidening } from './permissionSurface.js';
 
+/** #3349 — where an agent's proposal came from, as the kernel recorded the
+ *  turn that asked. Never taken from the tool input. */
+export interface ProposalOrigin {
+  readonly agentSlug: string;
+  readonly turnId?: string;
+  readonly chatId?: string;
+  readonly channelType?: string;
+}
+
 export type SelfExtensionAuditType =
   | 'proposed'
   | 'denied_escalation'
@@ -32,6 +41,8 @@ export interface SelfExtensionAuditEvent {
   readonly detail: string;
   /** Present on `denied_escalation` — the precise widenings that blocked it. */
   readonly escalations?: readonly SurfaceWidening[];
+  /** On `proposed` by an agent: the turn that asked (#3349). */
+  readonly origin?: ProposalOrigin;
 }
 
 export interface SelfExtensionAuditInput {
@@ -41,6 +52,7 @@ export interface SelfExtensionAuditInput {
   actor: string;
   detail: string;
   escalations?: readonly SurfaceWidening[];
+  origin?: ProposalOrigin;
 }
 
 export interface SelfExtensionAuditOptions {
@@ -72,6 +84,7 @@ export class SelfExtensionAudit {
       actor: input.actor,
       detail: input.detail,
       ...(input.escalations ? { escalations: input.escalations } : {}),
+      ...(input.origin ? { origin: input.origin } : {}),
     };
     this.events.push(event);
     if (this.sink) {

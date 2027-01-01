@@ -23,6 +23,7 @@ import type { NotificationRouter } from '../../platform/notificationRouter.js';
 import type { AdminGate } from './adminGate.js';
 import type { SelfExtendRegistry } from './selfExtendRegistry.js';
 import { parseTemplateProposal, type TemplateProposal } from './extensionProposal.js';
+import { kernelTurnIdentity, kernelTurnRecord } from '@idaria/orchestrator';
 
 export const REQUEST_SELF_EXTENSION_TOOL = 'request_self_extension';
 
@@ -107,6 +108,18 @@ export function createRequestSelfExtensionTool(
       return `Invalid self-extension request: ${err instanceof Error ? err.message : String(err)}`;
     }
 
+    // #3349 — who asked comes from the turn the kernel opened, never from the
+    // input: the model could name any agent or chat there.
+    const agentSlug = kernelTurnIdentity()?.agentSlug;
+    const turn = kernelTurnRecord();
+    const origin = agentSlug
+      ? {
+          agentSlug,
+          ...(turn?.turnId ? { turnId: turn.turnId } : {}),
+          ...(turn?.toolCall?.chatId ? { chatId: turn.toolCall.chatId } : {}),
+          ...(turn?.toolCall?.channelType ? { channelType: turn.toolCall.channelType } : {}),
+        }
+      : undefined;
     const template = deps.selfExtendRegistry.getTemplate(targetPluginId, templateId);
     const record = deps.gate.submit({
       kind: 'template',
@@ -114,7 +127,8 @@ export function createRequestSelfExtensionTool(
       plugin,
       template,
       proposal,
-      submittedBy: 'agent:auto-author',
+      submittedBy: origin ? `agent:${origin.agentSlug}` : 'agent:unknown',
+      ...(origin ? { origin } : {}),
     });
 
     if (record.status === 'pending') {

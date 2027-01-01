@@ -40,7 +40,7 @@ import {
   type ProposalEvaluation,
 } from './escalationGuard.js';
 import type { ExtensionProposal, TemplateProposal } from './extensionProposal.js';
-import { SelfExtensionAudit } from './audit.js';
+import { SelfExtensionAudit, type ProposalOrigin } from './audit.js';
 
 export type ProposalKind = 'spec' | 'template';
 
@@ -60,6 +60,8 @@ export interface ProposalRecord {
   readonly proposal: ExtensionProposal | TemplateProposal;
   readonly evaluation: ProposalEvaluation;
   readonly submittedBy: string;
+  /** Agent proposals only: the agent, turn and chat that asked (#3349). */
+  readonly origin?: ProposalOrigin;
   readonly createdAt: number;
   status: ProposalStatus;
   /** Live spec at submit time (spec path only) — kept so `approve` can re-check
@@ -132,6 +134,7 @@ export interface SubmitTemplateInput {
   template: ExtensionTemplate | undefined;
   proposal: TemplateProposal;
   submittedBy: string;
+  origin?: ProposalOrigin;
 }
 
 export type SubmitInput = SubmitSpecInput | SubmitTemplateInput;
@@ -177,6 +180,7 @@ export class AdminGate {
       proposal: input.proposal,
       evaluation,
       submittedBy: input.submittedBy,
+      ...(input.kind === 'template' && input.origin ? { origin: input.origin } : {}),
       createdAt,
       ...(input.kind === 'template' ? {} : { currentSpec: input.currentSpec }),
       status: denied ? 'denied' : 'pending',
@@ -199,6 +203,7 @@ export class AdminGate {
       proposalId: id,
       actor: input.submittedBy,
       detail: input.proposal.rationale,
+      ...(record.origin ? { origin: record.origin } : {}),
     });
     if (denied) {
       this.audit.record({

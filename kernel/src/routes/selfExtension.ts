@@ -296,6 +296,7 @@ function serializeRecord(record: ProposalRecord): Record<string, unknown> {
     escalations: ev.escalations,
     ...(ev.invalidReason ? { invalidReason: ev.invalidReason } : {}),
     submittedBy: record.submittedBy,
+    ...(record.origin ? { origin: record.origin } : {}),
     createdAt: record.createdAt,
     ...(record.decidedBy ? { decidedBy: record.decidedBy } : {}),
     ...(record.decidedAt ? { decidedAt: record.decidedAt } : {}),
