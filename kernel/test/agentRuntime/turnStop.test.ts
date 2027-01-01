@@ -113,6 +113,7 @@ function harness(steps: readonly Step[], options: { readonly keepText?: boolean 
     ({ name, description: name, input_schema: { type: 'object', properties: {}, required: [] } }) as never;
   // `stopping_tool` is the person pressing Stop while a tool runs.
   r.register('stopping_tool', {
+    agentId: '@test/tools',
     handler: async () => {
       ran.push('stopping_tool');
       stop();
@@ -122,6 +123,7 @@ function harness(steps: readonly Step[], options: { readonly keepText?: boolean 
     spec: spec('stopping_tool'),
   });
   r.register('create_thing', {
+    agentId: '@test/tools',
     handler: async () => {
       ran.push('create_thing');
       return 'created';

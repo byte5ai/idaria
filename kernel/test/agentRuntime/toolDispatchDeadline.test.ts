@@ -183,6 +183,7 @@ function buildAgentRuntime(
 function fastToolRegistry(): NativeToolRegistry {
   const registry = new NativeToolRegistry();
   registry.register('fast_tool', {
+    agentId: '@test/tools',
     handler: async (): Promise<string> => {
       await sleep(10);
       return FAST_VALUE;

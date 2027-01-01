@@ -89,6 +89,7 @@ function setup(): { agentRuntime: AgentRuntime; probe: Probe } {
   const probe: Probe = { grants: undefined, scope: undefined, fromTheHandler: undefined };
   const registry = new NativeToolRegistry();
   registry.register('probe_tool', {
+    agentId: '@test/tools',
     spec: {
       name: 'probe_tool',
       description: 'probe',
@@ -116,6 +117,7 @@ function setup(): { agentRuntime: AgentRuntime; probe: Probe } {
 function agentRuntimeWithTool(toolName: string, onTool: () => Promise<void>): AgentRuntime {
   const registry = new NativeToolRegistry();
   registry.register(toolName, {
+    agentId: '@test/tools',
     spec: {
       name: toolName,
       description: toolName,

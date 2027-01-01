@@ -18,6 +18,7 @@ import { describe, it } from 'node:test';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import {
   type AttachmentReader,
+  kernelCapabilityGrantId,
   NativeToolRegistry,
   parseXlsx,
   ReadAttachmentTool,
@@ -80,6 +81,8 @@ function agentRuntime(
     domainTools: [],
     nativeToolRegistry,
     attachmentReader,
+    // AGT-22 — `transcribe_recording` is held only through its capability.
+    grantedPluginIds: [kernelCapabilityGrantId('transcription')],
   } as unknown as ConstructorParameters<typeof AgentRuntime>[0]);
 }
 

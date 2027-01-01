@@ -110,7 +110,11 @@ test('the kernel tool grant matrix', () => {
   assert.equal(at(CREDENTIAL_REQUEST_TOOL_NAME, none), true, 'self-gated: its own grant model decides');
   assert.equal(at(CREDENTIAL_REQUEST_TOOL_NAME, none, true), false);
   assert.equal(at('some_new_kernel_tool', none), false, 'unclassified fails closed');
-  assert.equal(at(EXECUTE_TOOL_NAME, undefined), true, 'no grant set: the class default stays ungated');
+  // #2774 — no grant set holds no capability and no unclassified tool.
+  assert.equal(at(EXECUTE_TOOL_NAME, undefined), false, 'no grant set: a capability stays refused');
+  assert.equal(at('some_new_kernel_tool', undefined), false, 'no grant set: unclassified fails closed');
+  assert.equal(at(MEMORY_TOOL_NAME, undefined), true, 'no grant set: a base module needs none');
+  assert.equal(at(CREDENTIAL_REQUEST_TOOL_NAME, undefined), true, 'no grant set: self-gated decides itself');
 });
 
 test('kernel capability grant ids', () => {

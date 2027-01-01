@@ -284,6 +284,7 @@ describe('#2048 — the agent runtime installs the floor on both turn paths', ()
     const registry = new NativeToolRegistry();
     let runs = 0;
     registry.register('hr_read_record', {
+      agentId: '@test/tools',
       handler: async () => {
         runs += 1;
         return 'record';

@@ -213,6 +213,7 @@ function registryOf(tools: ReadonlyArray<readonly [string, Handler]>): NativeToo
   const registry = new NativeToolRegistry();
   for (const [name, handler] of tools) {
     registry.register(name, {
+      agentId: '@test/tools',
       handler,
       spec: {
         name,

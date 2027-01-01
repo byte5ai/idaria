@@ -205,6 +205,7 @@ describe('#757 turn-receipt persistence — agent runtime wiring', () => {
     } as unknown as LlmProvider;
     const registry = new NativeToolRegistry();
     registry.register('odoo_search_partner', {
+      agentId: '@test/tools',
       handler: () => Promise.reject(new Error(THROWN)),
       spec: {
         name: 'odoo_search_partner',

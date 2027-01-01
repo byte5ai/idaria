@@ -113,6 +113,7 @@ const done = {
 function registryWith(name: string): NativeToolRegistry {
   const registry = new NativeToolRegistry();
   registry.register(name, {
+    agentId: '@test/tools',
     handler: async () => RAW_RESULT,
     spec: {
       name,

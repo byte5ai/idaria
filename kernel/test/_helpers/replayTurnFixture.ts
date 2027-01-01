@@ -150,6 +150,8 @@ export function registerWriteTool(
 ): CountingTool {
   const inputs: unknown[] = [];
   registry.register(name, {
+    // A plugin's tool: a kernel tool outside the capability lists is refused (AGT-22).
+    agentId: '@test/invoice',
     handler: (input: unknown) => {
       inputs.push(input);
       return behaviour(input, inputs.length);

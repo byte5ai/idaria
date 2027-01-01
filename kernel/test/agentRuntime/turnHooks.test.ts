@@ -238,6 +238,7 @@ describe('Agent runtime turn hooks (#133 E0)', () => {
   it('streaming: fires onBeforeTurn → onAfterToolCall → onAfterTurn', async () => {
     const registry = new NativeToolRegistry();
     registry.register('only_tool', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'only-output',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('only_tool') as any,
@@ -288,6 +289,7 @@ describe('Agent runtime turn hooks (#133 E0)', () => {
   it('non-streaming runTurn: fires onBeforeTurn → onAfterToolCall → onAfterTurn', async () => {
     const registry = new NativeToolRegistry();
     registry.register('only_tool', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'only-output',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('only_tool') as any,

@@ -207,6 +207,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
   it('ends with `done` (not `error`) when a tool committed in an earlier iteration and a later model call throws', async () => {
     const registry = new NativeToolRegistry();
     registry.register('manage_widget', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'widget-created',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('manage_widget') as any,
@@ -402,6 +403,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
     // intended action happened.
     const registry = new NativeToolRegistry();
     registry.register('list_routines', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'routine-a, routine-b',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('list_routines') as any,
@@ -467,6 +469,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
     // a token that joins nothing, so compare against the captured log line.
     const registry = new NativeToolRegistry();
     registry.register('manage_widget', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'widget-created',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('manage_widget') as any,
@@ -527,11 +530,13 @@ describe('Issue #506 — report success when a tool already committed', () => {
     // memory-row check runs first and would let the other tool finish ahead.
     const registry = new NativeToolRegistry();
     registry.register('manage_widget', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'widget-created',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('manage_widget') as any,
     });
     registry.register('save_note', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'recalled',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('save_note') as any,
@@ -584,6 +589,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
     // assertion.
     const registry = new NativeToolRegistry();
     registry.register('manage_widget', {
+      agentId: '@test/tools',
       handler: async (): Promise<string> => 'widget-created',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       spec: minimalSpec('manage_widget') as any,

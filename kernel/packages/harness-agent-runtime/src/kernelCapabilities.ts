@@ -102,7 +102,7 @@ export function classifiedKernelToolNames(): ReadonlySet<string> {
 }
 
 export interface KernelToolGrantInput {
-  /** The agent's grant set; `undefined` = the ungated legacy build. */
+  /** The agent's grant set; `undefined` = none, so only base modules and self-gated tools pass (#2774). */
   readonly grantedIds: ReadonlySet<string> | undefined;
   /** The agent holds the base modules and nothing else (instance default, registry-less boot). */
   readonly baseModulesOnly: boolean;
@@ -110,16 +110,16 @@ export interface KernelToolGrantInput {
 
 /**
  * May an agent call the kernel-registered tool `name` (a tool no plugin owns)?
- * An unknown kernel tool is refused whenever a grant set exists: a tool the
- * kernel forgot to classify must not become reach by omission.
+ * An unknown kernel tool is refused, and a capability needs its grant, also
+ * when no grant set was given (#2774): a tool the kernel forgot to classify
+ * must not become reach by omission.
  */
 export function isKernelToolGranted(name: string, input: KernelToolGrantInput): boolean {
   if (BASE_MODULE_TOOL_NAMES.has(name)) return true;
   if (input.baseModulesOnly) return false;
-  if (input.grantedIds === undefined) return true;
   if (SELF_GATED_KERNEL_TOOL_NAMES.has(name)) return true;
   const capability = CAPABILITY_OF_TOOL.get(name);
-  return capability !== undefined && input.grantedIds.has(kernelCapabilityGrantId(capability));
+  return capability !== undefined && input.grantedIds?.has(kernelCapabilityGrantId(capability)) === true;
 }
 
 /** One kernel capability as the grant pickers list it next to capability plugins. */

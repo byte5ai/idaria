@@ -164,9 +164,9 @@ Capabilities: `sandbox` (`execute`), `publish` (`publish`, `publish_rollback`), 
 (`manage_routine`), `triggers` (`on_event`, `wake_at`, `wake_every`, `list_triggers`,
 `cancel_trigger`), `transcription` (`transcribe_recording`), `calendar` (`find_free_slots`,
 `book_meeting`), `selfExtension` (`request_self_extension`). The credential broker tools keep their
-own grant. A kernel tool on none of these lists is refused for every agent with a grant set (fail
-closed); a guard test (`defaultAgentBaseModules.test.ts`) keeps the lists complete. Moderators
-keep the stricter `tool_grant` omission. Known deviation: see [#2774](https://github.com/byte5ai/idaria/issues/2774).
+own grant. A kernel tool on none of these lists is refused for every agent, and an agent runtime built
+without a grant set holds no capability (fail closed); a guard test (`defaultAgentBaseModules.test.ts`)
+keeps the lists complete. Moderators keep the stricter `tool_grant` omission.
 *Source: ADR 0366.*
 
 <a id="agt-23"></a>**AGT-23** — The instance default agent holds only the base modules, whatever grant

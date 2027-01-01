@@ -10,7 +10,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ContentPart, LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import { NativeToolRegistry, webAccountOrigin } from '@idaria/orchestrator';
+import { kernelCapabilityGrantId, NativeToolRegistry, webAccountOrigin } from '@idaria/orchestrator';
 
 import {
   MANAGE_ROUTINE_TOOL_NAME,
@@ -106,6 +106,8 @@ async function createRoutineInWebTurn(session: { accountId: string; clusterId: s
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: registry,
+    // AGT-22 — a kernel capability is held only through its grant.
+    grantedPluginIds: [kernelCapabilityGrantId('routines')],
   });
   await runAsWebSessionAccount(session, () =>
     agentRuntime.runTurn({ userMessage: 'make a weekly routine', userId: CLUSTER, origin: webAccountOrigin(CLUSTER), sessionScope: 's' }),

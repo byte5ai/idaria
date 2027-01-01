@@ -280,6 +280,7 @@ describe('a replayed tool keeps what its first run attached', () => {
     const builds: unknown[] = [];
     let pending: NativeToolAttachment[] = [];
     registry.register('build_report', {
+      agentId: '@test/tools',
       handler: (input: unknown) => {
         builds.push(input);
         pending.push({

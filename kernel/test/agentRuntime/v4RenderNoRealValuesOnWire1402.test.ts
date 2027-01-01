@@ -96,6 +96,7 @@ function scriptedProvider(): { provider: LlmProvider; requests: unknown[] } {
 function registry(): NativeToolRegistry {
   const r = new NativeToolRegistry();
   r.register('hr_employees', {
+    agentId: '@test/tools',
     handler: () => Promise.resolve(JSON.stringify(HR_ROWS)),
     spec: {
       name: 'hr_employees',

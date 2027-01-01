@@ -105,9 +105,9 @@ function registry(): NativeToolRegistry {
   const r = new NativeToolRegistry();
   const spec = (name: string) =>
     ({ name, description: name, input_schema: { type: 'object', properties: {}, required: [] } }) as never;
-  r.register('tool_a', { handler: async () => 'a-done', spec: spec('tool_a') });
-  r.register('tool_b', { handler: async () => 'b-done', spec: spec('tool_b') });
-  r.register('tool_bad', { handler: async () => 'Error: refused', spec: spec('tool_bad') });
+  r.register('tool_a', { agentId: '@test/tools', handler: async () => 'a-done', spec: spec('tool_a') });
+  r.register('tool_b', { agentId: '@test/tools', handler: async () => 'b-done', spec: spec('tool_b') });
+  r.register('tool_bad', { agentId: '@test/tools', handler: async () => 'Error: refused', spec: spec('tool_bad') });
   return r;
 }
 

@@ -197,6 +197,7 @@ describe("a helper's prose answer under the Privacy Shield", () => {
   it('a plain tool result is still interned', async () => {
     const registry = new NativeToolRegistry();
     registry.register('notes_read', {
+      agentId: '@test/tools',
       handler: async () => HELPER_ANSWER,
       spec: {
         name: 'notes_read',

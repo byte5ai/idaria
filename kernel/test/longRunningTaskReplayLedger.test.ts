@@ -161,7 +161,7 @@ describe('a detached task runner keeps out of the request’s replay ledger', ()
     const hr = hrTask();
     const registry = new NativeToolRegistry();
     for (const reg of hr.handle.registrations) {
-      registry.register(reg.name, { handler: reg.handler, spec: reg.spec, promptDoc: reg.promptDoc });
+      registry.register(reg.name, { agentId: '@test/tools', handler: reg.handler, spec: reg.spec, promptDoc: reg.promptDoc });
     }
     // The parent model: the first run starts the task; while the retry's model
     // call is in flight, the background task makes its inner call.

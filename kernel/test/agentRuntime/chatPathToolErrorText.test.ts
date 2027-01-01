@@ -144,6 +144,7 @@ function maskingPrivacyService(recorded: PrivacyToolErrorRequest[]): PrivacyShie
 function registryWith(name: string, behaviour: () => Promise<string>): NativeToolRegistry {
   const registry = new NativeToolRegistry();
   registry.register(name, {
+    agentId: '@test/tools',
     handler: behaviour,
     spec: {
       name,

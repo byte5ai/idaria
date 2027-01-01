@@ -916,8 +916,8 @@ export interface AgentRuntimeOptions {
   /**
    * The plugin ids this Agent is granted. Present ⇒ a domain tool owned by a
    * plugin NOT in this set is refused at dispatch, whatever put it on this
-   * instance. Absent ⇒ ungated (the legacy single-Agent agent runtime, which
-   * legitimately holds the whole deployment's tools).
+   * instance. Absent ⇒ plugin tools ungated (the legacy single-Agent agent
+   * runtime); a kernel capability is still refused (AGT-22, #2774).
    * See `AgentRuntimeConfig.grantedPluginIds` for why this is re-checked here
    * rather than trusted from registration.
    */

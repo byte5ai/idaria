@@ -103,6 +103,7 @@ function scriptedProvider(): { provider: LlmProvider; requests: unknown[] } {
 function registry(): NativeToolRegistry {
   const r = new NativeToolRegistry();
   r.register('find_hotels', {
+    agentId: '@test/tools',
     handler: () => Promise.resolve(JSON.stringify(HITS)),
     spec: {
       name: 'find_hotels',

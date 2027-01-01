@@ -125,6 +125,7 @@ function registry(): NativeToolRegistry {
   const r = new NativeToolRegistry();
   const register = (name: string, rows: unknown): void => {
     r.register(name, {
+      agentId: '@test/tools',
       handler: () => Promise.resolve(JSON.stringify(rows)),
       spec: {
         name,

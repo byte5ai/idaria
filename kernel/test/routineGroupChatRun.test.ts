@@ -155,6 +155,7 @@ function harness() {
   const registry = new NativeToolRegistry();
   let toolRuns = 0;
   registry.register(TOOL, {
+    agentId: '@test/tools',
     handler: async () => {
       toolRuns += 1;
       return 'IDA-1, IDA-2';

@@ -82,6 +82,7 @@ describe('#1544 — tools run on the user values, models see placeholders', () =
     const seen: unknown[] = [];
     const registry = new NativeToolRegistry();
     registry.register('search_docs', {
+      agentId: '@test/tools',
       handler: (input: unknown) => {
         seen.push(input);
         // The error echoes the restored value: it must reach the model masked.
