@@ -16,7 +16,6 @@
  * offered in every agent's tool list; dispatch is the registry's generic path.
  */
 
-import { kernelTurnIdentity, kernelTurnRecord } from '@idaria/orchestrator';
 import type { NativeToolSpec } from '@idaria/plugin-api';
 
 import type { PluginCatalog } from '../manifestLoader.js';
@@ -24,6 +23,7 @@ import type { NotificationRouter } from '../../platform/notificationRouter.js';
 import type { AdminGate } from './adminGate.js';
 import type { SelfExtendRegistry } from './selfExtendRegistry.js';
 import { parseTemplateProposal, type TemplateProposal } from './extensionProposal.js';
+import { kernelTurnIdentity, kernelTurnRecord } from '@idaria/orchestrator';
 
 export const REQUEST_SELF_EXTENSION_TOOL = 'request_self_extension';
 

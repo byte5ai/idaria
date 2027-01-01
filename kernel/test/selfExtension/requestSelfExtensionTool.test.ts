@@ -36,8 +36,7 @@ const DELTA: ExtensionTemplate = {
 
 function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean } = {}) {
   let n = 0;
-  const audit = new SelfExtensionAudit({ now: () => 1 });
-  const gate = new AdminGate({ now: () => 1, genId: () => `q${++n}`, audit });
+  const gate = new AdminGate({ now: () => 1, genId: () => `q${++n}` });
   const registry = new SelfExtendRegistry();
   if (opts.withTemplates !== false) registry.register(AGENT, [opts.template ?? DELTA]);
   const catalog = {
@@ -48,7 +47,7 @@ function setup(opts: { template?: ExtensionTemplate; withTemplates?: boolean } =
     dispatch: async (pluginId: string) => { notes.push(pluginId); return { delivered: [], failed: [] }; },
   } as unknown as NotificationRouter;
   const tool = createRequestSelfExtensionTool({ gate, pluginCatalog: catalog, selfExtendRegistry: registry, notificationRouter });
-  return { gate, tool, notes, audit };
+  return { gate, tool, notes };
 }
 
 describe('request_self_extension (auto-author tool)', () => {
@@ -95,8 +94,21 @@ describe('request_self_extension (auto-author tool)', () => {
 });
 
 describe('#3349 request_self_extension records who asked, from the kernel turn', () => {
+  /** Like `setup()`, with the audit trail in reach. */
+  function setupWithAudit() {
+    const audit = new SelfExtensionAudit({ now: () => 1 });
+    const gate = new AdminGate({ now: () => 1, audit });
+    const registry = new SelfExtendRegistry();
+    registry.register(AGENT, [DELTA]);
+    const catalog = {
+      get: (id: string) => (id === AGENT ? { plugin: dynPlugin() } : undefined),
+    } as unknown as PluginCatalog;
+    const tool = createRequestSelfExtensionTool({ gate, pluginCatalog: catalog, selfExtendRegistry: registry });
+    return { gate, tool, audit };
+  }
+
   it('names the agent, turn and chat the kernel opened, never what the input claims', async () => {
-    const { gate, tool, audit } = setup();
+    const { gate, tool, audit } = setupWithAudit();
     const turn = openAgentTurn(GRANTS_EVERYTHING, { agentSlug: 'sales-bot' }, {
       turnId: 'turn-7',
       toolCall: { agentSlug: 'sales-bot', chatId: 'chat-42', channelType: 'teams' },
