@@ -691,16 +691,19 @@ function pkceCookieNameFor(providerId: string): string {
  *   - browsers drop TAB/LF/CR before parsing (`/<TAB>/host` is `//host`),
  *     and no legitimate path carries any other C0 control or DEL.
  *
- * Same shape rule as the web UI's `app/_lib/returnPath.ts`, which also
- * normalises; docs/security-architecture.md §10e.
+ * Same shape rule and length cap as the web UI's `return-path.ts`, which
+ * also normalises; docs/security-architecture.md §10e.
  */
 function sanitiseReturnPath(value: string | undefined): string | null {
-  if (!value) return null;
+  if (!value || value.length > MAX_RETURN_PATH_LENGTH) return null;
   if (!value.startsWith('/')) return null;
   if (value[1] === '/' || value[1] === '\\') return null;
   if (hasControlChars(value)) return null;
   return value;
 }
+
+/** The web UI's cap on a return path: a longer value is dropped, not cut (#3134). */
+const MAX_RETURN_PATH_LENGTH = 2048;
 
 /** C0 controls (U+0000..U+001F) and DEL (U+007F). */
 function hasControlChars(value: string): boolean {

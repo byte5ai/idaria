@@ -28,7 +28,7 @@ const PUBLIC_BASE_URL = 'http://localhost';
 const PROVIDER_ID = 'stuboidc';
 const PKCE_COOKIE = `harness_auth_pkce_${PROVIDER_ID}`;
 
-/** Dropped: resolves off-origin once a browser parses it, or is not a path. */
+/** Dropped: resolves off-origin once a browser parses it, is not a path, or is over 2,048 characters. */
 const HOSTILE = [
   '//evil.example',
   '/\\evil.example',
@@ -42,10 +42,11 @@ const HOSTILE = [
   'https://evil.example/',
   'javascript:alert(1)',
   'evil.example',
+  `/${'a'.repeat(2048)}`,
 ];
 
 /** Kept verbatim. A backslash past the leading slash cannot change the host. */
-const ACCEPTED = ['/chat?thread=42', '/admin/providers', '/chat?q=a\\b'];
+const ACCEPTED = ['/chat?thread=42', '/admin/providers', '/chat?q=a\\b', `/${'a'.repeat(2047)}`];
 
 describe('auth router ?return= handling', () => {
   let server: Server;
