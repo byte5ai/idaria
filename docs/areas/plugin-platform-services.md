@@ -179,8 +179,9 @@ same rule without a snapshot. A published version is immutable in content.
 *Source: ADR 0049; ADR 0405 item 6.*
 
 <a id="plg-36"></a>**PLG-36** — `compat.core` targets plugin-api (default `>=2.0 <3.0`, including
-prereleases). Ingest and source preflight reject malformed ranges with `422 package.compat_core_invalid`
-and `params.compat_core`, incompatible versions with `409 package.incompatible_core` before storage.
+prereleases). Ingest and source preflight reject malformed ranges with `422 package.compat_core_invalid`,
+incompatible versions with `409 package.incompatible_core` before storage; both carry `params` `pluginId`,
+`version`, `compat_core` and `host_plugin_api` of the refused package, a `depends_on` parent too.
 `InstallService.create` returns `409 install.incompatible_core` on mismatch. Profile apply and boot skip this check.
 `MINIMUM_STARTABLE_VERSIONS` lists published versions the host admits but cannot start (today
 `@idaria/integration-odoo` 0.2.1, `@idaria/agent-odoo-hr` 0.2.8, `@idaria/agent-odoo-accounting` 0.1.4,

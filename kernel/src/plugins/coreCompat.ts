@@ -203,14 +203,16 @@ export function checkCoreCompat(
   };
 }
 
-/** The Hub index check and ZIP ingest must give the same answer. */
-export function packageCompatFailure(refusal: CoreCompatRefusal) {
+/** The Hub index check and ZIP ingest must give the same answer. #3329 —
+ *  `params` name the refused plugin and version, so a client can say which
+ *  package of a dependency chain failed without parsing the message. */
+export function packageCompatFailure(plugin: CoreCompatSubject, refusal: CoreCompatRefusal) {
   const { compat_core, host_plugin_api, message, reason } = refusal;
   return {
     code: reason === 'invalid_range' ? 'package.compat_core_invalid' : 'package.incompatible_core',
     message,
     details: { compat_core, host_plugin_api },
-    ...(reason === 'invalid_range' ? { params: { compat_core } } : {}),
+    params: { pluginId: plugin.id, version: plugin.version, compat_core, host_plugin_api },
   };
 }
 

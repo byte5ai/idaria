@@ -596,44 +596,83 @@ function toPluginBlueprint(descriptor: BlueprintManifestDescriptor): PluginBluep
   };
 }
 
+/** #3319 — why a manifest states no usable identity: the field and the rule
+ *  it breaks, for the refusal of an upload. */
+export interface ManifestIdentityViolation {
+  field: 'schema_version' | 'identity' | 'identity.id' | 'identity.name' | 'identity.version';
+  reason: 'unsupported' | 'missing' | 'invalid' | 'reserved';
+  message: string;
+}
+
+/** The first identity rule `doc` breaks, or `null` when `schema_version`,
+ *  `identity.id`, `identity.name` and `identity.version` are all usable. */
+export function manifestIdentityViolationOf(doc: unknown): ManifestIdentityViolation | null {
+  const root = asRecord(doc);
+  if (root?.['schema_version'] !== '1') {
+    return { field: 'schema_version', reason: 'unsupported', message: 'schema_version must be "1".' };
+  }
+  const identity = asRecord(root['identity']);
+  if (!identity) return { field: 'identity', reason: 'missing', message: 'identity is missing.' };
+  for (const field of ['id', 'name', 'version'] as const) {
+    if (!asString(identity[field])) {
+      return { field: `identity.${field}`, reason: 'missing', message: `identity.${field} is missing.` };
+    }
+  }
+  const id = identity['id'] as string;
+  const version = identity['version'] as string;
+  if (!isValidPluginId(id)) {
+    return {
+      field: 'identity.id',
+      reason: 'invalid',
+      message: `identity.id ${JSON.stringify(id)} is not a lowercase npm-style package name (optionally @scoped, max ${PLUGIN_ID_MAX_LENGTH} chars).`,
+    };
+  }
+  if (id === KERNEL_CALLER_PLUGIN_ID) {
+    return { field: 'identity.id', reason: 'reserved', message: `identity.id '${id}' is the kernel's own id.` };
+  }
+  if (!PLUGIN_VERSION_PATTERN.test(version)) {
+    return {
+      field: 'identity.version',
+      reason: 'invalid',
+      message: `plugin '${id}' has identity.version ${JSON.stringify(version)}, which is not semver (x.y.z[-prerelease][+build]), e.g. 1.0.0.`,
+    };
+  }
+  return null;
+}
+
+/** {@link manifestIdentityViolationOf} for a `manifest.yaml` that
+ *  {@link loadManifestFromPath} rejected. */
+export async function loadManifestIdentityViolation(absPath: string): Promise<ManifestIdentityViolation | null> {
+  try {
+    return manifestIdentityViolationOf(parseYaml(await fs.readFile(absPath, 'utf-8')));
+  } catch {
+    return null;
+  }
+}
+
 export function adaptManifestV1(
   doc: Record<string, unknown>,
   reportUnknownPermissions: UnknownPermissionReporter = reportUnknownPermissionKeys,
 ): Plugin | null {
-  if (doc['schema_version'] !== '1') return null;
-
-  const identity = asRecord(doc['identity']);
-  if (!identity) return null;
-
-  const id = asString(identity['id']);
-  const name = asString(identity['name']);
-  const version = asString(identity['version']);
-  if (!id || !name || !version) return null;
-
-  // `id` and `version` are path segments downstream (the install directory is
-  // `<packagesDir>/<id>/<version>`), so they are security fields, not cosmetic
-  // metadata: an id of `..` plus a version of `migrations` would resolve to a
-  // sibling of the packages root and get `fs.rm`'d before the rename. Both are
-  // therefore REJECTED rather than sanitised — a manifest that cannot state
-  // its own identity in the documented charset is not a manifest we install.
-  // This is a hard reject (`null`), not the graceful degradation the optional
-  // blocks below use; the upload path turns it into `package.manifest_invalid`.
-  if (id.length > PLUGIN_ID_MAX_LENGTH || !PLUGIN_ID_PATTERN.test(id)) {
-    console.warn(
-      `[catalog] manifest rejected: identity.id ${JSON.stringify(id)} is not a lowercase npm-style package name (optionally @scoped, max ${PLUGIN_ID_MAX_LENGTH} chars).`,
-    );
+  const violation = manifestIdentityViolationOf(doc);
+  if (violation) {
+    // `id` and `version` are path segments downstream (the install directory
+    // is `<packagesDir>/<id>/<version>`), so they are security fields, not
+    // cosmetic metadata: an id of `..` plus a version of `migrations` would
+    // resolve to a sibling of the packages root and get `fs.rm`'d before the
+    // rename. Both are therefore REJECTED rather than sanitised. This is a
+    // hard reject (`null`), not the graceful degradation the optional blocks
+    // below use; the upload path turns it into `package.manifest_invalid`
+    // with the field (#3319).
+    if (violation.field !== 'schema_version' && violation.reason !== 'missing') {
+      console.warn(`[catalog] manifest rejected: ${violation.message}`);
+    }
     return null;
   }
-  if (id === KERNEL_CALLER_PLUGIN_ID) {
-    console.warn(`[catalog] manifest rejected: identity.id '${id}' is the kernel's own id.`);
-    return null;
-  }
-  if (!PLUGIN_VERSION_PATTERN.test(version)) {
-    console.warn(
-      `[catalog] manifest rejected: plugin '${id}' has identity.version ${JSON.stringify(version)}, which is not semver (x.y.z[-prerelease][+build]).`,
-    );
-    return null;
-  }
+  const identity = doc['identity'] as Record<string, unknown>;
+  const id = identity['id'] as string;
+  const name = identity['name'] as string;
+  const version = identity['version'] as string;
 
   const compat = asRecord(doc['compat']);
   const setup = asRecord(doc['setup']);

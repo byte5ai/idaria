@@ -41,7 +41,12 @@ import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
 import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
-import { loadManifestFromPath, loadRetiredKindManifest, loadRetiredManifestName } from './manifestLoader.js';
+import {
+  loadManifestFromPath,
+  loadManifestIdentityViolation,
+  loadRetiredKindManifest,
+  loadRetiredManifestName,
+} from './manifestLoader.js';
 import { retiredManifestNameParams } from './retiredManifestNames.js';
 import { checkPluginBoundary, retiredKindViolation } from './pluginBoundary.js';
 import { isDataOnlyPlugin, pluginRuntimeOf } from './pluginRuntimeOf.js';
@@ -397,6 +402,17 @@ export class PackageUploadService {
             retiredManifestNameParams(retiredName),
           );
         }
+        // #3319 — an unusable identity names its field and rule, not the
+        // schema version the manifest may well state correctly.
+        const identity = await loadManifestIdentityViolation(manifestPath);
+        if (identity && identity.field !== 'schema_version') {
+          return fail(
+            'package.manifest_invalid',
+            identity.message,
+            { field: identity.field },
+            { field: identity.field, reason: identity.reason },
+          );
+        }
         return fail(
           'package.manifest_invalid',
           'manifest.yaml entspricht nicht dem schema_version "1".',
@@ -410,7 +426,7 @@ export class PackageUploadService {
       // fail to load. Refused before anything is stored.
       const coreRefusal = checkCoreCompat(plugin, this.deps.hostPluginApiVersion);
       if (coreRefusal) {
-        return { ok: false, ...packageCompatFailure(coreRefusal) };
+        return { ok: false, ...packageCompatFailure(plugin, coreRefusal) };
       }
 
       // --- 5b'. At most 16 public paths (PLG-46, #2796) ---------------------

@@ -89,8 +89,10 @@ Tested by: `test/versionDirection.test.ts`
 `zip.path_escape` with `params.entry`, else `zip.invalid`; file-system errors (with `syscall`) pass unchanged.
 No mimetype gate: the bytes decide (`zip.invalid`, 422); the multipart fallback code is `upload.multipart`. The
 Builder derives its reason from the ingest status (409 `conflict`, 413 `too_large`, 422 `manifest_invalid`) and
-passes `params`; `DependencyChainError` carries the refused parent's `params` and `details`.
-*Source: #1477, #1488, #1489 (no ADR); ADR 0048.*
+passes `params`; `DependencyChainError` carries the refused parent's `params` and `details`. A manifest whose
+`identity.id`, `name` or `version` is missing or invalid answers `422 package.manifest_invalid` with
+`params.field` and `params.reason` (`missing`, `invalid`, `reserved`) instead of the schema-version message.
+*Source: #1477, #1488, #1489, #3319 (no ADR); ADR 0048.*
 
 <a id="plg-144"></a>**PLG-144** — `install.validation_failed` returns the install job to `awaiting_config` with
 the field errors and the next `configure` on the same job runs; other refusals (`install.template_invalid`,

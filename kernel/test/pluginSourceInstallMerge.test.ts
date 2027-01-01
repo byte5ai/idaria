@@ -8,6 +8,7 @@ import express from 'express';
 import { PluginSourceClient, type PluginSourceClientDeps } from '../src/plugins/pluginSourceClient.js';
 import { createStoreRouter } from '../src/routes/store.js';
 import { createPluginSourceInstallRouter } from '../src/routes/pluginSourceInstall.js';
+import { hostPluginApiVersion } from '../src/plugins/coreCompat.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { InMemoryInstalledRegistry, type InstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -516,6 +517,19 @@ describe('source install router (C2)', () => {
               download_url: HUB + '/invalid.zip',
             }],
           },
+          {
+            id: '@test/too-new',
+            name: 'Too new',
+            kind: 'tool',
+            latest_version: '1.0.0',
+            versions: [{
+              version: '1.0.0',
+              compat_core: '>=99.0 <100.0',
+              sha256: ZIP_SHA,
+              size_bytes: ZIP.byteLength,
+              download_url: HUB + '/too-new.zip',
+            }],
+          },
         ])),
         [`${HUB}/registry/@idaria/plugin-office/0.1.0/plugin.zip`]: () => new Response(ZIP),
       }),
@@ -568,7 +582,28 @@ describe('source install router (C2)', () => {
     assert.equal(res.status, 422);
     const body = await res.json() as { code: string; params: unknown };
     assert.equal(body.code, 'package.compat_core_invalid');
-    assert.deepEqual(body.params, { compat_core: '>=2.0,<3.0' });
+    assert.deepEqual(body.params, {
+      pluginId: '@test/invalid-range',
+      version: '1.0.0',
+      compat_core: '>=2.0,<3.0',
+      host_plugin_api: hostPluginApiVersion(),
+    });
+    assert.equal(ingestCalls.length, 0);
+  });
+
+  it('#3329 — names the plugin, version and both API versions of an incompatible index entry', async () => {
+    reset();
+    const res = await post(encodeURIComponent('@test/too-new'));
+    assert.equal(res.status, 409);
+    const body = await res.json() as { code: string; params: unknown; details: unknown };
+    assert.equal(body.code, 'package.incompatible_core');
+    assert.deepEqual(body.params, {
+      pluginId: '@test/too-new',
+      version: '1.0.0',
+      compat_core: '>=99.0 <100.0',
+      host_plugin_api: hostPluginApiVersion(),
+    });
+    assert.deepEqual(body.details, { compat_core: '>=99.0 <100.0', host_plugin_api: hostPluginApiVersion() });
     assert.equal(ingestCalls.length, 0);
   });
 
@@ -776,10 +811,10 @@ describe('source install router · a refused depends_on parent', () => {
       });
       assert.deepEqual(ingested, ['target', 'parent']);
       assert.equal(res.status, 409);
-      assert.equal(
-        (await res.json() as Record<string, unknown>)['code'],
-        'package.downgrade_blocked',
-      );
+      const body = await res.json() as Record<string, unknown>;
+      assert.equal(body['code'], 'package.downgrade_blocked');
+      // #3329 — the params name the refused parent, not the target.
+      assert.deepEqual(body['params'], { pluginId: PARENT, fromVersion: '0.2.0', toVersion: '0.1.0' });
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }

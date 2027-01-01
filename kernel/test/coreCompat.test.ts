@@ -264,6 +264,13 @@ describe('compat.core at upload and install', () => {
     assert.equal(result.code, 'package.incompatible_core');
     assert.ok(result.message.includes(TOO_NEW), result.message);
     assert.deepEqual(result.details, { compat_core: TOO_NEW, host_plugin_api: HOST });
+    // #3329 — the refused plugin and version too, for the client's own text.
+    assert.deepEqual(result.params, {
+      pluginId: '@test/core-compat',
+      version: '1.0.0',
+      compat_core: TOO_NEW,
+      host_plugin_api: HOST,
+    });
     assert.equal(store.stored(), 0);
   });
 
@@ -273,7 +280,12 @@ describe('compat.core at upload and install', () => {
     const result = await ingest(uploadService(store, HOST), range);
     assert.ok(!result.ok);
     assert.equal(result.code, 'package.compat_core_invalid');
-    assert.deepEqual(result.params, { compat_core: range });
+    assert.deepEqual(result.params, {
+      pluginId: '@test/core-compat',
+      version: '1.0.0',
+      compat_core: range,
+      host_plugin_api: HOST,
+    });
     assert.equal(store.stored(), 0);
   });
 
