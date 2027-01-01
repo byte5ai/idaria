@@ -100,6 +100,14 @@ export interface IngestInput {
    * refused with `package.blueprint_confirmation_required`.
    */
   confirmBlueprint?: boolean;
+  /**
+   * #3334 — the plugin id and version the caller fetched this ZIP for (a
+   * plugin-source index entry). A manifest naming another id or version is
+   * refused with `package.catalog_mismatch` before anything is stored,
+   * migrated or restarted: the index SHA-256 proves the bytes, not what they
+   * claim to be.
+   */
+  expected?: { pluginId: string; version: string };
 }
 
 export interface InstalledManifestReview {
@@ -403,6 +411,27 @@ export class PackageUploadService {
         );
       }
       const { plugin } = entry;
+
+      // --- 5a. The package is the one the caller asked for (#3334) ---------
+      if (
+        input.expected &&
+        (plugin.id !== input.expected.pluginId || plugin.version !== input.expected.version)
+      ) {
+        log(
+          `[upload] refused — package declares ${plugin.id}@${plugin.version}, expected ${input.expected.pluginId}@${input.expected.version}`,
+        );
+        return fail(
+          'package.catalog_mismatch',
+          `The downloaded package declares ${plugin.id} ${plugin.version}, not the selected ${input.expected.pluginId} ${input.expected.version}.`,
+          undefined,
+          {
+            pluginId: input.expected.pluginId,
+            version: input.expected.version,
+            packagePluginId: plugin.id,
+            packageVersion: plugin.version,
+          },
+        );
+      }
 
       // --- 5b. compat.core must admit this host's plugin-api -----------------
       // A plugin links against THIS host's @idaria/plugin-api at runtime;
