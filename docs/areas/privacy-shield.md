@@ -195,17 +195,17 @@ Tested by: `test/privacyMissReports.test.ts` › files a report with the session
 ## The name detector client
 
 <a id="prv-40"></a>**PRV-40** — The C1 client (`createC1HttpDetector`, detector id `c1-gliner`, score threshold 0.5)
-validates the sidecar answer positively and has a hard cap per call of 15 s (`DEFAULT_TIMEOUT_MS`), overridable by
+validates the sidecar answer positively and caps each call at 15 s (`DEFAULT_TIMEOUT_MS`), overridable by
 `PRIVACY_C1_TIMEOUT_MS` (a blank, non-numeric or non-positive value is ignored with a warning); the cap holds when the
-transport ignores the abort signal, and a timeout is a detector failure ([PRV-8](#prv-8)). Its own error messages
-carry no prompt text or span values; the `error` text of a sidecar answer `{ ok: false }` is copied into the message and
-logged. The posture's `name_detector` comes from a probe of the sidecar's `GET /health`
+transport ignores the abort signal, and a timeout is a detector failure ([PRV-8](#prv-8)). Its errors
+carry no prompt text or span values; a sidecar `{ ok: false }` gives the fixed `C1 sidecar reported failure`.
+The posture's `name_detector` comes from a probe of the sidecar's `GET /health`
 (healthy only on `200` with `{ ok: true }`, 2 s timeout, cached 30 s; a turn never waits on it) and reports `state`,
 `source` (`setup` | `env` | null), `last_failure_at` and `prompt_masking`.
 *Source: ADR 0090.*
-Tested by: `test/privacyPromptC1Detector.test.ts` › defaults well above the measured cost of a realistic prompt · honours a valid PRIVACY_C1_TIMEOUT_MS override · ignores a malformed override rather than degrading every turn · throws on timeout even when the transport ignores the abort signal · has the stable receipt id c1-gliner
+Tested by: `test/privacyPromptC1Detector.test.ts` › defaults well above the measured cost of a realistic prompt · honours a valid PRIVACY_C1_TIMEOUT_MS override · ignores a malformed override rather than degrading every turn · throws on timeout even when the transport ignores the abort signal · has the stable receipt id c1-gliner · an ok:false answer throws a fixed message, never the sidecar text (#3111)
 Tested by: `test/privacyReceiptTruthfulness.test.ts` › is healthy only on 200 with ok: true · times out instead of hanging · nameDetectorStatus follows the probe
-Tested by: none for the probe cache and for error messages free of prompt text
+Tested by: none for the probe cache and the other error messages
 
 ## Replayed answers, digests and declared PII
 

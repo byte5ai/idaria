@@ -167,6 +167,18 @@ describe('createC1HttpDetector', () => {
     await assert.rejects(detector.detect('kurz'), /out of range/);
   });
 
+  it('an ok:false answer throws a fixed message, never the sidecar text (#3111)', async () => {
+    const { fn } = fakeFetch(
+      () => new Response(JSON.stringify({ ok: false, error: 'failed on: Anna Schmidt' }), { status: 200 }),
+    );
+    const detector = createC1HttpDetector({ resolveUrl: () => 'http://sidecar', fetchFn: fn });
+    await assert.rejects(detector.detect('Anna Schmidt'), (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.equal(err.message, 'C1 sidecar reported failure');
+      return true;
+    });
+  });
+
   it('throws on non-200, ok:false, malformed spans, and non-JSON bodies', async () => {
     const cases: { name: string; respond: () => Response }[] = [
       {
