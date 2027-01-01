@@ -414,6 +414,9 @@ interface Live {
   readonly registry: AgentRuntimeRegistry | undefined;
 }
 
+/** #3366 — the skill library: the config store only where a route needs it. */
+type SkillsLive = Omit<Live, 'config'> & { readonly config: ConfigStore | undefined };
+
 interface SkillVerdictField {
   readonly severity: Severity | null;
   readonly riskCodes: readonly string[];
@@ -424,7 +427,7 @@ const EMPTY_SKILL_VERDICTS = new Map<string, SkillVerdictRow>();
 
 /** Adapter from the agent runtime's model-scoped verdict methods to the
  *  `LlmVerdictStore` port `skillVerdictLlmVerifier.ts` depends on. */
-function llmVerdictStoreFor(l: Live): LlmVerdictStore {
+function llmVerdictStoreFor(l: Pick<Live, 'graph'>): LlmVerdictStore {
   return {
     getVerdictByModel: (contentHash, verifierVersion, modelId, promptHash) =>
       l.graph.getSkillVerdictByModel(contentHash, verifierVersion, modelId, promptHash),
@@ -436,7 +439,7 @@ function llmVerdictStoreFor(l: Live): LlmVerdictStore {
  *  cheap and synchronous-safe (no LLM/network I/O), so it's fine to `await`
  *  directly in a mutating request handler (import/patch), unlike the LLM
  *  path which stays explicit-trigger + backgrounded. */
-function deterministicVerdictStoreFor(l: Live): SkillVerdictStore {
+function deterministicVerdictStoreFor(l: Pick<Live, 'graph'>): SkillVerdictStore {
   return {
     getVerdict: (contentHash, verifierVersion) => l.graph.getSkillVerdict(contentHash, verifierVersion),
     upsertVerdict: (row) => l.graph.upsertSkillVerdict(row),
@@ -999,6 +1002,21 @@ export function createAgentBuilderRouter(
       return undefined;
     }
     return { config, graph, registry: options.getRegistry() };
+  }
+
+  /**
+   * #3366 — skills live in the graph store; the config store comes from the
+   * agent runtime, which does not start without a usable LLM provider. The
+   * skill library needs only the graph; a route that needs the agent
+   * configuration checks `config` itself.
+   */
+  function liveSkills(res: Response): SkillsLive | undefined {
+    const graph = options.getGraphStore();
+    if (!graph) {
+      res.status(503).json({ error: 'management_layer_unavailable' });
+      return undefined;
+    }
+    return { config: options.getConfigStore(), graph, registry: options.getRegistry() };
   }
 
   /**
@@ -1611,7 +1629,7 @@ export function createAgentBuilderRouter(
 
   // ── skills (global) ────────────────────────────────────────────────────────
   router.get('/skills', async (_req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const rows = await l.graph.listSkills();
@@ -1640,7 +1658,7 @@ export function createAgentBuilderRouter(
   });
 
   router.get('/skills/:id', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const id = str(req.params.id);
@@ -1726,7 +1744,7 @@ export function createAgentBuilderRouter(
   // invented unilaterally here. Acknowledgements key to `(content_hash, verifier_version)`,
   // so a suppression never carries forward across a verifier upgrade.
   router.post('/skills/:id/verdict/acknowledgement', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const id = str(req.params.id);
@@ -1786,7 +1804,7 @@ export function createAgentBuilderRouter(
   // the actual scan in a detached background task, never blocking this
   // response on the LLM call itself.
   router.post('/skills/:id/verdict/llm-scan', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const id = str(req.params.id);
@@ -1830,7 +1848,7 @@ export function createAgentBuilderRouter(
   });
 
   router.post('/skills', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const b = req.body ?? {};
@@ -1862,7 +1880,7 @@ export function createAgentBuilderRouter(
   // normalized preview without persisting. Only frontmatter+body are ingested;
   // bundled executable code is never run (that is the signed plugin path).
   router.post('/skills/import', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const b = req.body ?? {};
@@ -1936,7 +1954,7 @@ export function createAgentBuilderRouter(
   });
 
   router.patch('/skills/:id', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       // Validate at the boundary like POST: only forward known fields, and
@@ -1964,8 +1982,15 @@ export function createAgentBuilderRouter(
       const current = await l.graph.getSkill(str(req.params.id));
       if (current) {
         const next = { ...current, ...patch };
-        for (const agentId of await l.graph.listAgentsByWorkingModeSkillId(current.id)) {
-          const agent = await l.config.getAgentById(agentId);
+        const agentIds = await l.graph.listAgentsByWorkingModeSkillId(current.id);
+        const config = l.config;
+        if (agentIds.length > 0 && !config) {
+          // #3366 — the check needs the agent configuration.
+          res.status(503).json({ error: 'management_layer_unavailable' });
+          return;
+        }
+        for (const agentId of agentIds) {
+          const agent = await config?.getAgentById(agentId);
           if (agent) assertWorkingModeAllowed(agent, next);
         }
       }
@@ -1992,7 +2017,7 @@ export function createAgentBuilderRouter(
   });
 
   router.delete('/skills/:id', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       await l.graph.deleteSkill(str(req.params.id));
@@ -2006,7 +2031,7 @@ export function createAgentBuilderRouter(
   // Fork an imported (source:'file') skill into an editable db copy (fork-on-
   // edit). Migrates helper references to the fork; preserves provenance.
   router.post('/skills/:id/fork', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const id = str(req.params.id);
@@ -2024,7 +2049,7 @@ export function createAgentBuilderRouter(
 
   // Export a skill back to a portable SKILL.md (frontmatter + body).
   router.get('/skills/:id/export', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const id = str(req.params.id);
@@ -2055,7 +2080,7 @@ export function createAgentBuilderRouter(
 
   // List a skill's bundled resources (#391 bundles).
   router.get('/skills/:id/resources', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const id = str(req.params.id);
@@ -3681,7 +3706,7 @@ export function createAgentBuilderRouter(
 
   // ── skill capability bindings (epic #459 W4, issue #456) ──────────────────
   router.get('/skills/:id/tool-bindings', async (req: Request, res: Response) => {
-    const l = live(res);
+    const l = liveSkills(res);
     if (!l) return;
     try {
       const id = str(req.params.id);
@@ -3733,7 +3758,7 @@ export function createAgentBuilderRouter(
   router.put(
     '/skills/:id/tool-bindings/:contract',
     async (req: Request, res: Response) => {
-      const l = live(res);
+      const l = liveSkills(res);
       if (!l) return;
       try {
         const id = str(req.params.id);
@@ -3790,7 +3815,7 @@ export function createAgentBuilderRouter(
   router.delete(
     '/skills/:id/tool-bindings/:contract',
     async (req: Request, res: Response) => {
-      const l = live(res);
+      const l = liveSkills(res);
       if (!l) return;
       try {
         const skillId = str(req.params.id);
@@ -4410,7 +4435,7 @@ function assertNoNativeNameCollision(
 }
 
 async function assertMcpToolAllowed(
-  l: Live,
+  l: Pick<Live, 'graph'>,
   mcpServerId: string,
   toolRef: string,
   tx?: Transaction,
@@ -5107,7 +5132,7 @@ function idAfter(nodeIdStr: string, prefix: string): string {
   return nodeIdStr.startsWith(p) ? nodeIdStr.slice(p.length) : nodeIdStr;
 }
 
-async function reload(l: Live): Promise<unknown> {
+async function reload(l: Pick<Live, 'registry'>): Promise<unknown> {
   if (!l.registry) return undefined;
   try {
     return await l.registry.reload();
