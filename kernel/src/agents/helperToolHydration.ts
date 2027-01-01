@@ -523,7 +523,11 @@ export function registerDbHelperTools(
     slice.helpers.length === 0
       ? []
       : buildHelperDomainTools(slice, {
-          provider: createAnthropicProvider({ client: deps.client }),
+          // #3101 — the adapter logs a dropped reasoning block only with a `log`.
+          provider: createAnthropicProvider({
+            client: deps.client,
+            ...(deps.log ? { log: (...args: unknown[]) => deps.log?.(`[llm] ${args.map(String).join(' ')}`) } : {}),
+          }),
           defaultModel: deps.defaultModel,
           // Mirrors the `HELPER_MAX_TOKENS` default in `config.ts` for the
           // callers that pass no budget at all (tests, ad-hoc hydration). Kept

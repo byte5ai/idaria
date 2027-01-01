@@ -9450,7 +9450,11 @@ async function main(): Promise<void> {
         )) ?? (config.ANTHROPIC_API_KEY ?? '').trim();
       if (anthropicKey) {
         return {
-          provider: createAnthropicProvider({ client: currentAnthropicClient() }),
+          // #3101 — the adapter logs a dropped reasoning block only with a `log`.
+          provider: createAnthropicProvider({
+            client: currentAnthropicClient(),
+            log: (...args) => console.log('[llm]', ...args),
+          }),
           modelId,
         };
       }
