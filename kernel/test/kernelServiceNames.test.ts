@@ -109,6 +109,43 @@ function resolveConstant(file: string, name: string, depth = 0): string | undefi
 }
 
 /**
+ * #2800 — every string a `const <name> = '…'` anywhere in `source` binds, in
+ * any scope. `resolveConstant` reads top-level declarations only, so a local
+ * constant that shadows one would resolve to the wrong string; a name bound to
+ * more than one string is refused instead.
+ */
+function stringBindings(source: ts.SourceFile, name: string): Set<string> {
+  const found = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === name &&
+      node.initializer &&
+      ts.isStringLiteral(node.initializer)
+    ) {
+      found.add(node.initializer.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/** The string an identifier names in `file`, or a reason it names none or several. */
+function resolveServiceName(file: string, name: string): { key: string } | { problem: string } {
+  const key = resolveConstant(file, name);
+  const bound = stringBindings(sourceOf(file), name);
+  if (key !== undefined) bound.add(key);
+  if (bound.size > 1) {
+    return { problem: `'${name}' names more than one string (${[...bound].map((v) => `'${v}'`).join(', ')}) — give each its own name` };
+  }
+  return key === undefined
+    ? { problem: `cannot resolve the service name '${name}' — use a literal or a string constant, or list the site in NOT_KERNEL_PUBLISHED` }
+    : { key };
+}
+
+/**
  * `.provide(…)` calls in `src/` that are not a kernel registration, each with
  * its reason. Any other `.provide(` call counts as one.
  */
@@ -137,17 +174,14 @@ function kernelRegistrations(): Map<string, string[]> {
         const argText = arg?.getText(source) ?? '';
         const skipped = NOT_KERNEL_PUBLISHED.some((s) => s.site === site && s.arg === argText);
         if (!skipped) {
-          const key =
+          const resolved =
             arg && ts.isStringLiteral(arg)
-              ? arg.text
+              ? { key: arg.text }
               : arg && ts.isIdentifier(arg)
-                ? resolveConstant(file, arg.text)
-                : undefined;
-          assert.ok(
-            key !== undefined,
-            `${site}:${line}: cannot resolve the service name '${argText}' — use a literal or a string constant, or list the site in NOT_KERNEL_PUBLISHED`,
-          );
-          const name = key.split('@')[0]!;
+                ? resolveServiceName(file, arg.text)
+                : { problem: `cannot resolve the service name '${argText}' — use a literal or a string constant, or list the site in NOT_KERNEL_PUBLISHED` };
+          assert.ok('key' in resolved, `${site}:${line}: ${'problem' in resolved ? resolved.problem : ''}`);
+          const name = resolved.key.split('@')[0]!;
           found.set(name, [...(found.get(name) ?? []), `${site}:${line}`]);
         }
       }
@@ -157,6 +191,38 @@ function kernelRegistrations(): Map<string, string[]> {
   }
   return found;
 }
+
+describe('#2800: an identifier that names two strings is refused', () => {
+  it('reports a local constant that shadows a top-level one', () => {
+    const file = join(kernel, 'src', '__shadowing_fixture__.ts');
+    sources.set(
+      file,
+      ts.createSourceFile(
+        file,
+        "const NAME = 'alpha';\nexport function wire(r: { provide(n: string): void }): void {\n  const NAME = 'beta';\n  r.provide(NAME);\n}\n",
+        ts.ScriptTarget.Latest,
+        true,
+      ),
+    );
+    try {
+      const resolved = resolveServiceName(file, 'NAME');
+      assert.ok('problem' in resolved);
+      assert.match(resolved.problem, /'NAME' names more than one string \('alpha', 'beta'\)/);
+    } finally {
+      sources.delete(file);
+    }
+  });
+
+  it('accepts a name bound to one string', () => {
+    const file = join(kernel, 'src', '__single_fixture__.ts');
+    sources.set(file, ts.createSourceFile(file, "const NAME = 'alpha';\n", ts.ScriptTarget.Latest, true));
+    try {
+      assert.deepEqual(resolveServiceName(file, 'NAME'), { key: 'alpha' });
+    } finally {
+      sources.delete(file);
+    }
+  });
+});
 
 describe('#2707: the set of kernel-published service names is complete', () => {
   const registered = kernelRegistrations();
